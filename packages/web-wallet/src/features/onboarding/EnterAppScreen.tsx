@@ -59,7 +59,7 @@ import {
   type RouteRefusal,
 } from "../identity/PasskeyRefusal"
 import { GateStep } from "../identity/PhoneSteps"
-import { saveWalletIdentity } from "../../session/account"
+import { collectOnboardingKeys, saveWalletIdentity } from "../../session/account"
 import {
   mismatchVerdictOf,
   observedOf,
@@ -92,7 +92,6 @@ import {
   PasskeySetUnreadError,
   checkpointRegistrationTerms,
   claimTag,
-  collectOnboardingKeys,
   confirmTag,
   enterWithPasskey,
   isCommittedFailure,

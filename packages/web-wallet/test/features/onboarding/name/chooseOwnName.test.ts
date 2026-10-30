@@ -9,6 +9,9 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
   claimTag: h.claimTag,
+}))
+vi.mock("../../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+  ...(await importOriginal<typeof import("../../../../src/session/account")>()),
   collectOnboardingKeys: async () => h.keys,
 }))
 

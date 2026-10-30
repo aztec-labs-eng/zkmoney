@@ -89,9 +89,11 @@ import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
 import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../identity/inAppUpFront"
 import {
+  collectOnboardingKeys,
   loadOnboardedIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
+  type OnboardingKeys,
 } from "../../session/account"
 import { markNewAccountHere } from "../migration/upgradeLock"
 import {
@@ -139,11 +141,10 @@ import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketTh
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { hasOpeningBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
+import { buildRetrySignDeps } from "../registration/registrationDeps"
 import {
-  buildRetrySignDeps,
   checkpointRegistrationTerms,
   claimTag,
-  collectOnboardingKeys,
   getClaimStatus,
   isRegistrationStage,
   nameGrantToken,
@@ -152,7 +153,6 @@ import {
   reusePasskeyAccount,
   type ClaimTagOutcome,
   type LinkDeposit,
-  type OnboardingKeys,
   type PasskeyHints,
   type SignupStage,
 } from "./oxideOnboarding"

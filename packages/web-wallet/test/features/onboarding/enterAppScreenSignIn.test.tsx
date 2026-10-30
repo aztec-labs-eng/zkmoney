@@ -57,6 +57,10 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
 }))
+vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
+  collectOnboardingKeys: h.collectOnboardingKeys,
+}))
 vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
@@ -64,7 +68,6 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
     nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     claimTag: h.claimTag,
-    collectOnboardingKeys: h.collectOnboardingKeys,
     checkpointRegistrationTerms: (account: string, tag: string, claim: { deadline: string }) => ({
       account,
       tag,

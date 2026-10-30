@@ -56,7 +56,8 @@ vi.mock("../../../src/platform/storage/activeStorage", () => ({
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({

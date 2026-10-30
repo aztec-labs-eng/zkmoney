@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { accountServiceFor } from "../onboarding/oxideOnboarding"
+import { accountServiceFor } from "../registration/registrationDeps"
 
 /** The invite host beside this wallet's: `wallet.<zone>` invites at `invite.<zone>`. Anywhere
  * else (a preview, a dev server) names production's. */

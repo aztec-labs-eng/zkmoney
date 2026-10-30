@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { ContractService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
-import { buildRetrySignDeps } from "../onboarding/oxideOnboarding"
+import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
 import { buildWebDetectionDeps, getPendingStore } from "../registration/webRegistration"

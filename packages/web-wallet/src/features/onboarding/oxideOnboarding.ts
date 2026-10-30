@@ -1,4 +1,3 @@
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { withSessionLock } from "../../platform/storage/activeStorage"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
@@ -21,19 +20,14 @@ import {
   reopenRefundedDeposit,
 } from "../registration/registrationQuoteRecovery"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { toBytes, toHex, type Hex, type PublicClient } from "viem"
+import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
-  AccountServiceClient,
   AccountStorage,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
-  resolveStoredCredentialId,
-  createRegistrationSipaDeriver,
   deriveBootstrapKey,
-  metadataMigrationBinding,
-  pubkeyToR1KeyArg,
   readInstalledPasskeyKey,
   requireVerifiedIdentity,
   resolveOxideIdentity,
@@ -41,27 +35,20 @@ import {
   startOxideRegistrationSession,
   StoredAddressMismatchError,
   type AnchorTier,
-  type BootstrapKeyProvider,
   NameClaimStore,
   type PendingRegistrationRecord,
   type NameTakenReason,
   type OxideL1Reader,
-  type OxideRegistrationSessionDeps,
   type RecoveredCandidates,
   UnverifiedOxideIdentityError,
   type ResolvedMsk,
   type OxideRegistrationStage,
-  type OxideSignDeps,
   goldenTicketCoverage,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "../registration/registrationDepositSeed"
 import {
   claimTerms,
-  readRegistrationSchedule,
-  resolveBeneficiary,
   saveRegistrationTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
@@ -80,16 +67,12 @@ import type {
   ContractService,
   ObsidionWallet,
   ObsidionAccount,
-  AlphaAuthProvider,
-  NameClaimWitness,
-  OxideAccountBinding,
   PrfSlot,
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import {
   getOxideTuple,
   l1PublicClient,
-  oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
@@ -101,6 +84,8 @@ import {
 } from "@obsidion/passkey-web"
 import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
+import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
   type AccountPasskeys,
@@ -114,12 +99,11 @@ import {
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { noteBackupSignIn } from "./backupSignIn"
-import { bootstrapKeyProvider, enterTiers, requireResolved } from "./recoveryProbes"
+import { enterTiers, requireResolved } from "./recoveryProbes"
 import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-import { nameGrantToken } from "../registration/nameGrant"
 import { attributeInboundInvite } from "../invite/inboundInvite"
 export { nameGrantToken, stashInboundNameGrant } from "../registration/nameGrant"
 
@@ -186,26 +170,6 @@ export interface EnteredClaim {
   nameHash: string
   address: string
   ensDomain: string
-}
-
-/**
- * Key material the L1 claim + FPC subscribe steps need, gathered after
- * `createAccount` (or a recovery flow here) has committed the MSK.
- */
-export interface OnboardingKeys {
-  account: ObsidionAccount
-  secretKey: Fr
-  authProvider: AlphaAuthProvider
-  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
-  pubkeyHex: string
-}
-
-function bigintTo32(value: bigint): Uint8Array {
-  return toBytes(toHex(value, { size: 32 }))
-}
-
-function pubkeyHexFrom(x: Buffer, y: Buffer): string {
-  return `0x${Buffer.concat([x, y]).toString("hex")}`
 }
 
 /** Persist the account so a reload's session can unlock it. */
@@ -356,21 +320,6 @@ const deriveAddressWith =
 /** The key set a settled recovery derives with: the account's when it was read, else the signer alone. */
 const keySetOf = (recovered: RecoverPasskeyResult): readonly string[] =>
   recovered.passkeys ?? [recovered.pubkey]
-
-/**
- * Gather the key material the claim + FPC steps need. Call right after
- * `createAccount` — `getAuthService()` is the same singleton it drove,
- * so the MSK / auth provider are already committed. The pair is the session's, so the account
- * must be too: one built for a session since replaced is refused as `SessionChangedError`.
- */
-export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
-  const keys = await getAuthService().sessionKeys()
-  if (!keys) throw new Error("wallet is locked — cannot continue onboarding")
-  if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
-  const { secretKey, authProvider } = keys
-  const [x, y] = await authProvider.getPubkeys()
-  return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
-}
 
 export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
   const resolution = await resolveTagForCommit(handle)
@@ -825,96 +774,6 @@ export type ClaimTagOutcome =
     }
 
 /**
- * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
- * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
- */
-function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
-  return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
-}
-
-export function accountServiceFor(
-  config: WebWalletConfig,
-  keys: Pick<OnboardingKeys, "secretKey">,
-  handle?: string,
-): AccountServiceClient {
-  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
-  // entitlements) to the same subject production does.
-  return new AccountServiceClient(config.accountServiceUrl, {
-    testMode: config.accountServiceTestMode,
-    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
-    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
-    bootstrapProvider: bootstrapProviderFor(keys.secretKey),
-    grantToken: handle ? nameGrantToken(handle) : undefined,
-  })
-}
-
-/** The current account's passkey credential id, or a loud failure — registration installs the r1 key
- *  through the sweep and cannot without it. */
-async function requireCredentialId(): Promise<string> {
-  const credentialId = await resolveStoredCredentialId()
-  if (!credentialId) {
-    throw new Error(
-      "no passkey credential id for the current account — cannot install the r1 key on registration",
-    )
-  }
-  return credentialId
-}
-
-/** What deriving this wallet's registration address needs; the session and recovery share it. */
-export async function registrationAddressDeps(
-  handle: string,
-  secretKey: Fr,
-  l2Address: Hex,
-  config: WebWalletConfig,
-  networkId: string,
-  l1Client?: PublicClient,
-) {
-  const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
-  const publicClient = l1Client ?? envClient
-  return {
-    tag: handle,
-    env,
-    masterSecret: secretKey,
-    l2Address,
-    accountService: accountServiceFor(config, { secretKey }, handle),
-    beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
-    // Read live at derivation: the committed fee must be exactly what the controller checks at
-    // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
-    scheduleFee: () => readRegistrationSchedule(config).then((schedule) => schedule.fee),
-    l1: createOxideL1Reader(publicClient),
-    deriveRegistrationSipa: createRegistrationSipaDeriver({
-      publicClient,
-      env,
-      tuple,
-    }),
-    seedSipaDeposit: makeRegistrationDepositSeeder({
-      feeToken: env.feeToken,
-      l1ChainId: env.l1ChainId,
-      networkId,
-    }),
-  }
-}
-
-/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
-async function registrationSessionDeps(
-  handle: string,
-  keys: OnboardingKeys,
-  config: WebWalletConfig,
-  networkId: string,
-  onStage?: (stage: OxideRegistrationStage) => void,
-): Promise<OxideRegistrationSessionDeps> {
-  const l2Address = keys.account.getAddress().toString() as Hex
-  return {
-    ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config, networkId)),
-    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
-    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
-    pendingStore: getPendingStore(),
-    onStage,
-  }
-}
-
-/**
  * The link's note covers the ticket burn on the advertised ticket schedule and the executor's fee, with no prover tip:
  * registration does not need one, so gas never fails a link here. An unadvertised schedule prices
  * nothing, and nothing is spent on a guess.
@@ -1203,81 +1062,6 @@ export async function claimTag(
         ...(depositLink ? { depositLink } : {}),
       }
     }
-  }
-}
-
-/**
- * What rebuilding a registration's broadcast needs: re-derive the SIPA, re-request the claim,
- * re-sign the consent. The bootstrap key gates `/domain/sign` directly, so this arms on any
- * deployment with an unlocked wallet.
- */
-export async function buildRetrySignDeps(
-  handle: string,
-  keys: OnboardingKeys,
-  config: WebWalletConfig,
-  networkId: string,
-): Promise<OxideSignDeps> {
-  const { tuple, env, publicClient } = await oxideEnvFor(config)
-  return {
-    masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys, handle),
-    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
-    passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
-    l1: createOxideL1Reader(publicClient),
-    deriveRegistrationSipa: createRegistrationSipaDeriver({
-      publicClient,
-      env,
-      tuple,
-    }),
-    seedSipaDeposit: makeRegistrationDepositSeeder({
-      feeToken: env.feeToken,
-      l1ChainId: env.l1ChainId,
-      networkId,
-    }),
-    seededSipaSalt: seededRegistrationSalt,
-  }
-}
-
-/**
- * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
- * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
- * signature never leaves the device, and every part re-derives from the master secret.
- */
-export async function buildOxideAccountBinding(
-  keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  nameHash: Hex,
-): Promise<OxideAccountBinding> {
-  return metadataMigrationBinding(
-    keys.secretKey,
-    keys.account.getAddress().toString() as Hex,
-    nameHash,
-  )
-}
-
-/**
- * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
- * owner signed.
- *
- * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
- * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
- * and a stale `handle` can't silently produce a node the signature doesn't match.
- */
-export async function buildClaimSubscribeWitness(
-  handle: string,
-  keys: Pick<OnboardingKeys, "account" | "secretKey">,
-  claim: Pick<NameClaimResponse, "signature" | "nonce" | "deadline">,
-  config: WebWalletConfig,
-  nameHash?: Hex,
-): Promise<NameClaimWitness> {
-  const tuple = await getOxideTuple(config)
-  const ensDomain = requireTupleField(tuple, "ensDomain")
-  const node = nameHash ?? composeWireNameHash(handle, ensDomain)
-  return {
-    ...(await buildOxideAccountBinding(keys, node)),
-    nonce: bigintTo32(BigInt(claim.nonce)),
-    deadline: bigintTo32(BigInt(claim.deadline)),
-    claimSig: toBytes(claim.signature).slice(0, 64),
   }
 }
 

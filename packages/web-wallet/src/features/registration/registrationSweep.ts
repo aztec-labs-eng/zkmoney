@@ -55,7 +55,7 @@ import { getPendingStore } from "./webRegistration"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
-import type { OnboardingKeys } from "../onboarding/oxideOnboarding"
+import type { OnboardingKeys } from "../../session/account"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 export { registrationRecordForSipa } from "./webRegistration"

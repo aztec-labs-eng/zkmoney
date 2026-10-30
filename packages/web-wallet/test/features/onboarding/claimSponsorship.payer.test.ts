@@ -25,8 +25,11 @@ const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => (
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys,
+}))
+vi.mock("../../../src/features/registration/registrationDeps", () => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
   buildClaimSubscribeWitness,
 }))
 const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))

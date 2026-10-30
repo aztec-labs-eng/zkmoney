@@ -14,7 +14,8 @@ import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import { reusePasskeyAccount, type OnboardingKeys } from "../oxideOnboarding"
+import type { OnboardingKeys } from "../../../session/account"
+import { reusePasskeyAccount } from "../oxideOnboarding"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
   prepareRegistrationRefund,

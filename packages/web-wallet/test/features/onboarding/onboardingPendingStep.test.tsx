@@ -414,8 +414,14 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async (importOrigina
   ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideOnboarding")>()),
   getClaimStatus: h.getClaimStatus,
   claimTag: h.claimTag,
-  collectOnboardingKeys: h.collectOnboardingKeys,
   reusePasskeyAccount: h.reusePasskeyAccount,
+}))
+vi.mock("../../../src/session/account", async (importOriginal) => ({ // slice-check-ignore: collectOnboardingKeys moved here from oxideOnboarding
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
+  collectOnboardingKeys: h.collectOnboardingKeys,
+}))
+vi.mock("../../../src/features/registration/registrationDeps", async (importOriginal) => ({ // slice-check-ignore: moved here from oxideOnboarding with the registration deps
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationDeps")>()),
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
 // The tag step's warm-up loads the prover and reads the chain; here it is only observed.
@@ -590,6 +596,9 @@ const {
 const realOxideOnboarding = await vi.importActual<
   typeof import("../../../src/features/onboarding/oxideOnboarding")
 >("../../../src/features/onboarding/oxideOnboarding")
+const realRegistrationDeps = await vi.importActual<
+  typeof import("../../../src/features/registration/registrationDeps")
+>("../../../src/features/registration/registrationDeps")
 const { upgradeLock } = await import("../../../src/features/migration/upgradeLock")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../../../src/session/account"
@@ -2089,7 +2098,7 @@ describe("buildRetrySignDeps — the rebuild's sign half", () => {
 
   it("builds against a test-mode account-service too", async () => {
     storedCredential()
-    const deps = await realOxideOnboarding.buildRetrySignDeps(
+    const deps = await realRegistrationDeps.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
       {

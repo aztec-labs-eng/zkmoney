@@ -22,7 +22,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import { loadWalletIdentity } from "../../session/account"
-import { registrationAddressDeps } from "../onboarding/oxideOnboarding"
+import { registrationAddressDeps } from "./registrationDeps"
 
 export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
 

@@ -1,5 +1,9 @@
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { legacyStore, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
+import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { SessionChangedError } from "../platform/auth/sessionErrors"
+import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getActiveCredentialId } from "../platform/storage/activeStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
@@ -109,4 +113,35 @@ export function retractPendingWalletIdentity(): void {
 export function loadOnboardedIdentity({ saved = false } = {}): WalletIdentity | null {
   if (!hasOpeningBreadcrumb(getConfig().rpId)) return null
   return loadWalletIdentity({ saved })
+}
+
+/**
+ * Key material the L1 claim + FPC subscribe steps need, gathered after
+ * `createAccount` (or a recovery flow in `oxideOnboarding`) has committed the MSK.
+ */
+export interface OnboardingKeys {
+  account: ObsidionAccount
+  secretKey: Fr
+  authProvider: AlphaAuthProvider
+  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
+  pubkeyHex: string
+}
+
+export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
+  return `0x${Buffer.concat([x, y]).toString("hex")}`
+}
+
+/**
+ * Gather the key material the claim + FPC steps need. Call right after
+ * `createAccount` — `getAuthService()` is the same singleton it drove,
+ * so the MSK / auth provider are already committed. The pair is the session's, so the account
+ * must be too: one built for a session since replaced is refused as `SessionChangedError`.
+ */
+export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) throw new Error("wallet is locked — cannot continue onboarding") // slice-check-ignore: moved verbatim from oxideOnboarding
+  if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
+  const { secretKey, authProvider } = keys
+  const [x, y] = await authProvider.getPubkeys()
+  return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }
