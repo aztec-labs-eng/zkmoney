@@ -1,15 +1,9 @@
-import { depositOwed, useStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { depositOwed, isTicketSignup, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { useDepositAdmission } from "./admission"
-import { ticketActivation } from "../paylink/ticketContinuation"
 import { useOpenRegistration } from "./openRegistration"
 import { useRegistrationRefunded } from "./registrationQuoteRecovery"
-import {
-  quoteExpired,
-  signedWithoutSchedule,
-  useRegistrationTerms,
-} from "./registrationTerms"
+import { quoteExpired, signedWithoutSchedule, useRegistrationTerms } from "./registrationTerms"
 import { useRegistrationPublishStalled } from "./webRegistration"
-import { session } from "../../session/session"
 
 export interface OwedRegistration {
   record: PendingRegistrationRecord
@@ -25,12 +19,11 @@ export function useOwedRegistration(): OwedRegistration | null {
   const stalled = useRegistrationPublishStalled(record)
   const admitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
-  const burns = useStore(session().withdrawals.list)
-  // Unknown while the withdrawals load: a ticket's burn may already fund it.
-  if (!record || !burns.hydrated) return null
+  if (!record) return null
   const nowMs = Date.now()
   const needsCheck =
-    ticketActivation(record, terms, burns.records, nowMs) !== null ||
+    // A link's claim funds a ticket signup: the pending step owns it.
+    isTicketSignup(terms ?? undefined) ||
     quoteExpired(terms, nowMs) ||
     signedWithoutSchedule(terms) ||
     stalled ||

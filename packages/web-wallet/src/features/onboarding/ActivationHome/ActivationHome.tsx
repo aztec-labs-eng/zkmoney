@@ -26,7 +26,7 @@ import {
   useVerifyOpen,
 } from "../usePastUserCheck"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue, formatDepositSeen } from "../steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {

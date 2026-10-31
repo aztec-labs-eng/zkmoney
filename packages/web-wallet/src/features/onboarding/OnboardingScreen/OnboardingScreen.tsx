@@ -189,12 +189,8 @@ import {
   REGISTRATIONS_PAUSED_NOTICE,
 } from "../onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import {
-  formatDepositDue,
-  formatDepositSeen,
-  formatTokenAmount,
-  swapAssetsLabel,
-} from "../steps/DepositTermsRows"
+import { formatTokenAmount, swapAssetsLabel } from "../steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { runUserFlow } from "../../provingGate"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"
 import {
@@ -2404,8 +2400,7 @@ export function OnboardingScreen({
   const pendingTitle = (() => {
     if (needsRefund) return fmt(copy.pendingTitle.recover, { tag: pendingTag })
     if (depositAdmitted) return fmt(copy.pendingTitle.received, { tag: pendingTag })
-    if ((custodyHeld || depositReceived))
-      return fmt(copy.pendingTitle.received, { tag: pendingTag })
+    if (custodyHeld || depositReceived) return fmt(copy.pendingTitle.received, { tag: pendingTag })
     if (quoteExpired) return fmt(copy.pendingTitle.refresh, { tag: pendingTag })
     // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     // A paylink-funded reservation is claimed, not bought with an L1 send.
@@ -3072,24 +3067,22 @@ export function OnboardingScreen({
                   }}
                 />
               )}
-              {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
-                record &&
-                (
-                  <section aria-label={copy.existing.label}>
-                    <p>{copy.existing.address}</p>
-                    <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
-                    {depositSeenAny && (
-                      <p>
-                        {copy.existing.detected}{" "}
-                        {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
-                      </p>
-                    )}
-                    {custodyHeld && <p>{heldDepositLine(sweepHold) ?? copy.existing.processing}</p>}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
-                      {checkNote}
-                    </div>
-                  </section>
-                )}
+              {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) && record && (
+                <section aria-label={copy.existing.label}>
+                  <p>{copy.existing.address}</p>
+                  <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
+                  {depositSeenAny && (
+                    <p>
+                      {copy.existing.detected}{" "}
+                      {formatDepositSeen(depositSeen, tokenDecimalsForNetwork(config.network))}
+                    </p>
+                  )}
+                  {custodyHeld && <p>{heldDepositLine(sweepHold) ?? copy.existing.processing}</p>}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
+                    {checkNote}
+                  </div>
+                </section>
+              )}
               {(needsRefund || replaceUnfunded) && record && (
                 <RegistrationRefundAction
                   record={record}

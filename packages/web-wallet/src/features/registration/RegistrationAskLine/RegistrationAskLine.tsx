@@ -1,9 +1,8 @@
 import { useCallback, useState } from "react"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core"
+import { isTicketSignup } from "@obsidion/front-core"
 import { getConfig } from "../../../config/env"
-import { ticketActivation } from "../../paylink/ticketContinuation"
 import { useOpenRegistration } from "../openRegistration"
 import {
   quoteExpired,
@@ -17,10 +16,9 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "../registrationTerms"
-import { formatDepositDue, formatDepositSeen } from "../../onboarding/steps/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useRegistrationPublishStalled } from "../webRegistration"
-import { session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./RegistrationAskLine.copy"
 
@@ -55,11 +53,10 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   useChainReadRetry(readSchedule && chainAmounts === undefined, retryReads)
   const watch = useDepositWatch(record ? (record.sipaAddress as Address) : null)
   const stalled = useRegistrationPublishStalled(record)
-  const burns = useStore(session().withdrawals.list)
-  // Unknown while the withdrawals load: a ticket's burn may already fund it.
-  if (!record || !burns.hydrated || stalled) return null
+  if (!record || stalled) return null
   if (quoteExpired(terms, Date.now()) || (unsignedFallback && chainAmounts === null)) return null
-  if (ticketActivation(record, terms, burns.records)) return null
+  // A link's claim funds a ticket signup: no deposit is asked of the user.
+  if (isTicketSignup(terms ?? undefined)) return null
   const schedule = scheduleForRecord(
     terms,
     unsignedFallback ? chainAmounts ?? undefined : undefined,

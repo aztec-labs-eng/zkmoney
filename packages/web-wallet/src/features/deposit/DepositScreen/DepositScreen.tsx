@@ -41,7 +41,7 @@ import {
   RegistrationAskLine,
   useRegistrationAsk,
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
+import { formatDepositDue } from "../../registration/depositAmounts"
 import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet/ChooseNameSheet"
 import {
   confirmRegistrationTag,

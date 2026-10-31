@@ -22,7 +22,7 @@ import {
   useRegistrationRefunded,
 } from "../../registration/registrationQuoteRecovery"
 import { askedTotal } from "../../registration/registrationAsk"
-import { formatDepositDue } from "../steps/DepositTermsRows"
+import { formatDepositDue } from "../../registration/depositAmounts"
 import { useSession, signedInAccount } from "../../../session/session"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"

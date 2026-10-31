@@ -58,9 +58,9 @@ import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
   formatDepositAmount,
-  formatDepositDue,
   type DepositTerms,
 } from "../DepositTermsRows"
+import { formatDepositDue } from "../../../registration/depositAmounts"
 import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
