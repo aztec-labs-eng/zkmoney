@@ -31,6 +31,7 @@ import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { errorCopy } from "../../../errors/catalog"
+import { fmt } from "../../../lib/fmt"
 import copy from "./UnlockGate.copy"
 import {
   BACKUP_ENVELOPE,
@@ -63,10 +64,10 @@ function sessionKeys(
     const ownBackup = recorded.find((r) => r.credentialId === credentialId)?.backup
     const label =
       keys.length > 2
-        ? "Use another passkey"
+        ? copy.otherKey.another
         : ownBackup
-        ? "Use your sign-up passkey"
-        : "Use your backup passkey"
+        ? copy.otherKey.signUp
+        : copy.otherKey.backup
     return { others: [{ label }] }
   }
   // The session's key opened the wallet last, whatever the records' stamps say.
@@ -76,7 +77,9 @@ function sessionKeys(
   const others = cards
     .filter((c) => c.credentialId !== failed)
     .map((c) => ({
-      label: `Use your ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`,
+      label: fmt(copy.otherKey.card, {
+        label: `${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`,
+      }),
       credentialId: c.credentialId,
     }))
   return { cards, others }
@@ -105,7 +108,7 @@ function UnlockChoice({
     return (
       <>
         <div style={{ marginTop: 24 }}>
-          <PrimaryGradientButton title="Unlock with passkey" isLoading={busy} onClick={onUnlock} />
+          <PrimaryGradientButton title={copy.unlock} isLoading={busy} onClick={onUnlock} />
         </div>
         <div style={{ marginTop: 12 }}>{exits}</div>
       </>
@@ -115,8 +118,8 @@ function UnlockChoice({
     <>
       <div style={{ marginTop: 24 }}>
         <KeyCards
-          caption="Unlock with"
-          verb="Unlock"
+          caption={copy.keysCaption}
+          verb={copy.keysVerb}
           choices={cards}
           disabled={busy}
           onChoose={onKey}
@@ -124,7 +127,7 @@ function UnlockChoice({
         />
       </div>
       <p className="ww-invite-modal-foot">
-        Not your account?{" "}
+        {copy.notYours}{" "}
         <button
           type="button"
           className="zkm-btn-reset ww-invite__link"
@@ -132,7 +135,7 @@ function UnlockChoice({
           disabled={busy}
           onClick={onDifferentPasskey}
         >
-          Use a different passkey
+          {copy.differentPasskey}
         </button>
       </p>
     </>
@@ -342,7 +345,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         disabled={busy}
         onClick={() => chooseAnotherPasskey(avoid)}
       >
-        Use a different passkey
+        {copy.differentPasskey}
       </button>
     </>
   )
@@ -374,7 +377,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
                 }
               : refusal.verdict === "wrong-key"
               ? {
-                  title: "Show passkeys",
+                  title: copy.showPasskeys,
                   onClick: () => chooseAnotherPasskey(failed),
                   testId: "unlock-show-passkeys",
                 }
@@ -389,10 +392,10 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       ) : (
         <div style={{ textAlign: "center", padding: "48px 0 16px" }}>
           <h1 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.25, margin: "12px 0 8px" }}>
-            Welcome back
+            {copy.title}
           </h1>
           <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.45, margin: 0 }}>
-            Unlock with one of this wallet's passkeys. Transactions are approved with it afterwards.
+            {copy.body}
           </p>
           {installFailed && (
             <p
@@ -406,7 +409,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
                 overflowWrap: "anywhere",
               }}
             >
-              Your passkey worked, but the wallet could not load the account: {unlockError}
+              {fmt(copy.installFailed, { error: unlockError ?? "" })}
             </p>
           )}
           <UnlockChoice
