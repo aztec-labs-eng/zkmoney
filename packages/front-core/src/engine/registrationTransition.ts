@@ -3,90 +3,13 @@ import {
   isTerminalRegistrationPhase,
   type PendingRegistrationPhase,
   type PendingRegistrationRecord,
+  type RegistrationRoute,
+  type RegistrationTerms,
 } from "./registrationRecord"
-
-/** How the tag was got. `invite` and `past_user` confirm it on their own. */
-export const REGISTRATION_ROUTES = ["random", "paid", "invite", "past_user", "ticket"] as const
-
-export type RegistrationRoute = (typeof REGISTRATION_ROUTES)[number]
-
-/** Whether the route settles the tag with no keep-or-choose step. */
-export const routeConfirmsTag = (route: RegistrationRoute | undefined): boolean =>
-  route !== undefined && route !== "random" && route !== "paid"
-
-/**
- * What a NameClaim told the user about their reservation, and what the wallet decided on it since.
- * The claim itself is never kept: it is re-requestable.
- */
-export interface RegistrationTerms {
-  /** End of the reservation, unix seconds: the claim server's hold. Past it, the deposit needs a
-   *  fresh quote. The NameClaim itself stays valid longer; the wallet holds the user to the hold. */
-  deadline: number
-  /** Signed-terms amounts (decimal wei); absent when the claim carried none and the contract's
-   *  immutable schedule prices the floor. */
-  fee?: string
-  minDeposit?: string
-  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
-   *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
-   *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
-  feeWaived?: boolean
-  /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
-  paylinkFunded?: boolean
-  /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
-   *  it bound. */
-  paylinkDeposit?: boolean
-  /** The link's note, base units, and its creator's tag: a review names them once the link reads
-   *  as claimed and its note no longer can. */
-  paylinkAmount?: string
-  paylinkSender?: string
-  /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
-   *  a stashed marker for this link continues the signup, on Home or on the pending step. */
-  paylinkId?: string
-  /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
-   *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
-   *  abandoned. */
-  paylinkBlocked?: boolean
-  /** The prover tip the link's burn carries, base units, as the review committed it. */
-  proverTip?: string
-  /** The speed the review committed; a later review starts from it. */
-  speed?: "standard" | "faster"
-  /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
-  earnedExpected?: boolean
-  /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
-   *  so the feed keeps the number from here. */
-  depositAmount?: string
-}
-
-/** A ticket signup: a link's ticket bought the terms, and the link's claim funds the address. */
-export const isTicketSignup = (terms: RegistrationTerms | undefined): boolean =>
-  terms?.paylinkFunded === true && !!terms.paylinkId
-
-/** Refunds confirmed off the address. `amounts` sizes each, registration-token units. */
-export interface RegistrationRefunds {
-  txHashes: Hex[]
-  amounts?: Record<string, string>
-}
-
-/** One registration SIPA's record, keyed by its lowercase address. */
-export interface RegistrationRecord
-  extends Omit<PendingRegistrationRecord, "fee" | "beneficiary" | "nextAttemptAt"> {
-  fee: string
-  beneficiary: Hex
-  terms?: RegistrationTerms
-  /** The user settled on the tag: the address may be broadcast. Final. */
-  tagConfirmed?: true
-  route?: RegistrationRoute
-  refunds?: RegistrationRefunds
-  /** `recovery`: the account holds a name no local source maps. `acknowledged`: the user saw the
-   *  loss, or chose it. */
-  notice?: { recovery?: true; acknowledged?: true }
-  /** The quote ran out with the deposit still owed. */
-  lapsedAt?: number
-}
 
 /** What a session commits a new record from; the transition sets its phase and counters. */
 export type RegistrationStart = Omit<
-  RegistrationRecord,
+  PendingRegistrationRecord,
   | "phase"
   | "broadcast"
   | "retries"
@@ -124,7 +47,7 @@ export type RegistrationEvent =
       type: "refunded"
       txHash: Hex
       amount?: string
-      entry?: NonNullable<RegistrationRecord["refundedEntry"]>
+      entry?: NonNullable<PendingRegistrationRecord["refundedEntry"]>
     }
   | { type: "broadcastSent" }
   /** The account's closed record at `sipaAddress` used the one-shot rail after this one opened. */
@@ -142,8 +65,8 @@ export type RegistrationEvent =
 
 /** A changed record, and the fields this event set for the first time. */
 export interface RegistrationChange {
-  record: RegistrationRecord
-  first: readonly (keyof RegistrationRecord)[]
+  record: PendingRegistrationRecord
+  first: readonly (keyof PendingRegistrationRecord)[]
 }
 
 /** The events a closed record still takes. */
@@ -161,13 +84,15 @@ const CLOSES: Record<RegistrationOutcome, PendingRegistrationPhase> = {
   recovery: "confirmed",
 }
 
-const hasCustody = (r: RegistrationRecord) => r.fundedAt !== undefined || r.sweptAt !== undefined
-const swept = (r: RegistrationRecord) => r.sweptAt !== undefined || r.sweepTxHash !== undefined
+const hasCustody = (r: PendingRegistrationRecord) =>
+  r.fundedAt !== undefined || r.sweptAt !== undefined
+const swept = (r: PendingRegistrationRecord) =>
+  r.sweptAt !== undefined || r.sweepTxHash !== undefined
 
 function opened(
   event: Extract<RegistrationEvent, { type: "started" }>,
   now: number,
-): RegistrationRecord {
+): PendingRegistrationRecord {
   return {
     ...event.record,
     ...(event.terms ? { terms: event.terms } : {}),
@@ -180,10 +105,10 @@ function opened(
 }
 
 function next(
-  record: RegistrationRecord | undefined,
+  record: PendingRegistrationRecord | undefined,
   event: RegistrationEvent,
   now: number,
-): RegistrationRecord | undefined {
+): PendingRegistrationRecord | undefined {
   if (event.type === "started") {
     if (!record) return opened(event, now)
     if (!isTerminalRegistrationPhase(record.phase))
@@ -229,7 +154,7 @@ function next(
         event.amount !== undefined && !(event.txHash in amounts)
           ? { ...amounts, [event.txHash]: event.amount }
           : undefined
-      let out: RegistrationRecord = record
+      let out: PendingRegistrationRecord = record
       if (isNew || sized) {
         const kept = sized ?? amounts
         out = {
@@ -302,7 +227,7 @@ function next(
  * once. A closed record takes only `TERMINAL_EVENTS`.
  */
 export function registrationTransition(
-  record: RegistrationRecord | undefined,
+  record: PendingRegistrationRecord | undefined,
   event: RegistrationEvent,
   now: number,
 ): RegistrationChange | undefined {
@@ -311,7 +236,7 @@ export function registrationTransition(
   if (isTerminalRegistrationPhase(changed.phase) && changed.endTime === undefined)
     changed = { ...changed, endTime: now }
   const after = changed
-  const first = (Object.keys(after) as (keyof RegistrationRecord)[]).filter(
+  const first = (Object.keys(after) as (keyof PendingRegistrationRecord)[]).filter(
     (key) => after[key] !== undefined && record?.[key] === undefined,
   )
   return { record: after, first }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   registrationTransition,
   type RegistrationEvent,
-  type RegistrationRecord,
+  type PendingRegistrationRecord,
   type RegistrationStart,
 } from "../../src/engine/registrationTransition"
 
@@ -23,7 +23,7 @@ const START: RegistrationStart = {
   depositToken: "0x00000000000000000000000000000000000000e5",
 }
 
-const base: RegistrationRecord = {
+const base: PendingRegistrationRecord = {
   ...START,
   phase: "awaiting_deposit",
   broadcast: false,
@@ -32,7 +32,7 @@ const base: RegistrationRecord = {
   terms: { deadline: 1 },
 }
 
-const states: Record<string, Partial<RegistrationRecord> | null> = {
+const states: Record<string, Partial<PendingRegistrationRecord> | null> = {
   absent: null,
   awaiting: {},
   published: { broadcast: true },
@@ -138,7 +138,7 @@ const table: Record<string, Record<string, string>> = {
 }
 
 const recordOf = (state: string) =>
-  states[state] === null ? undefined : ({ ...base, ...states[state] } as RegistrationRecord)
+  states[state] === null ? undefined : ({ ...base, ...states[state] } as PendingRegistrationRecord)
 
 function outcome(state: string, event: string): string {
   const before = recordOf(state)
@@ -178,7 +178,7 @@ describe("registrationTransition", () => {
   })
 
   it("reopens a closed address with the refunds and confirmation it had, and nothing else", () => {
-    const record: RegistrationRecord = {
+    const record: PendingRegistrationRecord = {
       ...base,
       phase: "failed_terminal",
       endTime: 300,
@@ -232,7 +232,7 @@ describe("registrationTransition", () => {
   })
 
   it("stamps the close time once: a later broadcast keeps it", () => {
-    const record = { ...base, phase: "confirmed", endTime: 300 } as RegistrationRecord
+    const record = { ...base, phase: "confirmed", endTime: 300 } as PendingRegistrationRecord
     expect(registrationTransition(record, events.broadcastSent, NOW)?.record.endTime).toBe(300)
   })
 

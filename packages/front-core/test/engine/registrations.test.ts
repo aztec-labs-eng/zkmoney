@@ -2,12 +2,12 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
-import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/core/services/registration"
 import { ACCOUNT_STORAGE_KEY } from "../../src/core/storages/constants"
+import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/engine/registrationRecord"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { loadRecords } from "../../src/engine/persistentStore"
-import { createRegistrations, type RegistrationRecord } from "../../src/engine/registrations"
+import { createRegistrations, type PendingRegistrationRecord } from "../../src/engine/registrations"
 import {
   createSipaDeposits,
   KEY_SIPA_DEPOSITS,
@@ -24,7 +24,9 @@ const FOREIGN = "0x00000000000000000000000000000000000000d5" as Address
 const TX = `0x${"cd".repeat(32)}`
 const CORRUPT = "{not json"
 
-const legacyRecord = (over: Partial<RegistrationRecord> = {}): RegistrationRecord => ({
+const legacyRecord = (
+  over: Partial<PendingRegistrationRecord> = {},
+): PendingRegistrationRecord => ({
   account: ACCOUNT,
   tag: "alice",
   nameHash: `0x${"11".repeat(32)}`,
@@ -44,7 +46,7 @@ const legacyRecord = (over: Partial<RegistrationRecord> = {}): RegistrationRecor
 /** A blob older builds kept, keyed by lowercase account, and the device-wide side keys. */
 function seed(
   backend: MemoryBackend,
-  records: readonly RegistrationRecord[],
+  records: readonly PendingRegistrationRecord[],
   side: Record<string, unknown> = {},
 ) {
   backend.entries.set(
@@ -82,7 +84,7 @@ describe("createRegistrations migration", () => {
       phase: "confirmed",
       endTime: 200,
     })
-    seed(backend, [{ ...legacyRecord(), nextAttemptAt: 5 } as RegistrationRecord, closed])
+    seed(backend, [{ ...legacyRecord(), nextAttemptAt: 5 } as PendingRegistrationRecord, closed])
     const { store, db } = open(backend)
 
     const records = await loadRecords(store.view)
@@ -153,7 +155,7 @@ describe("createRegistrations migration", () => {
     })
     const foreign = legacyRecord({ account: OTHER_ACCOUNT, sipaAddress: FOREIGN, startTime: 10 })
     const terms = { account: ACCOUNT, tag: "alice", deadline: 7, fee: "10", minDeposit: "20" }
-    const cases: [string, Record<string, unknown>, Partial<RegistrationRecord>][] = [
+    const cases: [string, Record<string, unknown>, Partial<PendingRegistrationRecord>][] = [
       [
         "terms",
         {
@@ -241,7 +243,7 @@ describe("createRegistrations migration", () => {
       ["a deposit already at the address", {}, { phase: "funded", fundedAt: 5 }],
     ])("for %s", async (_, side, over) => {
       const backend = memoryBackend()
-      seed(backend, [legacyRecord(over as Partial<RegistrationRecord>)], side)
+      seed(backend, [legacyRecord(over as Partial<PendingRegistrationRecord>)], side)
       const { store, deposits } = open(backend)
       await store.ready
 
@@ -263,7 +265,7 @@ describe("createRegistrations migration", () => {
       ["a closed record", { confirmed: [OPEN.toLowerCase()] }, { phase: "confirmed", endTime: 1 }],
     ])("and not for %s", async (_, side, over) => {
       const backend = memoryBackend()
-      seed(backend, [legacyRecord(over as Partial<RegistrationRecord>)], side)
+      seed(backend, [legacyRecord(over as Partial<PendingRegistrationRecord>)], side)
       const { store, deposits } = open(backend)
       await store.ready
 
@@ -350,6 +352,56 @@ describe("createRegistrations writes", () => {
       ]),
     )
     expect(await byAddress(OPEN)).toMatchObject({ tagConfirmed: true, terms: { proverTip: "4" } })
+  })
+
+  it("owes the broadcast in the write that confirms the tag, once", async () => {
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord()])
+    const { store, deposits } = open(backend)
+    await store.ready
+
+    expect((await store.confirmTag(OPEN))?.record.tagConfirmed).toBe(true)
+    expect(await owed(deposits, OPEN)).toMatchObject({ kind: "registration", state: "queued" })
+    expect(await store.confirmTag(OPEN)).toBeUndefined()
+  })
+
+  it.each([
+    ["a ticket signup", { terms: { deadline: 1, paylinkFunded: true, paylinkId: "l" } }],
+    ["a spent rail", { replaced: { sipaAddress: CLOSED, refunded: false, broadcastSpent: true } }],
+    ["a published address", { broadcast: true }],
+  ])("confirms the tag of %s and owes nothing", async (_, over) => {
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord(over as Partial<PendingRegistrationRecord>)])
+    const { store, deposits } = open(backend)
+    await store.ready
+
+    await store.confirmTag(OPEN)
+    expect(await owed(deposits, OPEN)).toBeUndefined()
+  })
+
+  it("hears each change it committed, after the commit, with the fields first set", async () => {
+    const heard: string[][] = []
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord()])
+    const page = openDatabase(backend)
+    const db = page.scoped(NS)
+    const deposits = createSipaDeposits({ db, account: true })
+    const store = createRegistrations({
+      db,
+      legacy: page,
+      deposits,
+      account: true,
+      committed: (changes) => {
+        // The view already holds what was heard.
+        expect(store.view.get().records.find((r) => r.phase === "funded")).toBeDefined()
+        heard.push(changes.flatMap((c) => c.first))
+      },
+    })
+    await store.ready
+
+    await store.apply(OPEN, { type: "funded" })
+    await store.apply(OPEN, { type: "funded" })
+    expect(heard).toEqual([["fundedAt"]])
   })
 
   it("refuses a write with no account session", async () => {

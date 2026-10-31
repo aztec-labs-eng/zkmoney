@@ -41,11 +41,19 @@ import {
 } from "@obsidion/sdk"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
-import { isTerminalRegistrationPhase } from "../engine/registrationRecord"
-import type {
-  PendingRegistrationPhase,
-  PendingRegistrationRecord,
+import {
+  isTerminalRegistrationPhase,
+  type PendingRegistrationRecord,
+  type RegistrationRoute,
+  type RegistrationTerms,
 } from "../engine/registrationRecord"
+import {
+  currentRegistration,
+  latestRegistration,
+  type RegistrationEvent,
+  type RegistrationStore,
+} from "../engine/registrations"
+import { loadRecords } from "../engine/persistentStore"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {
@@ -375,18 +383,11 @@ async function recordHoldsL2Address(
 
 // ── Store surface + detection collaborators ─────────────────────────────────────
 
-/** The store surface the session + tick drive; PendingRegistrationStore satisfies it. */
-export interface PendingRegistrationStoreLike {
-  current(): PendingRegistrationRecord | null
-  get(account: string): PendingRegistrationRecord | null
-  upsert(
-    account: string,
-    patch: Partial<PendingRegistrationRecord>,
-    fallback?: Omit<PendingRegistrationRecord, "account">,
-  ): Promise<PendingRegistrationRecord>
-  close(account: string, phase: PendingRegistrationPhase): Promise<PendingRegistrationRecord>
-  remove(account: string): Promise<void>
-}
+/** The registrations the session and the tick drive. */
+export type RegistrationRecords = Pick<RegistrationStore, "view" | "get" | "apply" | "start">
+
+/** A close the Registry decided. */
+export type RegistrationClose = Extract<RegistrationEvent, { type: "closed" }>
 
 /**
  * L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read.
@@ -460,24 +461,26 @@ export interface OxideRegistrationDeps {
 }
 
 export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
-  pendingStore: PendingRegistrationStoreLike
+  registrations: RegistrationRecords
   /** Maps an on-chain nameHash to a locally-known plaintext tag (adoption gate). */
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
-  /** ms clock, injectable for tests. */
-  now?: () => number
   /** Written with the record at its checkpoint: the entry a verified refund of the prior address bought. */
   refundedEntry?: PendingRegistrationRecord["refundedEntry"]
   /** Written with the record at its checkpoint: the address this session replaces. */
   replaced?: PendingRegistrationRecord["replaced"]
-  /** Runs once the record is durable, before the L1 reads that can still fail the session. */
-  onCheckpoint?: (record: PendingRegistrationRecord) => Promise<void>
+  /** The terms the claim states, written with the record. */
+  termsOf?: (claim: NameClaimResponse) => RegistrationTerms
+  /** How the tag was got, written with the record. */
+  route?: RegistrationRoute
 }
 
 export interface OxideResumeDeps {
   env: OxideRegistrationEnv
   l1: RegistrationL1Reads
   deposits: RegistrationDepositReader
-  pendingStore: PendingRegistrationStoreLike
+  registrations: RegistrationRecords
+  /** Writes a close; the page closes a lost name and retracts its identity in one write. */
+  close: (record: PendingRegistrationRecord, event: RegistrationClose) => Promise<void>
   /** Lazy + account-scoped: called only for a forced tick renewing a spent-rail record's claim.
    *  Return null (or throw) when secrets are unavailable — the tick stays pending. */
   getSignDeps?: (record: PendingRegistrationRecord) => Promise<OxideSignDeps | null>
@@ -492,7 +495,6 @@ export interface OxideResumeDeps {
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   /** Files a sweep the tick saw on the address's deposit record. */
   sweepSent?: (sipa: Address, txHash: Hex) => Promise<void>
-  now?: () => number
 }
 
 /**
@@ -595,8 +597,7 @@ export function startOxideRegistrationSession(
 }
 
 async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSessionResult> {
-  const { env, l1, accountService, pendingStore } = deps
-  const now = deps.now ?? Date.now
+  const { env, l1, accountService, registrations } = deps
   const name = `${deps.tag}.${env.ensDomain}`
   const t0 = Date.now()
 
@@ -609,7 +610,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   logger.info("[oxideRegistration] session start:", name, "as", oxideAccount)
 
   if (eqAddr(existing, oxideAccount)) {
-    await pendingStore.close(oxideAccount, "confirmed").catch(() => {})
+    const open = latestRegistration(await loadRecords(registrations.view), oxideAccount)
+    if (open && !isTerminalRegistrationPhase(open.phase))
+      await registrations.apply(open.sipaAddress, { type: "closed", outcome: "confirmed" })
     return { status: "registered", name, oxideAccount }
   }
   if (existing !== zeroAddress) {
@@ -658,19 +661,14 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // cannot identify a registration deposit, so this local seed is what credits the funds.
   await deps.seedSipaDeposit?.(seed)
 
-  // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
-  // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
-  // but only while its address still derives: a system iteration moves the derivation, owes prior
-  // records nothing, and the fresh base simply replaces one whose address no longer reproduces.
-  const prior = pendingStore.get(oxideAccount)
-  const reentry =
-    prior !== null &&
-    !isTerminalRegistrationPhase(prior.phase) &&
-    prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
-    eqAddr(prior.sipaAddress, derivation.sipaAddress)
-  let checkpoint = prior
-  if (!reentry) {
-    const base: Omit<PendingRegistrationRecord, "account"> = {
+  // Durable checkpoint BEFORE the consent: a crash in the signing leaves an `awaiting_deposit`
+  // record the resume tick re-drives. A live record at the same address is a re-entry: it keeps its
+  // deposit bookmarks and takes the renewed terms. The account's other open records close as
+  // replaced, and stay recoverable.
+  await registrations.start({
+    type: "started",
+    record: {
+      account: oxideAccount,
       tag: deps.tag,
       nameHash,
       l2Address: deps.l2Address,
@@ -681,26 +679,12 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       fee: fee.toString(),
       beneficiary: deps.beneficiary,
       depositToken: env.feeToken,
-      broadcast: false,
-      phase: "awaiting_deposit",
-      retries: 0,
-      startTime: now(),
-      fundedAt: undefined,
-      fundingTxHash: undefined,
-      sweptAt: undefined,
-      sweepTxHash: undefined,
-      nextAttemptAt: undefined,
-      endTime: undefined,
       ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
       ...(deps.replaced ? { replaced: deps.replaced } : {}),
-    }
-    checkpoint = await pendingStore.upsert(oxideAccount, base, base)
-  }
-  try {
-    if (checkpoint) await deps.onCheckpoint?.(checkpoint)
-  } catch (err) {
-    logger.warn("[oxideRegistration] onCheckpoint failed:", err)
-  }
+    },
+    ...(deps.termsOf ? { terms: deps.termsOf(claim) } : {}),
+    ...(deps.route ? { route: deps.route } : {}),
+  })
   try {
     await deps.persistStealthScalar?.(derivation.stealthScalar)
   } catch (err) {
@@ -754,37 +738,42 @@ export interface ResumeOptions {
   expectedRecord?: { account: string; nameHash: string }
 }
 
+/** A tick's outcome, and the least time before the next tick may help. */
+export interface OxideResume {
+  outcome: OxideResumeOutcome
+  nextMs: number
+}
+
 export function resumeOxideRegistration(
   deps: OxideResumeDeps,
   opts: ResumeOptions = {},
-): Promise<OxideResumeOutcome> {
+): Promise<OxideResume> {
   return serialize(() => resumeTick(deps, opts))
 }
 
-async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<OxideResumeOutcome> {
-  const now = deps.now ?? Date.now
+const settled = (outcome: OxideResumeOutcome): OxideResume => ({ outcome, nextMs: 0 })
+
+async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<OxideResume> {
+  const records = await loadRecords(deps.registrations.view)
   const record = opts.expectedRecord
-    ? deps.pendingStore.get(opts.expectedRecord.account)
-    : deps.pendingStore.current()
-  if (!record) return opts.expectedRecord ? "pending" : "idle"
-  if (isTerminalRegistrationPhase(record.phase)) return "idle"
+    ? latestRegistration(records, opts.expectedRecord.account)
+    : currentRegistration(records)
+  if (!record) return settled(opts.expectedRecord ? "pending" : "idle")
+  if (isTerminalRegistrationPhase(record.phase)) return settled("idle")
   const t0 = Date.now()
   try {
-    const outcome = await resumeTickBody(deps, opts, record)
+    const resume = await resumeTickBody(deps, opts, record)
     logger.info(
       "[oxideRegistration] resume tick:",
-      outcome,
+      resume.outcome,
       "for",
       record.account,
       `phase=${record.phase} ${Date.now() - t0}ms`,
     )
-    return outcome
+    return resume
   } catch (err) {
     logger.warn("[oxideRegistration] resume tick failed:", err)
-    await deps.pendingStore
-      .upsert(record.account, { nextAttemptAt: now() + RESUME_TRANSIENT_RETRY_MS })
-      .catch(() => {})
-    return "pending"
+    return { outcome: "pending", nextMs: RESUME_TRANSIENT_RETRY_MS }
   }
 }
 
@@ -792,40 +781,33 @@ async function resumeTickBody(
   deps: OxideResumeDeps,
   opts: ResumeOptions,
   record: PendingRegistrationRecord,
-): Promise<OxideResumeOutcome> {
-  const { env, l1, deposits, pendingStore } = deps
-  const now = deps.now ?? Date.now
+): Promise<OxideResume> {
+  const { env, l1, deposits, registrations } = deps
   if (
     opts.expectedRecord &&
     (record.account.toLowerCase() !== opts.expectedRecord.account.toLowerCase() ||
       record.nameHash.toLowerCase() !== opts.expectedRecord.nameHash.toLowerCase())
   ) {
-    return "pending"
+    return settled("pending")
   }
-  if (record.l1ChainId !== env.l1ChainId) return "pending"
-
-  if (!opts.force && record.nextAttemptAt !== undefined && now() < record.nextAttemptAt) {
-    return "pending"
-  }
+  if (record.l1ChainId !== env.l1ChainId) return settled("pending")
 
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
   const sipa = record.sipaAddress as Address
-  const backoff = async (ms: number): Promise<OxideResumeOutcome> => {
-    await pendingStore.upsert(account, { nextAttemptAt: now() + ms }).catch(() => {})
-    return "pending"
+  const backoff = (ms: number): OxideResume => ({ outcome: "pending", nextMs: ms })
+  const closed = async (
+    outcome: OxideResumeOutcome,
+    event: RegistrationClose,
+  ): Promise<OxideResume> => {
+    await deps.close(record, event)
+    return settled(outcome)
   }
 
   // ── Registry confirmation — authoritative. The sweep writes it, so this is the only "done". ──
   const owner = await l1.readUserAddress(env.registry, nameHash)
-  if (eqAddr(owner, account)) {
-    await pendingStore.close(account, "confirmed")
-    return "confirmed"
-  }
-  if (owner !== zeroAddress) {
-    await pendingStore.close(account, "failed_taken")
-    return "taken"
-  }
+  if (eqAddr(owner, account)) return closed("confirmed", { type: "closed", outcome: "confirmed" })
+  if (owner !== zeroAddress) return closed("taken", { type: "closed", outcome: "taken" })
 
   // Reverse lookup: the account may hold a DIFFERENT name — the chain wins. Adopt only when a local
   // source maps the hash to a tag AND the metadata record's l2Address matches; otherwise route to
@@ -837,13 +819,14 @@ async function resumeTickBody(
       localTag !== null &&
       (await recordHoldsL2Address(l1, env.registry, account, record.l2Address))
     ) {
-      await pendingStore.upsert(account, { tag: localTag, nameHash: heldName })
-      await pendingStore.close(account, "confirmed")
-      return "confirmed"
+      return closed("confirmed", {
+        type: "closed",
+        outcome: "confirmed",
+        tag: localTag,
+        nameHash: heldName,
+      })
     }
-    await pendingStore.upsert(account, { nameHash: heldName })
-    await pendingStore.close(account, "confirmed")
-    return "needs_recovery"
+    return closed("needs_recovery", { type: "closed", outcome: "recovery", nameHash: heldName })
   }
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
@@ -868,22 +851,13 @@ async function resumeTickBody(
     // The sweep landed but the registry read above is still zero (RPC lag / reorg window): stamp it
     // and keep polling the registry, which is the authoritative close. A sweep only succeeds on a
     // deposit at the floor, so a swept record is funded even when no tick saw the funds first.
-    await pendingStore
-      .upsert(account, {
-        sweptAt: now(),
-        sweepTxHash: sweeps[0].txHash,
-        fundedAt: record.fundedAt ?? now(),
-        phase: "funded",
-      })
-      .catch(() => {})
+    await registrations.apply(sipa, { type: "swept", txHash: sweeps[0].txHash })
     if (deps.sweepSent) await bestEffort("unknown", deps.sweepSent(sipa, sweeps[0].txHash))
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded === true && record.fundedAt === undefined) {
     const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
-    await pendingStore
-      .upsert(account, { fundedAt: now(), fundingTxHash: funding[0]?.txHash, phase: "funded" })
-      .catch(() => {})
+    await registrations.apply(sipa, { type: "funded", fundingTxHash: funding[0]?.txHash })
   }
 
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
@@ -907,7 +881,7 @@ async function resumeTickBody(
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
   const rebuilt = await rebuildBody(deps, record, signDeps)
-  if (rebuilt.kind === "closed") return rebuilt.outcome
+  if (rebuilt.kind === "closed") return settled(rebuilt.outcome)
   if (rebuilt.kind === "payload") {
     await deps.oweBroadcast?.(record, { payload: rebuilt.payload, now: true }).catch(() => {})
   }
@@ -952,24 +926,25 @@ export async function deriveRecordedRegistrationSipa(
  * request claims.
  */
 export function rebuildRegistrationBroadcast(
-  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "pendingStore" | "now">,
+  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "registrations" | "close">,
   record: PendingRegistrationRecord,
   signDeps: OxideSignDeps,
 ): Promise<RegistrationRebuild> {
-  return serialize(() => {
-    const current = deps.pendingStore.get(record.account)
+  return serialize(async () => {
+    const current = await deps.registrations.get(record.sipaAddress)
     if (!current || isTerminalRegistrationPhase(current.phase))
-      return Promise.resolve<RegistrationRebuild>({ kind: "closed", outcome: "failed" })
+      return { kind: "closed", outcome: "failed" } satisfies RegistrationRebuild
     return rebuildBody(deps, current, signDeps)
   })
 }
 
 async function rebuildBody(
-  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "pendingStore" | "now">,
+  deps: Pick<OxideResumeDeps, "env" | "l1" | "deposits" | "registrations" | "close">,
   record: PendingRegistrationRecord,
   signDeps: OxideSignDeps,
 ): Promise<RegistrationRebuild> {
-  const { env, l1, deposits, pendingStore } = deps
+  const { env, l1, deposits, registrations } = deps
+  const sipa = record.sipaAddress as Address
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
   const wait = (ms: number, reason: string): RegistrationRebuild => ({ kind: "wait", ms, reason })
@@ -982,7 +957,7 @@ async function rebuildBody(
 
   // Counted before anything is spent; a strict-write failure aborts.
   try {
-    await pendingStore.upsert(account, { retries: record.retries + 1 })
+    await registrations.apply(sipa, { type: "retried" })
   } catch {
     return wait(RESUME_TRANSIENT_RETRY_MS, "Could not save the registration")
   }
@@ -1034,7 +1009,8 @@ async function rebuildBody(
       .catch(() => undefined)
     if (held === undefined || held > 0n)
       return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
-    await pendingStore.remove(account).catch(() => {})
+    // Closed, not dropped: the old address stays recoverable on the registration route.
+    await registrations.apply(sipa, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
   }
   await signDeps
@@ -1053,11 +1029,11 @@ async function rebuildBody(
     claim = await signDeps.accountService.signDomain({ nameHash, userAddress: account })
   } catch (err) {
     if (isClaimAttemptsExhausted(err)) {
-      await pendingStore.close(account, "failed_terminal")
+      await deps.close(record, { type: "closed", outcome: "failed" })
       return { kind: "closed", outcome: "failed" }
     }
     if (isNameReserved(err) || isNameBlocked(err)) {
-      await pendingStore.close(account, "failed_taken")
+      await deps.close(record, { type: "closed", outcome: "taken" })
       return { kind: "closed", outcome: "taken" }
     }
     return wait(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS), "The claim server did not answer")
@@ -1097,28 +1073,4 @@ async function rebuildBody(
     kind: "payload",
     payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),
   }
-}
-
-/**
- * Stamps a sent registration broadcast on its record. One sent after the account moved to another
- * address spent the account's one-shot rail on this address: the current record says so instead of
- * claiming the broadcast.
- */
-export async function recordRegistrationBroadcastSent(
-  pendingStore: PendingRegistrationStoreLike,
-  account: string,
-  sipaAddress: string,
-): Promise<void> {
-  const current = pendingStore.get(account)
-  if (!current) return
-  const patch: Partial<PendingRegistrationRecord> = eqAddr(current.sipaAddress, sipaAddress)
-    ? { broadcast: true }
-    : {
-        replaced: {
-          sipaAddress: current.replaced?.sipaAddress ?? sipaAddress,
-          refunded: current.replaced?.refunded ?? false,
-          broadcastSpent: true,
-        },
-      }
-  await pendingStore.upsert(account, patch)
 }
