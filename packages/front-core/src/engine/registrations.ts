@@ -299,11 +299,16 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       const changes: RegistrationChange[] = []
       const now = Date.now()
       for (const [address, event] of events) {
-        const id = registrationId(address)
-        const change = registrationTransition(await store.get(id, w), event, now)
-        if (!change) continue
-        await store.put(change.record, w)
-        changes.push(change)
+        // The store's own queue for `w`: concurrent changes to one record each read the last.
+        await store.apply(
+          registrationId(address),
+          (current) => {
+            const change = registrationTransition(current, event, now)
+            if (change) changes.push(change)
+            return change?.record
+          },
+          w,
+        )
       }
       return changes
     })

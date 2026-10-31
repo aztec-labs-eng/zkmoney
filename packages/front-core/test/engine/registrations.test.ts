@@ -313,6 +313,21 @@ describe("createRegistrations writes", () => {
     expect(await store.apply(OPEN, { type: "funded" })).toBeUndefined()
   })
 
+  it("keeps both of two changes applied at once to one record in one write", async () => {
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord()])
+    const { db, store, byAddress } = open(backend)
+    await store.ready
+
+    await db.write((w) =>
+      Promise.all([
+        store.apply(OPEN, { type: "tagConfirmed" }, w),
+        store.apply(OPEN, { type: "termsUpdated", terms: { proverTip: "4" } }, w),
+      ]),
+    )
+    expect(await byAddress(OPEN)).toMatchObject({ tagConfirmed: true, terms: { proverTip: "4" } })
+  })
+
   it("refuses a write with no account session", async () => {
     const { store } = open(memoryBackend(), false)
     await store.ready
