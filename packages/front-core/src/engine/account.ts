@@ -5,21 +5,23 @@ import type {
   ObsidionAccount,
   ObsidionWallet,
 } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import type { AccountState } from "../types"
 import { completeAddressWireFormat } from "../utils/completeAddressWireFormat"
+import type { Database, Write } from "./database"
+import type { Sourced } from "./legacyStore"
+import { encodeRecord, persistentStore } from "./persistentStore"
 import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import { resource, type Resource, type ResourceState } from "./resource"
-import { derived, memoryStore } from "./store"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
 
 export interface AccountDeps {
   wallet: Resource<ObsidionWallet>
   /** The unlock derives the account's address through it. */
   contractService: Resource<ContractService>
-  accounts: {
-    getAccount(): Promise<AccountState | undefined>
-    setAccount(account: AccountState): Promise<void>
-  }
+  accounts: Pick<AccountRecord, "get" | "save">
   auth(wallet: ObsidionWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
@@ -57,7 +59,7 @@ export function accountResource(deps: AccountDeps): AccountResource {
 }
 
 async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
-  const stored = await deps.accounts.getAccount()
+  const stored = await deps.accounts.get()
   if (!stored) return undefined
   const service = deps.auth(wallet)
   const authProvider = await service.getAuthProvider()
@@ -81,9 +83,78 @@ async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
   if (format !== "v5") {
     const derivedAddress = account.getCompleteAddress().toString()
     if (derivedAddress !== stored.completeAddress) {
-      await deps.accounts.setAccount({ ...stored, completeAddress: derivedAddress })
+      await deps.accounts.save({ ...stored, completeAddress: derivedAddress })
       logger.log("[account] rewrote the stored completeAddress in its v5 form")
     }
   }
   return account
+}
+
+/** The account this namespace signed in to, at `acct/account/current`. */
+export interface AccountRecord {
+  readonly view: ReadonlyStore<Sourced<AccountState | undefined>>
+  get(w?: Write): Promise<AccountState | undefined>
+  save(state: AccountState, w?: Write): Promise<void>
+  /** Marks the account entered, in one write: true for the call that marked it. */
+  firstEntry(): Promise<boolean>
+}
+
+const CURRENT = "current"
+/** One per address, written by older builds on the wallet's first entry. */
+const ENTERED_PREFIX = "onboarding.walletEntered:"
+
+/**
+ * Version 1 carries the legacy blob, minus the `name` it no longer reads, and an older build's
+ * entry mark. An invalid blob is left in place and the store opens empty: a sign-in rewrites it.
+ */
+export function createAccountRecord({ db }: { db: Database }): AccountRecord {
+  const store = persistentStore<AccountState>(db, {
+    prefix: "acct/account",
+    version: 1,
+    id: () => CURRENT,
+    load: "all",
+    async migrate(from, w) {
+      if (from !== undefined) throw new WalletError("invariant", `account: unknown version ${from}`)
+      const legacy = parseAccountState(await w.get(ACCOUNT_STORAGE_KEY))
+      if (!legacy) return
+      const entered = (await db.range(ENTERED_PREFIX, { limit: 1 })).length > 0
+      w.put(`acct/account/${CURRENT}`, encodeRecord(entered ? { ...legacy, enteredAt: 0 } : legacy))
+    },
+  })
+  return {
+    view: derived([store.view], ({ records, loaded }) => ({ value: records[0], loaded })),
+    get: (w) => store.get(CURRENT, w),
+    save: (state, w) => store.put(state, w),
+    firstEntry: async () => {
+      await store.ready
+      return db.write(async (w) => {
+        const current = await store.get(CURRENT, w)
+        if (!current || current.enteredAt !== undefined) return false
+        await store.put({ ...current, enteredAt: Date.now() }, w)
+        return true
+      })
+    },
+  }
+}
+
+/** A saved account blob, or undefined when it is not one. */
+function parseAccountState(raw: string | undefined): AccountState | undefined {
+  try {
+    const parsed: unknown = raw === undefined ? undefined : JSON.parse(raw)
+    if (!parsed || typeof parsed !== "object") return undefined
+    const { completeAddress, signKeyConfig } = parsed as Record<string, unknown>
+    const config = signKeyConfig as Record<string, unknown> | null | undefined
+    if (typeof completeAddress !== "string" || !config || typeof config !== "object")
+      return undefined
+    if (!Object.values(AUTH_TYPE).includes(config.type as AUTH_TYPE)) return undefined
+    const webauthn = config.webauthnData as Record<string, unknown> | null | undefined
+    if (
+      config.type === AUTH_TYPE.WEB_AUTHN &&
+      (typeof webauthn?.credentialId !== "string" || typeof webauthn.pubkey !== "string")
+    )
+      return undefined
+    return { completeAddress, signKeyConfig } as AccountState
+  } catch {
+    return undefined
+  }
 }

@@ -72,7 +72,7 @@ import {
   useDepositTokens,
 } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../session/session"
+import { useSession, signedInAccount } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "./DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
@@ -256,7 +256,15 @@ export function DepositExitModal({
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attemptRef.current = signIn
       const keys = await signIn.run((own) =>
-        reusePasskeyAccount(obsidionWallet, reg.l2Address, undefined, gate, signal, own),
+        reusePasskeyAccount(
+          obsidionWallet,
+          signedInAccount,
+          reg.l2Address,
+          undefined,
+          gate,
+          signal,
+          own,
+        ),
       )
       // The page is reloading: nothing settles before it goes.
       if (reloadIfSessionSwitched(null, reg.l2Address)) return new Promise<never>(() => {})

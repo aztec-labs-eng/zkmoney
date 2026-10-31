@@ -361,7 +361,7 @@ describe("signup create step — passkey telemetry", () => {
   it("closing during the create's request ends the signal that request runs under", async () => {
     let signal: AbortSignal | undefined
     h.createAccount.mockImplementationOnce(async (...args: unknown[]) => {
-      signal = (args[5] as { signal?: AbortSignal }).signal
+      signal = (args[3] as { signal?: AbortSignal }).signal
       await harness.request("create").settled
       return fakeAccount
     })
@@ -378,7 +378,7 @@ describe("signup create step — passkey telemetry", () => {
     h.createAccount.mockImplementationOnce(
       (...args: unknown[]) =>
         new Promise((_, reject) => {
-          const { signal } = args[5] as { signal: AbortSignal }
+          const { signal } = args[3] as { signal: AbortSignal }
           signal.addEventListener("abort", () => reject(new Error("unreadable answer")))
         }),
     )
@@ -426,7 +426,7 @@ describe("signup create step — passkey telemetry", () => {
     // A creation whose provider answers no key material, so the driver asks a second time — here
     // only once the retry has begun.
     h.createAccount.mockImplementationOnce(
-      async (_import: boolean, _type: unknown, status: (value: string) => void) => {
+      async (_type: unknown, status: (value: string) => void) => {
         const own = scopeOfStatus(status)
         await harness.answered("create", own)
         await chained
@@ -544,7 +544,7 @@ describe("signup create step — passkey telemetry", () => {
  */
 describe("signup create on this computer — passkey telemetry", () => {
   const createRoute = (call: number) =>
-    (h.createAccount.mock.calls[call]?.[5] as { route?: string } | undefined)?.route
+    (h.createAccount.mock.calls[call]?.[3] as { route?: string } | undefined)?.route
   /** The next create asks once, is answered as `evidence` says, then fails as `error` says. */
   const refusedCreate = (evidence: object, error: () => unknown) =>
     h.createAccount.mockImplementationOnce(async () => {
@@ -1330,7 +1330,7 @@ describe("signup create in Firefox on Windows", () => {
     else delete (navigator as { credentials?: unknown }).credentials
   })
   const createRoute = () =>
-    (h.createAccount.mock.calls[0]?.[5] as { route?: string } | undefined)?.route
+    (h.createAccount.mock.calls[0]?.[3] as { route?: string } | undefined)?.route
 
   it("with no extension, offers one card and says how to add 1Password", async () => {
     heldCreate()

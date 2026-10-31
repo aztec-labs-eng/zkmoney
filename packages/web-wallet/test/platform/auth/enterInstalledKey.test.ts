@@ -9,6 +9,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { getActiveStorageId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
 import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
@@ -74,11 +75,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { AccountStorage, credentialIdToMetadata, deriveBootstrapKey } = await import(
-  "@obsidion/front-core"
-)
-const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const accounts = AccountStorage.get(webStorage)
+const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
+let accounts = recordingAccounts()
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
@@ -144,6 +142,9 @@ const store = new Map<string, string>()
 const held = () => JSON.stringify([...store].filter(([k]) => k !== "webwallet.passkeyEnv").sort())
 
 beforeEach(() => {
+  accounts = recordingAccounts()
+})
+beforeEach(() => {
   vi.clearAllMocks()
   store.clear()
   h.generations = undefined
@@ -188,6 +189,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     installed(created)
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -201,8 +203,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-    expect(await accounts.getAccount()).toMatchObject({
-      name: "Account 1",
+    expect(await accounts().get()).toMatchObject({
       completeAddress: `${ADDR}:complete`,
       signKeyConfig: {
         webauthnData: { credentialId: created.credentialId, pubkey: created.pubkey },
@@ -223,6 +224,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const before = held()
     await expect(
       enterWithPasskey(wallet as never, config, undefined, {
+        accounts: accounts,
         contractService: {} as never,
         gate,
         tiers: masterKeyOnly(created.secretKey),
@@ -232,7 +234,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(createObsidionAccount).not.toHaveBeenCalled()
-    expect(await accounts.getAccount()).toBeUndefined()
+    expect(await accounts().get()).toBeUndefined()
     expect(held()).toBe(before)
   })
 
@@ -242,6 +244,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     installed(created)
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -256,8 +259,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       new Set([created.pubkey]),
     )
     expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-    expect(await accounts.getAccount()).toMatchObject({
-      name: "Account 1",
+    expect(await accounts().get()).toMatchObject({
       completeAddress: `${ADDR}:complete`,
       signKeyConfig: {
         webauthnData: { credentialId: created.credentialId, pubkey: created.pubkey },
@@ -277,6 +279,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     })
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -300,6 +303,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -323,6 +327,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor("phone").gate,
         tiers,
@@ -339,8 +344,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     ) => {
       expect(createObsidionAccount).toHaveBeenCalledTimes(1)
       expect(createObsidionAccount).toHaveBeenCalledWith(created.secretKey, expect.anything())
-      expect(await accounts.getAccount()).toMatchObject({
-        name: "Account 1",
+      expect(await accounts().get()).toMatchObject({
         completeAddress: `${ADDR}:complete`,
         signKeyConfig: { webauthnData: { pubkey: created.pubkey } },
       })
@@ -357,7 +361,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       before: string,
     ) => {
       expect(createObsidionAccount).not.toHaveBeenCalled()
-      expect(await accounts.getAccount()).toBeUndefined()
+      expect(await accounts().get()).toBeUndefined()
       expect(held()).toBe(before)
     }
 
@@ -414,6 +418,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     describe("steered to the phone", () => {
       const phoneSignIn = (wallet: unknown, tiers: AnchorTier[], hints?: object) =>
         enterWithPasskey(wallet as never, config, undefined, {
+          accounts: accounts,
           contractService: {} as never,
           gate: gateFor().gate,
           tiers,

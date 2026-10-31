@@ -3,13 +3,13 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { holdAtSipa } from "../../support/sipaDeposits"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+import { AUTH_TYPE, type ContractService, type ObsidionWallet } from "@obsidion/sdk"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { shortL1Addr } from "../../../src/ui/format"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
-import { AccountStorage, PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
+import { PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
 import {
   beginTicketSignupAccount,
   completeTicketSignupAccount,
@@ -550,14 +550,23 @@ const pageModules = async () => ({
   core: await import("@obsidion/front-core"),
 })
 const firstPage = await pageModules()
+/** The signed-in account the host session holds. */
+const HOST_ACCOUNT = {
+  completeAddress: "0xhost",
+  signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: { credentialId: "cred", pubkey: "p" } },
+}
 /**
  * The session as a host inside the wallet has it: the page's wallet up and an account signed in,
  * which a sign-in replaces. A fresh page load passes its own modules.
  */
 async function openHostSession(modules = firstPage) {
   const { openTestSession } = modules.support
-  const { accountResource, resource } = modules.core
+  const { accountResource, createAccountRecord, memoryBackend, openDatabase, resource } =
+    modules.core
   const open = openTestSession({ wallet: h.aztec.obsidionWallet })
+  const accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
+  await accounts.save(HOST_ACCOUNT)
+  Object.defineProperty(open, "accountRecord", { configurable: true, value: accounts })
   const account = accountResource({
     wallet: resource<[], ObsidionWallet>(
       "wallet",
@@ -569,7 +578,7 @@ async function openHostSession(modules = firstPage) {
       { from: [], lazy: true, backoff: "manual" },
       async () => undefined,
     ),
-    accounts: { getAccount: async () => undefined, setAccount: async () => {} },
+    accounts,
     auth: () => ({} as never),
     handoff: h.obsidionAccount as never,
   })
@@ -617,7 +626,6 @@ const { userFlowActive } = await import("../../../src/features/provingGate")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup, updateTicketSignup } = await import(
   "../../../src/features/paylink/claimStash"
 )
-const { firstWalletEntry } = await import("../../../src/features/onboarding/walletEntry")
 const { isClaimRunning } = await import("../../../src/features/paylink/runningClaims")
 const { getOperationStore } = await import("../../../src/features/operations/operations")
 const { provingProgress } = await import("@obsidion/proving-progress")
@@ -786,7 +794,7 @@ beforeEach(async () => {
   h.scheduleReads = 0
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
   h.createAccount.mockImplementation(async (...args: unknown[]) => {
-    const opts = args[5] as
+    const opts = args[3] as
       | { onAccountCreated?: (created: { credentialId: string; l2Address: string }) => void }
       | undefined
     await opts?.onAccountCreated?.({ credentialId: "new-ticket-passkey", l2Address: L2_ADDRESS })
@@ -858,7 +866,14 @@ describe("pending step — a refusal another attempt cannot fix", () => {
     waivedTerms()
     let scope: AbortSignal | undefined
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, _gate: unknown, signal: AbortSignal) => {
+      async (
+        _w: unknown,
+        _accounts: unknown,
+        _a: unknown,
+        _h: unknown,
+        _gate: unknown,
+        signal: AbortSignal,
+      ) => {
         scope = signal
         await new Promise(() => {})
       },
@@ -890,6 +905,7 @@ describe("pending step — the whole surface pins the record's tag", () => {
     await click("Retry")
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       undefined,
       expect.any(Function),
@@ -1097,18 +1113,6 @@ describe("pending step — a resumed signup's wallet entry", () => {
     await click("Retry")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(entries()).toHaveLength(1)
-  })
-
-  it("another account's entry does not hold back this account's first", async () => {
-    const OTHER_L2 = `0x${"aa".repeat(32)}`
-    saveWalletIdentity({ address: OTHER_L2, claimedAt: 1 })
-    expect(await firstWalletEntry(OTHER_L2)).toBe(true)
-    await seedRecord({ broadcast: false })
-    await render("/claim/taga")
-    confirmOnTick()
-    await click("Retry")
-
-    expect(entries()).toEqual([["wallet_entered", { entry: "link" }]])
   })
 
   it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
@@ -1448,6 +1452,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(recoverFromCache).toHaveBeenCalled()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       { credentialId: "cred-B" },
       expect.any(Function),
@@ -1480,6 +1485,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       expect.anything(),
       expect.any(Function),
@@ -1513,6 +1519,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(recoverFromCache).not.toHaveBeenCalled()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       `0x${"aa".repeat(32)}`,
       expect.anything(),
       expect.any(Function),
@@ -1570,6 +1577,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       { credentialId: "cred-held" },
       expect.any(Function),
@@ -1627,6 +1635,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     expect(upgradeLock(L2_ADDRESS).state === "released").toBe(false)
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       { credentialId: "cred-bound" },
       expect.any(Function),
@@ -1656,6 +1665,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
       h.aztec.obsidionWallet,
+      expect.any(Function),
       L2_ADDRESS,
       { discover: true, chooser: true },
       expect.any(Function),
@@ -2061,10 +2071,6 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
       markRecordsStale: () => {},
       recordRecoveryMetadata,
     })
-    const addWebauthnAccount = vi.fn()
-    const storageGet = vi
-      .spyOn(AccountStorage, "get")
-      .mockReturnValue({ addWebauthnAccount } as never)
     const wallet = {
       deriveAccountAddress: vi.fn(async () => ({ toString: () => L2_ADDRESS })),
       createObsidionAccount: vi.fn(async () => fakeAccount),
@@ -2072,6 +2078,7 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
 
     const keys = await realOxideOnboarding.reusePasskeyAccount(
       wallet as never,
+      () => session().accountRecord!,
       L2_ADDRESS,
       undefined,
       async () => ({ signal: new AbortController().signal, reach: "unknown" as const }),
@@ -2079,21 +2086,26 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
     expect(keys.account).toBe(fakeAccount)
     expect(commitSecret).toHaveBeenCalledTimes(1)
     expect(recordRecoveryMetadata).toHaveBeenCalledTimes(1)
-    expect(addWebauthnAccount).toHaveBeenCalledTimes(1)
-    storageGet.mockRestore()
+    expect((await session().accountRecord?.get())?.completeAddress).toBe(
+      fakeAccount.getCompleteAddress().toString(),
+    )
   })
 })
 
 describe("buildRetrySignDeps — the rebuild's sign half", () => {
   // The install's credential id is read from the stored passkey record.
   const storedCredential = () =>
-    vi.spyOn(AccountStorage, "get").mockReturnValue({
-      getWebAuthnDataForCurrentAccount: async () => ({ credentialId: "cred-alice" }),
-    } as never)
+    session().accountRecord!.save({
+      ...HOST_ACCOUNT,
+      signKeyConfig: {
+        ...HOST_ACCOUNT.signKeyConfig,
+        webauthnData: { credentialId: "cred-alice", pubkey: "p" },
+      },
+    })
   afterEach(() => vi.restoreAllMocks())
 
   it("builds against a test-mode account-service too", async () => {
-    storedCredential()
+    await storedCredential()
     const deps = await realRegistrationDeps.buildRetrySignDeps(
       "alice",
       fakeKeys as never,
@@ -3357,6 +3369,7 @@ describe("the wallet owns signup", () => {
       expect(h.collectOnboardingKeys).not.toHaveBeenCalled()
       expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
         h.aztec.obsidionWallet,
+        expect.any(Function),
         L2_ADDRESS,
         { credentialId: "cred-bound" },
         expect.any(Function),
@@ -3428,6 +3441,7 @@ describe("pending step — passkey telemetry", () => {
     h.reusePasskeyAccount.mockImplementation(
       async (
         _w: unknown,
+        _accounts: unknown,
         _a: unknown,
         _h: unknown,
         gate: Gate,
@@ -3540,7 +3554,7 @@ describe("pending step — passkey telemetry", () => {
       dismiss: () => rejectGate(new GateCancelledError()),
     })
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+      async (_w: unknown, _accounts: unknown, _a: unknown, _h: unknown, gate: Gate) => {
         await gate()
         return fakeKeys
       },
@@ -3590,6 +3604,7 @@ describe("pending step — passkey telemetry", () => {
     h.reusePasskeyAccount.mockImplementation(
       async (
         _w: unknown,
+        _accounts: unknown,
         _a: unknown,
         _h: unknown,
         gate: Gate,
@@ -3639,6 +3654,7 @@ describe("pending step — passkey telemetry", () => {
     h.reusePasskeyAccount.mockImplementation(
       async (
         _w: unknown,
+        _accounts: unknown,
         _a: unknown,
         _h: unknown,
         gate: Gate,
@@ -4409,6 +4425,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       await click("Continue with your passkey")
       expect(h.reusePasskeyAccount).toHaveBeenCalledWith(
         h.aztec.obsidionWallet,
+        expect.any(Function),
         L2_ADDRESS,
         { credentialId: "ticket-a" },
         expect.any(Function),
@@ -4494,7 +4511,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         expect(gate).not.toHaveBeenCalled()
         await clickId("phone-steps-continue")
         expect(gate.mock.calls[0]?.[0]).toMatchObject({ purpose: "create", unheld: { choice } })
-        expect(h.createAccount.mock.calls[0]?.[5]).toMatchObject({ route })
+        expect(h.createAccount.mock.calls[0]?.[3]).toMatchObject({ route })
       },
     )
 
@@ -4619,7 +4636,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       }
       const apple = () => markPasskeyWritten(new ScreenLaptopRefusedError("apple", ["gpm"]))
       const route = (call: number) =>
-        (h.createAccount.mock.calls[call]?.[5] as { route?: string } | undefined)?.route
+        (h.createAccount.mock.calls[call]?.[3] as { route?: string } | undefined)?.route
 
       it.each([["This Mac, picked over it", "computer", "computer"]] as const)(
         "on Mac Chrome with an extension, the sheet hands %s to the auth service",

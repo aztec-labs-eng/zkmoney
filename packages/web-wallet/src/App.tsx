@@ -2,7 +2,6 @@ import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import {
-  AccountStorage,
   BalanceStorage,
   ContactStorage,
   IssuedConnectStorage,
@@ -141,7 +140,6 @@ function createAppServices(node: AztecNode) {
   const storageAdapter = webStorage
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   setNodeApiKey(config.nodeApiKey)
-  AccountStorage.get(storageAdapter)
   BalanceStorage.get(storageAdapter)
   TokenStorage.get(storageAdapter)
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the

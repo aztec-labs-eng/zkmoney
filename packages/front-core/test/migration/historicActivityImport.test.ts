@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
-  AccountStorage,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   importHistoricActivity,
   KEY_SAVINGS_MOVES,
@@ -28,8 +28,6 @@ import {
 } from "../../src/engine/sipaDeposits"
 import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const ACTIVE = "0xactive"
 const OLD = "0xold"
@@ -122,9 +120,7 @@ const readOf =
     Promise.resolve(dbs.map(read))
 
 function setup() {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   const storage = new InMemoryStorageAdapter()
-  AccountStorage.get(storage)
   const transactions = createActivity({ db: openDatabase(memoryBackend()) })
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })

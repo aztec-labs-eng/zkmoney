@@ -81,7 +81,7 @@ import { DepositLimitRows, type DepositTerms } from "../steps/DepositTermsRows"
 import { InfoButton } from "../../limits/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"
-import { useSession } from "../../../session/session"
+import { useSession, signedInAccount } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -474,7 +474,15 @@ export function ManualSweepAction({
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
       const keys = await signIn.run((own) =>
-        reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate, signal, own),
+        reusePasskeyAccount(
+          obsidionWallet,
+          signedInAccount,
+          record.l2Address,
+          undefined,
+          gate,
+          signal,
+          own,
+        ),
       )
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}

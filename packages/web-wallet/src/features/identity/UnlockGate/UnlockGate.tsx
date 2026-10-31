@@ -2,7 +2,6 @@ import { leavePage } from "../../../platform/storage/walletStorage"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import {
-  AccountStorage,
   memoryStore,
   useResource,
   useStore,
@@ -143,6 +142,8 @@ function UnlockChoice({
 }
 
 const NO_ACCOUNT = memoryStore<ResourceState<ObsidionAccount>>({ status: "pending" }).readonly
+/** A visitor's session has no account record: it reads as none stored. */
+const NO_RECORD = memoryStore({ value: undefined, loaded: true }).readonly
 const existence = (stored: { value: unknown; loaded: boolean }) =>
   stored.loaded ? stored.value !== undefined : undefined
 
@@ -165,7 +166,7 @@ function retryUnlock(account: Resource<ObsidionAccount> | null): Promise<void> {
  * is the no-cache case (a fresh browser, a sign-out, a cache that failed its checks): "Unlock with
  * passkey" opens the browser's own prompt, one assertion re-derives the key, verified against this
  * browser's record through the wallet's pure address derivation (`unlock`), then the session's
- * account unlocks again from the key it cached. A device whose AccountStorage record is gone, or
+ * account unlocks again from the key it cached. A device whose account record is gone, or
  * whose active passkey has no record here, is routed to /enter. A wallet with a backup shows its keys as cards, each unlocking
  * with that key alone.
  */
@@ -178,7 +179,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       ? errorCopy(account.error) ??
         (account.error instanceof Error ? account.error.message : copy.unlockFailed)
       : undefined
-  const accountExists = useStore(AccountStorage.get().current, existence)
+  const accountExists = useStore(session.accountRecord?.view ?? NO_RECORD, existence)
   const obsidionWallet = useResource(useSession().wallet)
   const { busy, run } = useAsyncAction()
   // `asked`: the key the refused unlock asked for, when the user chose one; its retries ask it again.

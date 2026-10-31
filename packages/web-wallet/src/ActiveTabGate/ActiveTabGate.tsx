@@ -23,7 +23,7 @@ import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import { stageIdentityCleared } from "../session/account"
-import { activeNamespace, switchSession } from "../session/session"
+import { accountsOfSession, activeNamespace, switchSession } from "../session/session"
 import { pageSessionDeps } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
@@ -157,7 +157,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       await findRetiredSession(config.rpId)
       // The tag's pending state derives from these records, and the first render reads it.
       await getPendingStore().load()
-      bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot))
+      bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
       switchSession(activeNamespace(), pageSessionDeps)
     },
     activate: activateTab,

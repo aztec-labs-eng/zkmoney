@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { accountResource } from "../../src/engine/account"
+import {
+  AUTH_TYPE,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import { accountResource, createAccountRecord } from "../../src/engine/account"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { fixed, valueOf } from "../../src/engine/resource"
 import type { AccountState } from "../../src/types"
 import { fakeClock, flush, later } from "./taskTable"
@@ -15,8 +22,8 @@ function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {})
   const stored =
     o.stored === null ? undefined : ({ completeAddress: V4, ...o.stored } as AccountState)
   const accounts = {
-    getAccount: vi.fn(async () => stored),
-    setAccount: vi.fn(async (account: AccountState) => void account),
+    get: vi.fn(async () => stored),
+    save: vi.fn(async (account: AccountState) => void account),
   }
   let key = o.key ?? true
   const service = {
@@ -104,7 +111,7 @@ describe("accountResource", () => {
         register: true,
       },
     )
-    expect(accounts.setAccount).toHaveBeenCalledWith(
+    expect(accounts.save).toHaveBeenCalledWith(
       expect.objectContaining({ completeAddress: V5_DERIVED }),
     )
   })
@@ -126,5 +133,39 @@ describe("accountResource", () => {
     account.handOff(next)
     expect(valueOf(account)).toBe(next)
     expect(seen).toEqual(["ready"])
+  })
+})
+
+describe("createAccountRecord", () => {
+  const LEGACY = {
+    name: "Account 1",
+    completeAddress: "0xacct",
+    signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: { credentialId: "c", pubkey: "p" } },
+  }
+  const open = (entries: Record<string, string>) =>
+    createAccountRecord({ db: openDatabase(memoryBackend(new Map(Object.entries(entries)))) })
+
+  it.each([
+    ["carries the blob without its name", { obsidion_accounts: JSON.stringify(LEGACY) }, false],
+    [
+      "stamps an older build's entry mark",
+      { "obsidion_accounts": JSON.stringify(LEGACY), "onboarding.walletEntered:0xabc": "1" },
+      true,
+    ],
+  ])("%s", async (_, entries, entered) => {
+    const carried = { completeAddress: LEGACY.completeAddress, signKeyConfig: LEGACY.signKeyConfig }
+    expect(await open(entries).get()).toEqual(entered ? { ...carried, enteredAt: 0 } : carried)
+  })
+
+  it("opens empty over an invalid blob, and keeps it", async () => {
+    const backend = memoryBackend(new Map([["obsidion_accounts", '{"completeAddress":1}']]))
+    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toBeUndefined()
+    expect(backend.entries.get("obsidion_accounts")).toBe('{"completeAddress":1}')
+  })
+
+  it("marks the first of two overlapping entries only", async () => {
+    const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
+    expect(await Promise.all([record.firstEntry(), record.firstEntry()])).toEqual([true, false])
+    expect(await record.firstEntry()).toBe(false)
   })
 })

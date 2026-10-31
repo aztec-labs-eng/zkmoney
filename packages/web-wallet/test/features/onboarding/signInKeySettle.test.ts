@@ -14,6 +14,7 @@ import { PhoneUnreachableError } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
@@ -88,7 +89,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   h.readInstalledPasskeyKey.mockImplementation(actual.readInstalledPasskeyKey)
   return {
     ...actual,
-    AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
     createOxideL1Reader: () => ({
       readNameOf: h.installedNameOf,
       getCode: h.getCode,
@@ -214,6 +214,7 @@ const enter = (
   options: { chooser?: boolean; signal?: AbortSignal; tiers?: AnchorTier[] } = {},
 ) =>
   enterWithPasskey(wallet, config, undefined, {
+    accounts: accounts,
     contractService: {} as never,
     gate,
     tiers: options.tiers ?? registry,
@@ -274,6 +275,8 @@ const drain = () => new Promise((resolve) => setTimeout(resolve, 0))
 const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?.stop as AbortSignal
 let warn: ReturnType<typeof vi.spyOn>
 
+const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+
 beforeEach(() => {
   vi.clearAllMocks()
   h.recoverFromCache.mockResolvedValue(undefined)
@@ -328,6 +331,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
     await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       chooser: true,
@@ -855,7 +859,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     const { gate, controller } = gateFor()
-    const keys = await reusePasskeyAccount(wallet, ADDR, undefined, gate)
+    const keys = await reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)
     expect(gate).toHaveBeenCalledTimes(2)
     expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
     expect(keysDerivedUnder()).toEqual(new Set([REAL]))
@@ -868,9 +872,9 @@ describe("reusePasskeyAccount settles before the address match", () => {
     begun.settle.mockResolvedValue(settled(WRONG))
     h.beginRecovery.mockResolvedValue(begun)
     const { gate } = gateFor()
-    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toBeInstanceOf(
-      PasskeyMismatchError,
-    )
+    await expect(
+      reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate),
+    ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(keysDerivedUnder()).toEqual(new Set([WRONG]))
     expectNothingAdopted()
   })
@@ -886,7 +890,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     }
     begun.settle.mockResolvedValue(result)
     h.beginRecovery.mockResolvedValue(begun)
-    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toSatisfy(
+    await expect(reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)).rejects.toSatisfy(
       isGateCancelled,
     )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -900,7 +904,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
       controller.abort()
       return 1
     })
-    await expect(reusePasskeyAccount(wallet, ADDR, undefined, gate)).rejects.toSatisfy(
+    await expect(reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)).rejects.toSatisfy(
       isGateCancelled,
     )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -949,7 +953,7 @@ describe("adoption builds the account only after the commit", () => {
       return account
     })
     const { gate } = gateFor()
-    await reusePasskeyAccount(wallet, ADDR, undefined, gate)
+    await reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)
     expect(order).toEqual(["commit", "account"])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({

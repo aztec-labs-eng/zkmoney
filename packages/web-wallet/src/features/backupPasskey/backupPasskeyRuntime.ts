@@ -1,8 +1,8 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AUTH_TYPE } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  AccountStorage,
   deriveBootstrapKey,
   deriveStealthKey,
   observeSipas,
@@ -91,7 +91,7 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
-import { session as openedStores } from "../../session/session"
+import { session as openedStores, signedInAccount } from "../../session/session"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -641,13 +641,18 @@ export async function buildBackupFlowDeps(input: {
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = AccountStorage.get()
-            const stored = await accounts.getAccount()
-            await accounts.addWebauthnAccount(
-              stored?.name ?? "Account 1",
-              account.getCompleteAddress().toString(),
-              stored?.signKeyConfig.webauthnData ?? { credentialId, pubkey: rootPubkeyHex },
-            )
+            const accounts = signedInAccount()
+            const stored = await accounts.get()
+            await accounts.save({
+              completeAddress: account.getCompleteAddress().toString(),
+              signKeyConfig: {
+                type: AUTH_TYPE.WEB_AUTHN,
+                webauthnData: stored?.signKeyConfig.webauthnData ?? {
+                  credentialId,
+                  pubkey: rootPubkeyHex,
+                },
+              },
+            })
             const identity = loadWalletIdentity()
             if (identity)
               await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
