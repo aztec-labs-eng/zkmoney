@@ -108,10 +108,6 @@ rank features/contacts/useInlineContactSearch.ts -> features/onboarding/nameAvai
 rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
 rank features/deposit/DepositExitModal/DepositExitModal.tsx -> features/onboarding/oxideOnboarding.ts
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/ChooseNameSheet/ChooseNameSheet.tsx
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/RegistrationAskLine/RegistrationAskLine.tsx
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/owedRegistration.ts
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/registrationDepositTarget.ts
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/steps/DepositTermsRows.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationErrors.ts
