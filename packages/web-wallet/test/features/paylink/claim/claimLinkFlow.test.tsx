@@ -208,8 +208,8 @@ vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
 vi.mock("../../../../src/features/registration/registrationTerms", () => ({
   useDepositSkim: () => skim.value,
-  commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
-    commitTip(account, tag, tip),
+  commitRegistrationProverTip: (record: { account: string; tag: string }, tip: bigint) =>
+    commitTip(record.account, record.tag, tip),
   useRegistrationTerms: () => null,
   committedProverTip: () => 0n,
 }))

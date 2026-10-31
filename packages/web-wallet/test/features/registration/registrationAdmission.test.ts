@@ -1,14 +1,14 @@
 import type { SipaDeposit } from "@obsidion/front-core"
-import { beforeEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   admissionFloor,
   depositAdmitted,
   refundedEntry,
-} from "../../../../src/features/registration/admission"
-import { rememberRegistrationRoute } from "../../../../src/features/registration/registrationFunnel"
-import { pendingRecord, SIPA } from "../../../support/registrationFixtures"
+} from "../../../src/features/registration/admission"
+import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
-const record = pendingRecord()
+// A drawn tag: the registration is at the earned price.
+const record = pendingRecord({ route: "random" })
 const deposit = (over: Partial<SipaDeposit>) => ({ sipaAddress: SIPA, ...over } as SipaDeposit)
 /** A claimed sweep of `usdc` six-decimal units onto the 18-decimal row the floor is priced on. */
 const usdcSweep = (usdc: bigint) =>
@@ -18,9 +18,6 @@ const usdcSweep = (usdc: bigint) =>
 const toUsdc = (rowUnits: bigint) => rowUnits / 10n ** 12n
 
 describe("a registration's deposit admits", () => {
-  // A drawn tag: the registration is at the earned price.
-  beforeEach(() => rememberRegistrationRoute(record.tag, "random"))
-
   it.each([
     // The sweep emptied the address before the registry read: what it took still admits.
     [
@@ -42,10 +39,18 @@ describe("a registration's deposit admits", () => {
     expect(depositAdmitted(record, held(admissionFloor(record)))).toBe(admitted)
   })
 
-  it("not at all on a bought tag, whose quote expects no earned price", () => {
-    rememberRegistrationRoute(record.tag, "paid")
-    const held = deposit({ heldBalance: String(admissionFloor(record)) })
-    expect(depositAdmitted(record, held)).toBe(false)
+  it.each([
+    ["a bought tag", { route: "paid" as const }, false],
+    ["a record with no route or earned quote", { route: undefined }, false],
+    [
+      "an earned quote with no route",
+      { route: undefined, terms: { deadline: 1, earnedExpected: true } },
+      true,
+    ],
+  ])("on %s, by the record's own expectation", (_, over, admitted) => {
+    const priced = { ...record, ...over }
+    const held = deposit({ heldBalance: String(admissionFloor(priced)) })
+    expect(depositAdmitted(priced, held)).toBe(admitted)
   })
 
   it("carries a refund's entry onto the record only when the refund met the floor", () => {

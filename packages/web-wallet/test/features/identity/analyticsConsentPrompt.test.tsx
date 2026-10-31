@@ -12,8 +12,10 @@ const { saveWalletIdentity } = await import("../../../src/session/account")
 const { readDeviceKey, saveSetting, writeDeviceKeys } = await import(
   "../../../src/platform/storage/deviceKeys"
 )
-const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
-const { ACCOUNT, L2_ADDRESS, pendingRecord } = await import("../../support/registrationFixtures")
+const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
+  "../../support/registrationFixtures"
+)
+const { openTestSession } = await import("../../support/session")
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
@@ -23,10 +25,11 @@ let root: Root
 
 beforeEach(async () => {
   HTMLDialogElement.prototype.showModal = vi.fn()
-  await writeDeviceKeys({ analyticsConsent: null })
+  await writeDeviceKeys({ analyticsConsent: null, storageId: "a1" })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
+  openTestSession()
 })
 
 afterEach(async () => {
@@ -39,12 +42,15 @@ const prompt = () => container.querySelector("dialog")
 
 describe("AnalyticsConsentPrompt", () => {
   it("waits for the tag to confirm, then asks once and saves the answer", async () => {
-    await getPendingStore().upsert(ACCOUNT, {}, pendingRecord())
+    await seedRegistration(pendingRecord())
     await saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1, handle: "taga" })
     await render()
     expect(prompt()).toBeNull()
 
-    await act(() => getPendingStore().close(ACCOUNT, "confirmed"))
+    const { registrations } = openTestSession()
+    await act(
+      async () => void (await registrations.apply(SIPA, { type: "closed", outcome: "confirmed" })),
+    )
     expect(prompt()).not.toBeNull()
 
     await act(async () => container.querySelector<HTMLButtonElement>("button:last-child")!.click())

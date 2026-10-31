@@ -3,7 +3,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  PendingRegistrationStore,
+  type PendingRegistrationRecord,
+  type RegistrationTerms,
   ScreeningProvider,
   passThroughScreener,
 } from "@obsidion/front-core"
@@ -79,9 +80,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 // A test's own target stands in for the registration's, so the screen's handling of a target is
 // tested apart from how a registration makes one.
 const targeted = vi.hoisted(() => ({
-  target: undefined as
-    | import("../../../src/features/sipa/depositTarget").DepositTarget
-    | undefined,
+  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -116,9 +115,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
-const { getPendingStore } = await import(
-  "../../../src/features/registration/webRegistration"
-)
+const { seedRegistration } = await import("../../support/registrationFixtures")
 const { RegistrationPendingError } = await import(
   "../../../src/features/registration/registrationRail"
 )
@@ -127,7 +124,6 @@ const { AddressesPublishingError } = await import(
   "../../../src/features/deposit/addressesPublishing"
 )
 const { getConfig } = await import("../../../src/config/env")
-const { saveRegistrationTerms } = await import("../../../src/features/registration/registrationTerms")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { usdFigure } from "../../../src/ui/format"
@@ -140,14 +136,16 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
  */
 const { closeSession, session } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(
-  () =>
-    void openTestSession({
-      wallet: aztec.obsidionWallet,
-      account: { getAddress: () => "0xaztec" },
-      sipaAddresses: gateway,
-    }),
-)
+const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
+beforeEach(async () => {
+  // An account's session: a visitor's files no registration.
+  await writeDeviceKeys({ storageId: "a1" })
+  openTestSession({
+    wallet: aztec.obsidionWallet,
+    account: { getAddress: () => "0xaztec" },
+    sipaAddresses: gateway,
+  })
+})
 afterEach(closeSession)
 
 describe("DepositScreen — claiming gate", () => {
@@ -156,31 +154,38 @@ describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
+  let seeded: PendingRegistrationRecord
+  /** Lays `patch` over the seeded record, as the writers would leave it. */
+  const patch = (fields: Partial<PendingRegistrationRecord>) =>
+    seedRegistration((seeded = { ...seeded, ...fields }))
+  const saveTerms = (terms: RegistrationTerms) => patch({ terms })
+
   async function seedPendingClaim(
     over: { fundedAt?: number; l1ChainId?: number; broadcast?: boolean } = { fundedAt: Date.now() },
   ) {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
-    const store = getPendingStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      {
-        tag: "alice",
-        nameHash: `0x${"77".repeat(32)}` as Hex,
-        l2Address: L2_ADDRESS,
-        l1ChainId: 11155111,
-        sipaAddress: `0x${"5a".repeat(20)}`,
-        depositToken: `0x${"bb".repeat(20)}` as Hex,
-        broadcast: true,
-        phase: "awaiting_deposit",
-        retries: 0,
-        startTime: Date.now(),
-        ...over,
-      },
-    )
+    seeded = {
+      account: ACCOUNT,
+      tag: "alice",
+      nameHash: `0x${"77".repeat(32)}` as Hex,
+      l2Address: L2_ADDRESS,
+      l1ChainId: 11155111,
+      sipaAddress: `0x${"5a".repeat(20)}`,
+      fee: String(RANDOM.fee),
+      beneficiary: ACCOUNT as Hex,
+      depositToken: `0x${"bb".repeat(20)}` as Hex,
+      broadcast: true,
+      phase: "awaiting_deposit",
+      retries: 0,
+      startTime: Date.now(),
+      ...over,
+    }
+    await seedRegistration(seeded)
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    return store
+    return {
+      close: () => patch({ phase: "confirmed", endTime: Date.now() }),
+      upsert: patch,
+    }
   }
 
   const render = () =>
@@ -240,7 +245,7 @@ describe("DepositScreen — claiming gate", () => {
 
     // Confirmation is the record's close, whose listener re-renders this screen.
     await act(async () => {
-      await store.close(ACCOUNT, "confirmed")
+      await store.close()
     })
 
     expect(container.textContent).not.toContain("still being claimed")
@@ -270,7 +275,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("resolves one address per open, even when its effects run twice", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await act(async () => {
@@ -292,7 +296,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     depositAddress.mockImplementation(async () => {
@@ -310,7 +313,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const { sipaDeposits } = session()
@@ -385,9 +387,8 @@ describe("DepositScreen — claiming gate", () => {
     expect(tagRow()?.textContent).toBe("Your name@alice")
     await act(async () => coinRow()!.click())
     expect(container.innerHTML).toContain(`0x${"5a".repeat(20)}`)
-    const shown = fireEvent.mock.calls.map(([e]) => e)
-    expect(shown).toContain("registration_deposit_shown")
-    expect(shown).not.toContain("deposit_address_shown")
+    // The registration's address reports from its record's creation, never as a plain deposit's.
+    expect(fireEvent.mock.calls.map(([e]) => e)).not.toContain("deposit_address_shown")
     expect(container.querySelector("[data-testid='activation-sheet']")).toBeNull()
 
     const connect = container.querySelector<HTMLButtonElement>(
@@ -406,7 +407,7 @@ describe("DepositScreen — claiming gate", () => {
     expect(navigate).not.toHaveBeenCalledWith("/", { replace: true })
 
     await act(async () => {
-      await store.upsert(ACCOUNT, { fundedAt: Date.now() })
+      await store.upsert({ fundedAt: Date.now() })
     })
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
   })
@@ -427,9 +428,7 @@ describe("DepositScreen — claiming gate", () => {
   it("asks only for what is left once part of the deposit is at the address", async () => {
     const seen = RANDOM_ASK / 2n
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-    await saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "alice",
+    await saveTerms({
       deadline: 0,
       feeWaived: true,
       depositAmount: seen.toString(),
@@ -447,9 +446,7 @@ describe("DepositScreen — claiming gate", () => {
     extraCoins.push(tokenOption("USDC", MAINNET_USDC, 6, MANIFEST_TOKEN))
     try {
       await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-      await saveRegistrationTerms({
-        account: ACCOUNT,
-        tag: "alice",
+      await saveTerms({
         deadline: 0,
         feeWaived: true,
         depositAmount: (RANDOM_ASK / 2n).toString(),
@@ -480,7 +477,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("shows a confirmed tag's address at once while its broadcast waits on the registration, and lets the wallet fund it", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const publish = vi.fn(async () => {
@@ -516,7 +512,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("keeps the address on screen when an attempt fails, reporting it without an error modal", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     depositAddress.mockResolvedValueOnce({
@@ -539,7 +534,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
@@ -559,9 +553,7 @@ describe("DepositScreen — claiming gate", () => {
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
     // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
     const floor = RANDOM.fee + RANDOM.min
-    await saveRegistrationTerms({
-      account: ACCOUNT,
-      tag: "alice",
+    await saveTerms({
       deadline: 0,
       fee: String(RANDOM.fee),
       minDeposit: String(RANDOM.min),
@@ -587,7 +579,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("reports the funds once the address it handed out is funded, and Close goes Home", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     vi.useFakeTimers()
@@ -621,7 +612,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("emits deposit_funded once, however many passes see the funds", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     vi.useFakeTimers()
@@ -644,7 +634,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
@@ -710,7 +699,6 @@ describe("DepositScreen — a target", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")

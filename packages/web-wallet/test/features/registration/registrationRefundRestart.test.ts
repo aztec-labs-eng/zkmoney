@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { giveAccountRecord } from "../../../support/accountRecord"
-import { holdAtSipa } from "../../../support/sipaDeposits"
-import { walletStorage } from "../../../../src/platform/storage/walletStorage"
+import { giveAccountRecord } from "../../support/accountRecord"
+import { holdAtSipa } from "../../support/sipaDeposits"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -29,34 +29,23 @@ import {
   type SipaProcessingObserver,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import { freshPayloads } from "../../../../src/features/broadcasts/registrationExecutor"
-import type { WebWalletConfig } from "../../../../src/config/env"
-import {
-  getPendingStore,
-  registrationRecordForSipa,
-} from "../../../../src/features/registration/webRegistration"
-import {
-  loadRegistrationTerms,
-  saveRegistrationTerms,
-} from "../../../../src/features/registration/registrationTerms"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { freshPayloads } from "../../../src/features/broadcasts/registrationExecutor"
+import type { WebWalletConfig } from "../../../src/config/env"
+import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
+import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { reconcileRegistrationRefund } from "../../../../src/features/registration/registrationQuoteRecovery"
-import { hasDepositAdmission } from "../../../../src/features/registration/admission"
-import { saveWalletIdentity } from "../../../../src/session/account"
-import { signOut } from "../../../../src/features/identity/signOut"
+import { reconcileRegistrationRefund } from "../../../src/features/registration/registrationQuoteRecovery"
+import { hasDepositAdmission } from "../../../src/features/registration/admission"
+import { saveWalletIdentity } from "../../../src/session/account"
+import { signOut } from "../../../src/features/identity/signOut"
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,
-} from "../../../../src/features/paylink/ticketContinuation"
-import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
-import {
-  DAI,
-  earnedTerms,
-  nameClaim,
-  resetRegistrationStores,
-} from "../../../support/registrationFixtures"
-import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "../../../support/registrationPrices"
+} from "../../../src/features/paylink/ticketContinuation"
+import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+import { DAI, earnedTerms, nameClaim, accountRecords } from "../../support/registrationFixtures"
+import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
@@ -103,34 +92,34 @@ vi.mock("@obsidion/front-core", async (original) => ({
     getCode: async () => undefined,
   }),
 }))
-vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
+vi.mock("../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
 // Fake fragments never decode; the checkpoint only needs a stable identity for one.
-vi.mock("../../../../src/features/paylink/linkIdentity", () => ({
+vi.mock("../../../src/features/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
   ContractService: { getInstance: () => ({}) },
 }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
+vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   peekAuthService: () => undefined,
 }))
 // The portal's per-transaction cap. The manual sweep signs nothing without it.
-vi.mock("../../../../src/features/token/oxideToken", async (original) => ({
+vi.mock("../../../src/features/token/oxideToken", async (original) => ({
   ...(await original<object>()),
   txAmountCap: () => h.cap(),
 }))
-vi.mock("../../../../src/features/withdraw/withdrawalFee", async (original) => ({
+vi.mock("../../../src/features/withdraw/withdrawalFee", async (original) => ({
   ...(await original<object>()),
   activeWithdrawalFee: () => h.withdrawalFee(),
 }))
-vi.mock("../../../../src/config/env", async (original) => ({
+vi.mock("../../../src/config/env", async (original) => ({
   ...(await original<object>()),
   getConfig: () => h.config,
 }))
-vi.mock("../../../../src/config/oxideTuple", async (original) => ({
+vi.mock("../../../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
   oxideEnvFor: async () => ({
     tuple: { portal: PORTAL },
@@ -141,20 +130,20 @@ vi.mock("../../../../src/config/oxideTuple", async (original) => ({
   // The fee token's row is the registration's.
   getFeeTokenBridgeTuple: async () => ({ portal: PORTAL }),
 }))
-vi.mock("../../../../src/features/registration/registrationTerms", async (original) => ({
+vi.mock("../../../src/features/registration/registrationTerms", async (original) => ({
   ...(await original<object>()),
   resolveBeneficiary: async () => OWNER,
   readRegistrationSchedule: h.schedule,
 }))
-vi.mock("../../../../src/features/registration/registrationDepositSeed", () => ({
+vi.mock("../../../src/features/registration/registrationDepositSeed", () => ({
   makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
   healRegistrationDeposits: vi.fn(),
   seededRegistrationSalt: h.seededSalt,
 }))
-vi.mock("../../../../src/features/registration/webRegistrationBroadcast", () => ({
+vi.mock("../../../src/features/registration/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => h.broadcast,
 }))
-vi.mock("../../../../src/features/sipa/l1ExitChannels", async (original) => ({
+vi.mock("../../../src/features/sipa/l1ExitChannels", async (original) => ({
   ...(await original<object>()),
   injectedWalletChannel: async () => ({
     target: OWNER,
@@ -162,29 +151,29 @@ vi.mock("../../../../src/features/sipa/l1ExitChannels", async (original) => ({
     waitForReceipt: h.wait,
   }),
 }))
-vi.mock("../../../../src/features/sipa/sipaSweep", async (original) => ({
+vi.mock("../../../src/features/sipa/sipaSweep", async (original) => ({
   ...(await original<object>()),
   readSipaDeployed: async () => false,
   sweepManifestFrom: () => ({ sipaFactory: OWNER, token: TOKEN }),
 }))
 // A mainnet profile accepts the stables that swap into the registration token.
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
-    "../../../support/depositTokens"
+    "../../support/depositTokens"
   )
   return mockLoadDepositFacts(importOriginal, () =>
     h.config.network === "mainnet" ? mainnetTokens(TOKEN) : singleToken(TOKEN),
   )
 })
 const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } = await import(
-  "../../../../src/features/registration/registrationSweep"
+  "../../../src/features/registration/registrationSweep"
 )
-const { claimTag } = await import("../../../../src/features/onboarding/oxideOnboarding")
-const { SweepRefusedError } = await import("../../../../src/features/sipa/sipaSweep")
-const { closeSession } = await import("../../../../src/session/session")
-const { openTestSession } = await import("../../../support/session")
+const { claimTag } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 const { forceSipaDeposit, seedSipaDeposit, testSipaDeposits, viewedSipaDeposit } = await import(
-  "../../../support/sipaDeposits"
+  "../../support/sipaDeposits"
 )
 afterEach(closeSession)
 const OWNER = `0x${"11".repeat(20)}` as Address
@@ -274,6 +263,8 @@ const keys = {
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 beforeEach(async () => {
+  // An account's session: a visitor's files no registration.
+  await writeDeviceKeys({ storageId: "a1" })
   // The session's pending-deposit observer is the one a case drives.
   const session = openTestSession()
   Object.defineProperty(session, "sipaProcessingObserver", {
@@ -294,7 +285,6 @@ beforeEach(async () => {
   vi.clearAllMocks()
   h.withdrawalFee.mockResolvedValue(0n)
   localStorage.clear()
-  resetRegistrationStores()
   NameClaimStore.resetForTests()
   NameClaimStore.get(webStorage)
   h.config = {
@@ -303,8 +293,7 @@ beforeEach(async () => {
     network: "testnet",
     rpId: "localhost",
   } as WebWalletConfig
-  await getPendingStore().load()
-  await getPendingStore().upsert(OWNER, {}, old)
+  await accountRecords.upsert(OWNER, {}, old)
   const rail = railStore()
   await rail.load()
   await rail.upsert(
@@ -370,7 +359,7 @@ const fundedReplacement = async () => {
   const result = await restart()
   if (result.kind !== "pending") throw new Error("expected new deposit")
   h.balance.mockResolvedValue(RANDOM_ASK)
-  return getPendingStore().get(OWNER)!
+  return accountRecords.get(OWNER)!
 }
 /** Drops the cached claim, so the next sweep asks the claim server again. */
 const forgetClaim = async () => {
@@ -384,7 +373,7 @@ function signInPending(claimedAt: number) {
 /** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
 const recoverOld = async (txHash: Hex) => {
   const { recoverSipaDeposit } = await import(
-    "../../../../src/features/deposit/recovery/sipaRecovery"
+    "../../../src/features/deposit/recovery/sipaRecovery"
   )
   const rail = railStore()
   const run = async () => {
@@ -412,7 +401,7 @@ describe("refund then restart the earned registration", () => {
     if (result.kind !== "pending") throw new Error("expected new deposit")
     expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
-    const replacement = getPendingStore().get(OWNER)!
+    const replacement = accountRecords.get(OWNER)!
     expect(replacement).toMatchObject({
       sipaAddress: NEW,
       fee: String(RANDOM.fee),
@@ -432,7 +421,7 @@ describe("refund then restart the earned registration", () => {
       expect.anything(),
     )
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
-    expect(getPendingStore().get(OWNER)?.sweepTxHash).toBe(HASH)
+    expect(accountRecords.get(OWNER)?.sweepTxHash).toBe(HASH)
   })
   it("sweeps an address shown before the wallet's salt key, from the salt seeded with it", async () => {
     const record = await fundedReplacement()
@@ -469,7 +458,7 @@ describe("refund then restart the earned registration", () => {
     const replacement = async () => {
       await restart()
       h.balance.mockResolvedValue(5n * DAI)
-      return getPendingStore().get(OWNER)!
+      return accountRecords.get(OWNER)!
     }
     afterEach(() => {
       h.observer.current = undefined
@@ -533,7 +522,7 @@ describe("refund then restart the earned registration", () => {
         h.balance.mockImplementation(async ({ address }: { address: Address }) =>
           address === USDC ? USDC_CLEARS : 0n,
         )
-        return getPendingStore().get(OWNER)!
+        return accountRecords.get(OWNER)!
       }
 
       it("lets the converted deposit through while any capacity is left", async () => {
@@ -630,12 +619,12 @@ describe("refund then restart the earned registration", () => {
     const result = await restart()
     expect(result.kind).toBe("pending")
     expect(rail.get(OLD)?.phase).toBe("recovered")
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(NEW)
+    expect(accountRecords.get(OWNER)?.sipaAddress).toBe(NEW)
   })
   it("keeps the verified refund on the replacement when the session dies after its checkpoint", async () => {
     h.metadataRegistry.mockRejectedValueOnce(new Error("rpc down"))
     await expect(restart()).rejects.toThrow("rpc down")
-    const replacement = getPendingStore().get(OWNER)!
+    const replacement = accountRecords.get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.refundedEntry).toEqual({
       sipaAddress: OLD,
@@ -647,7 +636,7 @@ describe("refund then restart the earned registration", () => {
     // The record no longer names the refunded address, so the plain earned claim resumes it.
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true)
     expect(result.kind).toBe("pending")
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD },
     })
@@ -665,7 +654,7 @@ describe("refund then restart the earned registration", () => {
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
     await signOut()
     await signInPending(2)
-    await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
+    await accountRecords.upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     await railStore().upsert(OLD, {
       phase: "recoverable",
       recoveryTxHash: undefined,
@@ -673,24 +662,24 @@ describe("refund then restart the earned registration", () => {
     // The rest of the 15 DAI landed after the balance read; the receipt says what moved.
     h.receipt.mockResolvedValue(transfer(15n * DAI))
     await expect(recoverOld(HASH)).resolves.toBe(HASH)
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: OLD,
       phase: "awaiting_deposit",
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(15n * DAI) },
     })
-    expect(getPendingStore().get(OWNER)?.fundedAt).toBeUndefined()
+    expect(accountRecords.get(OWNER)?.fundedAt).toBeUndefined()
     await signOut()
     await signInPending(3)
-    const result = await restart(getPendingStore().get(OWNER)!)
+    const result = await restart(accountRecords.get(OWNER)!)
     expect(result.kind).toBe("pending")
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD },
     })
   })
   it("keeps wallet entry when the receipt that bought it is unreadable during the restart", async () => {
     const { registrationRefunded } = await import(
-      "../../../../src/features/registration/registrationQuoteRecovery"
+      "../../../src/features/registration/registrationQuoteRecovery"
     )
     const later = `0x${"99".repeat(32)}` as Hex
     expect(registrationRefunded(old)).toBe(true)
@@ -709,10 +698,10 @@ describe("refund then restart the earned registration", () => {
       return transfer(REFUND)
     })
     await expect(restart()).rejects.toThrow("could not be read")
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(accountRecords.get(OWNER)?.sipaAddress).toBe(OLD)
     const result = await restart()
     expect(result.kind).toBe("pending")
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
     })
@@ -725,7 +714,7 @@ describe("refund then restart the earned registration", () => {
     h.receipt.mockResolvedValue(transfer(RANDOM.fee))
     const result = await restart()
     expect(result.kind).toBe("pending")
-    const replacement = getPendingStore().get(OWNER)!
+    const replacement = accountRecords.get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.fee).toBe(String(RANDOM.fee))
     expect(replacement.refundedEntry).toBeUndefined()
@@ -736,7 +725,7 @@ describe("refund then restart the earned registration", () => {
     if (result.kind !== "pending") throw new Error("expected new deposit")
     expect(freshPayloads.has(NEW.toLowerCase())).toBe(false)
     expect(h.broadcast).not.toHaveBeenCalled()
-    const replacement = getPendingStore().get(OWNER)!
+    const replacement = accountRecords.get(OWNER)!
     expect(replacement.sipaAddress).toBe(NEW)
     expect(replacement.fee).toBe(String(RANDOM.fee))
     expect(replacement.refundedEntry).toBeUndefined()
@@ -765,20 +754,20 @@ describe("refund then restart the earned registration", () => {
   })
   it("re-enters the refunded record when the corrected quote only lowered the minimum", async () => {
     // A legacy earned quote over an older, higher minimum, refunded: the fee, and so the address, stay.
-    await getPendingStore().upsert(OWNER, {
+    await accountRecords.upsert(OWNER, {
       fee: String(RANDOM.fee),
       nameHash: composeWireNameHash("demo", ENV.ensDomain),
       r1Key: { qx: HASH, qy: HASH },
       credentialId: "cred",
     })
-    saveRegistrationTerms({
-      account: OWNER,
-      tag: "demo",
-      deadline: 1,
-      fee: String(RANDOM.fee),
-      minDeposit: String(LEGACY_MIN),
-      feeWaived: true,
-      earnedExpected: true,
+    await accountRecords.upsert(OWNER, {
+      terms: {
+        deadline: 1,
+        fee: String(RANDOM.fee),
+        minDeposit: String(LEGACY_MIN),
+        feeWaived: true,
+        earnedExpected: true,
+      },
     })
     h.derive.mockResolvedValue({
       sipaAddress: OLD,
@@ -788,24 +777,23 @@ describe("refund then restart the earned registration", () => {
       sharedSecretSalt: HASH,
       stealthScalar: 1n,
     })
-    const legacy = getPendingStore().get(OWNER)!
+    const legacy = accountRecords.get(OWNER)!
     await holdAtSipa(legacy.sipaAddress, LEGACY_MIN)
     expect(hasDepositAdmission(legacy)).toBe(true)
     const result = await restart(legacy)
     expect(result.kind).toBe("pending")
     expect(h.broadcast).not.toHaveBeenCalled()
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: OLD,
       fee: String(RANDOM.fee),
       phase: "awaiting_deposit",
       refundedEntry: { sipaAddress: OLD, amount: String(REFUND) },
     })
-    expect(getPendingStore().get(OWNER)?.replaced).toBeUndefined()
+    expect(accountRecords.get(OWNER)?.replaced).toBeUndefined()
     // The refund emptied the address: once the rail reads it, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
-    expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
+    expect(hasDepositAdmission(accountRecords.get(OWNER)!)).toBe(false)
     expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
-    expect(walletStorage.getItem("webwallet.registration.replaced")).toBe("[]")
     expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
       fee: String(RANDOM.fee),
       minDeposit: String(RANDOM.min),
@@ -817,30 +805,26 @@ describe("refund then restart the earned registration", () => {
     expect(rail.get(OLD)).toMatchObject({ phase: "broadcast", amount: "0" })
     expect(rail.get(OLD)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(RANDOM_ASK)
-    await expect(manualRegistrationSweep(getPendingStore().get(OWNER)!, { keys })).resolves.toBe(
-      HASH,
-    )
+    await expect(manualRegistrationSweep(accountRecords.get(OWNER)!, { keys })).resolves.toBe(HASH)
     expect(h.buildSweep).toHaveBeenCalledWith(
       expect.objectContaining({ sipaAddress: OLD }),
       expect.anything(),
     )
     // The swept deposit keeps its progress through a reconciliation of the historical refund.
     h.balance.mockResolvedValue(0n)
-    await reconcileRegistrationRefund(getPendingStore().get(OWNER)!, h.config)
+    await reconcileRegistrationRefund(accountRecords.get(OWNER)!, h.config)
     expect(rail.get(OLD)).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
   })
-  it("archives the old record before the quote, so a refusal before the derivation keeps it", async () => {
+  it("keeps the old record open when the quote fails before the derivation", async () => {
     h.sign.mockRejectedValueOnce(new Error("rpc down"))
     await expect(replace()).rejects.toThrow("rpc down")
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
-    expect(JSON.parse(walletStorage.getItem("webwallet.registration.replaced")!)).toMatchObject([
-      { sipaAddress: OLD, phase: "failed_terminal" },
-    ])
+    // Nothing replaces the old record until the new one is written: it stays open.
+    expect(accountRecords.get(OWNER)).toMatchObject({ sipaAddress: OLD, phase: "awaiting_deposit" })
   })
-  it.each([["refunded", () => restart(getPendingStore().get(OWNER)!), true]])(
+  it.each([["refunded", () => restart(accountRecords.get(OWNER)!), true]])(
     "leaves the broadcast to the relayer rail when the %s address never used it",
     async (_, run, refunded) => {
-      await getPendingStore().upsert(OWNER, { broadcast: false })
+      await accountRecords.upsert(OWNER, { broadcast: false })
       const result = await run()
       if (result.kind !== "pending") throw new Error("expected new deposit")
       // The sheet that shows the new address owes it, on the payload the session kept; the old
@@ -848,7 +832,7 @@ describe("refund then restart the earned registration", () => {
       expect(broadcastJob(testSipaDeposits().view.get().records, NEW)).toBeUndefined()
       expect(freshPayloads.has(NEW.toLowerCase())).toBe(true)
       expect(freshPayloads.has(OLD.toLowerCase())).toBe(false)
-      expect(getPendingStore().get(OWNER)).toMatchObject({
+      expect(accountRecords.get(OWNER)).toMatchObject({
         sipaAddress: NEW,
         replaced: { sipaAddress: OLD, refunded, broadcastSpent: false },
       })
@@ -856,17 +840,17 @@ describe("refund then restart the earned registration", () => {
   )
   it("inherits a spent broadcast through a chain of replacements", async () => {
     const spent = { sipaAddress: TOKEN, refunded: false, broadcastSpent: true }
-    await getPendingStore().upsert(OWNER, { broadcast: false, replaced: spent })
-    const result = await replace(getPendingStore().get(OWNER)!)
+    await accountRecords.upsert(OWNER, { broadcast: false, replaced: spent })
+    const result = await replace(accountRecords.get(OWNER)!)
     if (result.kind !== "pending") throw new Error("expected new deposit")
     expect(h.broadcast).not.toHaveBeenCalled()
-    expect(getPendingStore().get(OWNER)?.replaced).toEqual({ ...spent, sipaAddress: OLD })
+    expect(accountRecords.get(OWNER)?.replaced).toEqual({ ...spent, sipaAddress: OLD })
   })
   it("aborts the replace and keeps the old record when a deposit reaches it during the quote fetch", async () => {
     // Empty when the screen checked, funded by the time the checkpoint would overwrite it.
     h.balance.mockResolvedValue(RANDOM_ASK)
     await expect(replace()).rejects.toThrow("A deposit reached this address")
-    expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+    expect(accountRecords.get(OWNER)?.sipaAddress).toBe(OLD)
     expect(h.broadcast).not.toHaveBeenCalled()
   })
   it.each(["underfunded", "incompatible quote"])(
@@ -942,7 +926,7 @@ describe("refund then restart the earned registration", () => {
           ? "earned tag price has not been confirmed"
           : "did not produce a new address",
       )
-      expect(getPendingStore().get(OWNER)?.sipaAddress).toBe(OLD)
+      expect(accountRecords.get(OWNER)?.sipaAddress).toBe(OLD)
       expect(h.broadcast).not.toHaveBeenCalled()
     },
   )
@@ -1008,7 +992,7 @@ describe("ticket redemption after registration preflight", () => {
     await expect(register()).rejects.toThrow("tab closed after the checkpoint")
     expect(h.redeem).toHaveBeenCalledTimes(1)
     expect(h.sign).toHaveBeenCalledTimes(1)
-    expect(getPendingStore().get(OWNER)).toMatchObject({
+    expect(accountRecords.get(OWNER)).toMatchObject({
       sipaAddress: NEW,
       phase: "awaiting_deposit",
     })
@@ -1026,7 +1010,7 @@ describe("ticket redemption after registration preflight", () => {
     h.redeem.mockResolvedValue({ status: "unavailable" })
     closeTabAfterCheckpoint()
     await expect(register()).rejects.toThrow("tab closed after the checkpoint")
-    expect(getPendingStore().get(OWNER)).toMatchObject({ sipaAddress: NEW })
+    expect(accountRecords.get(OWNER)).toMatchObject({ sipaAddress: NEW })
     expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
     expect(ticketSignupRegistration("ticket-link", L2)).toBeNull()
   })

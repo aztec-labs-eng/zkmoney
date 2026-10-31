@@ -88,10 +88,9 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     try {
       await chooseOwnName(name, obsidionAccount, obsidionWallet, earned, REGISTRATION_ROUTES[route])
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
-      const open = openRegistration()
+      const open = openRegistration()?.record
       // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
-      if (route === "pay" && open && pathname === "/deposit")
-        void confirmRegistrationTag(open.record)
+      if (route === "pay" && open && pathname === "/deposit") void confirmRegistrationTag(open)
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {

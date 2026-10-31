@@ -445,10 +445,13 @@ const isIdentityRecord = (
 
 /**
  * True while the identity must render as claiming-in-progress: its tag's record exists and is not
- * confirmed. A failed record keeps it true, so a name the chain refused is never shown as owned. So
- * does the recovery marker on its tag: `needs_recovery` closes the record `confirmed`.
+ * confirmed, or the records failed to load. A failed record keeps it true, so a name the chain
+ * refused is never shown as owned. So does an unread recovery notice: `needs_recovery` closes the
+ * record `confirmed`.
  */
 export function isTagPresentationPending(identity: WalletIdentity | null): boolean {
+  // Records that failed to load are unknown, never none: the tag keeps rendering as claiming.
+  if (identity?.handle && session().registrations.view.get().failed) return true
   const record = [...loadedRegistrations()]
     .sort((a, b) => b.startTime - a.startTime)
     .find((r) => isIdentityRecord(identity, r))
@@ -530,6 +533,8 @@ export function logoutBlockedByRegistration(
 }
 
 export function isLogoutBlockedByRegistration(): boolean {
+  // Records that cannot be read may hold funds in flight.
+  if (session().registrations.view.get().failed) return true
   return logoutBlockedByRegistration(
     loadedRegistrations(),
     loadWalletIdentity(),

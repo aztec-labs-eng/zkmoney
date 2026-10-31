@@ -322,7 +322,7 @@ export function ActivationHome() {
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
-  const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
+  const terms = useRegistrationTerms(open?.record?.account, open?.record?.tag)
   const verified = usePastUserVerified()
   const verifying = useVerifyOpen()
   const free = usePastUserCheck().state.step === "confirmed"

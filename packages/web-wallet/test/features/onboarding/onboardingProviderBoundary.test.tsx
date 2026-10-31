@@ -9,7 +9,6 @@ import { act, Component, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore } from "@obsidion/front-core"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
@@ -106,37 +105,35 @@ vi.mock("@obsidion/web-ds", () => ({
 const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
-const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
-const { saveRegistrationTerms } = await import(
-  "../../../src/features/registration/registrationTerms"
-)
+const { seedRegistration } = await import("../../support/registrationFixtures")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
 
 /** An open reservation at its pending step, funded by a payment link or by an external deposit. */
 async function seedPending(funding: "paylink" | "external") {
-  await getPendingStore().upsert(ACCOUNT, {}, {
+  await seedRegistration({
+    account: ACCOUNT,
     tag: "taga",
     nameHash: `0x${"77".repeat(32)}`,
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
     sipaAddress: "0x00000000000000000000000000000000000000c3",
+    fee: "500000000000000000",
+    beneficiary: ACCOUNT,
     depositToken: "0x00000000000000000000000000000000000000d4",
     broadcast: true,
     phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
-  } as Omit<PendingRegistrationRecord, "account">)
-  saveRegistrationTerms({
-    account: ACCOUNT,
-    tag: "taga",
-    deadline: Math.floor(Date.now() / 1000) + 7200,
-    fee: "500000000000000000",
-    minDeposit: "0",
-    feeWaived: true,
-    ...(funding === "paylink" ? { paylinkFunded: true, paylinkId: "id:paylink-frag" } : {}),
-  })
+    terms: {
+      deadline: Math.floor(Date.now() / 1000) + 7200,
+      fee: "500000000000000000",
+      minDeposit: "0",
+      feeWaived: true,
+      ...(funding === "paylink" ? { paylinkFunded: true, paylinkId: "id:paylink-frag" } : {}),
+    },
+  } as PendingRegistrationRecord)
 }
 
 /** Catches what a subtree throws; the app's root boundary would show "failed to start". */
@@ -172,10 +169,8 @@ afterEach(closeSession)
 beforeEach(async () => {
   vi.clearAllMocks()
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
   sessionStorage.clear()
-  await getPendingStore().load()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)

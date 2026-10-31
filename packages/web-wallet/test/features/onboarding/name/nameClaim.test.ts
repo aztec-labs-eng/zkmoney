@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { AccountServiceError, NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import { CLAIM_WAIT_NOTICE, requireNameClaim } from "../../../../src/features/registration/nameClaim"
 import {
-  loadRegistrationTerms,
-  saveRegistrationTerms,
-} from "../../../../src/features/registration/registrationTerms"
-import { earnedTerms, nameClaim } from "../../../support/registrationFixtures"
+  CLAIM_WAIT_NOTICE,
+  requireNameClaim,
+} from "../../../../src/features/registration/nameClaim"
+import { writeDeviceKeys } from "../../../../src/platform/storage/deviceKeys"
+import {
+  earnedTerms,
+  nameClaim,
+  pendingRecord,
+  seedRegistration,
+  storedRegistration,
+} from "../../../support/registrationFixtures"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
@@ -20,12 +26,13 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
   getConfig: () => ({}),
 }))
 
-const RECORD = {
+const RECORD = pendingRecord({
   account: "0x00000000000000000000000000000000000000aa",
   tag: "alice",
   nameHash: `0x${"77".repeat(32)}` as Hex,
   l2Address: `0x${"cd".repeat(32)}` as Hex,
-}
+  fee: "1",
+})
 
 const KEYS = { secretKey: {} as never }
 
@@ -41,8 +48,9 @@ function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord 
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear()
+  await writeDeviceKeys({ storageId: "a1" })
   NameClaimStore.resetForTests()
   NameClaimStore.get(webStorage)
   mocks.signDomain.mockReset()
@@ -50,33 +58,32 @@ beforeEach(() => {
 
 describe("requireNameClaim", () => {
   it("keeps the reservation the screen shows in step with a re-issued claim", async () => {
-    saveRegistrationTerms({
-      account: RECORD.account,
-      tag: "alice",
-      deadline: 1,
-      fee: "1",
-      minDeposit: "4",
-      feeWaived: true,
-      depositAmount: "5",
-    })
+    const record = {
+      ...RECORD,
+      terms: { deadline: 1, fee: "1", minDeposit: "4", feeWaived: true, depositAmount: "5" },
+    }
+    await seedRegistration(record)
     const deadline = String(Math.floor(Date.now() / 1000) + 3600)
     mocks.signDomain.mockResolvedValue(
       nameClaim({ deadline, terms: earnedTerms({ fee: "1", minDeposit: "4" }) }),
     )
-    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
-    expect(loadRegistrationTerms(RECORD.account, "alice")).toMatchObject({
-      deadline: Number(deadline),
-      fee: "1",
-      feeWaived: true,
-      depositAmount: "5",
-    })
+    await requireNameClaim(record, KEYS)
+    await vi.waitFor(async () =>
+      expect((await storedRegistration(RECORD.sipaAddress))?.terms).toMatchObject({
+        deadline: Number(deadline),
+        fee: "1",
+        feeWaived: true,
+        depositAmount: "5",
+      }),
+    )
   })
 
   it("leaves the stored terms alone when the re-issued quote prices another fee", async () => {
-    saveRegistrationTerms({ account: RECORD.account, tag: "alice", deadline: 1, feeWaived: false })
+    const record = { ...RECORD, terms: { deadline: 1, feeWaived: false } }
+    await seedRegistration(record)
     mocks.signDomain.mockResolvedValue(nameClaim({ terms: earnedTerms({ fee: "2" }) }))
-    await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)
-    expect(loadRegistrationTerms(RECORD.account, "alice")?.deadline).toBe(1)
+    await requireNameClaim(record, KEYS)
+    expect((await storedRegistration(RECORD.sipaAddress))?.terms?.deadline).toBe(1)
   })
 
   it("re-requests past an expired or mismatched cached claim", async () => {

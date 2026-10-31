@@ -122,8 +122,7 @@ import { MobileMenu } from "../../src/ui/MobileMenu"
 import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
-import { getPendingStore } from "../../src/features/registration/webRegistration"
-import { ACCOUNT, pendingRecord, resetRegistrationStores } from "../support/registrationFixtures"
+import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 
 let host: HTMLDivElement
 let root: Root
@@ -197,7 +196,6 @@ const render = (
 beforeEach(async () => {
   // The analytics question was answered, so the shell renders without it.
   await saveSetting("analyticsConsent", false)
-  resetRegistrationStores()
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
@@ -613,7 +611,7 @@ describe("phone scanner entry guards", () => {
       if (gate === "handle") state.handle = undefined
       else if (gate === "launcher") state.launcher = true
       else if (gate === "pending")
-        await getPendingStore().upsert(ACCOUNT, {}, pendingRecord({ tag: "alice", l2Address: "0x123" }))
+        await seedRegistration(pendingRecord({ tag: "alice", l2Address: "0x123" }))
       else state[gate] = false
       render("/", [], false, true)
       if (state.phone) click("Open menu")

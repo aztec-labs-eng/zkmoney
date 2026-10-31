@@ -7,7 +7,7 @@ vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
 }))
 
-const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
+const { accountRecords } = await import("../../../support/registrationFixtures")
 const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
@@ -26,6 +26,8 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     l2Address: IDENTITY.address,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
+    fee: "1",
+    beneficiary: ACCOUNT,
     depositToken: "0x00000000000000000000000000000000000000d4",
     broadcast: true,
     phase: "funded",
@@ -49,13 +51,7 @@ const seedDeposit = async (phase: string, amount = "15") => {
 beforeEach(async () => {
   localStorage.clear()
   openTestSession()
-  ;(
-    (await import("@obsidion/front-core")).PendingRegistrationStore as unknown as {
-      instance: unknown
-    }
-  ).instance = null
-  await getPendingStore().load()
-  await getPendingStore().upsert(ACCOUNT, {}, record())
+  await accountRecords.upsert(ACCOUNT, {}, record())
 })
 afterEach(closeSession)
 
@@ -91,7 +87,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
   })
 
   it("speaks again once a recovered deposit leaves it waiting for payment", async () => {
-    await getPendingStore().upsert(
+    await accountRecords.upsert(
       ACCOUNT,
       { phase: "awaiting_deposit", fundedAt: undefined } as never,
       record(),
@@ -101,7 +97,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
   })
 
   it("stays silent while the deposit still needs recovery", async () => {
-    await getPendingStore().upsert(
+    await accountRecords.upsert(
       ACCOUNT,
       { phase: "awaiting_deposit", fundedAt: undefined } as never,
       record(),
@@ -118,7 +114,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
 /** Only the returned deposit's own row drops the registration identity. */
 describe("a refunded deposit reads as a plain deposit", () => {
   const awaiting = () =>
-    getPendingStore().upsert(
+    accountRecords.upsert(
       ACCOUNT,
       { phase: "awaiting_deposit", fundedAt: undefined } as never,
       record(),

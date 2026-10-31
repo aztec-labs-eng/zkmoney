@@ -107,12 +107,12 @@ export interface SessionDeps {
   broadcasts: BroadcastDeps
   /** The unlocked master secret, or null while locked. */
   secretKey(): Promise<Fr | null | undefined>
-  /** The L2 account whose registration holds funds in signup's custody, if any, over its stores. */
+  /** Whether a registration holds funds in signup's custody, over its stores. */
   custody(
     registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
     withdrawals: Withdrawals["list"],
-  ): ReadonlyStore<string | null>
+  ): ReadonlyStore<boolean>
   /** Hears the registration changes the store committed: the funnel's source. */
   registrationCommitted?(changes: readonly RegistrationChange[]): void
   /** An account's session only. */

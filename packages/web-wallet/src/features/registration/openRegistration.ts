@@ -61,15 +61,20 @@ function stageOf(
   return stage === "reserved" && !list.hydrated ? undefined : stage
 }
 
-export interface OpenRegistration {
-  record: PendingRegistrationRecord
-  /** Undefined until it is known (`readRegistrationStage`). */
-  stage: RegistrationStage | undefined
-}
+/** The open registration, or `failed` while the records cannot be read: never none. */
+export type OpenRegistration =
+  | {
+      record: PendingRegistrationRecord
+      /** Undefined until it is known (`readRegistrationStage`). */
+      stage: RegistrationStage | undefined
+      failed?: undefined
+    }
+  | { failed: true; record?: undefined; stage?: undefined }
 
 /** The registration behind the tag the active wallet still presents as pending. */
 export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistration | null {
   const identity = loadWalletIdentity()
+  if (identity && session().registrations.view.get().failed) return { failed: true }
   const record = currentRegistration(loadedRegistrations())
   if (!identity || !isTagPresentationPending(identity) || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
@@ -97,6 +102,7 @@ function openRegistrationKey(): string | null {
   const open = openRegistration()
   if (!open) return null
   const { record, stage } = open
+  if (!record) return "failed"
   return [stage, record.account, record.phase, record.broadcast, record.fundedAt, record.sweptAt]
     .map((v) => v ?? "")
     .join(":")
@@ -125,21 +131,22 @@ export function useNameClaimPending(): boolean {
 }
 
 /**
- * The L2 account whose registration still has funds to move, from the address it shows until its
- * deposit is credited, over one session's deposits and withdrawals. Read off the pending record
- * alone, so a signup reloaded before it saved the wallet identity still has one. The deposit sync
- * runs on signup for that long.
+ * Whether a registration still has funds to move, from the address it shows until its deposit is
+ * credited, over one session's records. Read off the record alone, so a signup reloaded before it
+ * saved the wallet identity still has one. The deposit sync runs on signup for that long.
  */
 export function registrationCustody(
   registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
   withdrawals: ReadonlyStore<Loaded<FundingBurn>>,
-): ReadonlyStore<string | null> {
+): ReadonlyStore<boolean> {
   return derived([registrations, deposits, withdrawals], (records, view, list) => {
+    // Records that cannot be read may hold funds in flight.
+    if (records.failed) return true
     const record = currentRegistration(records.records)
-    if (!record) return null
+    if (!record) return false
     const stage = view.loaded && !view.failed ? stageOf(record, view, list) : undefined
-    return stage !== "registered" && stage !== "failed" ? record.l2Address : null
+    return stage !== "registered" && stage !== "failed"
   })
 }
 

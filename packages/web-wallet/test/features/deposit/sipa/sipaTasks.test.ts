@@ -38,7 +38,7 @@ function start() {
   const catchUp = createCatchUp()
   const milestones = createMilestones({ catchUp })
   const visible = memoryStore(true).readonly
-  const custody = memoryStore<string | null>(null)
+  const custody = memoryStore(false)
   const pipeline = sipaPipeline({
     store,
     db,
@@ -95,10 +95,10 @@ describe("sipaPipeline tasks", () => {
     release()
     await advance(10 * BACKOFF_MS)
     expect(h.failures("sipaCheck")).toBe(1)
-    h.custody.set("0xaccount")
+    h.custody.set(true)
     await advance(0)
     expect(h.failures("sipaCheck")).toBe(2)
-    h.custody.set(null)
+    h.custody.set(false)
     await advance(10 * BACKOFF_MS)
     expect(h.failures("sipaCheck")).toBe(2)
   })

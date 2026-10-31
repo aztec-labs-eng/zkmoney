@@ -25,7 +25,6 @@ import {
 import { OnboardingScreen } from "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
 import { LOCAL_REFUSAL_LIMIT, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
-import { getPendingStore } from "../../../src/features/registration/webRegistration"
 import { __resetPasskeyTelemetryForTests } from "../../../src/lib/passkeyTelemetry"
 import {
   type HeldRequest,
@@ -34,7 +33,7 @@ import {
   passkeyTelemetryHarness,
 } from "../../support/passkeyTelemetryHarness"
 import { nativeCreate, onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
-import { nameClaim, resetRegistrationStores } from "../../support/registrationFixtures"
+import { nameClaim } from "../../support/registrationFixtures"
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -302,8 +301,6 @@ afterEach(closeSession)
 beforeEach(async () => {
   vi.clearAllMocks()
   localStorage.clear()
-  resetRegistrationStores()
-  await getPendingStore().load()
   // A fresh page load's tracker: attempt numbers and once-per-page events start over.
   __resetPasskeyTelemetryForTests()
   harness = await passkeyTelemetryHarness()

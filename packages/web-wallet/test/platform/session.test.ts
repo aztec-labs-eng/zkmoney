@@ -169,9 +169,9 @@ describe("switchSession", () => {
     )
     backend.entries.set("webwallet.registration.confirmed", JSON.stringify([sipa]))
 
-    const account = sessionOn(a, db).registrationStore
+    const account = sessionOn(a, db).registrations
     expect(await loadRecords(account.view)).toEqual([{ ...record, tagConfirmed: true }])
-    const visitor = sessionOn(anonymous, db).registrationStore
+    const visitor = sessionOn(anonymous, db).registrations
     await visitor.ready
     await expect(visitor.apply(sipa, { type: "retried" })).rejects.toMatchObject({
       code: "wallet.notReady",

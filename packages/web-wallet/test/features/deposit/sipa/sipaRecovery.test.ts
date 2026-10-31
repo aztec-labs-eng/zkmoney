@@ -278,36 +278,38 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
-    const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
+    const { seedRegistration, storedRegistration } = await import(
+      "../../../support/registrationFixtures"
+    )
+    const { writeDeviceKeys } = await import("../../../../src/platform/storage/deviceKeys")
     const { registrationRefunded } = await import(
       "../../../../src/features/registration/registrationQuoteRecovery"
     )
     localStorage.clear()
+    await writeDeviceKeys({ storageId: "a1" })
     openTestSession()
-    const pending = await getPendingStore().upsert(
-      WALLET,
-      {},
-      {
-        tag: "demo",
-        nameHash: HASH,
-        l2Address: "0xaa",
-        l1ChainId: 11155111,
-        sipaAddress: SIPA,
-        fee: "1",
-        beneficiary: WALLET,
-        depositToken: RECORD_TOKEN,
-        broadcast: true,
-        phase: "funded",
-        fundedAt: NOW,
-        retries: 0,
-        startTime: NOW,
-      },
-    )
+    const pending = {
+      account: WALLET,
+      tag: "demo",
+      nameHash: HASH,
+      l2Address: "0xaa",
+      l1ChainId: 11155111,
+      sipaAddress: SIPA,
+      fee: "1",
+      beneficiary: WALLET,
+      depositToken: RECORD_TOKEN,
+      broadcast: true,
+      phase: "funded",
+      fundedAt: NOW,
+      retries: 0,
+      startTime: NOW,
+    } as const
+    await seedRegistration(pending)
     expect(registrationRefunded(pending)).toBe(false)
     // Another token recovered off the address is not the registration's refund.
     await recoverSipaDeposit(record(), deps(balances({ [TUPLE_TOKEN]: 5n })))
     expect(registrationRefunded(pending)).toBe(false)
-    expect(getPendingStore().get(WALLET)?.phase).toBe("funded")
+    expect((await storedRegistration(SIPA))?.phase).toBe("funded")
     // The refund is read off an accepted token even when the recovery names ETH first.
     await recoverSipaDeposit(
       record({ ...ETH_RECORD, ...ACCOUNT }),
@@ -318,7 +320,9 @@ describe("recoverSipaDeposit", () => {
       ),
     )
     expect(registrationRefunded(pending)).toBe(true)
-    expect(getPendingStore().get(WALLET)).toMatchObject({ phase: "awaiting_deposit" })
+    await vi.waitFor(async () =>
+      expect(await storedRegistration(SIPA)).toMatchObject({ phase: "awaiting_deposit" }),
+    )
   })
 })
 

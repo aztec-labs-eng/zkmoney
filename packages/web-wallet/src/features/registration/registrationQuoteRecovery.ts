@@ -351,10 +351,13 @@ export function reconcileRegistrationRefund(
   if (!deposit || !depositMatches(record, deposit) || config.l1ChainId !== record.l1ChainId)
     return Promise.resolve()
   const hash = deposit.recoveryTxHash
-  const unsized = unsizedRefunds(record)
   const settled = deposit.phase === "recovered"
   const named = acceptedToken(record, deposit.tokenAddress)
   const remembered = hash !== undefined && refundEvidence(record).includes(hash)
+  // The refund the rail's record shows joins the evidence before the evidence is read.
+  if (settled && named && hash !== undefined && !remembered)
+    return rememberRefund(record, hash).then(() => reconcileRegistrationRefund(record, config))
+  const unsized = unsizedRefunds(record)
   // A settled record in an accepted token vouches for its hash without a receipt.
   const unread = hash !== undefined && !remembered && !(settled && named)
   const unsettled = hash !== undefined && !settled && named && recovering(deposit)
@@ -503,7 +506,12 @@ export async function assertRegistrationRefunded(
   assertCurrent(record, config)
   await loadRecords(session().sipaDeposits.view)
   await reconcileRegistrationRefund(record, config)
-  const hashes = registrationRefunded(record) ? refundEvidence(record) : []
+  const refunded = registrationRefunded(record)
+  // The refund the rail's record shows is part of the evidence before it is read.
+  const shown = railRecord(record)
+  if (refunded && shown?.phase === "recovered" && shown.recoveryTxHash)
+    await rememberRefund(record, shown.recoveryTxHash)
+  const hashes = refunded ? refundEvidence(record) : []
   if (hashes.length === 0) {
     assertDeposit(record, depositOf(record.sipaAddress))
     throw new Error("Recover the original deposit before requesting a new address.")
