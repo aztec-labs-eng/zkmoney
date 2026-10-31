@@ -38,7 +38,9 @@ describe("savingsMovesReplay", () => {
     const savings = later<{ settle(): Promise<void> } | null>("savings")
     const settle = vi.fn(async () => {})
     const mark = vi.fn()
-    const rescan = vi.fn<(wallet: unknown, tokens: unknown[]) => Promise<unknown[]>>(async () => [])
+    const rescan = vi.fn<
+      (wallet: unknown, account: unknown, tokens: unknown[]) => Promise<unknown[]>
+    >(async () => [])
     const savingsToken = vi.fn(async (): Promise<unknown> => ({ label: "sUSDS" }))
     const needs = {
       wallet: fixed("wallet", WALLET),
@@ -56,7 +58,7 @@ describe("savingsMovesReplay", () => {
     const r = replay(() => new Promise<boolean>((resolve) => (stage = () => resolve(true))))
     let rebuilt!: () => void
     r.rescan.mockImplementation(
-      (_wallet, tokens) =>
+      (_wallet, _account, tokens) =>
         new Promise((resolve) =>
           (tokens[0] as { label?: string }).label === "sUSDS"
             ? (rebuilt = () => resolve([]))
@@ -74,9 +76,9 @@ describe("savingsMovesReplay", () => {
 
     stage()
     await flush()
-    expect(r.rescan.mock.calls.map(([, tokens]) => tokens)).toEqual([
-      [{ tokenService: TOKEN }],
-      [{ label: "sUSDS" }],
+    expect(r.rescan.mock.calls.map(([, account, tokens]) => [account, tokens])).toEqual([
+      [ACCOUNT, [{ tokenService: TOKEN }]],
+      [ACCOUNT, [{ label: "sUSDS" }]],
     ])
     // The pass waits for the move out's burn to be rebuilt.
     expect(r.settle).not.toHaveBeenCalled()
@@ -152,13 +154,20 @@ describe("the account's one-shot rescans and imports", () => {
     const token = later<TokenService>("token")
     const rescan = vi.fn(async () => [])
     h.tasks.push(
-      withdrawalRescan({ wallet: fixed("wallet", WALLET), token: token.resource }, rescan),
+      withdrawalRescan(
+        {
+          wallet: fixed("wallet", WALLET),
+          account: fixed("account", ACCOUNT),
+          token: token.resource,
+        },
+        rescan,
+      ),
     )
     await table(
       onceSteps(h, () => token.ready(TOKEN)),
       () => rescan.mock.calls.length,
     )
-    expect(rescan).toHaveBeenLastCalledWith(WALLET, [{ tokenService: TOKEN }])
+    expect(rescan).toHaveBeenLastCalledWith(WALLET, ACCOUNT, [{ tokenService: TOKEN }])
   })
 
   it("imports the account's retired activity and contacts once per session, once the wallet is ready", async () => {
