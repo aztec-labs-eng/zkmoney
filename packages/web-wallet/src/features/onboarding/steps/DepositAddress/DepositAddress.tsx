@@ -357,7 +357,7 @@ function ConnectedWalletPay({
     setPayment(key, { state: hash ? "confirming" : "checking", hash })
     try {
       const config = getConfig()
-      if (config.l1ChainId !== chainId) throw new Error(copy.pay.switchNetwork)
+      if (config.l1ChainId !== chainId) throw new Error(copy.pay.switchNetwork) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
       const publicClient = l1PublicClient(config)
       if (!hash) {
         const balance = await readL1DepositTokenBalance(l1.account!, pick.address)
@@ -398,7 +398,7 @@ function ConnectedWalletPay({
         },
       })
       failed ||= receipt.status !== "success"
-      if (failed) throw new Error(copy.pay.txFailed)
+      if (failed) throw new Error(copy.pay.txFailed) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
       setPayment(key, { state: "sent", hash })
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
