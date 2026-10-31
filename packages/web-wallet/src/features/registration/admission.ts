@@ -7,9 +7,10 @@ import {
   useStore,
   type PendingRegistrationRecord,
   type RecordSet,
+  type SIPASweep,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import type { Hex } from "viem"
+import { formatUnits, parseUnits, type Hex } from "viem"
 import { session, useSession } from "../../session/session"
 import { askedTotal, signedSchedule } from "./registrationAsk"
 import { registrationRouteFor } from "./registrationFunnel"
@@ -29,17 +30,27 @@ export function admissionFloor(record: Pick<PendingRegistrationRecord, "account"
   return floor < ask ? floor : ask
 }
 
+/** What a sweep took, in the units of the row it settled on, which `heldBalance` and the floor use. */
+function sweptInRowUnits(sweep: SIPASweep): bigint {
+  const { grossAmount, fundingTokenDecimals, tokenDecimals } = sweep
+  if (
+    grossAmount === undefined ||
+    fundingTokenDecimals === undefined ||
+    tokenDecimals === undefined
+  )
+    return BigInt(sweep.netAmount) + BigInt(sweep.fee ?? 0)
+  return parseUnits(formatUnits(BigInt(grossAmount), fundingTokenDecimals), tokenDecimals)
+}
+
 /** The most the address showed: its held balance, or what one of its sweeps took. */
 function shown(deposit: SipaDeposit): bigint {
   const amounts = [
-    deposit.heldBalance,
-    ...(deposit.sweeps ?? []).map((sweep) => sweep.grossAmount),
-    ...(deposit.pendingSweeps ?? []).map((sweep) => sweep.grossAmount),
+    BigInt(deposit.heldBalance ?? 0),
+    ...(deposit.sweeps ?? []).map(sweptInRowUnits),
+    // A sweep seen and not yet claimed holds its credit and fee in the row's units already.
+    ...(deposit.pendingSweeps ?? []).map((sweep) => BigInt(sweep.amount) + BigInt(sweep.fee ?? 0)),
   ]
-  return amounts.reduce((max, amount) => {
-    const value = BigInt(amount ?? 0)
-    return value > max ? value : max
-  }, 0n)
+  return amounts.reduce((max, amount) => (amount > max ? amount : max), 0n)
 }
 
 /** The registration is at the earned price: its quote expects it, or its tag was not bought. */
@@ -54,13 +65,14 @@ export function depositAdmitted(
   record: Pick<PendingRegistrationRecord, "account" | "tag">,
   deposit: SipaDeposit | undefined,
 ): boolean {
-  return (
-    deposit !== undefined && expectsEarned(record) && shown(deposit) >= admissionFloor(record)
-  )
+  return deposit !== undefined && expectsEarned(record) && shown(deposit) >= admissionFloor(record)
 }
 
 /** False until the session's deposits load, so a loaded view never takes an entry back. */
-function admittedIn(view: RecordSet<SipaDeposit>, record: PendingRegistrationRecord | null): boolean {
+function admittedIn(
+  view: RecordSet<SipaDeposit>,
+  record: PendingRegistrationRecord | null,
+): boolean {
   if (!record || !view.loaded) return false
   const key = record.sipaAddress.toLowerCase()
   return depositAdmitted(
