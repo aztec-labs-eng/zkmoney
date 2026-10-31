@@ -10,7 +10,7 @@ import { encodeRecord, persistentStore } from "./persistentStore"
 export interface NameClaimRecord {
   /** L2 account the claim is bound to; the record key. */
   address: string
-  /** Display tag. Not needed to build the witness: `nameHash` carries the signed identity. */
+  /** Display tag. */
   handle: string
   /** Registry node the domain owner signed. Absent on entries cached before recovery existed. */
   nameHash?: string
@@ -46,10 +46,11 @@ export const LEGACY_NAME_CLAIMS_KEY = "obsidion_name_claims"
 const claimId = (address: string) => address.toLowerCase()
 
 /**
- * Version 1 carries the older build's pending claims, the entries with signed terms. The detection
- * rebuilds a confirmed claim from the log, and an unreadable blob opens the store empty.
+ * Version 1 carries the older build's pending claims, the entries with signed terms; the detection
+ * rebuilds a confirmed claim from the log. A blob that cannot be read fails the open and keeps its
+ * bytes, since a pending claim's terms exist nowhere else.
  */
-export function createNameClaims({ db, account }: { db: Database; account: boolean }): NameClaims {
+export function createNameClaims({ db }: { db: Database }): NameClaims {
   const store = persistentStore<NameClaimRecord>(db, {
     prefix: "acct/nameClaims",
     version: 1,
@@ -65,27 +66,34 @@ export function createNameClaims({ db, account }: { db: Database; account: boole
   return {
     ready: store.ready,
     get: (address) => store.get(claimId(address)),
-    put: async (record, w) => {
-      if (!account)
-        throw new WalletError("wallet.notReady", "nameClaims: no account to file a claim under")
-      await store.put(record, w)
-    },
+    put: (record, w) => store.put(record, w),
   }
 }
 
+const unreadable = (detail: string) => new WalletError("unknown", `nameClaims: ${detail}`)
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const CLAIM_STRINGS = ["address", "handle", "signature", "nonce", "deadline"] as const
+const TERMS_STRINGS = ["fee", "minDeposit", "nonce", "deadline", "signature"] as const
+
 function pendingClaims(raw: string | undefined): NameClaimRecord[] {
+  if (raw === undefined) return []
+  let saved: unknown
   try {
-    const saved: unknown = raw === undefined ? undefined : JSON.parse(raw)
-    if (typeof saved !== "object" || saved === null) return []
-    return Object.values(saved).filter(
-      (value): value is NameClaimRecord =>
-        typeof value === "object" &&
-        value !== null &&
-        typeof (value as NameClaimRecord).address === "string" &&
-        typeof (value as NameClaimRecord).terms === "object" &&
-        (value as NameClaimRecord).terms !== null,
-    )
+    saved = JSON.parse(raw)
   } catch {
-    return []
+    throw unreadable("the saved claims do not parse")
   }
+  if (!isObject(saved)) throw unreadable("the saved claims are not a claim map")
+  return Object.values(saved).flatMap((value) => {
+    if (!isObject(value) || !CLAIM_STRINGS.every((key) => typeof value[key] === "string"))
+      throw unreadable("a saved claim is not one")
+    if (value.terms === undefined) return []
+    const terms = value.terms
+    if (!isObject(terms) || !TERMS_STRINGS.every((key) => typeof terms[key] === "string"))
+      throw unreadable(`the saved claim of ${String(value.address)} has unreadable terms`)
+    return [value as unknown as NameClaimRecord]
+  })
 }

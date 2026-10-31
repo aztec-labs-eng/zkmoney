@@ -21,8 +21,8 @@ const claim = (address: string, over: Partial<NameClaimRecord> = {}): NameClaimR
 })
 const TERMS = { fee: "1", minDeposit: "2", nonce: "3", deadline: "4", signature: "0xterms" }
 
-function open(backend: MemoryBackend, account = true) {
-  return createNameClaims({ db: openDatabase(backend).scoped(NS), account })
+function open(backend: MemoryBackend) {
+  return createNameClaims({ db: openDatabase(backend).scoped(NS) })
 }
 
 describe("createNameClaims", () => {
@@ -43,13 +43,21 @@ describe("createNameClaims", () => {
     expect(await claims.get(CONFIRMED)).toBeUndefined()
   })
 
-  it("opens empty over a blob it cannot read", async () => {
+  it.each([
+    ["a blob that does not parse", "{not json"],
+    ["a blob that is not a claim map", JSON.stringify([claim(PENDING)])],
+    ["a claim that is not one", JSON.stringify({ a: { address: PENDING } })],
+    [
+      "a pending claim with unreadable terms",
+      JSON.stringify({ a: claim(PENDING, { terms: { fee: 1 } as never }) }),
+    ],
+  ])("fails the open over %s and keeps its bytes", async (_, blob) => {
     const backend = memoryBackend()
-    backend.entries.set(NS + LEGACY_NAME_CLAIMS_KEY, "{not json")
+    backend.entries.set(NS + LEGACY_NAME_CLAIMS_KEY, blob)
     const claims = open(backend)
-    await claims.ready
 
-    expect(await claims.get(PENDING)).toBeUndefined()
+    await expect(claims.ready).rejects.toMatchObject({ code: "unknown" })
+    expect(backend.entries.get(NS + LEGACY_NAME_CLAIMS_KEY)).toBe(blob)
   })
 
   it("keeps one claim per account, whatever the address's case", async () => {
@@ -59,12 +67,5 @@ describe("createNameClaims", () => {
     await claims.put(claim(PENDING))
     await claims.put(claim(PENDING.toLowerCase(), { signature: "0xnew" }))
     expect((await claims.get(PENDING))?.signature).toBe("0xnew")
-  })
-
-  it("refuses a claim with no account session", async () => {
-    const claims = open(memoryBackend(), false)
-    await claims.ready
-
-    await expect(claims.put(claim(PENDING))).rejects.toMatchObject({ code: "wallet.notReady" })
   })
 })
