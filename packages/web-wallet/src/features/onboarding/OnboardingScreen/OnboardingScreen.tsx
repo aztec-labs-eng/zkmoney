@@ -163,7 +163,7 @@ import {
   useVerifyOpen,
 } from "../usePastUserCheck"
 import { loadPastUserVerified, savePastUserVerified } from "../pastUserCheck"
-import { drawTag, routeGrantIsCurrent } from "../nameAvailability"
+import { drawTag, routeGrantIsCurrent } from "../../registration/nameAvailability"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,

@@ -9,10 +9,10 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../../session/account"
-import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
+import { openRegistration, registrationTagConfirmed } from "./openRegistration"
 import { session } from "../../session/session"
-import { claimTag } from "./oxideOnboarding"
-import { hasCustody } from "../registration/webRegistration"
+import { claimTag } from "../onboarding/oxideOnboarding"
+import { hasCustody } from "./webRegistration"
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(

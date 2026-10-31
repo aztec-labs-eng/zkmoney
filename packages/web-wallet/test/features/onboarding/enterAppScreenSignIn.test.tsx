@@ -101,8 +101,8 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent: h.fireEvent,
 }))
-vi.mock("../../../src/features/onboarding/nameAvailability", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/nameAvailability")>()),
+vi.mock("../../../src/features/registration/nameAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/nameAvailability")>()),
   probeNameAvailability: h.probe,
 }))
 vi.mock("../../../src/features/onboarding/InvitationChrome", () => ({

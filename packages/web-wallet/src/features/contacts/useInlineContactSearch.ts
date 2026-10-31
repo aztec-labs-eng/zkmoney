@@ -9,7 +9,7 @@ import {
 import { loadWalletIdentity } from "../../session/account"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
-import { probeNameAvailability } from "../onboarding/nameAvailability"
+import { probeNameAvailability } from "../registration/nameAvailability"
 
 /** Write-through for the shared add-contact hooks over ContactStorage. */
 export async function addContact(

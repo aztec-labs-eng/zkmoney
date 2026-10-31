@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   entries: vi.fn(),
   probe: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/nameAvailability", () => ({
+vi.mock("../../../src/features/registration/nameAvailability", () => ({
   probeNameAvailability: mocks.probe,
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({

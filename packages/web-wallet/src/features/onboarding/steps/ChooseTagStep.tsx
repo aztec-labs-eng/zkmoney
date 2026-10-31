@@ -4,7 +4,7 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { OnboardingCard } from "../OnboardingCard"
-import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
+import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../../registration/nameAvailability"
 import {
   GoldenTicketArt,
   GoldenTicketHead,

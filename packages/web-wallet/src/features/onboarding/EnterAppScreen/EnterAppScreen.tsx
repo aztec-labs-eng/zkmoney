@@ -105,7 +105,7 @@ import {
 import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
 import { confirmRegistrationTag } from "../../registration/openRegistration"
 import { loadedRegistrations } from "../../registration/webRegistration"
-import { probeNameAvailability } from "../nameAvailability"
+import { probeNameAvailability } from "../../registration/nameAvailability"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "../rowKeys"

@@ -17,7 +17,7 @@ vi.mock("../../../../src/session/account", async (importOriginal) => ({
   collectOnboardingKeys: async () => h.keys,
 }))
 
-const { chooseOwnName } = await import("../../../../src/features/onboarding/chooseOwnName")
+const { chooseOwnName } = await import("../../../../src/features/registration/chooseOwnName")
 const { loadWalletIdentity, saveWalletIdentity } = await import("../../../../src/session/account")
 const { accountRecords } = await import("../../../support/registrationFixtures")
 const { writeDeviceKeys } = await import("../../../../src/platform/storage/deviceKeys")

@@ -17,7 +17,7 @@ import {
   type ActivationStep,
 } from "../activationSteps"
 import { PAY_PRICE } from "../ChooseNameSheet/ChooseNameSheet"
-import { chooseOwnName } from "../chooseOwnName"
+import { chooseOwnName } from "../../registration/chooseOwnName"
 import { OwnTagSheet } from "../OwnTagSheet"
 import {
   setVerifyOpen,
