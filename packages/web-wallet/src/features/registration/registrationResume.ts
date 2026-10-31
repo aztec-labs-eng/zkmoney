@@ -5,7 +5,11 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
-import { type OxideResumeDeps, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  type OxideResumeDeps,
+  type PendingRegistrationRecord,
+  type SipaDeposits,
+} from "@obsidion/front-core"
 
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -35,12 +39,13 @@ export async function unlockedSessionKeys(
  * it cannot tell (an unseeded record, a failed event read) so the tick spends nothing.
  */
 export async function registrationBroadcastSeen(
+  deposits: Pick<SipaDeposits, "get">,
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
   wallet: ObsidionWallet,
   sinceBlock?: number,
 ): Promise<boolean> {
-  const salt = (await session().sipaDeposits.get(record.sipaAddress))?.messageSecret
+  const salt = (await deposits.get(record.sipaAddress))?.messageSecret
   if (!salt) throw new Error(`registration deposit ${record.sipaAddress} is not seeded`)
   const tuple = await getOxideTuple(config)
   const events = await fetchSipaEvents(
@@ -57,6 +62,7 @@ export async function registrationBroadcastSeen(
 export function walletResumeExtras(
   config: WebWalletConfig,
   wallet: ObsidionWallet,
+  deposits: SipaDeposits,
 ): Pick<OxideResumeDeps, "getSignDeps"> {
   return {
     getSignDeps: async (record) => {
@@ -64,7 +70,7 @@ export function walletResumeExtras(
       if (!keys) return null
       const owned =
         keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-      return owned ? buildRetrySignDeps(record.tag, keys, config, wallet.networkId) : null
+      return owned ? buildRetrySignDeps(record.tag, keys, config, wallet.networkId, deposits) : null
     },
   }
 }

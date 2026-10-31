@@ -37,5 +37,6 @@ export default migrated({
     "test/utils/activityFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
     "test/oxide/pipeline/*.ts",
+    "test/oxide/registrationRecovery.test.ts",
   ],
 })

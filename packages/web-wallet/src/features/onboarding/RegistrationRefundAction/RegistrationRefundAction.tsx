@@ -17,10 +17,7 @@ import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
 import { type OnboardingKeys } from "../../../session/account"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import {
-  prepareRegistrationRefund,
-  useRegistrationRefunded,
-} from "../../registration/registrationQuoteRecovery"
+import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { askedTotal } from "../../registration/registrationAsk"
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { useSession, signedInAccount } from "../../../session/session"
@@ -44,7 +41,8 @@ export function RegistrationRefundAction({
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
-  const obsidionWallet = useResource(useSession().wallet)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
@@ -73,8 +71,7 @@ export function RegistrationRefundAction({
       )
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else
-        setDeposit(await prepareRegistrationRefund(record, getConfig(), obsidionWallet.networkId))
+      else setDeposit(await own.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })

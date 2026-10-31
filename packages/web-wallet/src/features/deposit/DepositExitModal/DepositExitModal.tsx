@@ -131,12 +131,12 @@ export function DepositExitModal({
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { wallet, registrations } = useSession()
-  const obsidionWallet = useResource(wallet)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
   const { copied, copy: copyLink } = useCopy()
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
-  const unread = useStore(registrations.view, (view) => view.failed)
+  const unread = useStore(own.registrations.view, (view) => view.failed)
   const registration = unread ? null : registrationRecordForSipa(record.sipaAddress)
 
   const [destination, setDestination] = useState("")
@@ -272,7 +272,7 @@ export function DepositExitModal({
       )
       // The page is reloading: nothing settles before it goes.
       if (reloadIfSessionSwitched(null, reg.l2Address)) return new Promise<never>(() => {})
-      return manualRegistrationSweep(reg, { keys, ...opts, onNotice: setNotice })
+      return manualRegistrationSweep(own, reg, { keys, ...opts, onNotice: setNotice })
     }
     try {
       request = prompt.begin()

@@ -27,10 +27,17 @@ import {
   readSipaFunding,
   settledBalance,
   type AddressScreener,
+  type OxideL1Reader,
+  type OxideRegistrationEnv,
   type PendingRegistrationRecord,
+  type RegistrationSipaDeriver,
+  type RegistrationStore,
+  type SipaDeposits,
   type SipaFundingToken,
+  type SipaProcessingState,
   type SipaSweepSubject,
 } from "@obsidion/front-core"
+import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { getConfig, l1Transport } from "../../config/env"
 import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
@@ -41,7 +48,6 @@ import {
   submitSweep,
   sweepManifestFrom,
 } from "../sipa/sipaSweep"
-import { session } from "../../session/session"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import {
   desktopBridgeChannel,
@@ -55,8 +61,7 @@ import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
-
-export { registrationRecordForSipa } from "./webRegistration"
+import type { Session } from "../../session/session"
 
 /** A blocked verdict throws Predicate's own message, stopping the sweep before signing. */
 export async function assertScreened(
@@ -95,25 +100,79 @@ export const SWEEP_PRICE_COMMITTED =
 export const SWEEP_QUOTE_UNUSABLE =
   "This quote cannot register this address yet. Try the sweep again in a moment."
 
-/**
- * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash;
- * the record gets `sweepTxHash` stamped and the detection tick confirms from the Sweep event as
- * usual — this path never writes `sweptAt` itself.
- */
+/** What a sweep reads and writes beside the record and the keys. */
+export interface RegistrationSweepDeps {
+  env: OxideRegistrationEnv
+  tuple: OxideEnvTuple
+  client: PublicClient
+  reader: OxideL1Reader
+  derive: RegistrationSipaDeriver
+  claim: typeof requireNameClaim
+  /** The controller's own schedule. */
+  schedule(): Promise<RegistrationSchedule>
+  /** The fee token portal's per-transaction cap. */
+  cap(): Promise<bigint>
+  /** Every token the address accepts, the registration token first. */
+  tokens(): Promise<[SipaFundingToken, ...SipaFundingToken[]]>
+  /** Why the address's sweep would wait, read now. */
+  capacity(live: Omit<SipaSweepSubject, "sipaAddress">): Promise<SipaProcessingState | undefined>
+  channel(): Promise<L1ExitChannel>
+  registrations: Pick<RegistrationStore, "apply">
+  sipaDeposits: Pick<SipaDeposits, "get" | "apply">
+}
+
+/** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
+  own: Pick<Session, "registrations" | "sipaDeposits" | "sipaProcessingObserver">,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
   const config = getConfig()
   const { tuple, env, publicClient } = await oxideEnvFor(config)
+  return runRegistrationSweep(
+    {
+      env,
+      tuple,
+      client: publicClient,
+      reader: createOxideL1Reader(publicClient),
+      derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
+      claim: requireNameClaim,
+      schedule: () => readRegistrationSchedule(config),
+      cap: () =>
+        getFeeTokenBridgeTuple(config).then((fee) =>
+          txAmountCap(publicClient, requireTupleField(fee, "portal") as Address),
+        ),
+      tokens: () => sipaFundingTokens(config, record.depositToken as Address, "registration"),
+      capacity: (live) =>
+        own.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+        Promise.resolve(undefined),
+      channel: () =>
+        registrationSweepChannel(
+          record,
+          createPublicClient({ transport: l1Transport(config) }),
+          opts,
+        ),
+      registrations: own.registrations,
+      sipaDeposits: own.sipaDeposits,
+    },
+    record,
+    opts,
+  )
+}
 
-  const derive = createRegistrationSipaDeriver({
-    publicClient,
-    env,
-    tuple,
-  })
+/**
+ * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash;
+ * the record gets `sweepTxHash` stamped and the detection tick confirms from the Sweep event as
+ * usual — this path never writes `sweptAt` itself.
+ */
+export async function runRegistrationSweep(
+  deps: RegistrationSweepDeps,
+  record: PendingRegistrationRecord,
+  opts: ManualRegistrationSweepOptions,
+): Promise<Hex> {
+  const { env, tuple, client: publicClient } = deps
   const derivation = await deriveRecordedRegistrationSipa(
-    derive,
+    deps.derive,
     {
       owner: record.account as Address,
       nameHash: record.nameHash as Hex,
@@ -123,7 +182,7 @@ export async function manualRegistrationSweep(
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,
-    seededRegistrationSalt,
+    seededRegistrationSalt(deps.sipaDeposits),
   )
   if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
     throw new Error(
@@ -133,8 +192,8 @@ export async function manualRegistrationSweep(
 
   // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
   // from one that cannot price this address, so it decides whether the service is asked at all.
-  const controllerSchedule = await readRegistrationSchedule(config).catch(() => undefined)
-  const claim = await requireNameClaim(record, opts.keys, {
+  const controllerSchedule = await deps.schedule().catch(() => undefined)
+  const claim = await deps.claim(record, opts.keys, {
     onNotice: opts.onNotice,
     controllerFee: controllerSchedule?.fee,
   })
@@ -145,12 +204,10 @@ export async function manualRegistrationSweep(
   const priced = schedule !== undefined && schedule.fee === BigInt(record.fee)
   const floor = priced ? registrationFloor(schedule) : undefined
   // The pre-flight checks the same cap the sweep enforces, the fee token row's, so an unread cap signs nothing.
-  const cap = await getFeeTokenBridgeTuple(config)
-    .then((fee) => txAmountCap(publicClient, requireTupleField(fee, "portal") as Address))
-    .catch(() => undefined)
+  const cap = await deps.cap().catch(() => undefined)
   // The SIPA swaps whichever accepted token it holds into the fee token at sweep time, and the
   // controller floors what lands, so a swapped deposit is judged on the least the swap may settle.
-  const tokens = await sipaFundingTokens(config, record.depositToken as Address, "registration")
+  const tokens = await deps.tokens()
   const covers = (balance: bigint, sent: SipaFundingToken) =>
     floor !== undefined && settledBalance(tokens[0], sent, balance) >= floor
   const fee = BigInt(record.fee)
@@ -191,14 +248,12 @@ export async function manualRegistrationSweep(
     intent: "registration",
     registrationFee: record.fee,
   }
-  const checkCapacity = () =>
-    session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
-    Promise.resolve(undefined)
+  const checkCapacity = () => deps.capacity(live)
   await assertSweepCapacity(checkCapacity)
 
   // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
   // the committed SIPA against its own caller, so both are read the same way the sweep will.
-  const reader = createOxideL1Reader(publicClient)
+  const { reader } = deps
   const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
   const consentSig = await signAccountDigest({
     account: record.account as Address,
@@ -230,16 +285,15 @@ export async function manualRegistrationSweep(
     opts.keys.secretKey,
     record.account as Address,
     env,
-    createOxideL1Reader(publicClient),
+    reader,
     record.r1Key,
     record.credentialId,
   )
 
-  const l1Client: PublicClient = createPublicClient({ transport: l1Transport(config) })
-  const channel = await registrationSweepChannel(record, l1Client, opts)
+  const channel = await deps.channel()
   await assertScreened(opts.screen, channel.target)
   const manifest = sweepManifestFrom(tuple)
-  const deployed = await readSipaDeployed(l1Client, record.sipaAddress as Address)
+  const deployed = await readSipaDeployed(publicClient, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
     {
       sipaAddress: record.sipaAddress as Address,
@@ -280,8 +334,8 @@ export async function manualRegistrationSweep(
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
   // clears the stuck-sweep affordance on the deposit surface too.
   try {
-    await session().registrations.apply(record.sipaAddress, { type: "swept", txHash: hash })
-    await session().sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
+    await deps.registrations.apply(record.sipaAddress, { type: "swept", txHash: hash })
+    await deps.sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }

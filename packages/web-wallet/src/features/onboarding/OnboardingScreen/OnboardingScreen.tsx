@@ -194,17 +194,18 @@ import { formatTokenAmount, swapAssetsLabel } from "../steps/DepositTermsRows"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { runUserFlow } from "../../provingGate"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"
-import {
-  assertRegistrationUnfunded,
-  registrationNeedsRefund,
-  useRegistrationRefunded,
-} from "../../registration/registrationQuoteRecovery"
+import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { heldDepositLine } from "../../deposit/processingCopy"
-import { broadcastJob, broadcastSettled, canManualRegistrationSweep } from "@obsidion/front-core"
+import {
+  broadcastJob,
+  broadcastSettled,
+  canManualRegistrationSweep,
+  registrationNeedsRefund,
+} from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep"
@@ -439,7 +440,7 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
-  const { auth } = useSession()
+  const { auth, registrationRecovery, sipaDeposits } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(useSession().account)
@@ -1393,7 +1394,9 @@ export function OnboardingScreen({
     const elapsed = lapTimer()
     const lap = lapTimer()
     setSignupStage(undefined)
+    // Every key this screen holds was handed to the session it claims in.
     return claimTag(
+      handOffAccount(keys.account),
       handle,
       keys,
       config,
@@ -1797,6 +1800,7 @@ export function OnboardingScreen({
           keysRef.current,
           config,
           obsidionWallet.networkId,
+          sipaDeposits,
         )
         // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
         // A paylink-funded signup keeps its link either way: fundable, the continuation goes on;
@@ -2147,10 +2151,10 @@ export function OnboardingScreen({
     keysRef.current = keys
     addressRef.current = record.l2Address
     recoveredRef.current = true
-    handOffAccount(keys.account)
+    const own = handOffAccount(keys.account)
     depositIntentRef.current = true
     await applyClaimOutcome(
-      await claimTag(record.tag, keys, config, obsidionWallet, undefined, true, record),
+      await claimTag(own, record.tag, keys, config, obsidionWallet, undefined, true, record),
     )
   }
   /**
@@ -2183,15 +2187,16 @@ export function OnboardingScreen({
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
     const current = latestRegistration(loadedRegistrations(), record.account)
     if (!current) return
-    await assertRegistrationUnfunded(current, config)
+    await registrationRecovery.assertUnfunded(current)
     keysRef.current = keys
     addressRef.current = current.l2Address
     recoveredRef.current = true
-    handOffAccount(keys.account)
+    const own = handOffAccount(keys.account)
     depositIntentRef.current = true
     try {
       await applyClaimOutcome(
         await claimTag(
+          own,
           current.tag,
           keys,
           config,

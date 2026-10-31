@@ -16,6 +16,7 @@ import {
   type TransactionReceipt,
 } from "viem"
 import {
+  bestEffort,
   claimRefusalReason,
   createRegistrationSipaDeriver,
   depositAmounts,
@@ -29,6 +30,7 @@ import {
   runSipaRecovery,
   STUCK_SWEEP_MS,
   sipaDeployArgCandidates,
+  type RegistrationRecovery,
   type SipaDeposit,
   type SipaDeposits,
   type SipaRecoverCandidate,
@@ -51,8 +53,10 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../../config/oxideTuple"
-import { registrationRefundConfirmed } from "../../registration/registrationQuoteRecovery"
-import { healRegistrationDeposits } from "../../registration/registrationDepositSeed"
+import {
+  healRegistrationDeposits,
+  type RegistrationSeedStores,
+} from "../../registration/registrationDepositSeed"
 import { seedRederivedRegistrations } from "../../registration/registrationRederive"
 import { loadWalletIdentity } from "../../../session/account"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
@@ -89,6 +93,8 @@ export interface RecoveryDeps {
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
   store: Pick<SipaDeposits, "apply">
+  /** Remembers a recovery of a registration's token as its refund. */
+  refunds: Pick<RegistrationRecovery, "confirmed">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
@@ -169,12 +175,11 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
     : deps.store
   const hash = await runRecovery(moved, [token.address, ...others], { ...deps, store })
   if (kept) return hash
-  await registrationRefundConfirmed(
-    record.sipaAddress,
-    (held.find((t) => !isNativeEth(t.address)) ?? token).address,
-    hash,
-    deps.readReceipt,
-  ).catch(() => {})
+  const refunded = (held.find((t) => !isNativeEth(t.address)) ?? token).address
+  await bestEffort(
+    "unknown",
+    deps.refunds.confirmed(record.sipaAddress, refunded, hash, deps.readReceipt),
+  )
   return hash
 }
 
@@ -278,6 +283,7 @@ export async function recoverDeposit(
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
   }
 
+  const { sipaDeposits, registrationRecovery } = session()
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
@@ -292,7 +298,8 @@ export async function recoverDeposit(
     readEthBalance: (address) => publicClient.getBalance({ address }),
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
-    store: session().sipaDeposits,
+    store: sipaDeposits,
+    refunds: registrationRecovery,
     stealthKey: webStealthKey,
     accountInitCode,
     stranded: opts.stranded,
@@ -435,15 +442,17 @@ export async function readStrandedToken(
   previousVersion = false,
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const config = getConfig()
-  const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
+  const own = session()
+  const stored = async () => (await own.sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(config, networkId).then(ok, failed)
+  const healed = await healRegistrationDeposits(own, config, networkId).then(ok, failed)
   let record = await stored()
   const rederived =
-    record !== null || (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
+    record !== null ||
+    (await rederiveRegistrationDeposit(own, config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
   if (!record && previousVersion) {
     await findPreviousVersionDeposit(sipa).catch((error: unknown) => {
@@ -498,16 +507,18 @@ export async function readStrandedToken(
  * record. A claim's fee is the last try; a refused claim means this name's address is not found.
  */
 async function rederiveRegistrationDeposit(
+  own: RegistrationSeedStores,
   config: WebWalletConfig,
   networkId: string,
   sipa: Address,
 ) {
   const identity = loadWalletIdentity()
-  const secret = await session().auth.getSecretKey()
+  const secret = await own.auth.getSecretKey()
   if (!identity?.handle || !secret) return
   const target = sipa.toLowerCase()
   const l2Address = identity.address as Hex
   await seedRederivedRegistrations(config, networkId, secret, identity.handle, l2Address, {
+    deposits: own.sipaDeposits,
     keep: async (found) =>
       found.filter((f) => f.derivation.sipaAddress.toLowerCase() === target).slice(0, 1),
     quotedFee: async (deps, owner, nameHash) => {

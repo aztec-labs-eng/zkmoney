@@ -24,6 +24,7 @@ export default migrated({
     "src/features/notifications/notifications.ts",
     "src/session/sessionReload.ts",
     "src/features/registration/webRegistration.ts",
+    "src/features/registration/registrationRecovery.ts",
     "src/features/operations/operationEntries.ts",
     "src/features/operations/operationsTasks.ts",
     "src/features/requests/useNonContactRequests.ts",
@@ -109,5 +110,10 @@ export default migrated({
     "test/features/deposit/sipa/sipaPoolRefill.test.ts",
     "test/features/broadcasts/slotExecutorLanded.test.ts",
     "test/features/withdraw/rescanWithdrawals.test.ts",
+    "test/features/registration/chooseOwnName.test.ts",
+    "test/features/registration/claimRestart.test.ts",
+    "test/features/registration/claimTicket.test.ts",
+    "test/features/registration/registrationSweep.test.ts",
+    "test/support/claimHarness.ts",
   ],
 })

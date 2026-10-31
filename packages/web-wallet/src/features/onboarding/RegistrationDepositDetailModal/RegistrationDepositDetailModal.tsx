@@ -53,14 +53,11 @@ import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { canManualRegistrationSweep, registrationNeedsRefund } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { reservedUntil } from "../../registration/registrationTerms"
-import {
-  registrationNeedsRefund,
-  useRegistrationRefunded,
-} from "../../registration/registrationQuoteRecovery"
+import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
@@ -402,7 +399,8 @@ export function ManualSweepAction({
   showReason?: boolean
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  const obsidionWallet = useResource(useSession().wallet)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
   // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
@@ -487,7 +485,7 @@ export function ManualSweepAction({
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
-      await manualRegistrationSweep(record, {
+      await manualRegistrationSweep(own, record, {
         keys,
         ...opts,
         screen: (a) => screener.screen(a),

@@ -26,7 +26,6 @@ import { getConfig, getContractServiceOptions, type WebBootConfig } from "../con
 import { fleetUrl } from "../config/oxideTuple"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { getOperationStore } from "../features/operations/operations"
-import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
@@ -143,7 +142,6 @@ async function seedTokenRow(token: TokenService) {
  */
 const pageBroadcasts: BroadcastDeps = {
   executors: (wallet) => ({
-    registration: registrationExecutor(wallet, getConfig()),
     rotation: rotationExecutor(wallet, getConfig()),
     slot: slotExecutor(wallet),
   }),

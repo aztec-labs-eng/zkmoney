@@ -13,11 +13,6 @@
  */
 import { refundedEntry } from "../registration/admission"
 import { assertEarnedQuote } from "../registration/earnedQuote"
-import {
-  assertRegistrationRefunded,
-  assertRegistrationUnfunded,
-  reopenRefundedDeposit,
-} from "../registration/registrationQuoteRecovery"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -38,9 +33,13 @@ import {
   type OxideL1Reader,
   UnverifiedOxideIdentityError,
   type ResolvedMsk,
+  type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   goldenTicketCoverage,
+  type NameClaims,
+  type RegistrationRecovery,
   type RegistrationRoute,
+  type RegistrationStore,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
@@ -53,10 +52,10 @@ import {
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import { rememberRegistrationPayload } from "../broadcasts/registrationExecutor"
+import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
+import { getConfig, type WebWalletConfig } from "../../config/env"
 import {
   AmbiguousPasskeyError,
   type PasskeyRequestScope,
@@ -78,7 +77,7 @@ import {
   type InstalledKey,
 } from "../identity/passkeyAccount"
 import type { OnboardingKeys } from "../../session/account"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
@@ -486,15 +485,24 @@ export interface LinkDeposit {
 export async function linkCoversDeposit(
   link: LinkDeposit,
   terms: NameClaimResponse["terms"],
+  readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
-  const withdrawalFee = await activeWithdrawalFee().catch(() => undefined)
+  const withdrawalFee = await readWithdrawalFee().catch(() => undefined)
   if (withdrawalFee === undefined) return false
   const schedule = { fee: BigInt(terms.fee), min: BigInt(terms.minDeposit) }
   return goldenTicketCoverage(link.amount, schedule, link.proverTip, withdrawalFee).covers
 }
 
-export async function claimTag(
+/** The session a claim registers in. */
+export type ClaimSession = Pick<
+  Session,
+  "registrations" | "sipaDeposits" | "nameClaims" | "registrationRecovery" | "registrationPayloads"
+>
+
+/** `claimWith` over this browser's account service, chain reads and ticket. */
+export function claimTag(
+  own: ClaimSession,
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
@@ -507,6 +515,77 @@ export async function claimTag(
   linkDeposit?: LinkDeposit,
   route?: RegistrationRoute,
 ): Promise<ClaimTagOutcome> {
+  const deps: ClaimDeps = {
+    registrations: own.registrations,
+    nameClaims: own.nameClaims,
+    recovery: own.registrationRecovery,
+    payloads: own.registrationPayloads,
+    sessionDeps: async (stage) => {
+      // Settled before anything registers: account-service refuses an invitee who already is.
+      await attributeInboundInvite(accountServiceFor(config, keys))
+      return registrationSessionDeps(handle, keys, config, wallet.networkId, own, stage)
+    },
+    redeemTicket: (onProving) => redeemLinkedGoldenTicket(keys, config, wallet, ticket, onProving),
+    withdrawalFee: activeWithdrawalFee,
+  }
+  const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
+  return claimWith(deps, { ...request, ticket, linkDeposit, route })
+}
+
+/** A claim on a chosen name over the registration still owed its deposit. */
+export const claimChosenName =
+  (own: ClaimSession, wallet: ObsidionWallet, earned: boolean, route: RegistrationRoute) =>
+  (tag: string, keys: OnboardingKeys, replaced: PendingRegistrationRecord) =>
+    claimTag(
+      own,
+      tag,
+      keys,
+      getConfig(),
+      wallet,
+      undefined,
+      earned,
+      undefined,
+      replaced,
+      null,
+      undefined,
+      route,
+    )
+
+/** What a claim reads and writes beside its request. */
+export interface ClaimDeps {
+  registrations: Pick<RegistrationStore, "apply">
+  nameClaims: Pick<NameClaims, "put">
+  recovery: Pick<RegistrationRecovery, "assertRefunded" | "assertUnfunded" | "reopen">
+  /** Where the session's own payload waits for the address's first broadcast. */
+  payloads: RegistrationPayloads
+  /** The registration session's deps, built once any inbound invite is settled. */
+  sessionDeps(
+    onStage?: (stage: OxideRegistrationStage) => void,
+  ): Promise<OxideRegistrationSessionDeps>
+  /** Redeems the signup's ticket, if it carries one. */
+  redeemTicket(onProving: () => void): Promise<TicketRedemption>
+  withdrawalFee(): Promise<bigint>
+}
+
+export interface ClaimRequest {
+  handle: string
+  keys: Pick<OnboardingKeys, "account">
+  onStage?: (stage: SignupStage) => void
+  requireEarnedQuote?: boolean
+  refundedRecord?: PendingRegistrationRecord
+  replacedRecord?: PendingRegistrationRecord
+  ticket: TicketSignupStash | null
+  linkDeposit?: LinkDeposit
+  route?: RegistrationRoute
+}
+
+/**
+ * Claims `handle`: a refunded or replaced record's checks, the ticket, then the registration
+ * session, whose checkpoint closes the old record.
+ */
+export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise<ClaimTagOutcome> {
+  const { handle, keys, onStage, requireEarnedQuote = false, refundedRecord } = request
+  const { replacedRecord, ticket, linkDeposit, route } = request
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
   if (refundedRecord) {
@@ -516,22 +595,20 @@ export async function claimTag(
     ) {
       throw new Error("Use the original wallet to restart this registration.")
     }
-    const refund = await assertRegistrationRefunded(refundedRecord, config)
+    const refund = await deps.recovery.assertRefunded(refundedRecord)
     entry = refundedEntry(refundedRecord, refund)
   }
-  // Settled before anything registers: account-service refuses an invitee who already is.
-  await attributeInboundInvite(accountServiceFor(config, keys))
-  const deps = await registrationSessionDeps(handle, keys, config, wallet.networkId, onStage)
+  const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
   // be rebuilt from an address that holds nothing, and a session that dies after the checkpoint
   // must not lose it.
-  if (entry) deps.refundedEntry = entry
+  if (entry) session.refundedEntry = entry
   const prior = refundedRecord ?? replacedRecord
   if (prior) {
     // The checkpoint closes the old record as replaced, and a deposit reaching its address later is
     // recovered off it. The old address spent the account's one-shot broadcast only if it recorded
     // one, or inherited that: a refund moves L1 funds and says nothing about it.
-    deps.replaced = {
+    session.replaced = {
       sipaAddress: prior.sipaAddress,
       refunded: refundedRecord !== undefined,
       broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
@@ -542,10 +619,10 @@ export async function claimTag(
   const sameAddress = (sipaAddress: string) =>
     prior !== undefined && sipaAddress.toLowerCase() === prior.sipaAddress.toLowerCase()
   if (refundedRecord) {
-    const derive = deps.deriveRegistrationSipa
-    deps.deriveRegistrationSipa = async (args) => {
+    const derive = session.deriveRegistrationSipa
+    session.deriveRegistrationSipa = async (args) => {
       const result = await derive(args)
-      await assertRegistrationRefunded(refundedRecord, config)
+      await deps.recovery.assertRefunded(refundedRecord)
       const reentry = sameAddress(result.sipaAddress)
       if (
         args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
@@ -556,55 +633,53 @@ export async function claimTag(
       if (reentry) {
         // The refund emptied the address; entry stays on the record.
         if (entry && !refundedRecord.refundedEntry) {
-          await session().registrations.apply(refundedRecord.sipaAddress, {
+          await deps.registrations.apply(refundedRecord.sipaAddress, {
             type: "refunded",
             txHash: entry.recoveryTxHash,
             entry,
           })
         }
-        await reopenRefundedDeposit(refundedRecord)
+        await deps.recovery.reopen(refundedRecord)
       }
       return result
     }
   }
   if (replacedRecord && !refundedRecord) {
-    const derive = deps.deriveRegistrationSipa
-    deps.deriveRegistrationSipa = async (args) => {
+    const derive = session.deriveRegistrationSipa
+    session.deriveRegistrationSipa = async (args) => {
       const result = await derive(args)
       // A deposit landing at the old address during the quote fetch would be stranded once the
       // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
       // funded old address aborts the replace and keeps its recoverable record instead.
-      await assertRegistrationUnfunded(replacedRecord, config)
+      await deps.recovery.assertUnfunded(replacedRecord)
       return result
     }
   }
   let depositLink: LinkDeposit | undefined
-  const accountService = deps.accountService
-  deps.accountService = {
+  const accountService = session.accountService
+  session.accountService = {
     signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
       // The session checks the name and account on L1 before requesting terms. Redeeming here
       // avoids spending a ticket on an account that already owns a name or on a taken name.
       ticketUnavailable =
-        (await redeemLinkedGoldenTicket(keys, config, wallet, ticket, () =>
-          onStage?.("ticket_prove"),
-        )) === "unavailable"
+        (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
       if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
-      if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms)))
+      if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))
         depositLink = linkDeposit
       return claim
     },
   }
   // The quote goes durable with the record, in the write that creates it.
-  deps.termsOf = (claim) =>
+  session.termsOf = (claim) =>
     checkpointRegistrationTerms(claim, {
       earnedExpected: requireEarnedQuote,
       ticket,
       depositLink,
     })
-  if (route) deps.route = route
-  const result = await startOxideRegistrationSession(deps)
+  if (route) session.route = route
+  const result = await startOxideRegistrationSession(session)
   switch (result.status) {
     case "taken":
       throw new NameTakenError(result.reason, handle)
@@ -622,7 +697,7 @@ export async function claimTag(
     case "awaiting_deposit": {
       // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
       if (prior) {
-        await session().nameClaims.put({
+        await deps.nameClaims.put({
           address: prior.l2Address,
           handle,
           nameHash: prior.nameHash,
@@ -633,7 +708,7 @@ export async function claimTag(
         })
       }
       // The sheet that shows the address owes its broadcast; the first attempt reuses this payload.
-      if (result.broadcastOwed) rememberRegistrationPayload(result.sipaAddress, result.payload)
+      if (result.broadcastOwed) deps.payloads.set(result.sipaAddress.toLowerCase(), result.payload)
       return {
         kind: "pending",
         oxideAccount: result.oxideAccount,

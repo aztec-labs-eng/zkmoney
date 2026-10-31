@@ -34,6 +34,7 @@ import {
 import {
   handOffAccount,
   servesAnotherAccount,
+  session,
   useSession,
   signedInAccount,
 } from "../../../session/session"
@@ -594,7 +595,8 @@ export function EnterAppScreen() {
       const keys = await collectOnboardingKeys(result.account)
       if (!live()) return
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
-      outcome = await claimTag(tag, keys, config, obsidionWallet)
+      // The sign-in's commit made the account's session current.
+      outcome = await claimTag(session(), tag, keys, config, obsidionWallet)
     } catch (e) {
       if (!live()) return
       failEntry({ action: entry.action, code: failureCode(e) })

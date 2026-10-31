@@ -10,7 +10,6 @@ cycle features/broadcasts -> features/deposit
 cycle features/contacts -> features/allowance
 cycle features/contacts -> features/limits
 cycle features/contacts -> features/migration
-cycle features/contacts -> features/onboarding
 cycle features/contacts -> features/operations
 cycle features/contacts -> features/paylink
 cycle features/contacts -> features/requests
@@ -103,7 +102,6 @@ rank features/broadcasts/slotExecutor.ts -> features/backupPasskey/backupRotatio
 rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts
-rank features/contacts/useInlineContactSearch.ts -> features/onboarding/nameAvailability.ts
 rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/ChooseNameSheet/ChooseNameSheet.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts

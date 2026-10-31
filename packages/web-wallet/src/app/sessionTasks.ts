@@ -33,7 +33,8 @@ import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
-  rememberRegistrationPayload,
+  registrationExecutor,
+  type RegistrationPayloads,
 } from "../features/broadcasts/registrationExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import {
@@ -58,6 +59,7 @@ import {
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { registrationRecovery } from "../features/registration/registrationRecovery"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -266,8 +268,18 @@ export function sessionTasks(core: SessionCore) {
       wake,
     })
   const { onIdle, ...broadcasting } = deps.broadcasts
+  const registrationPayloads: RegistrationPayloads = new Map()
+  const registrationBroadcasts = {
+    payloads: registrationPayloads,
+    sipaDeposits,
+    nameClaims: core.nameClaims,
+  }
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
+    executors: (wallet) => ({
+      ...broadcasting.executors(wallet),
+      registration: registrationExecutor(wallet, getConfig(), registrationBroadcasts),
+    }),
     wallet,
     store: sipaDeposits,
     operations: deps.operations,
@@ -327,9 +339,16 @@ export function sessionTasks(core: SessionCore) {
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
        */
       oweRegistrationBroadcast: (async (record, owed) => {
-        if (!claimPublishesAddress(record)) return oweRegistrationBroadcast(record, owed)
-        if (owed?.payload) rememberRegistrationPayload(record.sipaAddress, owed.payload)
+        if (!claimPublishesAddress(record))
+          return oweRegistrationBroadcast(registrationPayloads, record, owed)
+        if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
       }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
+      registrationPayloads,
+      registrationRecovery: registrationRecovery({
+        registrations: core.registrations,
+        sipaDeposits,
+        auth: deps.auth,
+      }),
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built on first demand. */

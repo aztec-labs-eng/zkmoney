@@ -16,6 +16,8 @@ import {
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
+  type RegistrationStore,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -27,7 +29,6 @@ import { type OnboardingKeys } from "../../session/account"
 import { nameGrantToken } from "./nameGrant"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
-import { session } from "../../session/session"
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
@@ -86,6 +87,7 @@ export async function registrationAddressDeps(
   l2Address: Hex,
   config: WebWalletConfig,
   networkId: string,
+  deposits: Pick<SipaDeposits, "apply">,
   l1Client?: PublicClient,
 ) {
   const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
@@ -106,7 +108,7 @@ export async function registrationAddressDeps(
       env,
       tuple,
     }),
-    seedSipaDeposit: makeRegistrationDepositSeeder({
+    seedSipaDeposit: makeRegistrationDepositSeeder(deposits, {
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
@@ -120,15 +122,23 @@ export async function registrationSessionDeps(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   networkId: string,
+  own: { registrations: RegistrationStore; sipaDeposits: Pick<SipaDeposits, "apply"> },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
   return {
-    ...(await registrationAddressDeps(handle, keys.secretKey, l2Address, config, networkId)),
+    ...(await registrationAddressDeps(
+      handle,
+      keys.secretKey,
+      l2Address,
+      config,
+      networkId,
+      own.sipaDeposits,
+    )),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
-    registrations: session().registrations,
+    registrations: own.registrations,
     onStage,
   }
 }
@@ -143,6 +153,7 @@ export async function buildRetrySignDeps(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   networkId: string,
+  deposits: Pick<SipaDeposits, "get" | "apply">,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -157,12 +168,12 @@ export async function buildRetrySignDeps(
       env,
       tuple,
     }),
-    seedSipaDeposit: makeRegistrationDepositSeeder({
+    seedSipaDeposit: makeRegistrationDepositSeeder(deposits, {
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
     }),
-    seededSipaSalt: seededRegistrationSalt,
+    seededSipaSalt: seededRegistrationSalt(deposits),
   }
 }
 

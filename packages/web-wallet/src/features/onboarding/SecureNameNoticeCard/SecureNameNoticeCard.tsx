@@ -12,6 +12,7 @@ import {
   currentRegistration,
   depositOwed,
   fundsIn,
+  registrationRecoveryNeeded,
   selectSipaDeposit,
   useStore,
 } from "@obsidion/front-core"
@@ -54,10 +55,7 @@ import {
 } from "../../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../steps/DepositTermsRows"
-import {
-  registrationRecoveryNeeded,
-  useRegistrationRefunded,
-} from "../../registration/registrationQuoteRecovery"
+import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { session, useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
