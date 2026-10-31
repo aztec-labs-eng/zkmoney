@@ -14,6 +14,7 @@ import { DepositExitModal } from "../DepositExitModal/DepositExitModal"
 import { FrozenDepositRefundModal } from "./FrozenDepositRefundModal"
 import { readStrandedToken } from "./sipaRecovery"
 import copy from "./StrandedRecoveryModal.copy"
+import { errorMessage } from "../../../errors/catalog"
 
 /**
  * Settings entry to recover a token left at one of this wallet's deposit addresses, for a case the
@@ -52,7 +53,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
         await readStrandedToken(sipa as Address, token as Address, networkId, previousVersion),
       )
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
     } finally {
       setChecking(false)
     }

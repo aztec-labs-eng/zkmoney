@@ -30,5 +30,4 @@ export default {
   deposit: "Deposit {amount}",
   claimFree: "Claim for free",
   makeDeposit: "Make my deposit {price}",
-  walletStarting: "The wallet is still starting.",
 } as const

@@ -19,7 +19,7 @@ import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../../config/env"
 import { useUserFlowActive } from "../../provingGate"
 import { showReportableError } from "../../../errors/errorModal"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import {
   amountBucket,
   failureCode,
@@ -135,7 +135,7 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e)
+  const msg = errorMessage(e)
   if (/UserNotFound|User not found/i.test(msg)) {
     return depositCopy.userNotFound
   }

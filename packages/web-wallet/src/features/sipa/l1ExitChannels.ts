@@ -52,7 +52,10 @@ export async function injectedWalletChannel(
       // Propagate estimation errors before signing; never let a wallet substitute a fallback.
       const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
       if (estimate > limit) {
-        throw new WalletError("tx.overGasLimit", copy.gasLimit)
+        throw new WalletError(
+          "tx.overGasLimit",
+          `gas estimate ${estimate} exceeds the limit ${limit}`,
+        )
       }
       const buffered = (estimate * 120n + 99n) / 100n
       const gas = buffered < limit ? buffered : limit

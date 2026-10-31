@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { firstInTab, landingAttribution } from "./trafficSource"
@@ -558,6 +559,11 @@ const WALLET_FAILURE_CODES: Record<string, FailureCode> = {
   PasskeyEnvelopeError: "backup_envelope_failed",
 }
 
+/** The coded failures the funnel names, by their `WalletError` codes. */
+const ERROR_CODE_FAILURES: Partial<Record<ErrorCode, FailureCode>> = {
+  "account.locked": "wallet_locked",
+}
+
 /** The passkey policy's refusals, by their stable error names. */
 const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PhoneRequiredError: "passkey_wrong_device",
@@ -583,7 +589,6 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/sign-in was cancelled/, "signin_cancelled"],
   [/sign-in timed out/, "signin_timeout"],
   [/popup was blocked/, "popup_blocked"],
-  [/wallet is locked/, "wallet_locked"],
   [/wallet not ready/, "wallet_not_ready"],
   [/returned no key material/, "passkey_no_key_material"],
   [/state lost|without claim artifacts/, "state_lost"],
@@ -605,6 +610,8 @@ export function failureCode(error: unknown): FailureCode {
   if (error instanceof Error && WALLET_FAILURE_CODES[error.name]) {
     return WALLET_FAILURE_CODES[error.name]!
   }
+  const coded = error instanceof WalletError ? ERROR_CODE_FAILURES[error.code] : undefined
+  if (coded) return coded
   const message = error instanceof Error ? error.message : String(error)
   for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
   return "unknown"

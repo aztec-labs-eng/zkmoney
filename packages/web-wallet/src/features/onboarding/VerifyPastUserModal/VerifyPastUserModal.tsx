@@ -21,6 +21,7 @@ import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./VerifyPastUserModal.copy"
+import { errorMessage } from "../../../errors/catalog"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
@@ -141,7 +142,7 @@ export function VerifyPastUserModal(props: {
       fireOnboardingEvent("name_route_chosen", { route: "past_user" })
       setVerifyOpen(false)
     } catch (e) {
-      setClaimError(e instanceof Error ? e.message : String(e))
+      setClaimError(errorMessage(e))
       setClaiming(false)
     }
   }

@@ -7,6 +7,7 @@ import { PAY_PRICE, useReportHandleCheck } from "./ChooseNameSheet/ChooseNameShe
 import { useNameAvailability } from "./nameAvailability"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { loadTagDraft, saveTagDraft } from "./tagPick"
+import { errorMessage } from "../../errors/catalog"
 
 /** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */
 export function OwnTagSheet(props: {
@@ -102,7 +103,7 @@ export function OwnTagSheet(props: {
           try {
             await props.onPick(name)
           } catch (e) {
-            setError(e instanceof Error ? e.message : String(e))
+            setError(errorMessage(e))
           } finally {
             setBusy(false)
           }

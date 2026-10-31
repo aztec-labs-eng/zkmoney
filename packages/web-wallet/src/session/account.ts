@@ -129,9 +129,7 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
  */
 export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
   const keys = await getAuthService().sessionKeys()
-  // The detail keeps the words the failure analytics match and older surfaces show.
-  if (!keys)
-    throw new WalletError("account.locked", "wallet is locked — cannot continue onboarding")
+  if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
   if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()

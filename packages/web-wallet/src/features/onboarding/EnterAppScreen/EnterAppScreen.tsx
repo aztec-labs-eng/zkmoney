@@ -117,6 +117,7 @@ import { CreateWalletStep } from "../steps/CreateWalletStep"
 import { fmt } from "../../../lib/fmt"
 import copy from "./EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
+import { errorMessage } from "../../../errors/catalog"
 
 // How the passkey was picked: the browser's list, or pinned to a typed tag or a remembered account.
 const LOGIN_METHODS = { "enter": "chooser", "enter:by-tag": "pinned" } as const
@@ -487,7 +488,7 @@ export function EnterAppScreen() {
     failEntry({ action, code: failureCode(e) })
     setRefusal({
       name: e.name,
-      message: e.message,
+      message: errorMessage(e),
       extensionAdvice: extensionAdviceFor(e),
       ...extra,
     })

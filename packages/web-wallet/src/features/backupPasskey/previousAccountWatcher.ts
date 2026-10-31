@@ -3,6 +3,7 @@
  * the session's record, registers it, keeps its watch, runs its claims pass, reads its balance,
  * settles a stored move chunk and runs the move, and publishes one state for Home's line.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -479,7 +480,7 @@ export class PreviousAccountWatcher {
     signal: AbortSignal,
   ): Promise<PreviousMoveResult> {
     await this.settling?.catch(() => {})
-    if (!life) throw new Error("the wallet is locked")
+    if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const { previous } = await life.found
     if (!previous) throw new Error("no previous account to move from")
     if (!previous.signs) throw new Error("the first passkey must be signed in to move the balance")
@@ -528,7 +529,7 @@ async function moveDeps(
 ): Promise<PreviousMoveDeps> {
   const { wallet } = previous
   const session = await unlockedSessionKeys(wallet)
-  if (!session) throw new Error("the wallet is locked")
+  if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
   if (session.authProvider !== previous.signer) throw new SessionChangedError()
   const destination = session.account.getAddress()
   const source = previous.address.toString()

@@ -56,6 +56,7 @@ import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } 
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
+import { errorMessage } from "../../errors/catalog"
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
@@ -400,7 +401,7 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
-          const message = e instanceof Error ? e.message : String(e)
+          const message = errorMessage(e)
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
           if (message.includes("no longer")) return { kind: "error", final: message }
