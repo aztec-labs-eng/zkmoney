@@ -50,9 +50,9 @@ describe("signOut", () => {
     // A persistent store: only one clears other rollups' sessions.
     await closeWalletStore()
     await openWalletStore(activeRollup(), { persistent: true })
-    setActiveStorageId("s")
-    setActiveCredentialId("c")
-    writeCachedMsk(cache)
+    await setActiveStorageId("s")
+    await setActiveCredentialId("c")
+    await writeCachedMsk(cache)
   })
 
   it("ends the in-memory session at the call, then drops the cache and the pointers", async () => {
@@ -90,9 +90,9 @@ describe("signOut", () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(h.lockOut).toHaveBeenCalledTimes(1)
     expect(other().get("webwallet.msk")).toBe("theirs")
-    setActiveStorageId("s")
-    setActiveCredentialId("c")
-    writeCachedMsk({ ...cache, credentialId: "committed" })
+    await setActiveStorageId("s")
+    await setActiveCredentialId("c")
+    await writeCachedMsk({ ...cache, credentialId: "committed" })
     other().set("webwallet.credentialId", "committed")
     release()
     await held

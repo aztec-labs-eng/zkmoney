@@ -27,7 +27,6 @@ const obsidionWalletStub = {
 
 const addWebauthnAccountMock = vi.fn(async () => undefined)
 const hasAccountMock = vi.fn(async () => false)
-const isProdMock = vi.fn(async () => false)
 vi.mock("src/core", async () => {
   const actual = await vi.importActual<typeof import("src/core")>("src/core")
   return {
@@ -35,7 +34,6 @@ vi.mock("src/core", async () => {
     AccountStorage: {
       get: () => ({ addWebauthnAccount: addWebauthnAccountMock, hasAccount: hasAccountMock }),
     },
-    NetworkStorage: { get: () => ({ isProd: isProdMock }) },
   }
 })
 

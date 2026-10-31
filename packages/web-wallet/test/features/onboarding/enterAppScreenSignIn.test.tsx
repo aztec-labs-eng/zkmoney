@@ -337,7 +337,9 @@ async function openPage() {
 }
 
 async function render(path = "/enter", strictMode = false) {
-  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
+  const { EnterAppScreen } = await import(
+    "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
+  )
   await openPage()
   const tree = (
     <MemoryRouter initialEntries={[path]}>
@@ -805,7 +807,9 @@ describe("the field", () => {
   )
 
   it("a pause in typing reads the tag without leaving the field", async () => {
-    const { RESOLVE_DEBOUNCE_MS } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
+    const { RESOLVE_DEBOUNCE_MS } = await import(
+      "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
+    )
     await arrive()
     resolvedLookup("bob")
     await type("bob")
@@ -1508,11 +1512,11 @@ describe("the pinned sign-in", () => {
     // from the cache, which carries no name) lands on the confirm-tag modal instead of the wallet.
     const { setActiveStorageId } = await import("../../../src/platform/storage/activeStorage")
     const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-    setActiveStorageId("storage-a")
+    await setActiveStorageId("storage-a")
     await walletStorage.flush()
     await arrive()
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      setActiveStorageId("storage-b")
+      await setActiveStorageId("storage-b")
       await walletStorage.flush()
       return { ...nameless(), userHandle: "carol" }
     })
@@ -1962,8 +1966,8 @@ describe("the completion writes", () => {
     const { setActiveCredentialId, setActiveStorageId } = await import(
       "../../../src/platform/storage/activeStorage"
     )
-    setActiveStorageId("storage-a")
-    setActiveCredentialId(CREDENTIAL)
+    await setActiveStorageId("storage-a")
+    await setActiveCredentialId(CREDENTIAL)
     walletStorage.setItem(
       MAP_KEY,
       JSON.stringify({

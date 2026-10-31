@@ -16,9 +16,7 @@ vi.mock("../../../../src/session/account", async (importOriginal) => ({
 }))
 
 const { chooseOwnName } = await import("../../../../src/features/onboarding/chooseOwnName")
-const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../../../../src/session/account"
-)
+const { loadWalletIdentity, saveWalletIdentity } = await import("../../../../src/session/account")
 const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
 const { getConfig } = await import("../../../../src/config/env")
 const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
@@ -90,7 +88,7 @@ describe("chooseOwnName", () => {
   it("renames the passkey under the handle it was created with and remembers the new name", async () => {
     await seed()
     const { rpId } = getConfig()
-    setActiveCredentialId("cred-1")
+    await setActiveCredentialId("cred-1")
     walletStorage.setItem(
       "obsidion.obsidion_web_passkey_identity_map",
       JSON.stringify({

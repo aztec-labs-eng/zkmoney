@@ -8,7 +8,6 @@ import {
   contractServiceResource,
   createOxideTeeSignerSource,
   getTokenServiceFactory,
-  openDatabase,
   resolveAssetConstants,
   syncCatchUp,
   type ReadonlyStore,
@@ -45,7 +44,7 @@ import { BrowserContractServiceStorage } from "../platform/contracts/BrowserCont
 import type { BroadcastDeps, Namespace, SessionDeps } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { opfsBackend } from "../platform/storage/walletStorage"
+import { pageDatabase } from "../platform/storage/deviceKeys"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { pageWallet } from "../platform/wallet"
 
@@ -56,9 +55,6 @@ export const documentVisible: ReadonlyStore<boolean> = {
     return () => document.removeEventListener("visibilitychange", listener)
   },
 }
-
-/** The page's one `Database` over the wallet database: its writes run one at a time. */
-const walletDatabase = openDatabase(opfsBackend)
 
 let oxideSource: TeeSignerSource | undefined
 const oxideSigner = (): TeeSignerSource => {
@@ -174,7 +170,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
   const wallet = pageWallet()
   return {
     namespace,
-    database: walletDatabase,
+    database: pageDatabase(),
     wallet,
     contractService: pageContractService(wallet),
     visible: documentVisible,

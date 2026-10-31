@@ -28,23 +28,23 @@ describe("cached master key", () => {
     ],
   ])(
     "reads a blob this wallet did not write (%s) as no cache, and leaves it for the next commit",
-    (_name, raw) => {
-      walletStorage.setItem("webwallet.msk", raw)
+    async (_name, raw) => {
+      await walletStorage.commitItem("webwallet.msk", raw)
       expect(readCachedMsk()).toBeNull()
       expect(walletStorage.getItem("webwallet.msk")).toBe(raw)
-      writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
+      await writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
       expect(readCachedMsk()).not.toBeNull()
     },
   )
 
-  it("goes with the pointers", () => {
-    setActiveStorageId("s")
-    setActiveCredentialId("c")
-    writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
-    clearActiveStorage()
+  it("goes with the pointers", async () => {
+    await setActiveStorageId("s")
+    await setActiveCredentialId("c")
+    await writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
+    await clearActiveStorage()
     expect(readCachedMsk()).toBeNull()
     expect(walletStorage.getItem("webwallet.storageId")).toBeNull()
-    clearCachedMsk()
+    await clearCachedMsk()
   })
 })
 

@@ -113,7 +113,6 @@ const h = vi.hoisted(() => ({
   realNavigation: false,
   hasRootBreadcrumb: true,
   useRealLandingStep: false,
-  asked: true,
   // Optional, so a test can render with a wallet that has not booted yet.
   aztec: { obsidionWallet: { wallet: true } } as { obsidionWallet?: { wallet: boolean } },
   config: {
@@ -190,7 +189,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createAccount: (_deps: unknown, ...args: unknown[]) => h.createAccount(...args),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   useContractServiceContext: () => ({ contractService: { service: true } }),
-  useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -209,7 +207,9 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   hasOpeningBreadcrumb: () => h.hasRootBreadcrumb,
 }))
 vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/registrationTerms")>()),
+  ...(await importOriginal<
+    typeof import("../../../src/features/registration/registrationTerms")
+  >()),
   // A disabled read never lands, as in the real hooks.
   useDepositSkim: (_config: unknown, enabled = true) => (enabled ? h.skim : undefined),
 }))
@@ -533,7 +533,9 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   })),
 }))
 
-const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen")
+const { OnboardingScreen } = await import(
+  "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
+)
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
 const { activeNamespace, closeSession, session } = await import("../../../src/session/session")
 const { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } = await import(
@@ -600,9 +602,7 @@ const realRegistrationDeps = await vi.importActual<
   typeof import("../../../src/features/registration/registrationDeps")
 >("../../../src/features/registration/registrationDeps")
 const { upgradeLock } = await import("../../../src/features/migration/upgradeLock")
-const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../../../src/session/account"
-)
+const { loadWalletIdentity, saveWalletIdentity } = await import("../../../src/session/account")
 const { clearNameGrant } = await import("../../../src/features/registration/nameGrant")
 const { ticketSignupContinuation } = await import(
   "../../../src/features/paylink/ticketContinuation"
@@ -775,7 +775,6 @@ beforeEach(async () => {
     cancel: () => {},
     dismiss: () => {},
   })
-  h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.balance = 0n
   h.balanceRead = undefined
@@ -790,7 +789,7 @@ beforeEach(async () => {
       | { onAccountCreated?: (created: { credentialId: string; l2Address: string }) => void }
       | undefined
     await opts?.onAccountCreated?.({ credentialId: "new-ticket-passkey", l2Address: L2_ADDRESS })
-    setActiveCredentialId("new-ticket-passkey")
+    await setActiveCredentialId("new-ticket-passkey")
     return fakeAccount
   })
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
@@ -1380,7 +1379,6 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("All set! enters the wallet without asking about analytics", async () => {
-    h.asked = false
     h.claimTag.mockResolvedValue({
       kind: "custody",
       confirmed: true,
@@ -1607,8 +1605,8 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       "../../../src/platform/storage/activeStorage"
     )
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
-    setActiveStorageId("s")
-    setActiveCredentialId("cred-bound")
+    await setActiveStorageId("s")
+    await setActiveCredentialId("cred-bound")
     walletStorage.removeItem(`webwallet.version/${L2_ADDRESS.toLowerCase()}`)
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
@@ -1638,12 +1636,9 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
   })
 
   it("a nameless identity under a session with no passkey opens the chooser", async () => {
-    const { clearActiveCredentialId, setActiveStorageId } = await import(
-      "../../../src/platform/storage/activeStorage"
-    )
+    const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
-    setActiveStorageId("s")
-    clearActiveCredentialId()
+    await writeDeviceKeys({ storageId: "s", credentialId: null })
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
@@ -1905,7 +1900,7 @@ describe("signup in an app's built-in browser", () => {
   })
 
   it("the credential the session was entered with exempts on its own", async () => {
-    setActiveCredentialId("cred-held")
+    await setActiveCredentialId("cred-held")
     await toSheet(UA.android)
     expect(notice()).toBeNull()
     expect(cta()).toBeDefined()
@@ -3335,8 +3330,8 @@ describe("the wallet owns signup", () => {
       "../../../src/platform/storage/activeStorage"
     )
     saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1 })
-    setActiveStorageId("s")
-    setActiveCredentialId("cred-bound")
+    await setActiveStorageId("s")
+    await setActiveCredentialId("cred-bound")
     h.getAuthService.mockReturnValue({
       rootCredentialId: async () => "cred-newer",
       recoverFromCache: async () => undefined,
@@ -4373,7 +4368,7 @@ describe("deposit terms step — before any passkey prompt", () => {
 
     it("recovers the bound account before loading its registration after an account switch", async () => {
       const { setActiveStorageId } = await import("../../../src/platform/storage/activeStorage")
-      setActiveStorageId("account-a")
+      await setActiveStorageId("account-a")
       await walletStorage.flush()
       await getPendingStore().reload()
       ticketStash()
@@ -4393,7 +4388,7 @@ describe("deposit terms step — before any passkey prompt", () => {
         paylinkFunded: true,
         paylinkId: "id:paylink-frag",
       })
-      setActiveStorageId("account-b")
+      await setActiveStorageId("account-b")
       await walletStorage.flush()
       ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
       await getPendingStore().load()
@@ -4406,7 +4401,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(container.textContent).toContain("Continue your signup")
       expect(container.textContent).not.toContain("Pick any name, free")
       h.reusePasskeyAccount.mockImplementationOnce(async () => {
-        setActiveStorageId("account-a")
+        await setActiveStorageId("account-a")
         await walletStorage.flush()
         return fakeKeys
       })

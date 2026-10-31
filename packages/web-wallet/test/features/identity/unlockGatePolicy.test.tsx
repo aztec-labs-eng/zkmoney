@@ -142,8 +142,8 @@ async function seedRecord(credentialId = "cred") {
   const { setActiveCredentialId, setActiveStorageId } = await import(
     "../../../src/platform/storage/activeStorage"
   )
-  setActiveStorageId("aaa")
-  setActiveCredentialId(credentialId)
+  await setActiveStorageId("aaa")
+  await setActiveCredentialId(credentialId)
   walletStorage.setItem(
     "obsidion.obsidion_web_passkey_identity_map",
     JSON.stringify({

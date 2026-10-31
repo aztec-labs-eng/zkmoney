@@ -34,7 +34,6 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", endpoints: state.endpoints }),

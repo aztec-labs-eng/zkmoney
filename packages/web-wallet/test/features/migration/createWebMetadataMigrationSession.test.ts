@@ -9,14 +9,14 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(async () => ({ signature: "0x01" })),
 }))
 
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  openDatabase: (await importOriginal<typeof import("@obsidion/front-core")>()).openDatabase,
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
   BalanceStorage: { get: () => ({}) },
   WalletSyncCoordinator: {},
   BROADCASTS_STORAGE_KEY: "broadcasts",
-  NETWORK_STORAGE_KEY: "network",
   OPERATIONS_STORAGE_KEY: "operations",
 }))
 vi.mock("@obsidion/sdk", () => ({
@@ -79,8 +79,8 @@ beforeEach(() => {
 })
 
 async function compose(): Promise<Run> {
-  setActiveStorageId("wallet-1")
-  setActiveCredentialId("cred-a")
+  await setActiveStorageId("wallet-1")
+  await setActiveCredentialId("cred-a")
   await walletStorage.flush()
   const run = await createWebMetadataMigration({
     wallet: {} as never,
@@ -106,7 +106,7 @@ describe("the browser's migration run", () => {
 
   it("ends once the account is signed in under another passkey", async () => {
     const run = await compose()
-    setActiveCredentialId("cred-b")
+    await setActiveCredentialId("cred-b")
     await walletStorage.flush()
     await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
     expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
@@ -127,7 +127,7 @@ describe("the browser's migration run", () => {
 
   it("ends once another account is signed in", async () => {
     const run = await compose()
-    setActiveStorageId("wallet-2")
+    await setActiveStorageId("wallet-2")
     await walletStorage.flush()
     await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
   })

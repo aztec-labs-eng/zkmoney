@@ -1,10 +1,11 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { legacyStore, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
+import { legacyStore, type ReadonlyStore, type Sourced, type Write } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getActiveCredentialId } from "../platform/storage/activeStorage"
+import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 
@@ -79,6 +80,12 @@ export function saveWalletIdentity(
   return saved.then(() =>
     rememberUsertag(getConfig().rpId, credentialId, handle, stillOwns).catch(() => {}),
   )
+}
+
+/** Stages the identity's removal in `w`, with the deposit-entry receipt that goes with it. */
+export function stageIdentityCleared(w: Write): void {
+  stageDeviceKeys(w, { identity: null })
+  w.remove(DEPOSIT_ENTRY_KEY)
 }
 
 export function clearWalletIdentity(): void {

@@ -2,19 +2,6 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const h = vi.hoisted(() => ({
-  asked: false,
-  setAsked: vi.fn(async () => {}),
-  setConsent: vi.fn(async () => {}),
-}))
-
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useConfigValue: (key: string) =>
-    key === "analyticsAsked"
-      ? { value: h.asked, setValue: h.setAsked }
-      : { value: false, setValue: h.setConsent },
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
@@ -22,6 +9,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 const { saveWalletIdentity } = await import("../../../src/session/account")
+const { readDeviceKey, saveSetting, writeDeviceKeys } = await import(
+  "../../../src/platform/storage/deviceKeys"
+)
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
@@ -29,11 +19,9 @@ const { AnalyticsConsentPrompt } = await import(
 let container: HTMLDivElement
 let root: Root
 
-beforeEach(() => {
+beforeEach(async () => {
   HTMLDialogElement.prototype.showModal = vi.fn()
-  h.asked = false
-  h.setAsked.mockClear()
-  h.setConsent.mockClear()
+  await writeDeviceKeys({ analyticsConsent: null })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -57,15 +45,15 @@ describe("AnalyticsConsentPrompt", () => {
     expect(prompt()).not.toBeNull()
 
     await act(async () => container.querySelector<HTMLButtonElement>("button:last-child")!.click())
-    expect(h.setConsent).toHaveBeenCalledWith(false)
-    expect(h.setAsked).toHaveBeenCalledWith(true)
+    expect(readDeviceKey("analyticsConsent")).toBe("false")
+    expect(prompt()).toBeNull()
   })
 
   it("asks nothing before a wallet exists or after an answer", async () => {
     await render()
     expect(prompt()).toBeNull()
     await saveWalletIdentity({ address: "0x1", claimedAt: 1, handle: "taga" })
-    h.asked = true
+    await saveSetting("analyticsConsent", true)
     await render()
     expect(prompt()).toBeNull()
   })

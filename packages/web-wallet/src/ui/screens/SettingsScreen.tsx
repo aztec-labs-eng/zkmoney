@@ -13,7 +13,8 @@ import {
   StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
-import { useConfigValue } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
+import { deviceState, saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../session/account"
 import { appVersion } from "../../lib/analytics"
@@ -72,7 +73,7 @@ export function SettingsScreen() {
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
-  const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
+  const consent = useStore(deviceState, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -146,7 +147,12 @@ export function SettingsScreen() {
           <SettingsRow
             icon="database"
             label="Share anonymous usage data"
-            trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
+            trailing={
+              <GradientToggle
+                isOn={consent}
+                onChange={(on) => void saveSetting("analyticsConsent", on)}
+              />
+            }
           />
           <SettingsRow
             icon="at"

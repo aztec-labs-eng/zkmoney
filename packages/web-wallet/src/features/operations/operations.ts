@@ -11,7 +11,8 @@ import {
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { deviceState } from "../../platform/storage/deviceKeys"
 import { createExternalState } from "../../lib/externalState"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
 import { flowCopy } from "./operationCopy"
@@ -199,7 +200,7 @@ function watchOperations(): void {
   }
   store.onListChanged(refresh)
   store.onLiveChanged(refresh)
-  onActiveStorageIdChange(refresh)
+  deviceState.subscribe(refresh)
   void store.load().then(() => {
     refresh()
     loadedState.set(true)

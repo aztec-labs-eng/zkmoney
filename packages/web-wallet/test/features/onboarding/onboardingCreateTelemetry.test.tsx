@@ -63,7 +63,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   // The create's own arguments, past the wallet and auth service it runs over.
   createAccount: (_deps: unknown, ...args: unknown[]) => h.createAccount(...args),
   useContractServiceContext: () => ({ contractService: { service: true } }),
-  useConfigValue: () => ({ value: true, setValue: vi.fn() }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),

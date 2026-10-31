@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { loadOnboardedIdentity } from "../../session/account"
 import { drawnOfferTag, subscribeDrawnOffer } from "../registration/nameGrant"
+import { tabStash } from "../../platform/storage/tabStash"
 
 /** Whether the drawn tag is still a draft: it stays hidden until the passkey is made. */
 export function useTagUnpicked(): boolean {
@@ -13,7 +14,7 @@ const DRAFT_KEY = "obsidion.tag-draft"
 
 export function loadTagDraft(): string {
   try {
-    return sessionStorage.getItem(DRAFT_KEY) ?? ""
+    return tabStash.get(DRAFT_KEY) ?? ""
   } catch {
     return ""
   }
@@ -21,8 +22,8 @@ export function loadTagDraft(): string {
 
 export function saveTagDraft(typed: string): void {
   try {
-    if (typed) sessionStorage.setItem(DRAFT_KEY, typed)
-    else sessionStorage.removeItem(DRAFT_KEY)
+    if (typed) tabStash.set(DRAFT_KEY, typed)
+    else tabStash.remove(DRAFT_KEY)
   } catch {
     // Unsaved: the sheet opens empty next time.
   }
@@ -39,7 +40,7 @@ const CHOSEN_KEY = "obsidion.tag-chosen"
 
 export function loadChosenTag(): ChosenTag | undefined {
   try {
-    const saved = sessionStorage.getItem(CHOSEN_KEY)
+    const saved = tabStash.get(CHOSEN_KEY)
     return saved ? (JSON.parse(saved) as ChosenTag) : undefined
   } catch {
     return undefined
@@ -48,8 +49,8 @@ export function loadChosenTag(): ChosenTag | undefined {
 
 export function saveChosenTag(chosen: ChosenTag | undefined): void {
   try {
-    if (chosen) sessionStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen))
-    else sessionStorage.removeItem(CHOSEN_KEY)
+    if (chosen) tabStash.set(CHOSEN_KEY, JSON.stringify(chosen))
+    else tabStash.remove(CHOSEN_KEY)
   } catch {
     // Unsaved: a reload asks for the tag again.
   }

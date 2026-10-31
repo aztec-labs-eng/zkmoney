@@ -1,13 +1,12 @@
 import { forgetRetiredSession } from "../../platform/auth/retiredSession"
 import { peekAuthService } from "../../platform/auth/useAuthenticator"
 import {
-  clearActiveStorage,
-  clearCachedMsk,
+  NO_SESSION,
   clearSessionEverywhere,
   withSessionLock,
 } from "../../platform/storage/activeStorage"
-import { walletStorage } from "../../platform/storage/walletStorage"
-import { clearWalletIdentity } from "../../session/account"
+import { pageDatabase, stageDeviceKeys } from "../../platform/storage/deviceKeys"
+import { DEPOSIT_ENTRY_CHANGED, stageIdentityCleared } from "../../session/account"
 
 export type SignOutOptions = {
   keepPointers?: boolean
@@ -29,10 +28,10 @@ export async function signOut(options: SignOutOptions = {}): Promise<void> {
   forgetRetiredSession()
   await withSessionLock(async () => {
     if (!options.localOnly) await clearSessionEverywhere()
-    await walletStorage.batch(() => {
-      clearWalletIdentity()
-      clearCachedMsk()
-      if (!options.keepPointers) clearActiveStorage()
+    await pageDatabase().write(async (w) => {
+      stageIdentityCleared(w)
+      stageDeviceKeys(w, options.keepPointers ? { msk: null } : NO_SESSION)
     })
   })
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }

@@ -61,7 +61,6 @@ import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboard
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
-  clearActiveCredentialId,
   clearActiveStorage,
   clearCachedMsk,
   getActiveCredentialId,
@@ -69,15 +68,11 @@ import {
   readCachedMsk,
   readCommittedSession,
   readSessionTuple,
-  setActiveCredentialId,
-  setActiveStorageId,
   storageIdFromSecret,
   withSessionLock,
-  writeCachedMsk,
   writeSessionTuple,
   type CachedMsk,
 } from "../storage/activeStorage"
-import { walletStorage } from "../storage/walletStorage"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
@@ -974,11 +969,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     // Saved before the restore settles, so nothing after it reads the rejected session.
     if (storageId && cache.storageId === storageId && cache.credentialId === credentialId) {
-      await walletStorage.batch(() => clearActiveStorage())
+      await clearActiveStorage()
       return this.onSessionSaved()
     }
     // A blob for another session, or one with no session at all: the blob goes, nothing else.
-    return walletStorage.batch(() => clearCachedMsk())
+    return clearCachedMsk()
   }
 
   /**
@@ -1350,15 +1345,17 @@ export class WebAlphaAuthService implements AlphaAuthService {
       this.sessionWrites++
       this.sessionWritesInFlight++
       try {
-        await walletStorage.batch(() => {
-          setActiveStorageId(storageId)
-          if (credentialId) {
-            setActiveCredentialId(credentialId)
-            writeCachedMsk({ v: 1, storageId, credentialId, msk: input.secretKey.toString() })
-          } else {
-            clearActiveCredentialId()
-            clearCachedMsk()
-          }
+        await writeSessionTuple({
+          storageId,
+          credentialId: credentialId ?? null,
+          msk: credentialId
+            ? JSON.stringify({
+                v: 1,
+                storageId,
+                credentialId,
+                msk: input.secretKey.toString(),
+              } satisfies CachedMsk)
+            : null,
         })
         // A sign-out queued its removals behind this write; they undo it.
         if (this.fence !== fence) return false
@@ -1367,7 +1364,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
           // since: put back the session this one replaced. If that fails, nothing restores the
           // cancelled one.
           try {
-            await walletStorage.batch(() => writeSessionTuple(replaced))
+            await writeSessionTuple(replaced)
           } catch (err) {
             this.clear()
             this.restoreSuppressed = true

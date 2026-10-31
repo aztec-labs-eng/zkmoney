@@ -286,7 +286,8 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
-      "obsidion.obsidion_config:analyticsAsked": "true",
+      // An answered consent question: a decline, so nothing is sent.
+      "obsidion.obsidion_config:analyticsConsent": "false",
     }
   })
 }

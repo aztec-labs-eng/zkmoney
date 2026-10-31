@@ -1,5 +1,6 @@
 import type { Hex } from "viem"
 import type { PastUserProof } from "./pastUserClaim"
+import { tabStash } from "../../platform/storage/tabStash"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
@@ -44,13 +45,13 @@ const storageKey = (owner: string) => `zkm.pastUserCheck.${owner}`
 export function rememberPastUser(owner: string, state: PastUserState) {
   if (state.step !== "confirmed") return
   try {
-    sessionStorage.setItem(storageKey(owner), JSON.stringify(state))
+    tabStash.set(storageKey(owner), JSON.stringify(state))
   } catch {}
 }
 
 export function recallPastUser(owner: string | undefined): PastUserState {
   try {
-    const saved = owner && sessionStorage.getItem(storageKey(owner))
+    const saved = owner && tabStash.get(storageKey(owner))
     const state = saved ? (JSON.parse(saved) as PastUserState) : undefined
     if (state?.step === "confirmed" && !state.error)
       return { step: "confirmed", account: state.account }
@@ -74,7 +75,7 @@ let verifiedCache: { raw: string | null; value: PastUserVerified | undefined } |
 export function loadPastUserVerified(): PastUserVerified | undefined {
   let raw: string | null = null
   try {
-    raw = sessionStorage.getItem(VERIFIED_KEY)
+    raw = tabStash.get(VERIFIED_KEY)
   } catch {}
   // One object per stored value, so useSyncExternalStore sees a stable snapshot.
   if (verifiedCache?.raw !== raw) {
@@ -85,14 +86,14 @@ export function loadPastUserVerified(): PastUserVerified | undefined {
 
 export function savePastUserVerified(verified: PastUserVerified): void {
   try {
-    sessionStorage.setItem(VERIFIED_KEY, JSON.stringify(verified))
+    tabStash.set(VERIFIED_KEY, JSON.stringify(verified))
   } catch {}
   verifiedListeners.forEach((listener) => listener())
 }
 
 export function clearPastUserVerified(): void {
   try {
-    sessionStorage.removeItem(VERIFIED_KEY)
+    tabStash.remove(VERIFIED_KEY)
   } catch {}
   verifiedListeners.forEach((listener) => listener())
 }

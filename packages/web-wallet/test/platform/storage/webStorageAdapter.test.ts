@@ -11,8 +11,8 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 
 /** The namespace moves once the pointer is saved. */
 const bind = async (storageId: string | null) => {
-  if (storageId) setActiveStorageId(storageId)
-  else clearActiveStorage()
+  if (storageId) await setActiveStorageId(storageId)
+  else await clearActiveStorage()
   await walletStorage.flush()
 }
 
@@ -65,11 +65,11 @@ describe("WebStorageAdapter", () => {
     await bind("aaa")
     await adapter.setItem("obsidion_contacts", "A")
     await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-    await adapter.setItem("obsidion_config:analyticsAsked", "true")
+    await adapter.setItem("obsidion_config:analyticsConsent", "true")
     await bind("bbb")
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
     expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
-    expect(await adapter.getItem("obsidion_config:analyticsAsked")).toBe("true")
+    expect(await adapter.getItem("obsidion_config:analyticsConsent")).toBe("true")
     await adapter.setItem("obsidion_contacts", "B")
     await adapter.clear()
     await bind("aaa")
@@ -118,7 +118,7 @@ describe("WebStorageAdapter", () => {
     it("ignores shared keys and keys written with no account", async () => {
       await bind(ID)
       await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
-      await adapter.setItem("obsidion_config:analyticsAsked", "true")
+      await adapter.setItem("obsidion_config:analyticsConsent", "true")
       await bind(null)
       await adapter.setItem("obsidion_withdrawals", "{}")
       expect(await holdsAccountRecords(ID)).toBe(false)

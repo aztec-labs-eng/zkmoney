@@ -1,5 +1,5 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY } from "@obsidion/front-core"
+import { OPERATIONS_STORAGE_KEY } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
@@ -12,7 +12,7 @@ export { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX }
  * page), shared by every account on this browser. Operations carry their own scope,
  * so a visitor's and an account's survive a sign-in between them.
  */
-const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY])
+const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, OPERATIONS_STORAGE_KEY])
 const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
 
 /**

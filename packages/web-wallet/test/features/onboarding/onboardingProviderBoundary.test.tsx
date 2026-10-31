@@ -19,7 +19,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: { service: true } }),
-  useConfigValue: () => ({ value: true, setValue: vi.fn() }),
   useScreener: () => ({ screen: async () => ({ compliant: true }) }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -42,7 +41,9 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   }),
 }))
 vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/registrationTerms")>()),
+  ...(await importOriginal<
+    typeof import("../../../src/features/registration/registrationTerms")
+  >()),
   useDepositSkim: () => 0n,
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
@@ -106,7 +107,9 @@ const { ClaimRoute, PaylinkOnboardingScreen } = await import(
   "../../../src/features/paylink/PaylinkOnboardingScreen"
 )
 const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
-const { saveRegistrationTerms } = await import("../../../src/features/registration/registrationTerms")
+const { saveRegistrationTerms } = await import(
+  "../../../src/features/registration/registrationTerms"
+)
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`

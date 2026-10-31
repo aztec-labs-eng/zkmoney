@@ -1,10 +1,12 @@
 import { useEffect, useRef, useSyncExternalStore } from "react"
-import { useConfigValue } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
+import { deviceState, saveSetting } from "../../../platform/storage/deviceKeys"
 import { walletStorage } from "../../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../../../session/account"
+import copy from "./AnalyticsConsentModal.copy"
 
 const onboardingEnded = () => {
   const identity = loadWalletIdentity()
@@ -13,16 +15,11 @@ const onboardingEnded = () => {
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */
 export function AnalyticsConsentPrompt() {
-  const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
-  const { setValue: setConsent } = useConfigValue("analyticsConsent")
+  const asked = useStore(deviceState, (s) => s.consentAsked)
   const ended = useSyncExternalStore(walletStorage.onCommit, onboardingEnded)
   if (asked || !ended || isDemoMode()) return null
   return (
-    <AnalyticsConsentModal
-      onChoose={(granted) => {
-        void setConsent(granted).then(() => setAsked(true))
-      }}
-    />
+    <AnalyticsConsentModal onChoose={(granted) => void saveSetting("analyticsConsent", granted)} />
   )
 }
 
@@ -63,7 +60,7 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
             fontFamily: "var(--font-display)",
           }}
         >
-          Help improve zk.money
+          {copy.title}
         </h2>
         <p
           className="zkm-type-body"
@@ -72,9 +69,9 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
           {ANALYTICS_CONSENT_COPY}
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <PrimaryGradientButton title="Share anonymous data" onClick={() => onChoose(true)} />
+          <PrimaryGradientButton title={copy.accept} onClick={() => onChoose(true)} />
           <PrimaryGradientButton
-            title="No thanks"
+            title={copy.decline}
             buttonStyle="dark"
             onClick={() => onChoose(false)}
           />

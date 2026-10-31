@@ -24,7 +24,7 @@ import {
   WalletError,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { NameClaimResponse, SignInRoute } from "@obsidion/core/types"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
@@ -157,7 +157,12 @@ import {
   type SignupStage,
 } from "../oxideOnboarding"
 import { prewarmGoldenTicket } from "../goldenTicket"
-import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "../../registration/nameGrant"
+import {
+  clearNameGrant,
+  scopeNameGrant,
+  setDrawnOfferTag,
+  stashDrawnGrant,
+} from "../../registration/nameGrant"
 import { grantPastUser, PastUserAlreadyUsedError } from "../pastUserClaim"
 import {
   pastUserClaimedAtGrant,
@@ -1372,6 +1377,7 @@ export function OnboardingScreen({
           handle,
           undefined,
           {
+            prod: config.network !== Network.SANDBOX,
             route,
             signal,
             ...(ticket && ticketId

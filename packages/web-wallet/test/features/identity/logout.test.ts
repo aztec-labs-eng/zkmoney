@@ -6,10 +6,7 @@ import { closeSession, openedSession, session } from "../../../src/session/sessi
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
-import {
-  saveWalletIdentity,
-  loadWalletIdentity,
-} from "../../../src/session/account"
+import { saveWalletIdentity, loadWalletIdentity } from "../../../src/session/account"
 import {
   getActiveCredentialId,
   getActiveStorageId,
@@ -36,9 +33,14 @@ describe("logout", () => {
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
-    setActiveStorageId("aaa")
-    setActiveCredentialId("cred-a")
-    writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
+    await setActiveStorageId("aaa")
+    await setActiveCredentialId("cred-a")
+    await writeCachedMsk({
+      v: 1,
+      storageId: "aaa",
+      credentialId: "cred-a",
+      msk: `0x${"11".repeat(32)}`,
+    })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
     await logout(stopPxe)
     expect(loadWalletIdentity()).toBeNull()
@@ -52,7 +54,7 @@ describe("logout", () => {
   })
 
   it("keeps a session for every read until the page leaves", async () => {
-    setActiveStorageId("aaa")
+    await setActiveStorageId("aaa")
     const open = openTestSession()
     const reads: unknown[] = []
     const stop = openedSession.subscribe(() => {
@@ -71,8 +73,13 @@ describe("logout", () => {
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {
-    setActiveStorageId("aaa")
-    writeCachedMsk({ v: 1, storageId: "aaa", credentialId: "cred-a", msk: `0x${"11".repeat(32)}` })
+    await setActiveStorageId("aaa")
+    await writeCachedMsk({
+      v: 1,
+      storageId: "aaa",
+      credentialId: "cred-a",
+      msk: `0x${"11".repeat(32)}`,
+    })
     await walletStorage.flush()
     testWalletDbs().onApply = () => {
       throw new Error("blocked")

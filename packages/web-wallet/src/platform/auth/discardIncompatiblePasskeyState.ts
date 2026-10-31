@@ -1,12 +1,13 @@
+import type { Write } from "@obsidion/front-core"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
-  clearActiveStorage,
+  NO_SESSION,
   clearCachedMsk,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
 } from "../storage/activeStorage"
-import { walletStorage } from "../storage/walletStorage"
+import { pageDatabase, stageDeviceKeys } from "../storage/deviceKeys"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /**
@@ -15,15 +16,15 @@ import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
  */
 export async function discardIncompatiblePasskeyState(
   rpId: string,
-  clearIdentity: () => void,
+  clearIdentity: (w: Write) => void,
 ): Promise<void> {
   const identities = new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
   const credentialId = getActiveCredentialId()
   const record = credentialId ? await identities.get(credentialId) : undefined
   if (!record || !getActiveStorageId()) {
-    await walletStorage.batch(() => {
-      clearActiveStorage()
-      clearIdentity()
+    await pageDatabase().write(async (w) => {
+      stageDeviceKeys(w, NO_SESSION)
+      clearIdentity(w)
     })
   } else {
     const cache = readCachedMsk()
@@ -31,7 +32,7 @@ export async function discardIncompatiblePasskeyState(
       cache &&
       (cache.credentialId !== credentialId || cache.storageId !== getActiveStorageId())
     ) {
-      await walletStorage.batch(() => clearCachedMsk())
+      await clearCachedMsk()
     }
   }
   await identities.discardOtherRps()
