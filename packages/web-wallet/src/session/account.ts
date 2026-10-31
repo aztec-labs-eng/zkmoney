@@ -2,6 +2,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { legacyStore, type ReadonlyStore, type Sourced, type Write } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { WalletError } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getActiveCredentialId } from "../platform/storage/activeStorage"
@@ -128,7 +129,9 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
  */
 export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
   const keys = await getAuthService().sessionKeys()
-  if (!keys) throw new Error("wallet is locked — cannot continue onboarding") // slice-check-ignore: moved verbatim from oxideOnboarding
+  // The detail keeps the words the failure analytics match and older surfaces show.
+  if (!keys)
+    throw new WalletError("account.locked", "wallet is locked — cannot continue onboarding")
   if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()

@@ -6,6 +6,10 @@ export default {
   "account.replaceUnconfirmed":
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
+  "account.locked": "wallet is locked — cannot continue onboarding",
+  "account.noPasskeyCredential":
+    "no passkey credential id for the current account — cannot install the r1 key on registration",
+  "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
   "contact.unavailable": "Contact or wallet identity unavailable",

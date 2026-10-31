@@ -414,7 +414,7 @@ describe("injectedWalletChannel", () => {
       })
       const submission = channel.sendTransaction(SIPA, "0xdeadbeef")
       if (failure === "revert") await expect(submission).rejects.toBe(revert)
-      else await expect(submission).rejects.toThrow(/exceeds.*gas limit/i)
+      else await expect(submission).rejects.toMatchObject({ code: "tx.overGasLimit" })
       expect(sendTransaction).not.toHaveBeenCalled()
       expect(onStage).not.toHaveBeenCalled()
     },
