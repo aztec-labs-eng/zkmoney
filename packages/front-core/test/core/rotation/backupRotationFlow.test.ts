@@ -92,6 +92,9 @@ interface World {
   releaseFinal: boolean
   shape: SpendShape
   hashes: number
+  /** The open paylinks the one-key account made. */
+  links: string[]
+  refundable: Record<string, "now" | "later" | "spent">
 }
 
 function harness(over: Partial<World> = {}) {
@@ -105,6 +108,8 @@ function harness(over: Partial<World> = {}) {
     releaseFinal: true,
     shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
     hashes: 0,
+    links: [],
+    refundable: {},
     ...over,
   }
   const storage = new InMemoryStorageAdapter()
@@ -156,6 +161,13 @@ function harness(over: Partial<World> = {}) {
       cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
       send: vi.fn(async (_t: string, _a: bigint, onTxHash) => {
+        const hash = nextHash()
+        world.receipts.set(hash, receipt(TxStatus.PENDING))
+        await onTxHash(hash, { expiresAtMs: 5000 })
+      }),
+      links: vi.fn(async () => world.links),
+      refundable: vi.fn(async (link: string) => world.refundable[link] ?? "now"),
+      refund: vi.fn(async (_l: string, onTxHash) => {
         const hash = nextHash()
         world.receipts.set(hash, receipt(TxStatus.PENDING))
         await onTxHash(hash, { expiresAtMs: 5000 })
@@ -2319,6 +2331,119 @@ describe("the move", () => {
     await store.put(signedRecord("rerooted"))
     expect((await moveRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("done")
     expect(deps.move.send).not.toHaveBeenCalled()
+  })
+})
+
+describe("taking back paylinks", () => {
+  it("takes back each open link, one refund at a time, and plans the move once every refund is checkpointed", async () => {
+    const { deps, store, world } = harness({ links: ["row-a", "row-b"] })
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(first.wait).toBe("chunk")
+    expect(first.record.refunds?.links).toMatchObject([
+      { link: "row-a", state: "submitted", txHash: word(0x101) },
+      { link: "row-b", state: "planned" },
+    ])
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
+    const second = await moveRotation(deps, first.record)
+    expect(second.record.refunds?.links.map((l) => l.state)).toEqual(["mined", "submitted"])
+    world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
+    const included = await moveRotation(deps, second.record)
+    expect(included.wait).toBe("chunk")
+    expect(included.record.move).toBeUndefined()
+    expect(deps.move.send).not.toHaveBeenCalled()
+    world.receipts.set(word(0x102), receipt(TxStatus.CHECKPOINTED))
+    const moving = await moveRotation(deps, included.record)
+    expect(moving.record.move?.runs[0]?.chunks[0]).toMatchObject({ txHash: word(0x103) })
+    expect(deps.move.refund).toHaveBeenCalledTimes(2)
+    expect(deps.move.links).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips a link spent another way, and one claimed between its check and its refund", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a", "row-b", "row-c"],
+      refundable: { "row-a": "spent" },
+    })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-b"] = "spent"
+      throw new Error("already spent")
+    })
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(first.wait).toBe("chunk")
+    expect(first.record.refunds?.links).toEqual([
+      { link: "row-a", state: "skipped" },
+      { link: "row-b", state: "skipped" },
+      { link: "row-c", state: "planned" },
+    ])
+    const second = await moveRotation(deps, first.record)
+    expect(second.record.refunds?.links[2]).toMatchObject({ state: "submitted" })
+    expect(deps.move.refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves a refund that failed over an open link to try again, and throws", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("proof failed"))
+    await store.put(signedRecord("rerooted"))
+    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("proof failed")
+    expect((await store.get(OWNER))?.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("waits for a link too close to its expiry to cancel, then reclaims it", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a"],
+      refundable: { "row-a": "later" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("link")
+    expect(deps.move.refund).not.toHaveBeenCalled()
+    world.refundable["row-a"] = "now"
+    const reclaimed = await moveRotation(deps, waiting.record)
+    expect(reclaimed.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+  })
+
+  it("asks for a tap before a refund's prompt, but skips a spent link without one", async () => {
+    const { deps, store } = harness({
+      links: ["row-a", "row-b"],
+      refundable: { "row-a": "spent" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const resumed = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(resumed.wait).toBe("approval")
+    expect(resumed.record.refunds?.links.map((l) => l.state)).toEqual(["skipped", "planned"])
+    expect(deps.move.refund).not.toHaveBeenCalled()
+  })
+
+  it("waits for the user after a declined refund prompt, sending nothing until they try again", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    await store.put(signedRecord("rerooted"))
+    const declined = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(declined.wait).toBe("declined")
+    expect(moveDeclined(declined.record)).toBe(true)
+    expect(declined.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    expect((await resumeRotation(deps, declined.record)).wait).toBe("declined")
+    const retried = await retryMove(deps, (await store.get(OWNER))!)
+    expect(retried.wait).toBe("chunk")
+    expect(moveDeclined(retried.record)).toBe(false)
+    expect(retried.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+    expect(refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("takes back nothing on a record whose move already planned a run", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    await store.put(signedRecord("rerooted"))
+    world.links = []
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    const { refunds: _r, ...planned } = first.record
+    await store.put(planned)
+    world.links = ["row-a"]
+    world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
+    const next = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(next.record.refunds).toBeUndefined()
+    expect(deps.move.refund).not.toHaveBeenCalled()
   })
 })
 

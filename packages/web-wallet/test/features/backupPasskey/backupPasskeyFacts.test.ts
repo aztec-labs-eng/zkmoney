@@ -11,7 +11,9 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => ({ state: "pending" }),
 }))
 vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
-vi.mock("../../../src/features/onboarding/registrationResume", () => ({ unlockedSessionKeys: () => {} }))
+vi.mock("../../../src/features/onboarding/registrationResume", () => ({
+  unlockedSessionKeys: () => {},
+}))
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: () => {} }))
 vi.mock("../../../src/config/oxideTuple", () => ({}))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
@@ -60,6 +62,12 @@ describe("chainFacts", () => {
   it("moves dust shares in one send rather than leaving them behind", () => {
     const facts = chainFacts({ ...main, others: [{ shape: shape([1n]), cap: 4n * DAI }] })
     expect(facts).toMatchObject({ plan: true, moves: 3 })
+  })
+
+  it("counts the open paylinks' refunds into Main Account's move, as notes", () => {
+    const facts = chainFacts({ ...main, refunds: [DAI, 2n * DAI, 0n] })
+    // 3 DAI held and 3 DAI refunded, cut at 2 DAI.
+    expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
   })
 
   it("has no plan when a Savings cap is nothing", () => {

@@ -1,7 +1,8 @@
 /**
  * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
  * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
- * rows land. It also waits for the device to sync, and counts Savings' shares in the move.
+ * rows land. It also waits for the device to sync, and counts Savings' shares and the links' refunds
+ * in the move.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -122,17 +123,17 @@ afterEach(async () => {
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
-const openLink = () => (typeof facts === "object" ? facts.openLink : facts)
+const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
     session().milestones.mark("firstBalance")
     session().milestones.mark("movesReplayed")
   })
 
-describe("the backup entry's open paylink on a fresh device", () => {
+describe("the backup entry's open paylinks on a fresh device", () => {
   beforeEach(sync)
 
-  it("waits for the rescan, then sees the link it rebuilt after the entry mounted", async () => {
+  it("waits for the rescan, then counts the link it rebuilt after the entry mounted", async () => {
     await settle()
     expect(facts).toBe("checking")
 
@@ -141,19 +142,19 @@ describe("the backup entry's open paylink on a fresh device", () => {
       markPaylinksRescanned(ONE_KEY, true)
     })
     await settle()
-    expect(openLink()).toBe(true)
+    expect(links()).toBe(1)
   })
 
-  it("sees a link that lands after the rescan finished", async () => {
+  it("counts a link that lands after the rescan finished", async () => {
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
 
     await act(async () => {
       await session().activity.importHistoricRows([rebuilt])
     })
     await settle()
-    expect(openLink()).toBe(true)
+    expect(links()).toBe(1)
   })
 
   it("reads unreadable while the latest pass failed, and its retry starts another", async () => {
@@ -167,7 +168,7 @@ describe("the backup entry's open paylink on a fresh device", () => {
     expect(rerun).toHaveBeenCalledOnce()
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
     withdraw()
   })
 })
@@ -180,7 +181,7 @@ describe("the backup entry's chain read", () => {
 
     await sync()
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
   })
 
   it("counts the sends that move Savings' shares beside Main Account's", async () => {
@@ -190,5 +191,33 @@ describe("the backup entry's chain read", () => {
     await settle()
     // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
     expect(typeof facts === "object" && facts.moves).toBe(3)
+  })
+
+  it("counts a link's refund into Main Account's move, and holds on a create in flight", async () => {
+    await sync()
+    await act(async () => {
+      await session().activity.importHistoricRows([
+        { ...rebuilt, amountAtomic: (3n * DAI).toString() },
+      ])
+      markPaylinksRescanned(ONE_KEY, true)
+    })
+    await settle()
+    // 3 DAI held and 3 DAI refunded move in two sends under a 5 DAI cap.
+    expect(facts).toMatchObject({ links: 1, moves: 2 })
+    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
+
+    await act(async () => {
+      await session().activity.insertPending({
+        ...rebuilt,
+        id: "create-1",
+        networkId: "0x01",
+        amountAtomic: DAI,
+        txHash: "",
+        status: "pending",
+        payToEmailSecret: `0x${"66".repeat(32)}`,
+      })
+    })
+    await settle()
+    expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
   })
 })

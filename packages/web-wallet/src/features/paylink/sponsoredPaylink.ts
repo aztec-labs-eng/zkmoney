@@ -50,6 +50,7 @@ import {
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
+  type TxHashCallback,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -1560,6 +1561,8 @@ export function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
+  onTxHash?: TxHashCallback,
 ): Promise<string> {
   return runOperation(
     {
@@ -1570,10 +1573,25 @@ export function recoverSponsoredLink(
     // The link reads as refunding from here: its row learns the refund's hash only at submit.
     (op) =>
       withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
-        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage, onTxHash),
       ),
     (txHash) => txHash,
   )
+}
+
+/**
+ * Whether the creator can take the link back now, only once it expires, or not at all because its
+ * escrow is spent. Read from the chain, as `recoverSponsoredLink` decides the same.
+ */
+export async function linkRefundable(
+  deps: ViewLinkDeps,
+  row: PaylinkTransaction | null,
+  fragment: string,
+): Promise<"now" | "later" | "spent"> {
+  if (await statusService(deps).isPaylinkClaimed(decodePaylinkInline(fragment))) return "spent"
+  const now = await latestChainSeconds(deps.wallet.node)
+  if (row?.untilClaimable != null && now > row.untilClaimable) return "now"
+  return row?.refundableUntil != null && canCancelAt(row.refundableUntil, now) ? "now" : "later"
 }
 
 /**
@@ -1604,6 +1622,7 @@ async function recoverSponsoredLinkFlow(
   liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  onTxHash?: TxHashCallback,
 ): Promise<string> {
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
@@ -1647,8 +1666,10 @@ async function recoverSponsoredLinkFlow(
       operationId,
       // The creator row learns of the refund before submit too: after a reload the claim
       // reconciler would otherwise read the spent note as a recipient's claim.
-      onTxHash: (hash) =>
-        saveRefundSubmitted(operationId, secret, flavor, account, hash, refundKind),
+      onTxHash: async (hash, tx) => {
+        await onTxHash?.(hash, tx)
+        await saveRefundSubmitted(operationId, secret, flavor, account, hash, refundKind)
+      },
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })

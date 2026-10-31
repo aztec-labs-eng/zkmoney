@@ -3,6 +3,7 @@ import {
   fundingLanding,
   moveProgress,
   recoverable,
+  refundProgress,
   type BackupRotationAttention,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
@@ -59,9 +60,13 @@ export function stepDetail(record: BackupRotationRecord): string | undefined {
       return finalityWait
     case "rerooted":
     case "moved": {
+      const refunds = refundProgress(record)
+      if (refunds) return `Cancelling your payment links (${refunds.landed} of ${refunds.total}).`
       const moved = moveProgress(record)
       if (!moved)
-        return record.phase === "rerooted" ? "Installing the key." : "Moving your balance."
+        return record.phase === "rerooted" && !record.refunds
+          ? "Installing the key."
+          : "Moving your balance."
       return moved.included < moved.total
         ? `Moving your balance (${moved.included} of ${moved.total}).`
         : "Moving your balance."
@@ -100,14 +105,26 @@ export const approveCopy = {
       : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
 }
 
-/** The move: each chunk's send waits for a tap, then asks the passkey the account was built over. */
+/**
+ * The move: each open payment link's refund, then each chunk's send, waits for a tap, then asks the
+ * passkey the account was built over.
+ */
 export const moveCopy = {
-  line: (moved?: { included: number; total: number }) =>
-    moved && moved.total > 1
+  line: (record: BackupRotationRecord) => {
+    const refunds = refundProgress(record)
+    if (refunds)
+      return refunds.total > 1
+        ? `Approve cancelling payment link ${refunds.landed + 1} of ${refunds.total}.`
+        : "Approve cancelling your open payment link."
+    const moved = moveProgress(record)
+    return moved && moved.total > 1
       ? `Approve moving part ${moved.included + 1} of ${
           moved.total
         } of your balance to your new account.`
-      : "Approve moving your balance to your new account.",
+      : "Approve moving your balance to your new account."
+  },
+  /** A link too close to its expiry to cancel is reclaimed once it expires. */
+  linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
   /** Home's line while the move waits for the user. */
   home: "Your backup passkey is almost ready",
   homeDetail: "Approve moving your balance to finish.",
@@ -119,6 +136,12 @@ export const entryCopy = {
   checking: "Checking…",
   unreadable: "Could not check, try again",
 }
+
+/** What the add does with the account's open payment links: their funds land before the move. */
+export const linksCopy = (count: number) =>
+  count === 1
+    ? "Your open payment link will be cancelled. Its funds move with your balance."
+    : `Your ${count} open payment links will be cancelled. Their funds move with your balance.`
 
 /** Why a new paylink waits for the add: its escrow would refund only the account the add moves off. */
 export const linkWaitsCopy = {
@@ -132,7 +155,12 @@ export const fundCopy = {
   fees: "Fees",
   receive: "You'll receive",
   approvals: "Approvals",
-  approvalsValue: (now: number, moves: number) => `${now} now, then ${moves} to move your balance`,
+  approvalsValue: (now: number, moves: number, refunds = 0) =>
+    refunds > 0
+      ? `${now} now, then ${refunds} to cancel your payment ${
+          refunds === 1 ? "link" : "links"
+        } and ${moves} to move your balance`
+      : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
   takesValue: "Up to 40 minutes",
   afterSend: "Once sent, the funding cannot be cancelled. You can close this tab while it waits.",

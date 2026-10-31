@@ -3,6 +3,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   AccountStorage,
+  backupLinks,
   deriveBootstrapKey,
   deriveStealthKey,
   observeSipas,
@@ -10,8 +11,10 @@ import {
   pubkeyToR1KeyArg,
   signAccountUserOp,
   unreadDeposits,
+  withNotes,
   type BackupRotationRecord,
   type OutcomeNode,
+  type PaylinkTransaction,
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
@@ -75,6 +78,11 @@ import { generationFactories, loadOxideGenerations } from "../onboarding/oxideGe
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { runOperation } from "../operations/operations"
+import {
+  linkRefundable,
+  recoverSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
 import { teeSignerOfToken } from "../token/oxideToken"
 import {
@@ -93,6 +101,7 @@ import {
   seedRotationDeposit,
 } from "./rotationPublish"
 import { session as openedStores } from "../../platform/session"
+import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -361,6 +370,42 @@ export async function buildBackupFlowDeps(input: {
     sipaFactory: tuple.factory,
     accountFactory: await ownerFactory(),
   })
+  /** The open paylinks `account` made that the add takes back, from this device's rows. */
+  const linksOf = async (account: string) => {
+    const { activity } = openedStores()
+    await activity.ready
+    return backupLinks(await activity.all(), {
+      account,
+      network: wallet.networkId,
+      token: l2Token,
+      nowSec: Math.floor(Date.now() / 1000),
+    }).open
+  }
+  const linkRow = async (id: string) => {
+    const { activity } = openedStores()
+    await activity.ready
+    const row = (await activity.get(id)) as PaylinkTransaction | undefined
+    const fragment = row?.paylink ? linkFragmentOf(row.paylink) : null
+    if (!row || !fragment) throw new Error(`no paylink to take back for row ${id}`)
+    return { row, fragment }
+  }
+  /** Paylink calls as the one-key account: only the link's creator can take it back. */
+  const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
+    const account = await oneKeyAccount((await signedChange()).source)
+    const [tokenService, teeSigner] = await Promise.all([
+      l2TokenService(wallet, account, l2Token),
+      teeSignerOfToken(l2Token),
+    ])
+    tokenService.setTeeSigner(teeSigner)
+    return {
+      wallet,
+      account,
+      tokenService,
+      contractService,
+      teeSigner,
+      rollupAddress: wallet.networkId,
+    }
+  }
   /** Reads pinned to the finalized block, for the portal's release check. */
   const finalizedClient = {
     ...client,
@@ -492,7 +537,7 @@ export async function buildBackupFlowDeps(input: {
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, session, record.backup.pubkeyHex)
-      const [prepared, funding, shapes, head] = await Promise.all([
+      const [prepared, funding, shapes, head, links] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
           owner,
@@ -516,8 +561,10 @@ export async function buildBackupFlowDeps(input: {
           })),
         ),
         client.getBlockNumber(),
+        linksOf(keys.account.getAddress().toString()),
       ])
       const { rotation } = prepared
+      const refunds = links.map((row) => row.amountAtomic)
       return {
         prepared: {
           owner,
@@ -537,8 +584,12 @@ export async function buildBackupFlowDeps(input: {
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
           approvals: 1,
+          refunds: links.length,
+          // Main Account's token comes first, and the refunds land in it.
           moves: shapes.reduce(
-            (n, { shape, cap }) => n + planMove(shape, cap, unreadDeposits(shape)).m,
+            (n, { shape, cap }, i) =>
+              n +
+              planMove(i === 0 ? withNotes(shape, refunds) : shape, cap, unreadDeposits(shape)).m,
             0,
           ),
         },
@@ -704,6 +755,20 @@ export async function buildBackupFlowDeps(input: {
             contractService,
             fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact },
           })
+        } finally {
+          sending = undefined
+        }
+      },
+      links: async () => (await linksOf((await signedChange()).source)).map((row) => row.id),
+      refundable: async (id) => {
+        const { row, fragment } = await linkRow(id)
+        return linkRefundable({ wallet, contractService }, row, fragment)
+      },
+      refund: async (id, onTxHash, signal) => {
+        sending = signal
+        try {
+          const { fragment } = await linkRow(id)
+          await recoverSponsoredLink(await linkDeps(), fragment, undefined, onTxHash)
         } finally {
           sending = undefined
         }
