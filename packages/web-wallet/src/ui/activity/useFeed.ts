@@ -54,7 +54,7 @@ export function useFeed({
 } {
   const { contacts, hydrated, failed } = useContactsDirectory()
   const session = useSession()
-  const records = useStore(session.registrations)
+  const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)

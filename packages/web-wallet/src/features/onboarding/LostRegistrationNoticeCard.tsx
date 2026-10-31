@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useSession } from "../../session/session"
 import {
   acknowledgeLostRegistration,
-  getPendingStore,
   lostRegistrationNotice,
 } from "../registration/webRegistration"
 
@@ -43,16 +43,16 @@ const COPY = {
  */
 export function LostRegistrationNoticeCard() {
   const navigate = useNavigate()
-  const [notice, setNotice] = useState(lostRegistrationNotice)
-  // A race lost mid-session closes the record under the user — surface it without a reload.
-  useEffect(() => getPendingStore().onListChanged(() => setNotice(lostRegistrationNotice())), [])
+  // A race lost mid-session closes the record under the user: it surfaces without a reload.
+  const notice = useStore(
+    useSession().registrations.view,
+    () => lostRegistrationNotice(),
+    (a, b) => a?.kind === b?.kind && a?.tag === b?.tag,
+  )
 
   if (!notice) return null
   const copy = COPY[notice.kind]
-  const dismiss = () => {
-    acknowledgeLostRegistration()
-    setNotice(null)
-  }
+  const dismiss = () => void acknowledgeLostRegistration()
 
   return (
     <Card padding={16} style={{ marginBottom: 24 }}>

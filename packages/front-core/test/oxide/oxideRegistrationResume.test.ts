@@ -372,3 +372,20 @@ describe("registrations.broadcastSent", () => {
     })
   })
 })
+
+describe("the lapse", () => {
+  it.each([
+    ["an expired quote with nothing at the address", 1, 0n, true],
+    ["a live quote", 4_102_444_800, 0n, false],
+    ["an expired quote with the deposit at the floor", 1, 50n, false],
+    ["an unknown deadline", 0, 0n, false],
+  ])("is stamped once for %s", async (_, deadline, balance, lapsed) => {
+    const { deps, at, deposits } = resumeDeps({ terms: { deadline } })
+    deposits.readBalance.mockResolvedValue(balance)
+    await resumeOxideRegistration(deps)
+    const first = (await at(SIPA))?.lapsedAt
+    expect(first !== undefined).toBe(lapsed)
+    await resumeOxideRegistration(deps)
+    expect((await at(SIPA))?.lapsedAt).toBe(first)
+  })
+})

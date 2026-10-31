@@ -26,6 +26,7 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
+  loadRecords,
   useContractServiceContext,
   useSavingsPosition,
   useStore,
@@ -78,7 +79,7 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession } from "../../../session/session"
+import { session, useSession } from "../../../session/session"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -141,7 +142,6 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
-import { getPendingStore } from "../../registration/webRegistration"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -1017,12 +1017,10 @@ export function MigrationDetectionMount() {
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    const store = getPendingStore()
-    void store
-      .load()
-      .then(() => {
+    void loadRecords(session().registrations.view)
+      .then((records) => {
         if (cancelled) return
-        setRegisteredHere(store.list().some((r) => r.l2Address.toLowerCase() === address))
+        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
       })
       .catch((error) => console.warn("[migration] registration record read failed:", error))
     return () => {

@@ -5,10 +5,11 @@
  */
 import { useSyncExternalStore } from "react"
 import {
+  currentRegistration,
   depositOwed,
   derived,
-  legacyStore,
   registrationStage,
+  routeConfirmsTag,
   type FundingBurn,
   type Loaded,
   type PendingRegistrationRecord,
@@ -18,12 +19,10 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { session } from "../../session/session"
-import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../../session/account"
-import { registrationRouteFor } from "./registrationFunnel"
 import {
-  getPendingStore,
   isTagPresentationPending,
+  loadedRegistrations,
   registrationAddressPublished,
 } from "./webRegistration"
 
@@ -71,7 +70,7 @@ export interface OpenRegistration {
 /** The registration behind the tag the active wallet still presents as pending. */
 export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistration | null {
   const identity = loadWalletIdentity()
-  const record = getPendingStore().current()
+  const record = currentRegistration(loadedRegistrations())
   if (!identity || !isTagPresentationPending(identity) || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
   return {
@@ -83,7 +82,7 @@ export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistrati
 /** Every store a stage reads. */
 export function subscribeRegistrationStage(onChange: () => void): () => void {
   const offs = [
-    getPendingStore().onListChanged(onChange),
+    session().registrations.view.subscribe(onChange),
     session().sipaDeposits.view.subscribe(onChange),
     session().withdrawals.list.subscribe(onChange),
   ]
@@ -132,17 +131,12 @@ export function useNameClaimPending(): boolean {
  * runs on signup for that long.
  */
 export function registrationCustody(
+  registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
   withdrawals: ReadonlyStore<Loaded<FundingBurn>>,
 ): ReadonlyStore<string | null> {
-  const pending = legacyStore(
-    {
-      read: () => getPendingStore().current(),
-      subscribe: (onChange) => getPendingStore().onListChanged(() => onChange()),
-    },
-    null,
-  )
-  return derived([pending, deposits, withdrawals], ({ value: record }, view, list) => {
+  return derived([registrations, deposits, withdrawals], (records, view, list) => {
+    const record = currentRegistration(records.records)
     if (!record) return null
     const stage = view.loaded && !view.failed ? stageOf(record, view, list) : undefined
     return stage !== "registered" && stage !== "failed" ? record.l2Address : null
@@ -180,17 +174,6 @@ export function useOpenRegistration(): OpenRegistration | null {
 
 // ── Tag confirmation ────────────────────────────────────────────────────────────
 
-const CONFIRMED_KEY = "webwallet.registration.confirmed"
-const confirmListeners = new Set<() => void>()
-
-function confirmedAddresses(): string[] {
-  try {
-    return JSON.parse(walletStorage.getItem(CONFIRMED_KEY) ?? "[]") as string[]
-  } catch {
-    return []
-  }
-}
-
 /**
  * Whether the user settled on this registration's tag. The ClaimFPC's broadcast rail sponsors one
  * broadcast per L1 account, ever, so an address is broadcast only once its tag is final, and from
@@ -203,31 +186,18 @@ export function registrationTagConfirmed(
   if (registrationAddressPublished(record)) return true
   const stage = burns ? readRegistrationStage(record, burns) : readRegistrationStage(record)
   if (stage !== undefined && !depositOwed(stage)) return true
-  if (confirmedAddresses().includes(record.sipaAddress.toLowerCase())) return true
-  const route = registrationRouteFor(record.tag)
   // Random and paid tags wait on the user: keep or swap, and register or verify as a past user.
-  return route !== undefined && route !== "random" && route !== "paid"
+  return record.tagConfirmed === true || routeConfirmsTag(record.route)
 }
 
-/** The user keeps the drawn tag: its address may now be broadcast. */
-export function confirmRegistrationTag(record: PendingRegistrationRecord): void {
-  try {
-    const next = [...new Set([...confirmedAddresses(), record.sipaAddress.toLowerCase()])]
-    walletStorage.setItem(CONFIRMED_KEY, JSON.stringify(next))
-  } catch {
-    // Unsaved: the deposit screen asks again.
-  }
-  confirmListeners.forEach((listener) => listener())
+/** The user keeps the tag: the write that confirms it owes the address's broadcast. */
+export async function confirmRegistrationTag(record: PendingRegistrationRecord): Promise<void> {
+  const { registrations, tasks, wake } = session()
+  await registrations.confirmTag(record.sipaAddress)
+  void wake(tasks.sipaBroadcasts)
 }
 
-function subscribeConfirmed(onChange: () => void): () => void {
-  confirmListeners.add(onChange)
-  const off = subscribeRegistrationStage(onChange)
-  return () => {
-    confirmListeners.delete(onChange)
-    off()
-  }
-}
+const subscribeConfirmed = subscribeRegistrationStage
 
 /** `registrationTagConfirmed`, kept current. True without a record: nothing is left to choose. */
 export function useRegistrationTagConfirmed(record: PendingRegistrationRecord | null): boolean {

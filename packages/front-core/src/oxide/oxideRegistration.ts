@@ -386,8 +386,8 @@ async function recordHoldsL2Address(
 /** The registrations the session and the tick drive. */
 export type RegistrationRecords = Pick<RegistrationStore, "view" | "get" | "apply" | "start">
 
-/** A close the Registry decided. */
-export type RegistrationClose = Extract<RegistrationEvent, { type: "closed" }>
+/** A close that loses the name, or settles it. */
+export type RegistrationClose = Extract<RegistrationEvent, { type: "closed" | "replaced" }>
 
 /**
  * L1 deposit/sweep reads for a registration SIPA — the progress signal behind the registry read.
@@ -859,6 +859,10 @@ async function resumeTickBody(
     const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
     await registrations.apply(sipa, { type: "funded", fundingTxHash: funding[0]?.txHash })
   }
+  // The quote ran out with nothing at the address: the funnel hears it once.
+  const deadline = record.terms?.deadline ?? 0
+  if (funded === false && !swept && deadline > 0 && Date.now() > deadline * 1000)
+    await registrations.apply(sipa, { type: "lapsed" })
 
   // ── The broadcast is the ledger's, owed by the surface that shows the address; a tick only reads.
   //    A forced tick (the user refreshing a lapsed quote, or retrying) re-signs the claim now and
@@ -1010,7 +1014,7 @@ async function rebuildBody(
     if (held === undefined || held > 0n)
       return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
     // Closed, not dropped: the old address stays recoverable on the registration route.
-    await registrations.apply(sipa, { type: "replaced" })
+    await deps.close(record, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
   }
   await signDeps

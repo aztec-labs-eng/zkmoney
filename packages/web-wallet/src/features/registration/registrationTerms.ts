@@ -1,13 +1,18 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
-import { walletStorage } from "../../platform/storage/walletStorage"
 import type { WebWalletConfig } from "../../config/env"
 import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import { deploymentSipaRoute } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import type { RegistrationTerms as RecordTerms } from "@obsidion/front-core"
+import {
+  latestRegistration,
+  useStore,
+  type PendingRegistrationRecord,
+  type RegistrationTerms,
+} from "@obsidion/front-core"
+import { session, useSession } from "../../session/session"
 
 export {
   askedTotal,
@@ -35,17 +40,6 @@ export const PAYLINK_TICKET_REFUSED_MESSAGE =
 /** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
 export const PAYLINK_TICKET_PAUSED_MESSAGE =
   "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
-
-/**
- * One registration's terms, kept under their own key per registration account. The claim itself
- * is never persisted (it is re-requestable), but these facts drive copy and the floor after a
- * reload: the pending step's deadline, the deposit rows, the in-wallet reminder.
- */
-export interface RegistrationTerms extends RecordTerms {
-  /** The registration's L1 account (the pending-record key). */
-  account: string
-  tag: string
-}
 
 /** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */
 export function claimTerms(
@@ -80,134 +74,38 @@ export function reservedUntil(
   return endsMs > nowMs ? endsMs : undefined
 }
 
-/** Prefix of every per-registration terms key; the account and tag follow. */
-const TERMS_KEY_PREFIX = "webwallet.registration.terms"
-/** Terms written before the per-registration keys existed. Read as a fallback, migrated on write. */
-const LEGACY_TERMS_KEY = "webwallet.registration.terms"
-const listeners = new Set<() => void>()
-
-/** One key per registration, so a second one on the same device cannot evict the first's schedule. */
-function termsKey(account: string, tag: string): string {
-  return `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:${tag.toLowerCase()}`
-}
-
-function readTerms(key: string): RegistrationTerms | null {
-  const raw = walletStorage.getItem(key)
-  if (!raw) return null
-  try {
-    return JSON.parse(raw) as RegistrationTerms
-  } catch {
-    return null
-  }
-}
-
-/** The legacy entry, while it names this registration. */
-function legacyTerms(account: string, tag?: string): RegistrationTerms | null {
-  const terms = readTerms(LEGACY_TERMS_KEY)
-  if (!terms?.account || terms.account.toLowerCase() !== account.toLowerCase()) return null
-  if (tag !== undefined && terms.tag?.toLowerCase() !== tag.toLowerCase()) return null
-  return terms
+/** The newest record of one claim, identified by both halves of what it priced. */
+function claimRecord(
+  records: readonly PendingRegistrationRecord[],
+  account: string | undefined,
+  tag?: string,
+): PendingRegistrationRecord | null {
+  if (account === undefined) return null
+  const latest = latestRegistration(
+    tag === undefined ? records : records.filter((r) => r.tag.toLowerCase() === tag.toLowerCase()),
+    account,
+  )
+  return latest
 }
 
 /**
- * The ticket binding one write carries forward. A write that does not name the funding keeps
- * what the registration had; `paylinkFunded: false` is the one lifecycle transition that drops
- * it. `paylinkBlocked` is kept unless the write says true or false.
- */
-function ticketBinding(
-  previous: RegistrationTerms | null,
-  terms: RegistrationTerms,
-): Pick<
-  RegistrationTerms,
-  | "paylinkFunded"
-  | "paylinkId"
-  | "paylinkDeposit"
-  | "paylinkAmount"
-  | "paylinkSender"
-  | "paylinkBlocked"
-  | "proverTip"
-  | "speed"
-> {
-  if (terms.paylinkFunded === false) return {}
-  const funded = terms.paylinkFunded === true || previous?.paylinkFunded === true
-  if (!funded) return {}
-  const blocked = terms.paylinkBlocked ?? previous?.paylinkBlocked
-  const proverTip = terms.proverTip ?? previous?.proverTip
-  const speed = terms.speed ?? previous?.speed
-  const amount = terms.paylinkAmount ?? previous?.paylinkAmount
-  const sender = terms.paylinkSender ?? previous?.paylinkSender
-  return {
-    paylinkFunded: true,
-    paylinkId: terms.paylinkId ?? previous?.paylinkId,
-    ...(terms.paylinkDeposit || previous?.paylinkDeposit ? { paylinkDeposit: true } : {}),
-    ...(blocked === true ? { paylinkBlocked: true } : {}),
-    ...(proverTip !== undefined ? { proverTip } : {}),
-    ...(speed !== undefined ? { speed } : {}),
-    ...(amount !== undefined ? { paylinkAmount: amount } : {}),
-    ...(sender !== undefined ? { paylinkSender: sender } : {}),
-  }
-}
-
-/** Readable at once; resolves once saved, for a caller that must not move on before then. */
-export function saveRegistrationTerms(terms: RegistrationTerms): Promise<void> {
-  const previous = loadRegistrationTerms(terms.account, terms.tag)
-  const {
-    paylinkFunded,
-    paylinkId,
-    paylinkDeposit,
-    paylinkAmount,
-    paylinkSender,
-    paylinkBlocked,
-    proverTip,
-    speed,
-    ...rest
-  } = terms
-  void paylinkAmount
-  void paylinkSender
-  void paylinkFunded
-  void paylinkId
-  void paylinkDeposit
-  void paylinkBlocked
-  void proverTip
-  void speed
-  const saved = walletStorage.batch(() => {
-    walletStorage.setItem(
-      termsKey(terms.account, terms.tag),
-      JSON.stringify({
-        ...rest,
-        ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
-        ...ticketBinding(previous, terms),
-      }),
-    )
-    if (legacyTerms(terms.account, terms.tag)) walletStorage.removeItem(LEGACY_TERMS_KEY)
-  })
-  saved.catch((e: unknown) => console.error("[registrationTerms] save failed:", e))
-  listeners.forEach((fn) => fn())
-  return saved
-}
-
-/**
- * The stored quote for one claim, identified by both halves of what it priced. The account alone
- * does not identify it: an OxideAccount is CREATE2-derived from the passkey, so every claim from
- * one device shares an account, and matching on that hands the previous tag's quote to the next
- * tag. A caller that cannot name both gets nothing.
- *
- * A caller naming only the account gets the first per-registration entry under it, else the
- * legacy one.
+ * The stored quote for one claim. The account alone does not identify it: an OxideAccount is
+ * CREATE2-derived from the passkey, so every claim from one device shares an account. A caller
+ * naming only the account gets its newest record's.
  */
 export function loadRegistrationTerms(
   account: string | undefined,
   tag?: string,
 ): RegistrationTerms | null {
-  if (account === undefined) return null
-  if (tag !== undefined) {
-    return readTerms(termsKey(account, tag)) ?? legacyTerms(account, tag)
-  }
-  const prefix = `${TERMS_KEY_PREFIX}:${account.toLowerCase()}:`
-  for (const key of walletStorage.keys()) {
-    if (key.startsWith(prefix)) return readTerms(key)
-  }
-  return legacyTerms(account)
+  return claimRecord(session().registrations.view.get().records, account, tag)?.terms ?? null
+}
+
+/** Changes the record's terms; resolves once saved. */
+export async function updateRegistrationTerms(
+  record: Pick<PendingRegistrationRecord, "sipaAddress">,
+  terms: Partial<RegistrationTerms>,
+): Promise<void> {
+  await session().registrations.apply(record.sipaAddress, { type: "termsUpdated", terms })
 }
 
 /**
@@ -221,30 +119,24 @@ export function loadRegistrationTerms(
  * carry no schedule leave it as it was.
  */
 export function rememberReissuedClaim(
-  record: { account: string; tag: string; fee?: string },
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "fee" | "terms">,
   claim: Pick<NameClaimResponse, "hold" | "terms">,
 ): { ticketRefused: boolean } {
-  const stored = loadRegistrationTerms(record.account, record.tag)
+  const stored = record.terms
   const funded = registrationOffer(stored).funding === "paylink"
   const fundable = stored?.paylinkDeposit
     ? wireTermsFundLink(claim.terms)
     : wireTermsFundTicket(claim.terms)
-  if (record.fee !== undefined && claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
+  if (claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.
-    if (funded && stored && !stored.paylinkBlocked) {
-      saveRegistrationTerms({ ...stored, paylinkBlocked: true })
-    }
+    if (funded && stored && !stored.paylinkBlocked)
+      void updateRegistrationTerms(record, { paylinkBlocked: true })
     return { ticketRefused: funded }
   }
-  saveRegistrationTerms({
-    account: record.account,
-    tag: record.tag,
-    ...(claim.terms
-      ? {}
-      : { fee: stored?.fee, minDeposit: stored?.minDeposit, feeWaived: stored?.feeWaived }),
+  // A claim carrying no schedule refreshes the deadline and leaves the stored schedule standing.
+  void updateRegistrationTerms(record, {
     ...claimTerms(claim),
-    depositAmount: stored?.depositAmount,
     ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
   })
   return { ticketRefused: funded && claim.terms !== undefined && !fundable }
@@ -257,46 +149,32 @@ export function committedProverTip(terms: RegistrationTerms | null | undefined):
 
 /** Commits the speed and prover tip a review showed to the registration's stored terms. */
 export function commitRegistrationProverTip(
-  account: string,
-  tag: string,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   tip: bigint,
   speed: "standard" | "faster",
 ): void {
-  const terms = loadRegistrationTerms(account, tag)
+  const { terms } = record
   if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
-  void saveRegistrationTerms({ ...terms, proverTip: tip.toString(), speed })
+  void updateRegistrationTerms(record, { proverTip: tip.toString(), speed })
 }
 
-/** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
-export function recordRegistrationDeposit(account: string, tag: string, amount: bigint): void {
-  const terms = loadRegistrationTerms(account, tag) ?? { account, tag, deadline: 0 }
-  if (terms.depositAmount === amount.toString()) return
-  saveRegistrationTerms({ ...terms, depositAmount: amount.toString() })
-}
-
-/** Drops one registration's stored quote, the legacy entry it may still live under included. */
-export function clearRegistrationTerms(account: string, tag: string): void {
-  walletStorage.removeItem(termsKey(account, tag))
-  if (legacyTerms(account, tag)) walletStorage.removeItem(LEGACY_TERMS_KEY)
-  listeners.forEach((fn) => fn())
-}
-
-const subscribeTerms = (onChange: () => void) => {
-  listeners.add(onChange)
-  return () => {
-    listeners.delete(onChange)
-  }
+/** Stamp the deposit the L1 watcher saw onto the record's terms. */
+export function recordRegistrationDeposit(
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
+  amount: bigint,
+): void {
+  if (record.terms?.depositAmount === amount.toString()) return
+  void updateRegistrationTerms(record, { depositAmount: amount.toString() })
 }
 
 export function useRegistrationTerms(
   account: string | undefined,
   tag?: string,
 ): RegistrationTerms | null {
-  // Serialized so the snapshot is a primitive; the store hands out a fresh object per read.
-  const raw = useSyncExternalStore(subscribeTerms, () =>
-    JSON.stringify(loadRegistrationTerms(account, tag)),
+  return useStore(
+    useSession().registrations.view,
+    (view) => claimRecord(view.records, account, tag)?.terms ?? null,
   )
-  return JSON.parse(raw) as RegistrationTerms | null
 }
 
 /**

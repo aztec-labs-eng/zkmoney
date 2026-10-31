@@ -9,27 +9,29 @@
 import { useSyncExternalStore } from "react"
 import {
   NameClaimStore,
-  PendingRegistrationStore,
+  currentRegistration,
+  latestFailedRegistration,
+  latestRegistration,
+  loadRecords,
   matchWireNameHash,
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
   deploymentSipaRoute,
-  legacyStore,
+  registrationAt,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
+  type OxideResume,
   type OxideResumeDeps,
-  type OxideResumeOutcome,
   type PendingRegistrationRecord,
-  type ReadonlyStore,
+  type RegistrationClose,
   type RegistrationScheduleAnswer,
   type ResumeOptions,
-  type Sourced,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
-import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
+import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import {
@@ -42,16 +44,20 @@ import { bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import { pageDatabase } from "../../platform/storage/deviceKeys"
 import { session } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { clearWalletIdentity, loadWalletIdentity, type WalletIdentity } from "../../session/account"
+import {
+  loadWalletIdentity,
+  stageIdentityCleared,
+  type WalletIdentity,
+} from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
 
-export function getPendingStore(): PendingRegistrationStore {
-  return PendingRegistrationStore.get(webStorage)
-}
+/** The session's registrations as loaded. */
+export const loadedRegistrations = (): readonly PendingRegistrationRecord[] =>
+  session().registrations.view.get().records
 
 /**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
@@ -60,9 +66,7 @@ export function getPendingStore(): PendingRegistrationStore {
  * move it — the plain deposit sweep fails its address parity check by construction.
  */
 export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
-  const needle = sipaAddress.toLowerCase()
-  const match = (r: PendingRegistrationRecord) => r.sipaAddress.toLowerCase() === needle
-  return getPendingStore().list().find(match) ?? replacedRegistrations().find(match) ?? null
+  return registrationAt(loadedRegistrations(), sipaAddress)
 }
 
 /**
@@ -80,79 +84,10 @@ export function registrationScheduleForSipa(sipaAddress: string): RegistrationSc
   const record = registrationRecordForSipa(sipaAddress)
   if (!record) return undefined
   if (isTerminalRegistrationPhase(record.phase)) return "unsweepable"
-  const amounts = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  const amounts = signedSchedule(record.terms)
   if (!amounts) return null
-  if (record.fee !== undefined && amounts.fee !== BigInt(record.fee)) return "unsweepable"
+  if (amounts.fee !== BigInt(record.fee)) return "unsweepable"
   return amounts
-}
-
-const REPLACED_KEY = "webwallet.registration.replaced"
-
-/**
- * Registrations the earned quote replaced. A deposit reaching a replaced address can only be
- * recovered, and recovery re-derives the address from the record the replacement overwrote, so
- * that record is kept here, closed: its claim cannot be re-issued at the fee its address commits
- * to, so no sweep registers it.
- */
-export function archiveReplacedRegistration(record: PendingRegistrationRecord): Promise<void> {
-  const key = record.sipaAddress.toLowerCase()
-  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
-  const closed: PendingRegistrationRecord = {
-    ...record,
-    phase: "failed_terminal",
-    endTime: Date.now(),
-  }
-  return walletStorage.commitItem(REPLACED_KEY, JSON.stringify([closed, ...kept]))
-}
-
-/** An address the session re-entered is live again; its archived copy has nothing left to serve. */
-export function forgetReplacedRegistration(sipaAddress: string): void {
-  const key = sipaAddress.toLowerCase()
-  const kept = replacedRegistrations().filter((r) => r.sipaAddress.toLowerCase() !== key)
-  walletStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
-}
-
-function decodeReplaced(raw: string | null): PendingRegistrationRecord[] {
-  try {
-    return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
-  } catch {
-    return []
-  }
-}
-
-export function replacedRegistrations(): PendingRegistrationRecord[] {
-  return decodeReplaced(walletStorage.getItem(REPLACED_KEY))
-}
-
-/** The replaced registrations, read again on every write. */
-export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
-  return legacyStore(
-    {
-      read: replacedRegistrations,
-      subscribe: (onChange) =>
-        walletStorage.onCommit((ops) => {
-          if (ops.some(([key]) => key === REPLACED_KEY)) onChange()
-        }),
-    },
-    [],
-  )
-}
-
-/**
- * Whether one registration's stored terms still price an open record. The tick reads a record's
- * floor from them, so dropping them while the record is open prices its deposit off the chain's
- * standard schedule and an earned deposit never funds.
- */
-export function registrationTermsAreInUse(account: string, tag: string): boolean {
-  return getPendingStore()
-    .list()
-    .some(
-      (r) =>
-        r.account.toLowerCase() === account.toLowerCase() &&
-        r.tag.toLowerCase() === tag.toLowerCase() &&
-        !isTerminalRegistrationPhase(r.phase) &&
-        loadRegistrationTerms(r.account, r.tag) !== null,
-    )
 }
 
 function getNameClaimStore(): NameClaimStore {
@@ -216,16 +151,15 @@ export async function buildWebDetectionDeps(
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
-        const amounts = signedSchedule(
-          loadRegistrationTerms(account, getPendingStore().get(account)?.tag),
-        )
-        const committedFee = getPendingStore().get(account)?.fee
-        return amounts && (committedFee === undefined || amounts.fee === BigInt(committedFee))
+        const record = latestRegistration(loadedRegistrations(), account)
+        const amounts = signedSchedule(record?.terms)
+        return record && amounts && amounts.fee === BigInt(record.fee)
           ? { fee: amounts.fee, minDeposit: amounts.min }
           : undefined
       },
     }),
-    pendingStore: getPendingStore(),
+    registrations: session().registrations,
+    close: closeRegistration,
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
     sweepSent: async (sipa, txHash) =>
       void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
@@ -237,30 +171,43 @@ export async function buildWebDetectionDeps(
 }
 
 /**
- * One detection tick + the identity consequences: a lost race retracts a pending identity (a
- * lost name is never presented as owned), a confirm settles it. Marks the presentation gate
- * settled whatever the outcome — including a failed tick, which must not pin pending copy
- * forever on a network blip.
+ * A close the Registry, the claim server or a moved derivation decided. A lost name retracts the
+ * identity that presents it, in the same write: a lost name is never shown as owned.
+ */
+export async function closeRegistration(
+  record: PendingRegistrationRecord,
+  event: RegistrationClose,
+): Promise<void> {
+  const lost = event.type === "replaced" || event.outcome !== "confirmed"
+  const identity = loadWalletIdentity()
+  const { registrations, namespace } = session()
+  await pageDatabase().write(async (w) => {
+    await registrations.apply(record.sipaAddress, event, w.scoped(namespace.prefix))
+    if (lost && isIdentityRecord(identity, record)) stageIdentityCleared(w)
+  })
+}
+
+/**
+ * One detection tick and what a confirmation owes. Marks the presentation gate settled whatever the
+ * outcome, including a failed tick, which must not pin pending copy forever on a network blip.
  */
 export async function runDetectionTick(
   deps: WebDetectionDeps,
   opts: ResumeOptions = {},
-): Promise<OxideResumeOutcome> {
-  // The tick closes a confirming record, and a terminal record is invisible to current() — so the
-  // account has to be in hand before it runs.
+): Promise<OxideResume> {
+  // The tick may close the record it runs on, which `currentRegistration` then no longer finds.
+  const records = loadedRegistrations()
   const selected = opts.expectedRecord
-    ? deps.pendingStore.get(opts.expectedRecord.account)
-    : deps.pendingStore.current()
-  const account = selected?.account
+    ? latestRegistration(records, opts.expectedRecord.account)
+    : currentRegistration(records)
   try {
-    const outcome = await resumeOxideRegistration(deps, opts)
-    // A pinned record speaks only for its own identity, which `applyIdentityOutcome` checks.
-    if (selected || !opts.expectedRecord) applyIdentityOutcome(outcome, selected)
-    if (outcome === "confirmed" && account) {
-      const record = getPendingStore().get(account)
-      if (record) applyConfirmedSideEffects(deps, record)
+    const resume = await resumeOxideRegistration(deps, opts)
+    const record = selected && registrationAt(loadedRegistrations(), selected.sipaAddress)
+    if (resume.outcome === "confirmed" && record?.phase === "confirmed") {
+      settleConfirmedTag(record)
+      applyConfirmedSideEffects(deps, record)
     }
-    return outcome
+    return resume
   } finally {
     markDetectionSettled()
   }
@@ -348,28 +295,13 @@ function settleConfirmedTag(record: PendingRegistrationRecord): void {
   clearNameGrant(record.tag)
 }
 
-export function applyIdentityOutcome(
-  outcome: OxideResumeOutcome,
-  record: PendingRegistrationRecord | null = null,
-): void {
-  const identity = loadWalletIdentity()
-  // `record` is the one the tick ran on, which it may have closed or removed.
-  const lost = record ? isIdentityRecord(identity, record) : isTagPresentationPending(identity)
-  if (outcome === "needs_recovery" && identity?.handle && lost) markRecoveryNotice(identity.handle)
-  if ((outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") && lost) {
-    clearWalletIdentity()
-  }
-  if (outcome === "confirmed" && record) settleConfirmedTag(record)
-}
-
 /** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
-export async function runBootDetection(config: WebWalletConfig): Promise<OxideResumeOutcome> {
+export async function runBootDetection(config: WebWalletConfig): Promise<OxideResume> {
   // No record → nothing to detect; settle the gate without building RPC deps.
-  const store = getPendingStore()
-  await store.load()
-  if (!store.current()) {
+  const records = await loadRecords(session().registrations.view)
+  if (!currentRegistration(records)) {
     markDetectionSettled()
-    return "idle"
+    return { outcome: "idle", nextMs: 0 }
   }
   // The deps build makes its own network calls; a failure there must settle the gate too, or a
   // boot-time blip pins the pending presentation for the whole session.
@@ -408,7 +340,7 @@ export function startDetectionLoop(
   config: WebWalletConfig,
   overrides: {
     buildDeps?: () => Promise<WebDetectionDeps>
-    tick?: (deps: WebDetectionDeps) => Promise<OxideResumeOutcome>
+    tick?: (deps: WebDetectionDeps) => Promise<OxideResume>
   } = {},
 ): () => void {
   const buildDeps = overrides.buildDeps ?? (() => buildWebDetectionDeps(config))
@@ -418,6 +350,8 @@ export function startDetectionLoop(
   let visible = document.visibilityState !== "hidden"
   let timer: ReturnType<typeof setTimeout> | null = null
   let deps: Promise<WebDetectionDeps> | null = null
+  /** The last tick's floor: the earliest time another tick may help, ms epoch. */
+  let notBefore = 0
 
   const tick = async () => {
     if (disposed) return
@@ -427,7 +361,7 @@ export function startDetectionLoop(
     }
     // No record: nothing to detect (the load-time list emit lands here too) — the listener
     // re-arms on the next change. Too fresh: the foreground session is still settling the POST.
-    const record = getPendingStore().current()
+    const record = currentRegistration(loadedRegistrations())
     if (!record || Date.now() - record.startTime < GRACE_MS) {
       schedule()
       return
@@ -435,7 +369,7 @@ export function startDetectionLoop(
     inFlight = true
     try {
       deps ??= buildDeps()
-      await tickOnce(await deps)
+      notBefore = Date.now() + (await tickOnce(await deps)).nextMs
     } catch (err) {
       deps = null
       console.warn("[webRegistration] detection tick failed:", err)
@@ -451,7 +385,7 @@ export function startDetectionLoop(
     // Hidden tabs poll nothing: a tick that finished after the tab went away would otherwise re-arm
     // behind the visibility handler that just disarmed it. Returning visible ticks and re-arms.
     if (!visible) return
-    const record = getPendingStore().current()
+    const record = currentRegistration(loadedRegistrations())
     if (!record) return // the store listener re-arms when a record appears
     // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
     // "pending" without stamping a backoff, so the fast rule would otherwise spin on it.
@@ -462,14 +396,14 @@ export function startDetectionLoop(
     const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
     // The record's own backoff is a floor: a tick that failed against a struggling dependency
     // asks for more room than the state-keyed cadence would give it.
-    const requested = Math.max(base, (record.nextAttemptAt ?? 0) - Date.now())
+    const requested = Math.max(base, notBefore - Date.now())
     timer = setTimeout(() => void tick(), requested + Math.random() * POLL_JITTER_MS)
   }
 
   // Ticking (not merely scheduling) on a list change is what makes custody → confirmed prompt:
   // the promotion write fires the listener, and the tick's own grace/single-flight guards absorb
   // the too-fresh and already-running cases.
-  const unsubscribe = getPendingStore().onListChanged(() => void tick())
+  const unsubscribe = session().registrations.view.subscribe(() => void tick())
   const onVisibility = () => {
     visible = document.visibilityState !== "hidden"
     if (visible) void tick()
@@ -515,16 +449,20 @@ const isIdentityRecord = (
  * does the recovery marker on its tag: `needs_recovery` closes the record `confirmed`.
  */
 export function isTagPresentationPending(identity: WalletIdentity | null): boolean {
-  const record = getPendingStore()
-    .list()
+  const record = [...loadedRegistrations()]
+    .sort((a, b) => b.startTime - a.startTime)
     .find((r) => isIdentityRecord(identity, r))
   if (!record) return false
-  return record.phase !== "confirmed" || walletStorage.getItem(RECOVERY_NOTICE_KEY) === record.tag
+  return record.phase !== "confirmed" || recoveryOwed(record)
 }
+
+/** The recovery notice is still the user's to read. */
+const recoveryOwed = (record: PendingRegistrationRecord) =>
+  record.notice?.recovery === true && record.notice.acknowledged !== true
 
 function subscribeRegistration(onChange: () => void): () => void {
   const offSettle = onDetectionSettled(onChange)
-  const offList = getPendingStore().onListChanged(onChange)
+  const offList = session().registrations.view.subscribe(onChange)
   return () => {
     offSettle()
     offList()
@@ -546,7 +484,7 @@ export function useTagPresentationPending(): boolean {
 export function useRegistrationEscalated(): boolean {
   return useSyncExternalStore(
     subscribeRegistration,
-    () => registrationUiState(getPendingStore().current()) === "escalated",
+    () => registrationUiState(currentRegistration(loadedRegistrations())) === "escalated",
   )
 }
 
@@ -593,7 +531,7 @@ export function logoutBlockedByRegistration(
 
 export function isLogoutBlockedByRegistration(): boolean {
   return logoutBlockedByRegistration(
-    getPendingStore().list(),
+    loadedRegistrations(),
     loadWalletIdentity(),
     getConfig().l1ChainId,
   )
@@ -608,26 +546,13 @@ export interface LostRegistrationNotice {
   tag: string
 }
 
-const RECOVERY_NOTICE_KEY = "webwallet.registration.recovery"
-const NOTICE_ACK_KEY = "webwallet.registration.noticeAck"
-
-/**
- * `needs_recovery` closes the record `confirmed`, so it is invisible to `latestFailed()` and the
- * lost tag is only knowable from the identity about to be retracted. Never overwritten — the first
- * outcome is the one that lost the name.
- */
-function markRecoveryNotice(tag: string): void {
-  if (walletStorage.getItem(RECOVERY_NOTICE_KEY)) return
-  walletStorage.setItem(RECOVERY_NOTICE_KEY, tag)
-}
-
-/**
- * Which terminal EVENT a notice came from. The account alone is not it: the account is
- * deterministic, so a later failure under the same account (a different tag, a different close)
- * would inherit the earlier acknowledgement and never be shown.
- */
-function noticeEventId(record: PendingRegistrationRecord): string {
-  return `${record.account.toLowerCase()}:${record.endTime ?? record.startTime}:${record.phase}`
+/** The record whose loss the user has not been told about: a recovery first, else a failure. */
+function owedNotice(): PendingRegistrationRecord | null {
+  const records = loadedRegistrations()
+  const recovery = [...records].sort((a, b) => b.startTime - a.startTime).find(recoveryOwed)
+  if (recovery) return recovery
+  const failed = latestFailedRegistration(records)
+  return failed && !failed.notice?.acknowledged ? failed : null
 }
 
 /**
@@ -635,25 +560,17 @@ function noticeEventId(record: PendingRegistrationRecord): string {
  * the steer survives the reload that a lost race otherwise sends the user through as a stranger.
  */
 export function lostRegistrationNotice(): LostRegistrationNotice | null {
-  const recoveryTag = walletStorage.getItem(RECOVERY_NOTICE_KEY)
-  if (recoveryTag) return { kind: "recovery", tag: recoveryTag }
-  const failed = getPendingStore().latestFailed()
-  if (!failed || noticeEventId(failed) === walletStorage.getItem(NOTICE_ACK_KEY)) return null
-  return { kind: failed.phase === "failed_taken" ? "taken" : "failed", tag: failed.tag }
+  const record = owedNotice()
+  if (!record) return null
+  if (record.phase === "confirmed") return { kind: "recovery", tag: record.tag }
+  return { kind: record.phase === "failed_taken" ? "taken" : "failed", tag: record.tag }
 }
 
-/**
- * One-shot: the notice renders until the user takes it in. Acknowledges the notice that was
- * actually shown — same precedence as the query — so a recovery dismissal cannot also swallow an
- * unrelated failed record. A later loss is a different event and surfaces its own.
- */
-export function acknowledgeLostRegistration(): void {
-  if (walletStorage.getItem(RECOVERY_NOTICE_KEY)) {
-    walletStorage.removeItem(RECOVERY_NOTICE_KEY)
-    return
-  }
-  const failed = getPendingStore().latestFailed()
-  if (failed) walletStorage.setItem(NOTICE_ACK_KEY, noticeEventId(failed))
+/** One-shot: the notice renders until the user takes it in, and a later loss surfaces its own. */
+export async function acknowledgeLostRegistration(): Promise<void> {
+  const record = owedNotice()
+  if (record)
+    await session().registrations.apply(record.sipaAddress, { type: "noticeAcknowledged" })
 }
 
 /**
@@ -666,16 +583,18 @@ export function acknowledgeLostRegistration(): void {
  * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
 export async function abandonPendingRegistration(account?: string): Promise<boolean> {
-  const record = account ? getPendingStore().get(account) : getPendingStore().current()
+  const records = loadedRegistrations()
+  const record = account ? latestRegistration(records, account) : currentRegistration(records)
   if (!record) return true
   if (hasCustody(record)) return false
-  const closed = await getPendingStore().close(record.account, "failed_terminal")
   const identity = loadWalletIdentity()
   // A pending identity must never be presented as owned.
-  if ((!account || isIdentityRecord(identity, record)) && isTagPresentationPending(identity)) {
-    clearWalletIdentity()
-  }
-  // The user chose this exit, so it is not also reported back to them as a loss.
-  walletStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
+  const retract =
+    (!account || isIdentityRecord(identity, record)) && isTagPresentationPending(identity)
+  const { registrations, namespace } = session()
+  await pageDatabase().write(async (w) => {
+    await registrations.apply(record.sipaAddress, { type: "abandoned" }, w.scoped(namespace.prefix))
+    if (retract) stageIdentityCleared(w)
+  })
   return true
 }

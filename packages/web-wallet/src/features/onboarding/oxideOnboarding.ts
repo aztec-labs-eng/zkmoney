@@ -45,22 +45,17 @@ import {
   type OxideRegistrationStage,
   goldenTicketCoverage,
   type AccountRecord,
+  type RegistrationRoute,
+  type RegistrationTerms,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import {
   claimTerms,
-  saveRegistrationTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
-  type RegistrationTerms,
 } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
-import {
-  archiveReplacedRegistration,
-  forgetReplacedRegistration,
-  getPendingStore,
-} from "../registration/webRegistration"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { rememberRegistrationPayload } from "../broadcasts/registrationExecutor"
@@ -82,6 +77,7 @@ import {
 import { GateCancelledError, type CeremonyGate } from "../identity/ceremonyGate"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
+import { session } from "../../session/session"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
@@ -848,8 +844,6 @@ export async function redeemLinkedGoldenTicket(
  * never proves or claims again for it.
  */
 export function checkpointRegistrationTerms(
-  account: string,
-  tag: string,
   claim: NameClaimResponse,
   opts: {
     earnedExpected: boolean
@@ -860,8 +854,6 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    account,
-    tag,
     ...claimTerms(claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
@@ -925,6 +917,7 @@ export async function claimTag(
   replacedRecord?: PendingRegistrationRecord,
   ticket: TicketSignupStash | null = null,
   linkDeposit?: LinkDeposit,
+  route?: RegistrationRoute,
 ): Promise<ClaimTagOutcome> {
   let ticketUnavailable = false
   let entry: PendingRegistrationRecord["refundedEntry"]
@@ -947,11 +940,9 @@ export async function claimTag(
   if (entry) deps.refundedEntry = entry
   const prior = refundedRecord ?? replacedRecord
   if (prior) {
-    // The checkpoint overwrites the old record; a deposit reaching its address later is recovered
-    // off this copy, kept even when the name is refused before anything derives. The old address
-    // spent the account's one-shot broadcast only if it recorded one, or inherited that: a refund
-    // moves L1 funds and says nothing about it.
-    await archiveReplacedRegistration(prior)
+    // The checkpoint closes the old record as replaced, and a deposit reaching its address later is
+    // recovered off it. The old address spent the account's one-shot broadcast only if it recorded
+    // one, or inherited that: a refund moves L1 funds and says nothing about it.
     deps.replaced = {
       sipaAddress: prior.sipaAddress,
       refunded: refundedRecord !== undefined,
@@ -977,9 +968,12 @@ export async function claimTag(
       if (reentry) {
         // The refund emptied the address; entry stays on the record.
         if (entry && !refundedRecord.refundedEntry) {
-          await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
+          await session().registrations.apply(refundedRecord.sipaAddress, {
+            type: "refunded",
+            txHash: entry.recoveryTxHash,
+            entry,
+          })
         }
-        forgetReplacedRegistration(refundedRecord.sipaAddress)
         await reopenRefundedDeposit(refundedRecord)
       }
       return result
@@ -993,11 +987,9 @@ export async function claimTag(
       // checkpoint overwrites its record. Re-check emptiness here, right before that write: a
       // funded old address aborts the replace and keeps its recoverable record instead.
       await assertRegistrationUnfunded(replacedRecord, config)
-      if (sameAddress(result.sipaAddress)) forgetReplacedRegistration(replacedRecord.sipaAddress)
       return result
     }
   }
-  let quoted: NameClaimResponse | undefined
   let depositLink: LinkDeposit | undefined
   const accountService = deps.accountService
   deps.accountService = {
@@ -1013,22 +1005,17 @@ export async function claimTag(
       if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms)))
         depositLink = linkDeposit
-      quoted = claim
       return claim
     },
   }
-  // The quote goes durable with the record: a session that dies past its checkpoint leaves a
-  // record whose stored terms would otherwise still price the address it replaced.
-  deps.onCheckpoint = async (record) => {
-    if (!quoted) return
-    await saveRegistrationTerms(
-      checkpointRegistrationTerms(record.account, handle, quoted, {
-        earnedExpected: requireEarnedQuote,
-        ticket,
-        depositLink,
-      }),
-    )
-  }
+  // The quote goes durable with the record, in the write that creates it.
+  deps.termsOf = (claim) =>
+    checkpointRegistrationTerms(claim, {
+      earnedExpected: requireEarnedQuote,
+      ticket,
+      depositLink,
+    })
+  if (route) deps.route = route
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":

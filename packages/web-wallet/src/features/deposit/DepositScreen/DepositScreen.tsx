@@ -30,11 +30,13 @@ import {
 import { useCopy } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import { loadWalletIdentity } from "../../../session/account"
-import { useRegistrationEscalated, useTagPresentationPending } from "../../registration/webRegistration"
+import {
+  useRegistrationEscalated,
+  useTagPresentationPending,
+} from "../../registration/webRegistration"
 import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../onboarding/owedRegistration"
 import { useRegistrationDepositTarget } from "../../onboarding/registrationDepositTarget"
-import { OweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine"
 import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
 import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet"
@@ -1076,7 +1078,6 @@ function DepositScreenBody({
   if (onClose)
     return (
       <>
-        {registration && <OweRegistrationBroadcast record={registration} />}
         {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
           <DepositCoinModal
             title={owed ? depositCopy.titleActivate : depositCopy.title}
@@ -1128,7 +1129,6 @@ function DepositScreenBody({
 
   return (
     <div className="ww-panel ww-deposit">
-      {registration && <OweRegistrationBroadcast record={registration} />}
       <div className={`ww-deposit__stealth ${styles.top}`}>
         <GradientText size={24} weight={700}>
           {depositCopy.title}

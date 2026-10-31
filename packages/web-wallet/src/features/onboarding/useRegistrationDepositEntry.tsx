@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
+  currentRegistration,
   selectSipaDeposit,
   depositOwed,
   fundsIn,
@@ -31,13 +32,9 @@ import {
   useRegistrationTerms,
 } from "../registration/registrationTerms"
 import { registrationRecordForSipa } from "../registration/registrationSweep"
-import {
-  reportRegistrationDepositFunded,
-  reportRegistrationDepositSwept,
-} from "../registration/registrationFunnel"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { getPendingStore } from "../registration/webRegistration"
+import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
@@ -91,10 +88,12 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
     r.l2Address.toLowerCase() === identity.address.toLowerCase()
-  const store = getPendingStore()
+  const records = loadedRegistrations()
   const speaking =
-    store.current(identity.address) ??
-    store.list().find((r) => r.phase === "confirmed" && mine(r)) ??
+    currentRegistration(records, identity.address) ??
+    [...records]
+      .sort((a, b) => b.startTime - a.startTime)
+      .find((r) => r.phase === "confirmed" && mine(r)) ??
     null
   if (!speaking) return null
   const deposit = depositOf(speaking.sipaAddress)
@@ -122,7 +121,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const config = getConfig()
   const key = useSyncExternalStore(
     (onChange) => {
-      const offRegistration = getPendingStore().onListChanged(onChange)
+      const offRegistration = session().registrations.view.subscribe(onChange)
       const offDeposits = session().sipaDeposits.view.subscribe(onChange)
       return () => {
         offRegistration()
@@ -137,20 +136,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const record = key === null ? null : registrationForFeed()
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
-  // Cross-session funnel laps observed from the durable record (the onboarding tab may be gone);
-  // the reporters latch per address/account, so re-renders and reloads never double-count.
-  useEffect(() => {
-    if (!record) return
-    if (record.fundedAt !== undefined) {
-      reportRegistrationDepositFunded(record.sipaAddress, record.fundedAt - record.startTime)
-    }
-    if (record.sweptAt !== undefined) {
-      reportRegistrationDepositSwept(
-        record.account,
-        record.sweptAt - (record.fundedAt ?? record.startTime),
-      )
-    }
-  }, [record])
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const [readAttempt, setReadAttempt] = useState(0)
   const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
@@ -172,7 +157,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Stamp the live gross; the sweep empties the address.
   useEffect(() => {
     if (!record || live <= 0n) return
-    recordRegistrationDeposit(record.account, record.tag, live)
+    recordRegistrationDeposit(record, live)
   }, [record, live])
   const funding = useFundingTransfer(record, readAttempt)
   useChainReadRetry(

@@ -17,7 +17,6 @@ import { useL1Wallet } from "../../session/l1Wallet"
 import { chooseOwnName } from "./chooseOwnName"
 import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "./PastUserAddressInput"
 import { lookupPastUser } from "./pastUserProver"
-import { rememberRegistrationRoute } from "../registration/registrationFunnel"
 import { setVerifyOpen, usePastUserCheck } from "./usePastUserCheck"
 import { useSession } from "../../session/session"
 
@@ -140,8 +139,7 @@ export function VerifyPastUserModal(props: {
     setClaiming(true)
     setClaimError(undefined)
     try {
-      await chooseOwnName(tag, obsidionAccount, obsidionWallet, true)
-      rememberRegistrationRoute(tag, "past_user")
+      await chooseOwnName(tag, obsidionAccount, obsidionWallet, true, "past_user")
       fireOnboardingEvent("name_route_chosen", { route: "past_user" })
       setVerifyOpen(false)
     } catch (e) {

@@ -701,8 +701,7 @@ export function useClaimLinkFlow(
     withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
     onCommit: (tip, speed) => {
-      if (reviewRecord)
-        commitRegistrationProverTip(reviewRecord.account, reviewRecord.tag, tip, speed)
+      if (reviewRecord) commitRegistrationProverTip(reviewRecord, tip, speed)
     },
     commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })

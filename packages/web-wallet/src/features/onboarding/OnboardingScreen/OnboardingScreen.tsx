@@ -11,15 +11,18 @@ import {
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
+  currentRegistration as latestOpenRegistration,
   depositOwed,
   fundsIn,
   isRegistrationEscalated,
+  latestRegistration,
   normalizeTag,
   TxInFlightError,
   createAccount,
   useContractServiceContext,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type RegistrationRoute,
   useResource,
   WalletError,
 } from "@obsidion/front-core"
@@ -139,7 +142,6 @@ import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityM
 import { getActiveCredentialId, getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
-  checkpointRegistrationTerms,
   claimTag,
   getClaimStatus,
   isRegistrationStage,
@@ -172,10 +174,10 @@ import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
-  getPendingStore,
+  closeRegistration,
   hasCustody,
+  loadedRegistrations,
   registrationAddressPublished,
-  registrationTermsAreInUse,
   runDetectionTick,
 } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome"
@@ -201,7 +203,6 @@ import {
   swapAssetsLabel,
 } from "../steps/DepositTermsRows"
 import { runUserFlow } from "../../provingGate"
-import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"
 import {
   assertRegistrationUnfunded,
@@ -228,7 +229,6 @@ import {
   PAYLINK_TICKET_REFUSED_MESSAGE,
   wireTermsFundTicket,
   recordRegistrationDeposit,
-  clearRegistrationTerms,
   rememberReissuedClaim,
   askedTotal,
   claimTerms,
@@ -238,7 +238,6 @@ import {
   registrationQuote,
   reservedUntil,
   commitRegistrationProverTip,
-  saveRegistrationTerms,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
@@ -248,12 +247,6 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
-import {
-  rememberRegistrationRoute,
-  reportRegistrationDepositFunded,
-  reportRegistrationDepositSwept,
-  reportRegistrationLapsed,
-} from "../../registration/registrationFunnel"
 import { bestEffort } from "@obsidion/core/errors"
 import { handOffAccount, session, useSession, signedInAccount } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -298,7 +291,8 @@ function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string
   }
 }
 
-const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
+const subscribeRegistrations = (onChange: () => void) =>
+  session().registrations.view.subscribe(onChange)
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
 const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
@@ -507,11 +501,13 @@ export function OnboardingScreen({
   })
   const resumingTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)
   const ticketAddress = resumingTicket ? ticketAttempt.l2Address : undefined
-  const [leftoverTag] = useState(() => (fromPaylink ? undefined : getPendingStore().current()?.tag))
+  const [leftoverTag] = useState(() =>
+    fromPaylink ? undefined : latestOpenRegistration(loadedRegistrations())?.tag,
+  )
   const [openRecord] = useState(() =>
     ticketFragment
       ? ticketSignupRegistration(ticketFragment, ticketAddress)
-      : getPendingStore().current(),
+      : latestOpenRegistration(loadedRegistrations()),
   )
   const [mock] = useState(mockOnboarding)
   // A visitor with nothing here yet: no account, no record, no link naming a tag.
@@ -750,12 +746,14 @@ export function OnboardingScreen({
   const createAttempts = useRef(0)
 
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
-  // this, never the mount snapshot. RecordStorage emits on every field write. A dev-preview record
-  // always wins — it never lives in the real store, so the live read would otherwise see nothing.
+  // this, never the mount snapshot. A dev-preview record always wins: it never lives in the real
+  // store, so the live read would otherwise see nothing.
   const currentRegistration = () => {
-    const store = getPendingStore()
+    const records = loadedRegistrations()
+    const accountRecord = () =>
+      oxideAccountRef.current ? latestRegistration(records, oxideAccountRef.current) : null
     if (fromPaylink) {
-      const pinned = oxideAccountRef.current ? store.get(oxideAccountRef.current) : null
+      const pinned = accountRecord()
       const matching = ticketFragment
         ? ticketSignupRegistration(ticketFragment, ticketAddress)
         : null
@@ -769,9 +767,9 @@ export function OnboardingScreen({
           : null)
       )
     }
-    return store.current() ?? (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
+    return latestOpenRegistration(records) ?? accountRecord()
   }
-  const liveRecord = useSyncExternalStore(subscribePendingStore, currentRegistration)
+  const liveRecord = useSyncExternalStore(subscribeRegistrations, currentRegistration)
   const record = mockRecord ?? liveRecord
   useEffect(() => {
     if (record) oxideAccountRef.current = record.account
@@ -1114,14 +1112,13 @@ export function OnboardingScreen({
         mode: lastAttempt.current === CREATE_PASSKEY ? "create" : "enter",
         route,
       })
-      if (route) rememberRegistrationRoute(handle, route)
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       setCreateBusyPhase("claim")
-      await applyClaimOutcome(await claimWithAnalytics(keys))
+      await applyClaimOutcome(await claimWithAnalytics(keys, route))
       // Kept at signup: the tag is settled, so its address may be broadcast.
       const claimed = drawn ? currentRegistration() : null
-      if (claimed) confirmRegistrationTag(claimed)
+      if (claimed) await confirmRegistrationTag(claimed)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
       saveTagDraft("")
@@ -1405,7 +1402,7 @@ export function OnboardingScreen({
     })
   }
 
-  const claimWithAnalytics = (keys: OnboardingKeys) => {
+  const claimWithAnalytics = (keys: OnboardingKeys, route?: RegistrationRoute) => {
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
     const ticketMarker = fromPaylink ? peekTicketSignup() : null
     const elapsed = lapTimer()
@@ -1426,6 +1423,7 @@ export function OnboardingScreen({
       undefined,
       ticketMarker?.paid ? null : ticketMarker,
       linkDeposit(ticketMarker),
+      route,
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
       // here; a submitted op fires it from the detection tick once the Registry read settles, with
@@ -1453,7 +1451,9 @@ export function OnboardingScreen({
    * tag this completion actually claimed, not whatever the field happened to hold.
    */
   const completeSignup = async (effectiveHandle: string) => {
-    const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
+    const rec = oxideAccountRef.current
+      ? latestRegistration(loadedRegistrations(), oxideAccountRef.current)
+      : null
     const stillPending = rec !== null && rec.phase !== "confirmed"
     fireOnboardingEvent("onboarding_completed", {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
@@ -1592,13 +1592,6 @@ export function OnboardingScreen({
       fireEvent("paylink_ticket_paused")
       setInlineNotice(PAYLINK_TICKET_PAUSED_MESSAGE)
     }
-    saveRegistrationTerms(
-      checkpointRegistrationTerms(outcome.oxideAccount, handle, outcome.claim, {
-        earnedExpected: expectedEarned,
-        ticket,
-        depositLink: outcome.depositLink,
-      }),
-    )
     setFreshClaim(outcome.claim)
     // Home asks for the deposit itself.
     await completeSignup(handle)
@@ -1743,14 +1736,9 @@ export function OnboardingScreen({
     setModalBusy(false)
     keysRef.current = undefined
     recoveredRef.current = false
-    const account = oxideAccountRef.current
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
     void signOut({ keepPointers: true, localOnly: true }).then(
-      () => {
-        if (account && !registrationTermsAreInUse(account, tag))
-          clearRegistrationTerms(account, tag)
-        steerToInvite(takenNotice(tag))
-      },
+      () => steerToInvite(takenNotice(tag)),
       (e) => showReportableError(e, "onboarding:sign-out"),
     )
   }
@@ -1783,7 +1771,7 @@ export function OnboardingScreen({
       steerToInvite(failedNotice)
       return true
     }
-    const latest = getPendingStore().get(pinned.account)
+    const latest = latestRegistration(loadedRegistrations(), pinned.account)
     if (outcome === "confirmed") {
       if (keysRef.current && !recoveredRef.current) completeSignup(handle)
       else enterWithRecordIdentity(latest ?? pinned)
@@ -1843,7 +1831,7 @@ export function OnboardingScreen({
         }
       },
     })
-    const outcome = await runDetectionTick(deps, {
+    const { outcome } = await runDetectionTick(deps, {
       force: true,
       expectedRecord: { account: rec.account, nameHash: rec.nameHash },
     })
@@ -2008,11 +1996,11 @@ export function OnboardingScreen({
         setBusyStage("checking")
         const status = await getClaimStatus(rec.tag)
         if (status === "claimed") {
-          await getPendingStore().close(rec.account, "failed_taken")
+          await closeRegistration(rec, { type: "closed", outcome: "taken" })
           restartAfterLoss(rec.tag)
           return
         }
-        await getPendingStore().upsert(rec.account, { broadcast: false })
+        await session().registrations.apply(rec.sipaAddress, { type: "broadcastReset" })
       },
       "reregister_check",
       "registration:deposit",
@@ -2041,15 +2029,16 @@ export function OnboardingScreen({
     if (!rec) return
     return run(
       async () => {
-        const tick = buildWebDetectionDeps(config).then((deps) =>
-          runDetectionTick(deps, {
+        const tick = buildWebDetectionDeps(config).then(async (deps) => {
+          const resume = await runDetectionTick(deps, {
             force: true,
             expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-          }),
-        )
+          })
+          return resume.outcome
+        })
         const outcome = await (quiet ? tick.catch(warnQuietCheck) : tick)
         if (!outcome || routeSettledOutcome(outcome, rec)) return
-        const latest = getPendingStore().get(rec.account)
+        const latest = latestRegistration(loadedRegistrations(), rec.account)
         // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
         if (latest && hasCustody(latest) && !shouldStayInRecovery(latest)) {
           if (keysRef.current && !recoveredRef.current) {
@@ -2075,12 +2064,6 @@ export function OnboardingScreen({
   // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
     if (step !== "pending" || !record || mock || entryRetryRef.current) return
-    if (record.sweptAt !== undefined) {
-      reportRegistrationDepositSwept(
-        record.account,
-        record.sweptAt - (record.fundedAt ?? record.startTime),
-      )
-    }
     // A record that closed while the retry waited at the phone steps needs no ceremony any more; a
     // retry past its prompt finishes, and its keys reach the wallet the record now enters.
     if (record.phase !== "awaiting_deposit") {
@@ -2213,7 +2196,7 @@ export function OnboardingScreen({
   const replaceOnce = async (keys: OnboardingKeys) => {
     if (!record) return
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
-    const current = getPendingStore().get(record.account)
+    const current = latestRegistration(loadedRegistrations(), record.account)
     if (!current) return
     await assertRegistrationUnfunded(current, config)
     keysRef.current = keys
@@ -2236,7 +2219,7 @@ export function OnboardingScreen({
       )
     } catch (err) {
       if (!(err instanceof NameTakenError)) throw err
-      await getPendingStore().close(current.account, "failed_taken")
+      await closeRegistration(current, { type: "closed", outcome: "taken" })
       restartAfterLoss(current.tag)
     }
   }
@@ -2309,9 +2292,9 @@ export function OnboardingScreen({
     initialSpeed: ticketStash?.speed ?? terms?.speed,
     onCommit: (tip, speed) => {
       updateTicketSignup({ proverTip: tip.toString(), speed })
-      if (terms) commitRegistrationProverTip(terms.account, terms.tag, tip, speed)
+      if (record) commitRegistrationProverTip(record, tip, speed)
     },
-    commitKey: terms ? `${terms.account}:${terms.tag}` : undefined,
+    commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,
   })
   settleTicketSpeedRef.current = ticketSpeed.settle
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
@@ -2370,8 +2353,7 @@ export function OnboardingScreen({
   const nudgedRef = useRef(false)
   useEffect(() => {
     if (!depositSeenAny || !record || mock) return
-    reportRegistrationDepositFunded(record.sipaAddress, Date.now() - record.startTime)
-    recordRegistrationDeposit(record.account, record.tag, depositSeen)
+    recordRegistrationDeposit(record, depositSeen)
     if (nudgedRef.current || busy) return
     nudgedRef.current = true
     void checkPendingStatus(true)
@@ -2425,9 +2407,6 @@ export function OnboardingScreen({
     !custodyHeld &&
     awaitingDeposit &&
     record?.fundedAt === undefined
-  useEffect(() => {
-    if (quoteExpired && record && !mock) reportRegistrationLapsed(record.account, record.phase)
-  }, [quoteExpired, record, mock])
   const paylinkPending = paylinkStashed && awaitingDeposit && !wrongChain && !quoteExpired
   // The pending step's own claim, not a status check sharing the busy flag.
   const paylinkClaiming = busy && (busyStage === "passkey" || busyStage === "claiming")
@@ -2548,11 +2527,7 @@ export function OnboardingScreen({
     recoveredRef.current = false
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
     void signOut({ keepPointers: true }).then(
-      () => {
-        if (record && !registrationTermsAreInUse(record.account, record.tag))
-          clearRegistrationTerms(record.account, record.tag)
-        steerToInvite()
-      },
+      () => steerToInvite(),
       (e) => showReportableError(e, "onboarding:sign-out"),
     )
   }
@@ -2924,8 +2899,12 @@ export function OnboardingScreen({
     !registrationsPaused &&
     !!record &&
     gateState.kind !== "awaiting-action"
-  // A payment link funds the address instead: its claim on this tab publishes it.
-  useOweRegistrationBroadcast(mock ? null : record, pendingAddressShown, { confirmed: true })
+  // The pending step settles the tag, whatever its route: the confirming write owes the address's
+  // broadcast. A ticket signup's claim publishes its address itself, so the write owes it nothing.
+  const confirmShown = !mock && pendingAddressShown && !!record && record.tagConfirmed !== true
+  useEffect(() => {
+    if (confirmShown && record) void confirmRegistrationTag(record)
+  }, [confirmShown, record])
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =

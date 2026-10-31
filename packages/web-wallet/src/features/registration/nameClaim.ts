@@ -40,8 +40,10 @@ function selfClearingMessage(reason: string | undefined): string | undefined {
 
 /** The record's claim, from cache or re-requested; a refreshed claim is re-cached for the subscribe leg. */
 export async function requireNameClaim(
-  record: Pick<PendingRegistrationRecord, "account" | "tag" | "nameHash" | "l2Address"> &
-    Partial<Pick<PendingRegistrationRecord, "fee">>,
+  record: Pick<
+    PendingRegistrationRecord,
+    "account" | "tag" | "nameHash" | "l2Address" | "fee" | "sipaAddress" | "terms"
+  >,
   keys: Pick<OnboardingKeys, "secretKey">,
   opts: {
     onNotice?: (message: string) => void

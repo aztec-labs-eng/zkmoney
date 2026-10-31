@@ -9,7 +9,10 @@ import {
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
+  bestEffort,
+  latestRegistration,
   loadRecords,
+  registrationAt,
   selectSipaDeposit,
   inRowUnits,
   readSipaBalance,
@@ -23,11 +26,10 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { admissionFloor, refundedEntry } from "./admission"
 import { session, useSession } from "../../session/session"
-import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
-import type { RegistrationTerms } from "./registrationTerms"
-import { getPendingStore, registrationRecordForSipa } from "./webRegistration"
+import type { RegistrationTerms } from "@obsidion/front-core"
+import { loadedRegistrations, registrationRecordForSipa } from "./webRegistration"
 
 /**
  * A deposit whose committed fee cannot use the earned quote needs a refund first, then a restart.
@@ -96,7 +98,7 @@ export function registrationRecoveryNeeded(
 }
 
 function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfig): void {
-  const current = getPendingStore().get(record.account)
+  const current = latestRegistration(loadedRegistrations(), record.account)
   if (config.l1ChainId !== record.l1ChainId)
     throw new Error("Switch to the registration network first.")
   if (
@@ -185,53 +187,26 @@ function registrationToken(record: PendingRegistrationRecord): SipaFundingToken 
 const sameToken = (token: SipaFundingToken, address: string) =>
   token.address.toLowerCase() === address.toLowerCase()
 
-interface RefundEvidence {
-  token: string
-  l1ChainId: number
-  /** Oldest first. */
-  txHashes: Hash[]
-  /** What each sized refund moved, registration-token units. A refund without one is still owed
-   *  its receipt read, and with it the registration record's settlement. */
-  amounts?: Record<string, string>
-}
-
-const REFUNDS_KEY = "webwallet.registration.refunds"
-const refundListeners = new Set<() => void>()
-
 /**
- * Every refund confirmed off an address in a token it accepts, sized in registration-token units,
- * apart from the rail's record: the rail rewrites that record's token, phase and recovery hash for
- * whatever token reaches the address next, and the refunds must outlive that.
+ * Every refund confirmed off an address, sized in registration-token units, as the address's record
+ * holds them: the rail rewrites its own record's token, phase and recovery hash for whatever token
+ * reaches the address next, and the refunds must outlive that.
  */
-function loadRefunds(): Record<string, RefundEvidence> {
-  try {
-    return JSON.parse(walletStorage.getItem(REFUNDS_KEY) ?? "{}") as Record<string, RefundEvidence>
-  } catch {
-    return {}
-  }
-}
-
-function evidenceFor(record: PendingRegistrationRecord): RefundEvidence | undefined {
-  const evidence = loadRefunds()[record.sipaAddress.toLowerCase()]
-  return evidence !== undefined &&
-    evidence.l1ChainId === record.l1ChainId &&
-    evidence.token.toLowerCase() === record.depositToken.toLowerCase()
-    ? evidence
-    : undefined
-}
+const refundsOf = (record: PendingRegistrationRecord) =>
+  registrationAt(loadedRegistrations(), record.sipaAddress)?.refunds
 
 function refundEvidence(record: PendingRegistrationRecord): Hash[] {
-  return evidenceFor(record)?.txHashes ?? []
+  return refundsOf(record)?.txHashes ?? []
 }
 
 function unsizedRefunds(record: PendingRegistrationRecord): Hash[] {
-  const known = evidenceFor(record)
+  const known = refundsOf(record)
   return known?.txHashes.filter((hash) => !(hash in (known.amounts ?? {}))) ?? []
 }
 
 function sizedRefunds(record: PendingRegistrationRecord): Record<string, bigint> {
   return Object.fromEntries(
-    Object.entries(evidenceFor(record)?.amounts ?? {}).map(([hash, amount]) => [
+    Object.entries(refundsOf(record)?.amounts ?? {}).map(([hash, amount]) => [
       hash,
       BigInt(amount),
     ]),
@@ -239,27 +214,20 @@ function sizedRefunds(record: PendingRegistrationRecord): Record<string, bigint>
 }
 
 /** A refund sized by `amount` has settled the registration record off its receipt; one without still owes that. */
-function rememberRefund(
+async function rememberRefund(
   record: PendingRegistrationRecord,
   txHash: Hash,
   amount?: bigint,
-  notify = true,
-): void {
-  const known = evidenceFor(record)
-  const txHashes = known?.txHashes ?? []
-  const isNew = !txHashes.includes(txHash)
+): Promise<void> {
+  const known = refundsOf(record)
+  const isNew = !known?.txHashes.includes(txHash)
   const sizes = amount !== undefined && !(txHash in (known?.amounts ?? {}))
   if (!isNew && !sizes) return
-  const amounts = { ...known?.amounts, ...(sizes ? { [txHash]: amount.toString() } : {}) }
-  const refunds = loadRefunds()
-  refunds[record.sipaAddress.toLowerCase()] = {
-    token: record.depositToken,
-    l1ChainId: record.l1ChainId,
-    txHashes: isNew ? [...txHashes, txHash] : txHashes,
-    ...(Object.keys(amounts).length > 0 ? { amounts } : {}),
-  }
-  walletStorage.setItem(REFUNDS_KEY, JSON.stringify(refunds))
-  if (notify) refundListeners.forEach((fn) => fn())
+  await session().registrations.apply(record.sipaAddress, {
+    type: "refunded",
+    txHash,
+    ...(amount !== undefined ? { amount: amount.toString() } : {}),
+  })
 }
 
 /**
@@ -274,7 +242,7 @@ async function settleRefundedRegistration(
   txHash: Hash,
   amount: bigint,
 ): Promise<void> {
-  const live = getPendingStore().get(record.account)
+  const live = latestRegistration(loadedRegistrations(), record.account)
   if (
     live?.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase() ||
     live.sweptAt !== undefined ||
@@ -290,14 +258,12 @@ async function settleRefundedRegistration(
     : amount
   const entry = refundedEntry(live, { amount: pooled, txHash })
   if (!entry) return
-  await getPendingStore()
-    .upsert(record.account, {
-      ...(funded
-        ? { fundedAt: undefined, fundingTxHash: undefined, phase: "awaiting_deposit" }
-        : {}),
-      ...(entry ? { refundedEntry: entry } : {}),
-    })
-    .catch(() => {})
+  await session().registrations.apply(record.sipaAddress, {
+    type: "refunded",
+    txHash,
+    amount: amount.toString(),
+    entry,
+  })
 }
 
 function assertDeposit(
@@ -333,7 +299,9 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
   const deposit = railRecord(record)
   if (deposit?.phase === "recoverable" || deposit?.phase === "sweeping") return false
   if (deposit?.phase === "recovered" && deposit.recoveryTxHash) {
-    rememberRefund(record, deposit.recoveryTxHash, undefined, false)
+    // Remembered the first time the rail's record shows it.
+    if (!refundEvidence(record).includes(deposit.recoveryTxHash))
+      void bestEffort("unknown", rememberRefund(record, deposit.recoveryTxHash))
     return true
   }
   return refundEvidence(record).length > 0
@@ -355,12 +323,12 @@ export async function registrationRefundConfirmed(
 ): Promise<void> {
   const record = registrationRecordForSipa(sipa)
   if (!record || record.l1ChainId !== l1ChainId || !acceptedToken(record, token)) return
-  rememberRefund(record, txHash)
+  await rememberRefund(record, txHash)
   const receipt = await readReceipt(txHash).catch(() => undefined)
   if (!receipt) return
   const amount = await refundedAmount(receipt, record)
   if (amount > 0n) await settleRefundedRegistration(record, txHash, amount)
-  rememberRefund(record, txHash, amount)
+  await rememberRefund(record, txHash, amount)
 }
 
 const reconciling = new Map<string, Promise<void>>()
@@ -401,7 +369,7 @@ export function reconcileRegistrationRefund(
         if (!receipt) continue
         const amount = await refundedAmount(receipt, record)
         if (amount > 0n) await settleRefundedRegistration(record, owed, amount)
-        rememberRefund(record, owed, amount)
+        await rememberRefund(record, owed, amount)
       }
       if (unread && hash !== undefined) {
         const receipt = await client.getTransactionReceipt({ hash })
@@ -412,7 +380,7 @@ export function reconcileRegistrationRefund(
         const amount = await refundedAmount(receipt, record)
         if (amount > 0n) {
           await settleRefundedRegistration(record, hash, amount)
-          rememberRefund(record, hash, amount)
+          await rememberRefund(record, hash, amount)
         }
       }
       if (!unsettled || hash === undefined) return
@@ -450,7 +418,8 @@ export async function reopenRefundedDeposit(record: PendingRegistrationRecord): 
 }
 
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
-  const { view } = useSession().sipaDeposits
+  const { sipaDeposits, registrations } = useSession()
+  const { view } = sipaDeposits
   useEffect(() => {
     if (record === null) return
     void loadRecords(view)
@@ -459,11 +428,11 @@ export function useRegistrationRefunded(record: PendingRegistrationRecord | null
   }, [view, record])
   return useSyncExternalStore(
     (notify) => {
-      const off = view.subscribe(notify)
-      refundListeners.add(notify)
+      const offDeposits = view.subscribe(notify)
+      const offRecords = registrations.view.subscribe(notify)
       return () => {
-        off()
-        refundListeners.delete(notify)
+        offDeposits()
+        offRecords()
       }
     },
     () => record !== null && registrationRefunded(record),
@@ -564,7 +533,7 @@ export async function assertRegistrationRefunded(
   // Refunds pooled on the record while it was funded outrank any one receipt, on the evidence read
   // here alone: every refund the pool counted must still read as a successful transfer, and the
   // pool credits no more than those receipts return now.
-  const pooled = getPendingStore().get(record.account)?.refundedEntry
+  const pooled = latestRegistration(loadedRegistrations(), record.account)?.refundedEntry
   const sizeOf = (hash: string) => sizes[hashes.indexOf(hash as Hash)] ?? 0n
   const counted = Object.keys(sizedRefunds(record))
   if (pooled && sizeOf(pooled.recoveryTxHash) > 0n && counted.every((hash) => sizeOf(hash) > 0n)) {

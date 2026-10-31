@@ -51,12 +51,10 @@ import {
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { txAmountCap } from "../token/oxideToken"
-import { getPendingStore } from "./webRegistration"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
-import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 export { registrationRecordForSipa } from "./webRegistration"
 
@@ -288,12 +286,11 @@ export async function manualRegistrationSweep(
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
   // clears the stuck-sweep affordance on the deposit surface too.
   try {
-    await getPendingStore().upsert(record.account, { sweepTxHash: hash, sweptAt: Date.now() })
+    await session().registrations.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
     await session().sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }
-  reportRegistrationDepositSwept(record.account, Date.now() - (record.fundedAt ?? record.startTime))
   return hash
 }
 

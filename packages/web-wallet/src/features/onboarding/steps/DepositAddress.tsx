@@ -54,7 +54,6 @@ import {
   type WalletPromptToken,
 } from "../../deposit/walletPrompt"
 import { formatPublicLimit } from "../../limits/publicLimit"
-import { reportRegistrationDepositShown } from "../../registration/registrationFunnel"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
@@ -184,9 +183,6 @@ export function DepositAddressRow({
   useEffect(() => {
     if (held) setWarning(false)
   }, [held])
-  useEffect(() => {
-    reportRegistrationDepositShown(address)
-  }, [address])
   return (
     <>
       <div className="ww-send-to">

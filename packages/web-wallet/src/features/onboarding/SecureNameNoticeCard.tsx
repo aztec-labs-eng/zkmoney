@@ -9,6 +9,7 @@ import {
   depositPhaseCopy,
   sipaReasonShown,
   depositDetailOffer,
+  currentRegistration,
   depositOwed,
   fundsIn,
   selectSipaDeposit,
@@ -36,7 +37,7 @@ import { ticketActivation } from "../paylink/ticketContinuation"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../registration/admission"
 import {
-  getPendingStore,
+  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../registration/webRegistration"
@@ -53,8 +54,10 @@ import {
 } from "../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { registrationRecoveryNeeded, useRegistrationRefunded } from "../registration/registrationQuoteRecovery"
-import { reportRegistrationLapsed } from "../registration/registrationFunnel"
+import {
+  registrationRecoveryNeeded,
+  useRegistrationRefunded,
+} from "../registration/registrationQuoteRecovery"
 import { session, useSession } from "../../session/session"
 
 const CLOCK_MS = 60_000
@@ -106,7 +109,7 @@ function railStuckAt(): number | null {
 const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
 
 function railReason() {
-  const open = getPendingStore().current()
+  const open = currentRegistration(loadedRegistrations())
   const deposit = open ? depositOf(open.sipaAddress) : undefined
   if (!deposit) return { deposit: null, shown: undefined }
   const processing = session().sipaProcessingObserver?.stateFor(deposit.sipaAddress)
@@ -220,15 +223,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearInterval(timer)
   }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
-  const lapsed =
-    open?.stage !== undefined &&
-    depositOwed(open.stage) &&
-    !depositAdmitted &&
-    quoteExpired(terms, nowMs)
   const burns = useStore(session().withdrawals.list)
-  useEffect(() => {
-    if (lapsed && record) reportRegistrationLapsed(record.account, record.phase)
-  }, [lapsed, record])
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null

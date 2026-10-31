@@ -32,6 +32,8 @@ import {
   type ContactStorage,
   type Database,
   type OperationStore,
+  type PendingRegistrationRecord,
+  type RegistrationChange,
   type ReadonlyStore,
   type RecordSet,
   type SipaDeposit,
@@ -107,9 +109,12 @@ export interface SessionDeps {
   secretKey(): Promise<Fr | null | undefined>
   /** The L2 account whose registration holds funds in signup's custody, if any, over its stores. */
   custody(
+    registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
     withdrawals: Withdrawals["list"],
   ): ReadonlyStore<string | null>
+  /** Hears the registration changes the store committed: the funnel's source. */
+  registrationCommitted?(changes: readonly RegistrationChange[]): void
   /** An account's session only. */
   signIn?: SignInDeps
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
@@ -166,6 +171,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     legacy: deps.database,
     deposits: sipaDeposits,
     account: namespace.id !== null,
+    committed: deps.registrationCommitted,
   })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -242,8 +248,8 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
-    /** The account's registration records; a page with no account files none. */
-    registrationStore: core.registrations,
+    /** The account's registrations, live and replaced; a page with no account files none. */
+    registrations: core.registrations,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
@@ -304,10 +310,6 @@ export function openSession(deps: SessionDeps) {
     },
     get contactActivity() {
       return features.views().contactActivity
-    },
-    /** This wallet's registrations, live and replaced. */
-    get registrations() {
-      return features.views().registrations
     },
     get bell() {
       return features.views().bell

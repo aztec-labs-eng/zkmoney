@@ -55,7 +55,8 @@ import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
-import { reservedUntil, type RegistrationTerms } from "../../registration/registrationTerms"
+import type { RegistrationTerms } from "@obsidion/front-core"
+import { reservedUntil } from "../../registration/registrationTerms"
 import {
   registrationNeedsRefund,
   useRegistrationRefunded,
@@ -64,7 +65,6 @@ import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
-import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import {
@@ -162,7 +162,6 @@ export function RegistrationDepositDetailModal({
     : stage && registrationDepositStatus(record.tag, stage)
   // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
   // recovered instead is not published.
-  useOweRegistrationBroadcast(record, !needsRefund)
   // Only once funds wait on it.
   const publishing =
     stage !== undefined &&
