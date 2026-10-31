@@ -19,18 +19,16 @@ import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "../PastUserA
 import { lookupPastUser } from "../pastUserProver"
 import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
 import { useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./VerifyPastUserModal.copy"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
 
-const SIGN_NOTE =
-  "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
-  "The signature is checked in ZK, so your address is never linked to your tag and we never see it."
-
 function Close({ onClick }: { onClick: () => void }) {
   return (
     <div className="ww-verify__close">
-      <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClick} />
+      <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClick} />
     </div>
   )
 }
@@ -152,13 +150,9 @@ export function VerifyPastUserModal(props: {
     const { tag } = props
     return (
       <Result
-        label="Welcome back"
+        label={copy.confirmed.title}
         art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
-        body={
-          tag
-            ? `This wallet had a zk.money account. @${tag} is free for you.`
-            : "This wallet had a zk.money account. Your own tag is free: pick the name people pay you at."
-        }
+        body={tag ? fmt(copy.confirmed.bodyTag, { tag }) : copy.confirmed.body}
         onClose={claiming ? () => {} : close}
         closeButton
       >
@@ -168,7 +162,7 @@ export function VerifyPastUserModal(props: {
           </p>
         )}
         <PrimaryGradientButton
-          title={tag ? `Claim @${tag} for free` : "Choose my tag"}
+          title={tag ? fmt(copy.confirmed.claimTag, { tag }) : copy.confirmed.choose}
           testId="past-user-choose"
           isLoading={claiming}
           onClick={() => {
@@ -186,7 +180,7 @@ export function VerifyPastUserModal(props: {
               props.onKeepRandom?.()
             }}
           >
-            Keep a random tag instead
+            {copy.confirmed.keepRandom}
           </button>
         )}
       </Result>
@@ -196,13 +190,13 @@ export function VerifyPastUserModal(props: {
   if (state.step === "claimed") {
     return (
       <Result
-        label="This address has already been claimed"
+        label={copy.claimed.title}
         art={
           <svg width="64" height="64" viewBox="0 0 24 24" fill="var(--accent-gold)" aria-hidden>
             <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm-1 8v7h2v-7h-2Zm0-3v2h2V7h-2Z" />
           </svg>
         }
-        body="Please try verifying using a different address."
+        body={copy.claimed.body}
         onClose={close}
       >
         <button
@@ -213,7 +207,7 @@ export function VerifyPastUserModal(props: {
             setAddress("")
           }}
         >
-          Try another address
+          {copy.claimed.retry}
         </button>
       </Result>
     )
@@ -222,13 +216,13 @@ export function VerifyPastUserModal(props: {
   if (state.step === "not_found") {
     return (
       <Result
-        label="No zk.money account found"
+        label={copy.notFound.title}
         art={<Icon name="x" size={48} color="var(--accent-pink)" />}
-        body="This wallet never had a zk.money account. Try the wallet you signed in with back then, or continue with a random tag for free."
+        body={copy.notFound.body}
         onClose={close}
       >
         <button type="button" className="zkm-btn-reset ww-verify__pill" onClick={close}>
-          Close
+          {copy.close}
         </button>
       </Result>
     )
@@ -237,13 +231,13 @@ export function VerifyPastUserModal(props: {
   if (state.step === "check" && !state.error) {
     return (
       <Result
-        label="Checking your wallet"
+        label={copy.checking.title}
         art={<GradientSpinner size={40} />}
-        body="Looking for a zk.money account for this wallet. This takes a few seconds."
+        body={copy.checking.body}
         onClose={() => setVerifyOpen(false)}
         closeButton
       >
-        <PrimaryGradientButton title="Checking…" isDisabled />
+        <PrimaryGradientButton title={copy.checking.button} isDisabled />
       </Result>
     )
   }
@@ -253,27 +247,21 @@ export function VerifyPastUserModal(props: {
     <Modal
       variant="bare"
       className="ww-verify"
-      label="Verify your old wallet"
+      label={copy.title}
       onClose={signing ? () => setVerifyOpen(false) : close}
     >
       <div className="ww-verify__privacy">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="var(--accent-green)" aria-hidden>
           <path d="M12 1l8.22 1.83a1 1 0 0 1 .78.97v9.99a6 6 0 0 1-2.67 4.99L12 23l-6.33-4.22A6 6 0 0 1 3 13.79V3.8a1 1 0 0 1 .78-.97L12 1Zm4.45 7.4-5.36 5.36-2.83-2.83-1.41 1.41 4.24 4.25 6.78-6.78-1.42-1.41Z" />
         </svg>
-        <p>
-          Your wallet address stays on your device. It is never sent to zk.money and never linked to
-          your tag.
-        </p>
+        <p>{copy.privacy}</p>
       </div>
       <Close onClick={signing ? () => setVerifyOpen(false) : close} />
       <img className="ww-verify__art" src={coinsArt} alt="" />
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Verify your old wallet
+        {copy.title}
       </GradientText>
-      <p className="ww-verify__lede">
-        Sign a message with the Ethereum wallet you used on zk.money. You can choose your own tag
-        for free.
-      </p>
+      <p className="ww-verify__lede">{copy.lede}</p>
       <div className="ww-verify__connect">
         <button
           type="button"
@@ -288,13 +276,17 @@ export function VerifyPastUserModal(props: {
           <span className="ww-verify__connect-text">
             <b>
               {wallet.account
-                ? `Use ${shortL1Addr(wallet.account)}`
-                : "Connect the wallet you used"}
+                ? fmt(copy.connect.use, { address: shortL1Addr(wallet.account) })
+                : copy.connect.title}
             </b>
             <span>
               {wallet.account
-                ? `Connected${wallet.walletName ? ` with ${wallet.walletName}` : ""}`
-                : "Use WalletConnect, Rainbow, or MetaMask"}
+                ? fmt(copy.connect.connected, {
+                    with: wallet.walletName
+                      ? fmt(copy.connect.connectedWith, { name: wallet.walletName })
+                      : "",
+                  })
+                : copy.connect.options}
             </span>
           </span>
           {!wallet.account && <Icon name="chevron-right" size={16} color="var(--text-secondary)" />}
@@ -310,13 +302,13 @@ export function VerifyPastUserModal(props: {
               wallet.disconnect()
             }}
           >
-            Disconnect
+            {copy.disconnect}
           </button>
         )}
       </div>
       <div className="ww-verify__or">
         <hr />
-        <span>or</span>
+        <span>{copy.or}</span>
         <hr />
       </div>
       <PastUserAddressInput
@@ -334,7 +326,7 @@ export function VerifyPastUserModal(props: {
       {lookup.kind === "found" && (
         <div className="ww-verify__sign">
           <PrimaryGradientButton
-            title={signing ? "Confirm in your wallet…" : "Sign to verify"}
+            title={signing ? copy.signing : copy.sign}
             testId="past-user-sign"
             isDisabled={signing}
             onClick={sign}
@@ -349,7 +341,7 @@ export function VerifyPastUserModal(props: {
             >
               <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm1 9h-2v6h2v-6Zm0-4h-2v2h2V7Z" />
             </svg>
-            {SIGN_NOTE}
+            {copy.signNote}
           </p>
         </div>
       )}
@@ -362,7 +354,7 @@ export function VerifyPastUserModal(props: {
             props.onPickInstead?.()
           }}
         >
-          Don’t have it anymore? Pick a tag instead
+          {copy.pickInstead}
         </button>
       )}
     </Modal>

@@ -59,6 +59,8 @@ import {
   useRegistrationRefunded,
 } from "../../registration/registrationQuoteRecovery"
 import { session, useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./SecureNameNoticeCard.copy"
 
 const CLOCK_MS = 60_000
 
@@ -74,8 +76,8 @@ function directLink(fragment: string): boolean {
 /** What the hero says while Home's own claim of the link waits to start. */
 function holdBody(hold: AutoClaimHold): string {
   return hold === "preparing"
-    ? "Getting your wallet ready to claim your payment."
-    : `${hold.countdown}. New links wait a moment so the sender can cancel a mistake.`
+    ? copy.hold.preparing
+    : fmt(copy.hold.countdown, { countdown: hold.countdown })
 }
 
 /**
@@ -186,9 +188,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const open = useOpenRegistration()
   const record = open?.record ?? null
   const rail = useSyncExternalStore(subscribeRailStage, railLabel)
-  const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded)
-    ? ""
-    : " This only takes a moment."
+  const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded) ? "" : copy.moment
   const stuckAt = useSyncExternalStore(subscribeRailStage, railStuckAt)
   const [, tick] = useState(0)
   useEffect(() => {
@@ -238,7 +238,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const ticket = ticketActivation(record, terms, burns.records, nowMs)
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
-    const heldFor = holdEnds === undefined ? "" : ` until ${formatDateLabel(holdEnds)}`
+    const heldFor =
+      holdEnds === undefined ? "" : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds) })
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving and the send. Home claims a ready direct link
     // by itself, so the tap is asked for only once that try is over without a claim.
@@ -248,39 +249,40 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     // Home's own claim has not started: what it waits for, since the bell has nothing yet.
     const held = claimingLink && !claimRunning ? autoHold : undefined
     const submitted = claimingLink || ticket.state === "submitted"
+    const tag = record.tag
     const title = held
-      ? `Claiming @${record.tag} shortly`
+      ? fmt(copy.ticket.title.held, { tag })
       : submitted
-      ? `Claiming @${record.tag}`
+      ? fmt(copy.claiming, { tag })
       : ticket.state === "ready"
-      ? "Claim your payment"
+      ? copy.claimPayment
       : ticket.state === "blocked"
-      ? `This payment cannot fund @${record.tag}`
+      ? fmt(copy.ticket.title.blocked, { tag })
       : ticket.state === "renew"
-      ? "Refresh your reservation"
-      : "Open your payment link"
+      ? copy.ticket.title.renew
+      : copy.ticket.title.open
     const body = held
       ? holdBody(held)
       : claimingLink
-      ? "Claiming your payment and setting up your account."
+      ? copy.ticket.body.claiming
       : ticket.state === "submitted"
       ? rail
-        ? `${rail}. This only takes a moment.`
-        : `Payment claimed. @${record.tag} registers once the network sweeps the deposit. Nothing to send.`
+        ? fmt(copy.ticket.body.rail, { rail })
+        : fmt(copy.ticket.body.submitted, { tag })
       : ticket.state === "ready"
-      ? `@${record.tag} is reserved${heldFor}. The payment you were sent funds it. Claim it to finish.`
+      ? fmt(copy.ticket.body.ready, { tag, heldFor })
       : ticket.state === "blocked"
-      ? "The renewed price is not one the payment covers. Check on the registration."
+      ? copy.ticket.body.blocked
       : ticket.state === "renew"
-      ? `The reservation for @${record.tag} needs a fresh quote. Open it to renew.`
-      : `@${record.tag} is reserved${heldFor}. Open the payment link you were sent again to claim it and fund the tag.`
+      ? fmt(copy.ticket.body.renew, { tag })
+      : fmt(copy.ticket.body.open, { tag, heldFor })
     return (
       <button
         type="button"
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
-        aria-label={`Activate @${record.tag}`}
+        aria-label={fmt(copy.activateLabel, { tag })}
         onClick={() => openTicketClaimReview() || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
@@ -313,19 +315,19 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         type="button"
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="registration-pending-notice"
-        aria-label={`Check registration for @${record.tag}`}
+        aria-label={fmt(copy.recovery.label, { tag: record.tag })}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {needsRefund ? "Registration needs recovery" : `Claiming @${record.tag}`}
+            {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
           </span>
           <span className="ww-banner__body">
             {needsRefund
               ? refunded
-                ? "Your wallet is open. The old deposit was recovered. Register at the earned price."
-                : "Your wallet is open. Recover the old deposit, then register at the earned price."
-              : `Your wallet is open. Registration for @${record.tag} is still pending. Check its status. Do not send another deposit.`}
+                ? copy.recovery.refunded
+                : copy.recovery.recover
+              : fmt(copy.recovery.pending, { tag: record.tag })}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -352,20 +354,22 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           type="button"
           className="zkm-btn-reset ww-banner ww-banner--activate"
           data-testid="claiming-notice"
-          aria-label={`Claiming @${record.tag}`}
+          aria-label={fmt(copy.claiming, { tag: record.tag })}
           onClick={() =>
             openTicketClaimReview() ||
             (depositOf(record.sipaAddress) ? setDetailOpen(true) : navigate(`/claim/${record.tag}`))
           }
         >
           <span className="ww-banner__text">
-            <span className="ww-banner__title">Claiming @{record.tag}</span>
+            <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
             <span className="ww-banner__body">
               {stuck
-                ? "This is taking longer than expected. Check on it."
-                : `${
-                    rail ?? (stage === "funding" ? "Securing your tag" : "Deposit received")
-                  }.${moment}`}
+                ? copy.fundsIn.stuck
+                : fmt(copy.fundsIn.stage, {
+                    stage:
+                      rail ?? (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
+                    moment,
+                  })}
             </span>
           </span>
           <img src={paylinkCoins} alt="" />
@@ -389,30 +393,36 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     const checking = linkFunding.state === "checking"
     const amount =
       linkFunding.amount === undefined
-        ? "The payment"
-        : `The ${formatTokenAmount(
-            linkFunding.amount,
-            tokenDecimalsForNetwork(config.network),
-            WALLET_TOKEN_SYMBOL,
-          )}`
+        ? copy.linkFunding.amountUnknown
+        : fmt(copy.linkFunding.amount, {
+            amount: formatTokenAmount(
+              linkFunding.amount,
+              tokenDecimalsForNetwork(config.network),
+              WALLET_TOKEN_SYMBOL,
+            ),
+          })
     return (
       <button
         type="button"
         className="zkm-btn-reset ww-banner ww-banner--activate"
         data-testid="secure-name-notice"
         data-link-funding={linkFunding.state}
-        aria-label={checking ? "Checking your payment" : `Claim your payment for @${record.tag}`}
+        aria-label={
+          checking
+            ? copy.linkFunding.checkingLabel
+            : fmt(copy.linkFunding.claimLabel, { tag: record.tag })
+        }
         disabled={checking}
         onClick={() => openClaimPrompt(linkFunding.fragment)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {checking ? "Checking your payment…" : "Claim your payment"}
+            {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
           </span>
           <span className="ww-banner__body">
             {checking
-              ? `Seeing whether the payment you were sent pays for @${record.tag}.`
-              : `${amount} you were sent pays for @${record.tag}. Claim it to finish.`}
+              ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
+              : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -439,34 +449,32 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const heldLine =
     held === undefined
       ? undefined
-      : `Reserved until ${formatDateLabel(held)}, ${formatTimeLabel(held)}.`
+      : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
   if (!quoteStale && !paused && !stalled)
-    return ask([heldLine, feeWaived && "The tag is free."].filter(Boolean).join(" "))
+    return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
 
   return (
     <button
       type="button"
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
-      aria-label={`Activate @${record.tag}`}
+      aria-label={fmt(copy.activateLabel, { tag: record.tag })}
       onClick={() => navigate(`/claim/${record.tag}`)}
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
           {quoteStale
-            ? "Refresh your deposit"
+            ? copy.deposit.title.stale
             : paused
-            ? "Activation is paused"
-            : "Activate account"}
+            ? copy.deposit.title.paused
+            : copy.deposit.title.unpublished}
         </span>
         <span className="ww-banner__body">
           {quoteStale
-            ? "The deposit amount needs a refresh. Open it to get the current amount."
+            ? copy.deposit.stale
             : paused
             ? REGISTRATIONS_PAUSED_NOTICE
-            : `${
-                heldLine ? `${heldLine} ` : ""
-              }Your deposit address was not published. Check on it to try again.`}
+            : fmt(copy.deposit.unpublished, { held: heldLine ? `${heldLine} ` : "" })}
         </span>
       </span>
       <img src={paylinkCoins} alt="" />
@@ -496,12 +504,15 @@ export function RegisterNameCard() {
           className="zkm-type-card-title"
           style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
         >
-          Pick your name
+          {copy.registerName.title}
         </span>
         <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          People pay a name, not an address. Register yours whenever you are ready.
+          {copy.registerName.body}
         </span>
-        <PrimaryGradientButton title="Register a name" onClick={() => navigate("/claim")} />
+        <PrimaryGradientButton
+          title={copy.registerName.action}
+          onClick={() => navigate("/claim")}
+        />
       </div>
     </Card>
   )

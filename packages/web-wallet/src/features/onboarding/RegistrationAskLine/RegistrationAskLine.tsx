@@ -21,6 +21,8 @@ import { formatDepositDue, formatDepositSeen } from "../steps/DepositTermsRows"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useRegistrationPublishStalled } from "../../registration/webRegistration"
 import { session } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./RegistrationAskLine.copy"
 
 export interface RegistrationAsk {
   /** The asked total, undefined while it is read. */
@@ -82,17 +84,21 @@ export function RegistrationAskLine() {
   return (
     <p className="ww-deposit__ask" data-testid="deposit-registration-ask">
       {ask.total === undefined ? (
-        "Checking how much to deposit…"
+        copy.checking
       ) : ask.remaining !== undefined ? (
         <>
-          {formatDepositSeen(ask.seen, decimals)} of {formatDepositDue(ask.total, decimals)}{" "}
-          received. Deposit at least <strong>{formatDepositDue(ask.remaining, decimals)}</strong>{" "}
-          more to activate your account.
+          {fmt(copy.partial.lead, {
+            seen: formatDepositSeen(ask.seen, decimals),
+            total: formatDepositDue(ask.total, decimals),
+          })}
+          <strong>{formatDepositDue(ask.remaining, decimals)}</strong>
+          {copy.partial.tail}
         </>
       ) : (
         <>
-          Deposit at least <strong>{formatDepositDue(ask.total, decimals)}</strong> to activate your
-          account.
+          {copy.full.lead}
+          <strong>{formatDepositDue(ask.total, decimals)}</strong>
+          {copy.full.tail}
         </>
       )}
     </p>
