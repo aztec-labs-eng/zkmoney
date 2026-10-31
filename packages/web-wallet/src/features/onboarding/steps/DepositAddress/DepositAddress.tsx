@@ -16,23 +16,23 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../../config/env"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { shortL1Addr } from "../../../ui/format"
-import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
-import { useCopy } from "../../../ui/hooks"
-import { Modal } from "../../../ui/Modal"
-import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { getConfig, l1ChainFor } from "../../../../config/env"
+import { l1PublicClient } from "../../../../config/oxideTuple"
+import { showErrorModal, showReportableError } from "../../../../errors/errorModal"
+import { shortL1Addr } from "../../../../ui/format"
+import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
+import { useCopy } from "../../../../ui/hooks"
+import { Modal } from "../../../../ui/Modal"
+import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import {
   getL1Clients,
   isWalletDisconnect,
   isWalletRejection,
   isWrongNetwork,
   useL1Wallet,
-} from "../../../session/l1Wallet"
-import { useDepositTokensRead, type DepositTokenOption } from "../../sipa/loadDepositFacts"
-import { DepositTokensStatus } from "../../deposit/DepositCoinModal"
+} from "../../../../session/l1Wallet"
+import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
+import { DepositTokensStatus } from "../../../deposit/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -40,29 +40,29 @@ import {
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,
-} from "../../deposit/targetCapacity"
-import { capacityShareWarning } from "../../deposit/AddressCapacity"
-import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
-import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
-import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
-import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
+} from "../../../deposit/targetCapacity"
+import { capacityShareWarning } from "../../../deposit/AddressCapacity"
+import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
+import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
+import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "../../deposit/walletPrompt"
-import { formatPublicLimit } from "../../limits/publicLimit"
+} from "../../../deposit/walletPrompt"
+import { formatPublicLimit } from "../../../limits/publicLimit"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
   formatDepositAmount,
   formatDepositDue,
   type DepositTerms,
-} from "./DepositTermsRows"
-import connectIcon from "../../../assets/deposit/eth-fill.svg"
-import ethIcon from "../../../assets/deposit/ethereum.webp"
+} from "../DepositTermsRows"
+import connectIcon from "../../../../assets/deposit/eth-fill.svg"
+import ethIcon from "../../../../assets/deposit/ethereum.webp"
 
 type OverLimit = "public" | "protocol"
 

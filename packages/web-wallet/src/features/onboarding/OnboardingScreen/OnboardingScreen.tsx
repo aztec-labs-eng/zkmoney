@@ -173,13 +173,13 @@ import {
   registrationAddressPublished,
   runDetectionTick,
 } from "../../registration/webRegistration"
-import { ActivationDraft } from "../ActivationHome"
+import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "../tagPick"
 import { OwnTagSheet } from "../OwnTagSheet"
 import { confirmRegistrationTag, useRegistrationStage } from "../../registration/openRegistration"
 import { InvitationChrome } from "../InvitationChrome"
 import { CreateWalletStep } from "../steps/CreateWalletStep"
-import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard"
+import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import {

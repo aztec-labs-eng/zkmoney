@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { DepositTarget, ShownAddress } from "../sipa/depositTarget"
-import type { RegistrationAsk } from "./RegistrationAskLine"
+import type { RegistrationAsk } from "./RegistrationAskLine/RegistrationAskLine"
 import { registrationAddressPublished } from "../registration/webRegistration"
 
 /**

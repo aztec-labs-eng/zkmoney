@@ -37,9 +37,9 @@ import {
 import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../onboarding/owedRegistration"
 import { useRegistrationDepositTarget } from "../../onboarding/registrationDepositTarget"
-import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine"
+import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
-import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet"
+import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet/ChooseNameSheet"
 import {
   confirmRegistrationTag,
   useOpenRegistration,

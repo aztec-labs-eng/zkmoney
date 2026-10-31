@@ -2,9 +2,9 @@ import { useCallback, useState } from "react"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { ticketActivation } from "../paylink/ticketContinuation"
-import { useOpenRegistration } from "../registration/openRegistration"
+import { getConfig } from "../../../config/env"
+import { ticketActivation } from "../../paylink/ticketContinuation"
+import { useOpenRegistration } from "../../registration/openRegistration"
 import {
   quoteExpired,
   quotedRegistrationKind,
@@ -16,11 +16,11 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "../registration/registrationTerms"
-import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { useDepositWatch } from "../sipa/useDepositWatch"
-import { useRegistrationPublishStalled } from "../registration/webRegistration"
-import { session } from "../../session/session"
+} from "../../registration/registrationTerms"
+import { formatDepositDue, formatDepositSeen } from "../steps/DepositTermsRows"
+import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { useRegistrationPublishStalled } from "../../registration/webRegistration"
+import { session } from "../../../session/session"
 
 export interface RegistrationAsk {
   /** The asked total, undefined while it is read. */

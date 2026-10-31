@@ -8,17 +8,17 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import coinsArt from "../../assets/onboarding/past-user-coins.webp"
-import badgeArt from "../../assets/onboarding/past-user-badge.webp"
-import { fireOnboardingEvent } from "../../lib/analytics"
-import { Modal } from "../../ui/Modal"
-import { shortL1Addr } from "../../ui/format"
-import { useL1Wallet } from "../../session/l1Wallet"
-import { chooseOwnName } from "./chooseOwnName"
-import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "./PastUserAddressInput"
-import { lookupPastUser } from "./pastUserProver"
-import { setVerifyOpen, usePastUserCheck } from "./usePastUserCheck"
-import { useSession } from "../../session/session"
+import coinsArt from "../../../assets/onboarding/past-user-coins.webp"
+import badgeArt from "../../../assets/onboarding/past-user-badge.webp"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import { Modal } from "../../../ui/Modal"
+import { shortL1Addr } from "../../../ui/format"
+import { useL1Wallet } from "../../../session/l1Wallet"
+import { chooseOwnName } from "../chooseOwnName"
+import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "../PastUserAddressInput"
+import { lookupPastUser } from "../pastUserProver"
+import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
+import { useSession } from "../../../session/session"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/

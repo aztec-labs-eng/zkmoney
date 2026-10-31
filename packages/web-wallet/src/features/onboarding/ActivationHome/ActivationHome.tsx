@@ -1,44 +1,44 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
-import type { InviteNotice } from "./steps/TagAvailabilityNotes"
+import type { InviteNotice } from "../steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, useResource } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../config/env"
-import { fireOnboardingEvent } from "../../lib/analytics"
-import pastUserArt from "../../assets/onboarding/past-user-banner.webp"
-import pastUserVerifiedArt from "../../assets/onboarding/past-user-banner-verified.webp"
-import { usdFigure, shortL1Addr } from "../../ui/format"
+import { getConfig } from "../../../config/env"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
+import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
+import { usdFigure, shortL1Addr } from "../../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
   activationSteps,
   type ActivationStep,
-} from "./activationSteps"
-import { PAY_PRICE } from "./ChooseNameSheet"
-import { chooseOwnName } from "./chooseOwnName"
-import { OwnTagSheet } from "./OwnTagSheet"
+} from "../activationSteps"
+import { PAY_PRICE } from "../ChooseNameSheet/ChooseNameSheet"
+import { chooseOwnName } from "../chooseOwnName"
+import { OwnTagSheet } from "../OwnTagSheet"
 import {
   setVerifyOpen,
   usePastUserCheck,
   usePastUserVerified,
   useVerifyOpen,
-} from "./usePastUserCheck"
-import { useRegistrationAsk } from "./RegistrationAskLine"
-import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { askedTotal, registrationOffer } from "../registration/registrationAsk"
-import { useRegistrationTerms } from "../registration/registrationTerms"
+} from "../usePastUserCheck"
+import { useRegistrationAsk } from "../RegistrationAskLine/RegistrationAskLine"
+import { formatDepositDue, formatDepositSeen } from "../steps/DepositTermsRows"
+import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../registration/openRegistration"
-import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
-import { saveTagDraft } from "./tagPick"
-import { VerifyPastUserModal } from "./VerifyPastUserModal"
-import { DepositScreen } from "../deposit/DepositScreen/DepositScreen"
-import { useSession } from "../../session/session"
+} from "../../registration/openRegistration"
+import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
+import { saveTagDraft } from "../tagPick"
+import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
+import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
+import { useSession } from "../../../session/session"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))

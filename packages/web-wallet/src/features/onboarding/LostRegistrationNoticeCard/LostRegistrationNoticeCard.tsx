@@ -2,11 +2,11 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useSession } from "../../session/session"
+import { useSession } from "../../../session/session"
 import {
   acknowledgeLostRegistration,
   lostRegistrationNotice,
-} from "../registration/webRegistration"
+} from "../../registration/webRegistration"
 
 const COPY = {
   taken: {

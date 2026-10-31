@@ -36,7 +36,7 @@ vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => name.owed,
 }))
-vi.mock("../../../src/features/onboarding/ChooseNameSheet", () => ({
+vi.mock("../../../src/features/onboarding/ChooseNameSheet/ChooseNameSheet", () => ({
   ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
 }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))

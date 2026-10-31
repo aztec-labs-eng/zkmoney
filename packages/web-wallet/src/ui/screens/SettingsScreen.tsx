@@ -34,7 +34,7 @@ import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
-import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet/ChooseNameSheet"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"

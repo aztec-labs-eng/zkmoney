@@ -21,9 +21,9 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock("../../../../src/features/onboarding/steps/DepositAddress", async (importOriginal) => ({
+vi.mock("../../../../src/features/onboarding/steps/DepositAddress/DepositAddress", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../../../../src/features/onboarding/steps/DepositAddress")
+    typeof import("../../../../src/features/onboarding/steps/DepositAddress/DepositAddress")
   >()),
   DepositAddressRow: ({ overLimit }: { overLimit?: string }) => (
     <div data-testid="address-row" data-over-limit={overLimit ?? ""} />

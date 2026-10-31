@@ -101,7 +101,7 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
     () => ({ failed: h.failed, retry: h.retry }),
   )
 })
-import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress"
+import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
 
 const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
 const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
