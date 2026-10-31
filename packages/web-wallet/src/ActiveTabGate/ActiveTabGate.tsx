@@ -16,7 +16,7 @@ import { getConfig, type WebBootConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
-import { bindAnalyticsConsent } from "../lib/analytics"
+import { bindSavedConsent } from "../lib/analytics"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
@@ -29,7 +29,6 @@ import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/acti
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
-import { deviceState } from "../platform/storage/deviceKeys"
 import { activeRollup, removeOldWalletKeys } from "../platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -115,7 +114,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       try {
         await carryRetiredConfig()
         // A boot failure reports under the saved consent, which the wallet database holds.
-        bindAnalyticsConsent(() => deviceState.get().analyticsConsent)
+        bindSavedConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node, reads)
