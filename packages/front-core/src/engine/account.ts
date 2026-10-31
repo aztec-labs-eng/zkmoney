@@ -124,7 +124,9 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
   return {
     view: derived([store.view], ({ records, loaded }) => ({ value: records[0], loaded })),
     get: (w) => store.get(CURRENT, w),
-    save: (state, w) => store.put(state, w),
+    // One namespace holds one account, so a save keeps its entry mark.
+    save: async (state, w) =>
+      void (await store.apply(CURRENT, (saved) => ({ enteredAt: saved?.enteredAt, ...state }), w)),
     firstEntry: async () => {
       await store.ready
       return db.write(async (w) => {

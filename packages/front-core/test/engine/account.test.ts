@@ -163,6 +163,14 @@ describe("createAccountRecord", () => {
     expect(backend.entries.get("obsidion_accounts")).toBe('{"completeAddress":1}')
   })
 
+  it("keeps the entry mark when a recovery saves the account again", async () => {
+    const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
+    expect(await record.firstEntry()).toBe(true)
+    await record.save({ completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig })
+    expect((await record.get())?.enteredAt).toEqual(expect.any(Number))
+    expect(await record.firstEntry()).toBe(false)
+  })
+
   it("marks the first of two overlapping entries only", async () => {
     const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
     expect(await Promise.all([record.firstEntry(), record.firstEntry()])).toEqual([true, false])

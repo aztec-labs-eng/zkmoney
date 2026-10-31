@@ -222,6 +222,8 @@ export function openSession(deps: SessionDeps) {
   return {
     namespace,
     page: deps.page,
+    /** The page's database, every namespace's. */
+    database: deps.database,
     get network() {
       return deps.network
     },
@@ -386,9 +388,19 @@ export const session = (): Session => opened(current.get())
 /** The open session's account record; none for a visitor or before a session opens. */
 export const accountsOfSession = () => current.get()?.accountRecord ?? null
 
-/** The signed-in session's account record; a visitor's session has none. */
+/**
+ * The committed account's record. A sign-in commits before the page switches to it, so a commit
+ * of another account than the open session's writes to that account's own namespace.
+ */
 export function signedInAccount(): AccountRecord {
-  const record = session().accountRecord
+  const open = session()
+  const committed = activeNamespace()
+  const record =
+    open.namespace.prefix === committed.prefix
+      ? open.accountRecord
+      : committed.id === null
+      ? null
+      : createAccountRecord({ db: open.database.scoped(committed.prefix) })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }
