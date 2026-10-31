@@ -379,6 +379,27 @@ describe("createRegistrations writes", () => {
     expect(await owed(deposits, OPEN)).toBeUndefined()
   })
 
+  it("keeps a renewal's link binding and committed choices on the same open address", async () => {
+    const link = {
+      deadline: 1,
+      paylinkFunded: true,
+      paylinkId: "l",
+      paylinkDeposit: true,
+      proverTip: "4",
+      speed: "faster" as const,
+      earnedExpected: true,
+    }
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord({ terms: link })])
+    const { store, byAddress } = open(backend)
+    await store.ready
+
+    const { phase, broadcast, retries, startTime, terms, ...start } = legacyRecord()
+    void [phase, broadcast, retries, startTime, terms]
+    await store.start({ type: "started", record: start, terms: { deadline: 2, fee: "10" } })
+    expect((await byAddress(OPEN))?.terms).toEqual({ ...link, deadline: 2, fee: "10" })
+  })
+
   it("hears each change it committed, after the commit, with the fields first set", async () => {
     const heard: string[][] = []
     const backend = memoryBackend()

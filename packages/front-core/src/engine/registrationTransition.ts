@@ -103,6 +103,42 @@ function opened(
   }
 }
 
+/** The terms fields that bind a link to the registration it funds. */
+export const LINK_BINDING = [
+  "paylinkFunded",
+  "paylinkId",
+  "paylinkDeposit",
+  "paylinkAmount",
+  "paylinkSender",
+  "paylinkBlocked",
+  "proverTip",
+  "speed",
+] as const
+
+/**
+ * Terms a renewal of the same open registration brings. A renewal that names no link keeps the
+ * link that funds the registration and the choices committed with it, and an earned promise stays.
+ */
+function renewed(
+  previous: RegistrationTerms | undefined,
+  terms: RegistrationTerms,
+): RegistrationTerms {
+  const bound = previous?.paylinkFunded === true && terms.paylinkFunded === undefined
+  const kept = bound
+    ? Object.fromEntries(
+        LINK_BINDING.filter((key) => previous[key] !== undefined).map((key) => [
+          key,
+          previous[key],
+        ]),
+      )
+    : {}
+  return {
+    ...kept,
+    ...terms,
+    ...(previous?.earnedExpected || terms.earnedExpected ? { earnedExpected: true } : {}),
+  }
+}
+
 function next(
   record: PendingRegistrationRecord | undefined,
   event: RegistrationEvent,
@@ -111,7 +147,7 @@ function next(
   if (event.type === "started") {
     if (!record) return opened(event, now)
     if (!isTerminalRegistrationPhase(record.phase))
-      return event.terms ? { ...record, terms: event.terms } : undefined
+      return event.terms ? { ...record, terms: renewed(record.terms, event.terms) } : undefined
     // A closed address started again reopens; what the chain told about the address stays.
     const { refunds, tagConfirmed } = record
     return {
