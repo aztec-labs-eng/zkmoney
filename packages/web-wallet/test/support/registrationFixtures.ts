@@ -173,7 +173,7 @@ export const accountRecords = {
     const put = (r: PendingRegistrationRecord) =>
       [`acct/registrations/${registrationId(r.sipaAddress)}`, encodeRecord(r)] as const
     await db.write(async (w) => {
-      if (moved) w.put(...put({ ...current, phase: "failed_terminal", endTime: Date.now() }))
+      if (moved) w.put(...put({ ...current, phase: "replaced", endTime: Date.now() }))
       w.put(...put(next))
     })
     return next

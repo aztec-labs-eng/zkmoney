@@ -195,7 +195,7 @@ describe("createRegistrations migration", () => {
       expect(await byAddress(OPEN)).toMatchObject(folded)
       // The archive's record of this account is carried, closed, without the open one's fields.
       const kept = await byAddress(ARCHIVED)
-      expect(kept?.phase).toBe("failed_terminal")
+      expect(kept?.phase).toBe("replaced")
       for (const field of Object.keys(folded)) expect(kept).not.toHaveProperty(field)
       // Another account's archived record is not this namespace's.
       expect(await byAddress(FOREIGN)).toBeUndefined()

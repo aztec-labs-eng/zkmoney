@@ -55,6 +55,7 @@ const PHASES = new Set<PendingRegistrationPhase>([
   "confirmed",
   "failed_taken",
   "failed_terminal",
+  "replaced",
 ])
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -254,6 +255,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       (await legacy.getMany(keys)).map((raw, i) => [keys[i], raw]),
     ) as Record<(typeof keys)[number], string | undefined>
 
+    const archived = new Set<string>()
     const replaced = side[SIDE.replaced]
     if (replaced !== undefined) {
       const list = parsed(replaced, "the replaced records")
@@ -261,7 +263,10 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       for (const value of list) {
         const record = carried(value)
         const id = registrationId(record.sipaAddress)
-        if (ours(record) && !records.has(id)) records.set(id, record)
+        if (ours(record) && !records.has(id)) {
+          records.set(id, record)
+          archived.add(id)
+        }
       }
     }
     if (records.size === 0) return
@@ -320,6 +325,8 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       if (tagged)
         fold(registrationId(tagged.sipaAddress), { route: route.route as RegistrationRoute })
     }
+
+    for (const id of archived) fold(id, { phase: "replaced" })
 
     const at = Date.now()
     for (const [id, record] of records) {

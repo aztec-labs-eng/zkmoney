@@ -155,7 +155,7 @@ describe("startOxideRegistrationSession", () => {
     await registrations.apply(OTHER_SIPA, { type: "funded" })
     expect((await startOxideRegistrationSession(deps)).status).toBe("awaiting_deposit")
     expect(await at(OTHER_SIPA)).toMatchObject({
-      phase: "failed_terminal",
+      phase: "replaced",
       fundedAt: expect.any(Number),
     })
     expect(await at(SIPA)).toMatchObject({ phase: "awaiting_deposit" })

@@ -746,7 +746,7 @@ describe("refund then restart the earned registration", () => {
     expect(archived).toMatchObject({
       tag: "demo",
       fee: String(PAID.fee),
-      phase: "failed_terminal",
+      phase: "replaced",
     })
     expect(canManualRegistrationSweep(archived)).toBe(false)
     expect(registrationRecordForSipa(NEW)?.sipaAddress).toBe(NEW)

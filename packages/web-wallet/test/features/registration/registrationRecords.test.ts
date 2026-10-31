@@ -167,7 +167,7 @@ describe("the close", () => {
   })
 
   it.each([
-    ["a moved derivation's replacement", { type: "replaced" } as const, "failed_terminal"],
+    ["a moved derivation's replacement", { type: "replaced" } as const, "replaced"],
     ["a recovery", { type: "closed", outcome: "recovery" } as const, "confirmed"],
   ])("of %s keeps the record and retracts the identity", async (_, event, phase) => {
     await closeRegistration(record, event)
@@ -210,6 +210,19 @@ describe("the lost-name notice", () => {
       endTime: 2,
     })
     expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "tagb" })
+  })
+
+  it("owes nothing for a name change, and keeps the replaced address for recovery only", async () => {
+    await seed()
+    const { phase, broadcast, retries, startTime, ...start } = record
+    void [phase, broadcast, retries, startTime]
+    await session().registrations.start({
+      type: "started",
+      record: { ...start, sipaAddress: OTHER_SIPA, tag: "tagb" },
+    })
+    expect((await storedRegistration())?.phase).toBe("replaced")
+    expect(lostRegistrationNotice()).toBeNull()
+    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
   })
 
   it("puts a recovery first, and its dismissal leaves an unrelated failure standing", async () => {

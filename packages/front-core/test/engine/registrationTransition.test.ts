@@ -72,7 +72,7 @@ const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
 /** Every event on an open record before custody. */
 const OPEN: Record<string, string> = {
   "started": "awaiting_deposit terms",
-  "replaced": "failed_terminal endTime",
+  "replaced": "replaced endTime",
   "funded": "funded fundedAt,fundingTxHash",
   "swept": "funded fundedAt,sweepTxHash,sweptAt",
   "refunded": "awaiting_deposit refundedEntry,refunds",

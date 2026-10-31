@@ -41,7 +41,13 @@ export function registrationStage(
 ): RegistrationStage {
   const rail = deposit?.phase
   if (record.phase === "confirmed") return "registered"
-  if (record.phase === "failed_taken" || record.phase === "failed_terminal") return "failed"
+  // A replaced address is closed like a failed one: a deposit there is only recovered.
+  if (
+    record.phase === "failed_taken" ||
+    record.phase === "failed_terminal" ||
+    record.phase === "replaced"
+  )
+    return "failed"
   if (rail === "pendingClaim" || rail === "claimed") return "crediting"
   // The sweep is what registers the name.
   if (record.sweptAt !== undefined || record.sweepTxHash !== undefined) return "claiming"

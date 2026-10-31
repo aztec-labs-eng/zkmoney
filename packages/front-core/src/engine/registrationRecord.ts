@@ -13,6 +13,7 @@ export type PendingRegistrationPhase =
   | "confirmed" // Registry resolves the name to our account. Terminal.
   | "failed_taken" // name race lost to another claimant. Terminal.
   | "failed_terminal" // abandoned, or a terminal failure. Terminal.
+  | "replaced" // another address took the registration over; a deposit here is only recovered. Terminal.
 
 /** UI projection of the record: what the badge surfaces render. */
 export type RegistrationUiState = "none" | "pending" | "escalated" | "failed"
@@ -97,6 +98,7 @@ const TERMINAL_PHASES: ReadonlySet<PendingRegistrationPhase> = new Set([
   "confirmed",
   "failed_taken",
   "failed_terminal",
+  "replaced",
 ])
 
 export function isTerminalRegistrationPhase(phase: PendingRegistrationPhase): boolean {
@@ -119,7 +121,7 @@ export function registrationUiState(
   nowMs: number = Date.now(),
 ): RegistrationUiState {
   if (!record) return "none"
-  if (record.phase === "confirmed") return "none"
+  if (record.phase === "confirmed" || record.phase === "replaced") return "none"
   if (record.phase === "failed_taken" || record.phase === "failed_terminal") return "failed"
   if (isRegistrationEscalated(record, nowMs)) return "escalated"
   return "pending"

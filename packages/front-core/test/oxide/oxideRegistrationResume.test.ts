@@ -313,7 +313,7 @@ describe("rebuildRegistrationBroadcast", () => {
       kind: "closed",
       outcome: "failed",
     })
-    expect(await at(MOVED)).toMatchObject({ phase: "failed_terminal", endTime: expect.any(Number) })
+    expect(await at(MOVED)).toMatchObject({ phase: "replaced", endTime: expect.any(Number) })
   })
 
   it("rebuilds an address shown before the wallet's salt key from the salt seeded with it", async () => {

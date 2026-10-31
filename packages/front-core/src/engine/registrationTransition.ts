@@ -125,7 +125,7 @@ function next(
     return undefined
   switch (event.type) {
     case "replaced":
-      return { ...record, phase: "failed_terminal" }
+      return { ...record, phase: "replaced" }
     case "funded":
       if (record.phase !== "awaiting_deposit") return undefined
       return {
