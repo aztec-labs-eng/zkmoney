@@ -3,7 +3,7 @@
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AccountRecord } from "@obsidion/front-core"
+import type { AccountRecord, RecoveredCandidates } from "@obsidion/front-core"
 import {
   AUTH_TYPE,
   type ObsidionAccount,
@@ -11,9 +11,12 @@ import {
   type PrfSlot,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
-import type { RecoveredCandidates } from "@obsidion/front-core"
-import { noteBackupSignIn } from "../onboarding/backupSignIn"
+import {
+  PasskeyPolicyError,
+  backupSignInFacts,
+  type PasskeyRequestScope,
+} from "@obsidion/passkey-web"
+import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
@@ -114,7 +117,10 @@ export async function adoptRecoveredAccount(
   const input = { secretKey: msk, authProvider: recovered.authProvider }
   const generation = await auth.commitSecret(input, owns)
   if (generation === false) throw new GateCancelledError()
-  if (recovered.backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts)
+  if (recovered.backupFacts) {
+    const { backupEligible, aaguid } = recovered.backupFacts
+    reportBackupPasskeySignIn("succeeded", backupSignInFacts({ backupEligible }, { aaguid }))
+  }
   // The address moved under the same key: the page's stores still hold the old one. The session's
   // own address is the evidence; the incoming record's stands in only when there was no session.
   const from = before ?? recovered.expectedAddress
