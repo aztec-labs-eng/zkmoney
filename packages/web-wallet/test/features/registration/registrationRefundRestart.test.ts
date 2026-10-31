@@ -367,7 +367,9 @@ const forgetClaim = async () => {
   NameClaimStore.get(webStorage)
   await NameClaimStore.get().remove(L2)
 }
-function signInPending(claimedAt: number) {
+/** A sign-in on this account: its namespace committed again, and its pending identity saved. */
+async function signInPending(claimedAt: number) {
+  await writeDeviceKeys({ storageId: "a1" })
   return saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
 }
 /** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
