@@ -20,6 +20,7 @@ import {
   type RegistrationTerms,
 } from "./registrationRecord"
 import {
+  LINK_BINDING,
   registrationTransition,
   type RegistrationChange,
   type RegistrationEvent,
@@ -215,6 +216,11 @@ export interface RegistrationStore {
   start(event: Extract<RegistrationEvent, { type: "started" }>): Promise<PendingRegistrationRecord>
   /** The user settled on the tag, and the address's broadcast is owed, in one write. */
   confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
+  /**
+   * The link that was to pay the deposit closed unclaimed. Its binding goes, and a settled tag owes
+   * the address's broadcast, in one write: the user is asked for the deposit again.
+   */
+  releaseLink(sipaAddress: string): Promise<RegistrationChange | undefined>
   /**
    * A broadcast of `sipaAddress` landed. When the account opened another record since, it spent
    * that record's rail too, in the same write.
@@ -475,6 +481,21 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         const changes = await applied(store, [[sipaAddress, { type: "tagConfirmed" }]], w)
         const record = await store.get(registrationId(sipaAddress), w)
         if (record && owesBroadcast(record)) await owe(record, w)
+        return changes
+      })
+      return change
+    },
+    async releaseLink(sipaAddress) {
+      const unbound = Object.fromEntries(LINK_BINDING.map((key) => [key, undefined]))
+      const [change] = await own(async (store, w) => {
+        const changes = await applied(
+          store,
+          [[sipaAddress, { type: "termsUpdated", terms: unbound }]],
+          w,
+        )
+        const record = await store.get(registrationId(sipaAddress), w)
+        const settled = record?.tagConfirmed === true || routeConfirmsTag(record?.route)
+        if (record && settled && owesBroadcast(record)) await owe(record, w)
         return changes
       })
       return change

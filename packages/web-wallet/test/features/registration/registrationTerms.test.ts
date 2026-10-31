@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, closeSession, session, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   commitRegistrationProverTip,
@@ -147,6 +147,15 @@ describe("a link-funded registration's binding", () => {
       speed: "faster" as const,
     }
     expect(await after(linked, (r) => releaseLinkDeposit(r))).toEqual(terms)
+  })
+
+  it("owes a settled tag's broadcast when its deposit link is released", async () => {
+    const linked = { deadline: 1, paylinkFunded: true, paylinkDeposit: true, paylinkId: "id:link" }
+    await after(linked, (r) => releaseLinkDeposit(r), { broadcast: false, tagConfirmed: true })
+    expect((await session().sipaDeposits.get(SIPA))?.broadcast).toMatchObject({
+      kind: "registration",
+      state: "queued",
+    })
   })
 })
 

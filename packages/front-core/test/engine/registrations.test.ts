@@ -400,6 +400,25 @@ describe("createRegistrations writes", () => {
     expect((await byAddress(OPEN))?.terms).toEqual({ ...link, deadline: 2, fee: "10" })
   })
 
+  it.each([
+    ["a settled tag", { tagConfirmed: true }, { kind: "registration", state: "queued" }],
+    ["a tag still open", {}, undefined],
+  ])(
+    "drops a released link's binding and, for %s, owes the broadcast in that write",
+    async (_, over, broadcast) => {
+      const terms = { deadline: 1, paylinkFunded: true, paylinkId: "l", paylinkDeposit: true }
+      const backend = memoryBackend()
+      seed(backend, [legacyRecord({ terms, ...over })])
+      const { store, deposits, byAddress } = open(backend)
+      await store.ready
+
+      await store.releaseLink(OPEN)
+      expect((await byAddress(OPEN))?.terms).toEqual({ deadline: 1 })
+      if (broadcast) expect(await owed(deposits, OPEN)).toMatchObject(broadcast)
+      else expect(await owed(deposits, OPEN)).toBeUndefined()
+    },
+  )
+
   it("hears each change it committed, after the commit, with the fields first set", async () => {
     const heard: string[][] = []
     const backend = memoryBackend()
