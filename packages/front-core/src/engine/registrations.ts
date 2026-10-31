@@ -1,10 +1,9 @@
+import { depositOwed, registrationStage } from "../core/services/registration"
 import {
-  depositOwed,
   isTerminalRegistrationPhase,
   PENDING_REGISTRATION_STORAGE_KEY,
-  registrationStage,
   type PendingRegistrationPhase,
-} from "../core/services/registration"
+} from "./registrationRecord"
 import type { Database, Reads, Write } from "./database"
 import { WalletError } from "./errors"
 import {

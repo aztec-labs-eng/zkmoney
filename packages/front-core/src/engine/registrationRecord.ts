@@ -18,8 +18,8 @@
 
 import type { Hex } from "viem"
 
-import type { IStorageAdapter } from "../../storages/adapter"
-import { RecordStorage } from "../bridge/RecordStorage"
+import type { IStorageAdapter } from "../core/storages/adapter"
+import { RecordStorage } from "../core/services/bridge/RecordStorage"
 
 export type PendingRegistrationPhase =
   | "awaiting_deposit" // SIPA derived + NameClaim obtained + broadcast; waiting for the sender's L1 deposit

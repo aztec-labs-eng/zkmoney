@@ -41,11 +41,11 @@ import {
 } from "@obsidion/sdk"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
-import { isTerminalRegistrationPhase } from "../core/services/registration"
+import { isTerminalRegistrationPhase } from "../engine/registrationRecord"
 import type {
   PendingRegistrationPhase,
   PendingRegistrationRecord,
-} from "../core/services/registration"
+} from "../engine/registrationRecord"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import type { AccountServiceClient } from "./accountServiceClient"
 import {

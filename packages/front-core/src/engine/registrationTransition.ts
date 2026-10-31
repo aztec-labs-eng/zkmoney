@@ -3,7 +3,7 @@ import {
   isTerminalRegistrationPhase,
   type PendingRegistrationPhase,
   type PendingRegistrationRecord,
-} from "../core/services/registration"
+} from "./registrationRecord"
 
 /** How the tag was got. `invite` and `past_user` confirm it on their own. */
 export const REGISTRATION_ROUTES = ["random", "paid", "invite", "past_user", "ticket"] as const
