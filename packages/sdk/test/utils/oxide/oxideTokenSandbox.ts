@@ -116,7 +116,13 @@ export async function tryDeploySandboxTeePortalStack(
   const nodeInfo = await node.getNodeInfo()
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
-  const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  // Anvil mines each tx as it arrives, but viem's foundry chain has no block time, so its
+  // receipt waits would poll every 4s.
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(httpUrl),
+    pollingInterval: 50,
+  })
   const relayerPrivateKey =
     options.relayerPrivateKey ??
     (sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey())
