@@ -6,7 +6,6 @@
  * lost name owes the user. Detection needs no PXE, no unlock, and no credential — a read-only
  * account-service client plus public RPC.
  */
-import { useSyncExternalStore } from "react"
 import {
   NameClaimStore,
   currentRegistration,
@@ -56,6 +55,7 @@ import {
   type WalletIdentity,
 } from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
+import { wallClock } from "../../lib/clock"
 
 /**
  * The session's registrations. A session is handed out once they have loaded, so an unloaded
@@ -110,29 +110,6 @@ export function registrationScheduleForSipa(sipaAddress: string): RegistrationSc
 
 function getNameClaimStore(): NameClaimStore {
   return NameClaimStore.get(webStorage)
-}
-
-// ── Detection settle signal ────────────────────────────────────────────────────
-//
-// Detection's identity writes notify nothing.
-// Every path out of the boot tick — including a failed one — signals here so the presentation gate
-// re-reads the identity instead of holding a render from before the tick.
-
-const settleListeners = new Set<() => void>()
-
-/** Fires on every path out of a detection tick, including a failed one. */
-export function onDetectionSettled(listener: () => void): () => void {
-  settleListeners.add(listener)
-  return () => settleListeners.delete(listener)
-}
-
-/** How many ticks settled: the snapshot a view re-renders on. */
-let settles = 0
-const detectionSettles = () => settles
-
-function markDetectionSettled(): void {
-  settles++
-  for (const listener of [...settleListeners]) listener()
 }
 
 // ── Detection deps + tick ──────────────────────────────────────────────────────
@@ -218,10 +195,7 @@ export async function closeRegistration(
   })
 }
 
-/**
- * One detection tick and what a confirmation owes. Marks the presentation gate settled whatever the
- * outcome, including a failed tick, which must not pin pending copy forever on a network blip.
- */
+/** One detection tick and what a confirmation owes. */
 export async function runDetectionTick(
   deps: WebDetectionDeps,
   opts: ResumeOptions = {},
@@ -231,17 +205,13 @@ export async function runDetectionTick(
   const selected = opts.expectedRecord
     ? latestRegistration(records, opts.expectedRecord.account)
     : currentRegistration(records)
-  try {
-    const resume = await resumeOxideRegistration(deps, opts)
-    const record = selected && registrationAt(loadedRegistrations(), selected.sipaAddress)
-    if (resume.outcome === "confirmed" && record?.phase === "confirmed") {
-      settleConfirmedTag(record)
-      applyConfirmedSideEffects(deps, record)
-    }
-    return resume
-  } finally {
-    markDetectionSettled()
+  const resume = await resumeOxideRegistration(deps, opts)
+  const record = selected && registrationAt(loadedRegistrations(), selected.sipaAddress)
+  if (resume.outcome === "confirmed" && record?.phase === "confirmed") {
+    settleConfirmedTag(record)
+    applyConfirmedSideEffects(deps, record)
   }
+  return resume
 }
 
 /**
@@ -328,22 +298,10 @@ function settleConfirmedTag(record: PendingRegistrationRecord): void {
 
 /** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
 export async function runBootDetection(config: WebWalletConfig): Promise<OxideResume> {
-  // No record → nothing to detect; settle the gate without building RPC deps.
+  // No record → nothing to detect, and no RPC deps to build.
   const records = await loadRecords(session().registrations.view)
-  if (!currentRegistration(records)) {
-    markDetectionSettled()
-    return { outcome: "idle", nextMs: 0 }
-  }
-  // The deps build makes its own network calls; a failure there must settle the gate too, or a
-  // boot-time blip pins the pending presentation for the whole session.
-  let deps: WebDetectionDeps
-  try {
-    deps = await buildWebDetectionDeps(config)
-  } catch (err) {
-    markDetectionSettled()
-    throw err
-  }
-  return runDetectionTick(deps)
+  if (!currentRegistration(records)) return { outcome: "idle", nextMs: 0 }
+  return runDetectionTick(await buildWebDetectionDeps(config))
 }
 
 // ── Foreground detection loop ───
@@ -363,9 +321,8 @@ const GRACE_MS = FAST_POLL_MS
  * store listener when one appears — that listener also fires the first tick, so custody →
  * confirmed is observed within the fast cadence rather than one interval late. A hidden tab arms
  * nothing; returning to visible ticks and restarts the cadence. Sign deps come only through
- * `buildDeps`; each tick is single-flight. The boot tick stays separate — it owns the no-record settle. A
- * record younger than the grace window is left alone: its own foreground session is still settling
- * the bundle POST.
+ * `buildDeps`; each tick is single-flight. The boot tick stays separate. A record younger than the
+ * grace window is left alone: its own foreground session is still settling the bundle POST.
  */
 export function startDetectionLoop(
   config: WebWalletConfig,
@@ -491,10 +448,11 @@ export function isTagPresentationPending(identity: WalletIdentity | null): boole
 const recoveryOwed = (record: PendingRegistrationRecord) =>
   record.notice?.recovery === true && record.notice.acknowledged !== true
 
-/** Re-renders on the records of the session the view runs in, and on each settled tick. */
+/** Re-renders on the records and the identity of the session the view runs in. */
 function useRegistrationReads(): void {
-  useStore(useSession().registrations.view)
-  useSyncExternalStore(onDetectionSettled, detectionSettles)
+  const session = useSession()
+  useStore(session.registrations.view)
+  useStore(session.identity)
 }
 
 /** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
@@ -510,7 +468,8 @@ export function useTagPresentationPending(): boolean {
  */
 export function useRegistrationEscalated(): boolean {
   useRegistrationReads()
-  return registrationUiState(currentRegistration(loadedRegistrations())) === "escalated"
+  const now = useStore(wallClock)
+  return registrationUiState(currentRegistration(loadedRegistrations()), now) === "escalated"
 }
 
 /**
