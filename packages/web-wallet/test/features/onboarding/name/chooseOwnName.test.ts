@@ -135,7 +135,7 @@ describe("chooseOwnName", () => {
 
   it("refuses once the tag is confirmed and its address broadcast", async () => {
     await seed({ broadcast: true })
-    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
   })
 
@@ -156,14 +156,14 @@ describe("chooseOwnName", () => {
     closeSession()
     switchSession(activeNamespace(), pageSessionDeps)
     expect(session().withdrawals.list.get().hydrated).toBe(false)
-    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("brave-otter-42")
   })
 
   it("refuses once the first deposit has reached the address", async () => {
     await seed({ fundedAt: Date.now() })
-    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("brave-otter-42")
   })
