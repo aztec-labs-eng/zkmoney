@@ -10,6 +10,7 @@ import {
   type LocalConfig,
 } from "@obsidion/core/constants"
 import { openDatabase, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import { bindAnalyticsConsent } from "../../lib/analytics"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 import { opfsBackend, walletStorage } from "./walletStorage"
 
@@ -109,4 +110,10 @@ export const deviceState: ReadonlyStore<DeviceState> = {
     walletStorage.onCommit((ops) => {
       if (ops.some(([key]) => WATCHED.has(key))) listener()
     }),
+}
+
+/** Binds the consent saved now: a boot failure is reported after the wallet database may close. */
+export function bindSavedConsent(): void {
+  const { analyticsConsent } = deviceState.get()
+  bindAnalyticsConsent(() => analyticsConsent)
 }

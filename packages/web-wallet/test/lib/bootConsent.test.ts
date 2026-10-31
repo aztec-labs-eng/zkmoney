@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response())
-const { bindSavedConsent } = await import("../../src/lib/analytics")
-const { saveSetting } = await import("../../src/platform/storage/deviceKeys")
+const { bindSavedConsent, saveSetting } = await import("../../src/platform/storage/deviceKeys")
 const { closeWalletStore } = await import("../../src/platform/storage/walletStorage")
 const { reportBootFailure } = await import("../../src/ui/PxeBoot")
 

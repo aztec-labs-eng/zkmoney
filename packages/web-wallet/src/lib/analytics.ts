@@ -1,6 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { isDemoMode } from "../dev/demoFlag"
-import { deviceState } from "../platform/storage/deviceKeys"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { firstInTab, landingAttribution } from "./trafficSource"
 
@@ -170,12 +169,6 @@ let consentGranted: () => boolean = () => false
 
 export function bindAnalyticsConsent(getter: () => boolean) {
   consentGranted = getter
-}
-
-/** Binds the consent saved now: a boot failure is reported after the wallet database may close. */
-export function bindSavedConsent(): void {
-  const { analyticsConsent } = deviceState.get()
-  bindAnalyticsConsent(() => analyticsConsent)
 }
 
 /** Demo mode (`?demo`) reads false regardless of consent: fixture-driven UI reviews and recordings must never pollute real metrics. */
