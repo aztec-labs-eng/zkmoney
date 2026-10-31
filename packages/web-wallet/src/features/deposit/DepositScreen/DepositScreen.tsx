@@ -35,9 +35,12 @@ import {
   useTagPresentationPending,
 } from "../../registration/webRegistration"
 import { RegistrationPendingError } from "../../registration/registrationRail"
-import { useOwedRegistration } from "../../onboarding/owedRegistration"
-import { useRegistrationDepositTarget } from "../../onboarding/registrationDepositTarget"
-import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine/RegistrationAskLine"
+import { useOwedRegistration } from "../../registration/owedRegistration"
+import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
+import {
+  RegistrationAskLine,
+  useRegistrationAsk,
+} from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
 import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet/ChooseNameSheet"
 import {

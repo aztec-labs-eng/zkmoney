@@ -4,7 +4,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { useStore } from "@obsidion/front-core"
 import { getConfig } from "../../../config/env"
 import { ticketActivation } from "../../paylink/ticketContinuation"
-import { useOpenRegistration } from "../../registration/openRegistration"
+import { useOpenRegistration } from "../openRegistration"
 import {
   quoteExpired,
   quotedRegistrationKind,
@@ -16,10 +16,10 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { formatDepositDue, formatDepositSeen } from "../steps/DepositTermsRows"
+} from "../registrationTerms"
+import { formatDepositDue, formatDepositSeen } from "../../onboarding/steps/DepositTermsRows"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
-import { useRegistrationPublishStalled } from "../../registration/webRegistration"
+import { useRegistrationPublishStalled } from "../webRegistration"
 import { session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./RegistrationAskLine.copy"

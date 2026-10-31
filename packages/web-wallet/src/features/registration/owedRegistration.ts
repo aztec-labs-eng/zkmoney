@@ -1,14 +1,14 @@
 import { depositOwed, useStore, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { useDepositAdmission } from "../registration/admission"
+import { useDepositAdmission } from "./admission"
 import { ticketActivation } from "../paylink/ticketContinuation"
-import { useOpenRegistration } from "../registration/openRegistration"
-import { useRegistrationRefunded } from "../registration/registrationQuoteRecovery"
+import { useOpenRegistration } from "./openRegistration"
+import { useRegistrationRefunded } from "./registrationQuoteRecovery"
 import {
   quoteExpired,
   signedWithoutSchedule,
   useRegistrationTerms,
-} from "../registration/registrationTerms"
-import { useRegistrationPublishStalled } from "../registration/webRegistration"
+} from "./registrationTerms"
+import { useRegistrationPublishStalled } from "./webRegistration"
 import { session } from "../../session/session"
 
 export interface OwedRegistration {
