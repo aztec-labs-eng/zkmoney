@@ -53,9 +53,6 @@ const address = (s: string) => ({ toString: () => s })
 const account = (at: string) => ({ getAddress: () => address(at) } as never)
 let fpcSerial = 0
 
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
-
 /** One instance per case: a subscribed answer is memoized per (account, instance, rail). */
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
   vi.clearAllMocks()

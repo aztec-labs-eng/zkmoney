@@ -154,8 +154,6 @@ const DEPLOYED_RAILS = [
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
 const REGISTRATION_GATE = { kind: "registration", keyWitness: "0x1", leafIndex: "0x9" }
 
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
 afterEach(closeSession)
 
 async function manifestDeps(fpc: string, account: string) {

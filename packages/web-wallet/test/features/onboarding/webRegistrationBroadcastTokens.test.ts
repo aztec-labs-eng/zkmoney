@@ -124,9 +124,6 @@ import { testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
-
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,
   recipient: `0x${"01".repeat(32)}`,
