@@ -8,7 +8,6 @@ import {
   chooseSignUpOption,
   continuePastPhoneSteps,
   readAccountRecords,
-  readAccountStorage,
   readWalletKey,
 } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
@@ -222,8 +221,8 @@ export async function hasCachedNameClaim(
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const claims = await readAccountStorage<Record<string, unknown>>(page, "obsidion_name_claims")
-    const cached = !!claims && claims[address.toLowerCase()] !== undefined
+    const claims = await readAccountRecords<{ address: string }>(page, "nameClaims")
+    const cached = claims.some((claim) => claim.address.toLowerCase() === address.toLowerCase())
     if (cached || Date.now() >= deadline) return cached
     await page.waitForTimeout(1_000)
   }

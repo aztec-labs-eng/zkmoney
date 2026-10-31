@@ -7,7 +7,6 @@
  * account-service client plus public RPC.
  */
 import {
-  NameClaimStore,
   currentRegistration,
   latestFailedRegistration,
   latestRegistration,
@@ -44,7 +43,6 @@ import {
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { pageDatabase } from "../../platform/storage/deviceKeys"
 import { session, useSession } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -106,10 +104,6 @@ export function registrationScheduleForSipa(sipaAddress: string): RegistrationSc
   if (!amounts) return null
   if (amounts.fee !== BigInt(record.fee)) return "unsweepable"
   return amounts
-}
-
-function getNameClaimStore(): NameClaimStore {
-  return NameClaimStore.get(webStorage)
 }
 
 // ── Detection deps + tick ──────────────────────────────────────────────────────
@@ -265,7 +259,7 @@ export async function cacheNameClaimFromLog(
     nonce: log.nonce,
     deadline: log.deadline,
   }
-  await getNameClaimStore().put(record)
+  await session().nameClaims.put(record)
   return record
 }
 

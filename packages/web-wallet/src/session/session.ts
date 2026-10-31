@@ -15,6 +15,7 @@ import {
   createBalances,
   createMilestones,
   createNotifications,
+  createNameClaims,
   createRegistrations,
   createSipaDeposits,
   createWithdrawals,
@@ -174,6 +175,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     account: namespace.id !== null,
     committed: deps.registrationCommitted,
   })
+  const nameClaims = createNameClaims({ db, account: namespace.id !== null })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
@@ -199,6 +201,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     withdrawals,
     sipaDeposits,
     registrations,
+    nameClaims,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -251,6 +254,8 @@ export function openSession(deps: SessionDeps) {
     sipaDeposits,
     /** The account's registrations, live and replaced; a page with no account files none. */
     registrations: core.registrations,
+    /** The account's NameClaim artifacts; a page with no account files none. */
+    nameClaims: core.nameClaims,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {

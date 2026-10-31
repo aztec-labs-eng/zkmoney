@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { AccountServiceError, NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
-import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
+import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
+import { closeSession, session } from "../../../../src/session/session"
+import { openTestSession } from "../../../support/session"
 import {
   CLAIM_WAIT_NOTICE,
   requireNameClaim,
@@ -51,10 +52,10 @@ function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord 
 beforeEach(async () => {
   localStorage.clear()
   await writeDeviceKeys({ storageId: "a1" })
-  NameClaimStore.resetForTests()
-  NameClaimStore.get(webStorage)
+  openTestSession()
   mocks.signDomain.mockReset()
 })
+afterEach(closeSession)
 
 describe("requireNameClaim", () => {
   it("keeps the reservation the screen shows in step with a re-issued claim", async () => {
@@ -88,9 +89,9 @@ describe("requireNameClaim", () => {
 
   it("re-requests past an expired or mismatched cached claim", async () => {
     mocks.signDomain.mockResolvedValue(nameClaim({ signature: "0xbeef" }))
-    await NameClaimStore.get().put(cachedClaim({ deadline: "1" }))
+    await session().nameClaims.put(cachedClaim({ deadline: "1" }))
     expect((await requireNameClaim(RECORD, KEYS)).signature).toBe("0xbeef")
-    await NameClaimStore.get().put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
+    await session().nameClaims.put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
     expect((await requireNameClaim(RECORD, KEYS)).signature).toBe("0xbeef")
   })
 })
@@ -102,7 +103,7 @@ describe("requireNameClaim against a terms-less cache", () => {
   const priced = (fee: string) => nameClaim({ signature: "0xbeef", ...withTerms(fee) })
 
   it("sweeps the committed fee off the controller's own fee, with no request", async () => {
-    await NameClaimStore.get().put(cachedClaim())
+    await session().nameClaims.put(cachedClaim())
 
     const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 1n })
 
@@ -111,18 +112,18 @@ describe("requireNameClaim against a terms-less cache", () => {
   })
 
   it("re-signs when the controller prices another fee, and caches what lands", async () => {
-    await NameClaimStore.get().put(cachedClaim())
+    await session().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
     const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 9n })
 
     expect(claim.signature).toBe("0xbeef")
     expect(claim.terms?.fee).toBe("1")
-    expect((await NameClaimStore.get().get(RECORD.l2Address))?.signature).toBe("0xbeef")
+    expect((await session().nameClaims.get(RECORD.l2Address))?.signature).toBe("0xbeef")
   })
 
   it("re-signs while the controller's fee is unread", async () => {
-    await NameClaimStore.get().put(cachedClaim())
+    await session().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
     expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xbeef")
@@ -130,7 +131,7 @@ describe("requireNameClaim against a terms-less cache", () => {
   })
 
   it("serves a cache priced at the record's fee without a request", async () => {
-    await NameClaimStore.get().put(cachedClaim(withTerms("1")))
+    await session().nameClaims.put(cachedClaim(withTerms("1")))
     expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xcafe")
     expect(mocks.signDomain).not.toHaveBeenCalled()
   })
@@ -140,7 +141,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     ["a cache priced at another fee", withTerms("10"), undefined],
     ["an expired cache the controller's fee would price", { deadline: "1" }, 1n],
   ])("throws when the re-sign fails rather than serve %s", async (_, cached, controllerFee) => {
-    await NameClaimStore.get().put(cachedClaim(cached))
+    await session().nameClaims.put(cachedClaim(cached))
     mocks.signDomain.mockRejectedValue(OFFLINE)
 
     await expect(
@@ -171,7 +172,7 @@ describe("requireNameClaim refusal handling", () => {
     expect((await pending).signature).toBe("0xbeef")
     expect(mocks.signDomain).toHaveBeenCalledTimes(2)
     expect(onNotice.mock.calls).toEqual([[CLAIM_WAIT_NOTICE]])
-    expect((await NameClaimStore.get().get(RECORD.l2Address))?.signature).toBe("0xbeef")
+    expect((await session().nameClaims.get(RECORD.l2Address))?.signature).toBe("0xbeef")
   })
 
   it("fails fast on a terminal refusal, with no wait and no second request", async () => {

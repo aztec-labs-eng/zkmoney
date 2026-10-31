@@ -16,7 +16,6 @@ import type { Hex } from "viem"
 import {
   createOxideL1Reader,
   deriveBootstrapKey,
-  NameClaimStore,
   requireVerifiedIdentity,
   resolveOxideAccountFactory,
   resolveOxideIdentity,
@@ -59,6 +58,7 @@ import {
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
+import { session } from "../../session/session"
 
 export interface SponsorLegDeps {
   wallet: ObsidionWallet
@@ -375,7 +375,7 @@ async function gateWitness(
 
   const address = deps.account.getAddress().toString()
   const record =
-    (await NameClaimStore.get().get(address)) ??
+    (await session().nameClaims.get(address)) ??
     (await recoverNameClaim(keys.secretKey, address, deps.config))
   if (!record) return undefined
 

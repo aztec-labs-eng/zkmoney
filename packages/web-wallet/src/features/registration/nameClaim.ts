@@ -8,7 +8,6 @@
 import type { Hex } from "viem"
 import {
   claimRefusalReason,
-  NameClaimStore,
   withClaimRetry,
   type NameClaimRecord,
   type PendingRegistrationRecord,
@@ -18,6 +17,7 @@ import { getConfig } from "../../config/env"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor } from "./registrationDeps"
 import { rememberReissuedClaim } from "./registrationTerms"
+import { session } from "../../session/session"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -51,7 +51,7 @@ export async function requireNameClaim(
     controllerFee?: bigint
   } = {},
 ): Promise<NameClaimRecord> {
-  const store = NameClaimStore.get()
+  const store = session().nameClaims
   const cached = await store.get(record.l2Address)
   const usable =
     cached &&

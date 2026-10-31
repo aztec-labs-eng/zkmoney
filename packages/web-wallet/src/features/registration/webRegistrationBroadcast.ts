@@ -35,7 +35,6 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
-  NameClaimStore,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -53,6 +52,7 @@ import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { session } from "../../session/session"
 
 export interface WebRegistrationBroadcasterDeps {
   wallet: ObsidionWallet
@@ -73,7 +73,7 @@ export async function cacheFreshClaim(
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
   const tuple = await getOxideTuple(deps.config)
-  await NameClaimStore.get().put({
+  await session().nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
     nameHash: composeWireNameHash(deps.handle, requireTupleField(tuple, "ensDomain")),

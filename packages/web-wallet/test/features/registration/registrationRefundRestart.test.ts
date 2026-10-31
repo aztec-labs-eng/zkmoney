@@ -17,7 +17,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   broadcastJob,
   goldenTicketBurn,
-  NameClaimStore,
   loadRecords,
   composeWireNameHash,
   createPortalCapacityRegistry,
@@ -29,7 +28,6 @@ import {
   type SipaProcessingObserver,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { freshPayloads } from "../../../src/features/broadcasts/registrationExecutor"
 import type { WebWalletConfig } from "../../../src/config/env"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
@@ -170,7 +168,7 @@ const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } =
 )
 const { claimTag } = await import("../../../src/features/onboarding/oxideOnboarding")
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, session } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { forceSipaDeposit, seedSipaDeposit, testSipaDeposits, viewedSipaDeposit } = await import(
   "../../support/sipaDeposits"
@@ -285,8 +283,6 @@ beforeEach(async () => {
   vi.clearAllMocks()
   h.withdrawalFee.mockResolvedValue(0n)
   localStorage.clear()
-  NameClaimStore.resetForTests()
-  NameClaimStore.get(webStorage)
   h.config = {
     l1RpcUrl: "http://127.0.0.1:8545",
     l1ChainId: 11155111,
@@ -361,11 +357,10 @@ const fundedReplacement = async () => {
   h.balance.mockResolvedValue(RANDOM_ASK)
   return accountRecords.get(OWNER)!
 }
-/** Drops the cached claim, so the next sweep asks the claim server again. */
+/** Lapses the cached claim, so the next sweep asks the claim server again. */
 const forgetClaim = async () => {
-  NameClaimStore.resetForTests()
-  NameClaimStore.get(webStorage)
-  await NameClaimStore.get().remove(L2)
+  const cached = await session().nameClaims.get(L2)
+  if (cached) await session().nameClaims.put({ ...cached, deadline: "1" })
 }
 /** A sign-in on this account: its namespace committed again, and its pending identity saved. */
 async function signInPending(claimedAt: number) {
@@ -412,7 +407,7 @@ describe("refund then restart the earned registration", () => {
       replaced: { sipaAddress: OLD, refunded: true, broadcastSpent: true },
     })
     expect(hasDepositAdmission(replacement)).toBe(false)
-    expect((await NameClaimStore.get().get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
+    expect((await session().nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     h.balance.mockResolvedValue(RANDOM_ASK)
     await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
     expect(h.buildSweep).toHaveBeenCalledWith(
@@ -744,7 +739,7 @@ describe("refund then restart the earned registration", () => {
     })
     expect(canManualRegistrationSweep(archived)).toBe(false)
     expect(registrationRecordForSipa(NEW)?.sipaAddress).toBe(NEW)
-    expect((await NameClaimStore.get().get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
+    expect((await session().nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     h.balance.mockResolvedValue(RANDOM_ASK)
     await expect(manualRegistrationSweep(replacement, { keys })).resolves.toBe(HASH)
     expect(h.buildSweep).toHaveBeenCalledWith(
