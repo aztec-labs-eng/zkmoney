@@ -121,9 +121,7 @@ vi.mock("../../../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ probePhoneReach: async () => "unknown" }),
-}))
+const fakeAuth = () => ({ probePhoneReach: async () => "unknown", recordsStale: () => false })
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
@@ -197,7 +195,10 @@ const stuck = {
   startTime: STARTED_AT,
 } as SipaDeposit
 
-beforeEach(() => openTestSession({ sipaProcessingObserver: h.observer }).registrations.ready)
+beforeEach(
+  () =>
+    openTestSession({ auth: fakeAuth(), sipaProcessingObserver: h.observer }).registrations.ready,
+)
 afterEach(closeSession)
 
 describe("waitedLabel", () => {
@@ -516,7 +517,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     localStorage.clear()
     h.wallet.current = {}
-    await openTestSession({ wallet: h.wallet.current }).registrations.ready
+    await openTestSession({ auth: fakeAuth(), wallet: h.wallet.current }).registrations.ready
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -623,7 +624,8 @@ describe("DepositExitModal — registration-backed deposit", () => {
       )
       // The fresh page's own session.
       const fresh = await import("../../support/session")
-      await fresh.openTestSession({ wallet: h.wallet.current }).registrations.ready
+      await fresh.openTestSession({ auth: fakeAuth(), wallet: h.wallet.current }).registrations
+        .ready
       harness = await passkeyTelemetryHarness()
       toSignInStep = async () => {
         await fixtures.seedRegistration(registration())
@@ -1031,8 +1033,10 @@ describe("StrandedRecoveryModal", () => {
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    await openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
-      .registrations.ready
+    await openTestSession({
+      auth: fakeAuth(),
+      wallet: { networkId: "0x00000000000000000000000000000000000000e1" },
+    }).registrations.ready
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

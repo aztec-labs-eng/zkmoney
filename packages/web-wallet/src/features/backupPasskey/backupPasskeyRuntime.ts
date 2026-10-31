@@ -62,7 +62,6 @@ import {
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
@@ -172,7 +171,7 @@ export async function buildBackupAddDeps(input: {
   owner: Address
   choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
-  const auth = getAuthService()
+  const auth = openedStores().auth
   const { keys } = await sessionRootKey(input.wallet)
   const userName = backupUserName(loadWalletIdentity()?.handle, input.owner)
   return {
@@ -248,7 +247,7 @@ export async function buildBackupFlowDeps(input: {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
-  const auth = getAuthService()
+  const auth = openedStores().auth
   const credentialId = getActiveCredentialId()
   if (!credentialId) throw new Error("wallet locked")
   const session = await sessionRootKey(wallet)

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { signOut } from "../../../src/features/identity/signOut"
+import { testPage } from "../../support/page"
 import {
   findRetiredSession,
   forgetRetiredSession,
@@ -10,7 +11,7 @@ import { storageIdFromSecret } from "../../../src/platform/storage/activeStorage
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
-import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const dbs = testWalletDbs()
@@ -19,7 +20,7 @@ const RP = "localhost"
 
 const service = () =>
   new WebAlphaAuthService({
-    database: deviceDatabase(),
+    database: testPage().database,
     rpId: RP,
     ceremony: new FakePasskeyCeremony({ route: "local" }),
     posture: () => "phone",
@@ -114,7 +115,7 @@ describe("retired session", () => {
     await seedRetired("111", await service().createPasskey("@alice"))
     await boot()
     expect(retiredSession()).toBeDefined()
-    await signOut()
+    await signOut(testPage())
     expect(retiredSession()).toBeUndefined()
     await findRetiredSession(RP)
     expect(retiredSession()).toBeUndefined()

@@ -5,6 +5,7 @@
  * toasts what is first seen while it is up.
  */
 import { act } from "react"
+import { testPage } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -82,7 +83,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  switchSession(activeNamespace(), pageSessionDeps)
+  switchSession(activeNamespace(), pageSessionDeps(testPage()))
 })
 
 afterEach(async () => {

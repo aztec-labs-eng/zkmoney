@@ -59,13 +59,14 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
+const { testPage } = await import("../../../support/page")
 /** A session with no wallet or account up. */
 const servicesDown = async () => {
   wallet = account = contractService = null
   closeSession()
   await openTestSession().registrations.ready
 }
-beforeEach(() => switchSession(activeNamespace(), pageSessionDeps).registrations.ready)
+beforeEach(() => switchSession(activeNamespace(), pageSessionDeps(testPage())).registrations.ready)
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {

@@ -30,10 +30,9 @@ const { PaylinkClaimMount } = await import(
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-const { getAuthService } = await import("../../../src/platform/auth/useAuthenticator")
 beforeEach(() => {
-  vi.spyOn(getAuthService(), "getSecretKey").mockResolvedValue("0xsecret" as never)
   const { milestones } = openTestSession({
+    auth: { getSecretKey: async () => "0xsecret" },
     wallet: { networkId: NETWORK_ID },
     account: { getAddress: () => ({ toString: () => "0xaccount" }) },
     token: { fetchTokenInformation: h.fetchTokenInformation },

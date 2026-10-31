@@ -61,7 +61,7 @@ import { type BackupSignInFacts, noteBackupSignIn } from "../../features/onboard
 import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
-  clearActiveStorage,
+  NO_SESSION,
   clearCachedMsk,
   getActiveCredentialId,
   getActiveStorageId,
@@ -333,6 +333,7 @@ export type WebAlphaAuthServiceOptions = {
 export class WebAlphaAuthService implements AlphaAuthService {
   private readonly ceremony: PasskeyCeremony
   private readonly identityMap: WebPasskeyIdentityMap
+  private readonly database: Database
   readonly rpId: string
   private readonly rpName: string
   private readonly posture: () => DevicePosture
@@ -373,6 +374,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.database = options.database
     this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
@@ -973,11 +975,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
   ): Promise<void> {
     // Saved before the restore settles, so nothing after it reads the rejected session.
     if (storageId && cache.storageId === storageId && cache.credentialId === credentialId) {
-      await clearActiveStorage()
+      await writeSessionTuple(this.database, NO_SESSION)
       return this.onSessionSaved()
     }
     // A blob for another session, or one with no session at all: the blob goes, nothing else.
-    return clearCachedMsk()
+    return clearCachedMsk(this.database)
   }
 
   /**
@@ -1350,7 +1352,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
       this.sessionWrites++
       this.sessionWritesInFlight++
       try {
-        await writeSessionTuple({
+        await writeSessionTuple(this.database, {
           storageId,
           credentialId: credentialId ?? null,
           msk: credentialId
@@ -1369,7 +1371,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
           // since: put back the session this one replaced. If that fails, nothing restores the
           // cancelled one.
           try {
-            await writeSessionTuple(replaced)
+            await writeSessionTuple(this.database, replaced)
           } catch (err) {
             this.clear()
             this.restoreSuppressed = true

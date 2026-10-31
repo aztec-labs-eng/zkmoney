@@ -11,10 +11,12 @@ import {
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
-  writeCachedMsk,
 } from "../../../src/platform/storage/activeStorage"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { testPage } from "../../support/page"
+
+const page = testPage()
+const deviceDb = page.database
 
 describe("logout", () => {
   const assign = vi.fn()
@@ -33,16 +35,18 @@ describe("logout", () => {
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
-    await setActiveStorageId("aaa")
-    await setActiveCredentialId("cred-a")
-    await writeCachedMsk({
-      v: 1,
-      storageId: "aaa",
-      credentialId: "cred-a",
-      msk: `0x${"11".repeat(32)}`,
+    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
+    await writeDeviceKeys(deviceDb, { credentialId: "cred-a" })
+    await writeDeviceKeys(deviceDb, {
+      msk: JSON.stringify({
+        v: 1,
+        storageId: "aaa",
+        credentialId: "cred-a",
+        msk: `0x${"11".repeat(32)}`,
+      }),
     })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
-    await logout(stopPxe)
+    await logout(page, stopPxe)
     expect(loadWalletIdentity()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
@@ -54,7 +58,7 @@ describe("logout", () => {
   })
 
   it("keeps a session for every read until the page leaves", async () => {
-    await setActiveStorageId("aaa")
+    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
     const open = openTestSession()
     const reads: unknown[] = []
     const stop = openedSession.subscribe(() => {
@@ -64,7 +68,7 @@ describe("logout", () => {
         reads.push(e)
       }
     })
-    await logout(stopPxe)
+    await logout(page, stopPxe)
     stop()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(reads.every((read) => read === open)).toBe(true)
@@ -73,18 +77,20 @@ describe("logout", () => {
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {
-    await setActiveStorageId("aaa")
-    await writeCachedMsk({
-      v: 1,
-      storageId: "aaa",
-      credentialId: "cred-a",
-      msk: `0x${"11".repeat(32)}`,
+    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
+    await writeDeviceKeys(deviceDb, {
+      msk: JSON.stringify({
+        v: 1,
+        storageId: "aaa",
+        credentialId: "cred-a",
+        msk: `0x${"11".repeat(32)}`,
+      }),
     })
     await walletStorage.flush()
     testWalletDbs().onApply = () => {
       throw new Error("blocked")
     }
-    await logout(stopPxe)
+    await logout(page, stopPxe)
     expect(reports).toEqual([
       expect.objectContaining({
         context: "identity:logout",
@@ -99,7 +105,7 @@ describe("logout", () => {
     const failure = new Error("PXE did not stop")
     stopPxe.mockRejectedValueOnce(failure)
 
-    await logout(stopPxe)
+    await logout(page, stopPxe)
 
     expect(reports).toEqual([
       expect.objectContaining({ context: "identity:logout", detail: failure.stack }),

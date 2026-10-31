@@ -49,7 +49,6 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type {
   AlphaAuthService,
   ContractService,
@@ -59,6 +58,8 @@ import type {
   TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import type { DeviceState } from "../platform/storage/deviceKeys"
 import { getActiveStorageId } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 
@@ -88,6 +89,9 @@ export interface SignInDeps {
 export interface SessionDeps {
   namespace: Namespace
   database: Database
+  /** The page's, as are `database`, `device` and `visible`. */
+  auth: WebAlphaAuthService
+  readonly device: ReadonlyStore<DeviceState>
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -107,8 +111,6 @@ export interface SessionDeps {
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
   ): SipaProcessingObserver | undefined
   broadcasts: BroadcastDeps
-  /** The unlocked master secret, or null while locked. */
-  secretKey(): Promise<Fr | null | undefined>
   /** Whether a registration holds funds in signup's custody, over its stores. */
   custody(
     registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
@@ -242,6 +244,10 @@ export function openSession(deps: SessionDeps) {
     page: deps.page,
     /** The page's database, every namespace's. */
     database: deps.database,
+    auth: deps.auth,
+    get device() {
+      return deps.device
+    },
     get network() {
       return deps.network
     },

@@ -3,6 +3,7 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 import {
   SavingsMoveStorage,
   SkyFactoryMismatchError,
@@ -115,9 +116,7 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   runBurn: h.runBurn,
   withdrawalOptions: () => ({}),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => ({}) }),
-}))
+const fakeAuth = () => ({ getSecretKey: async () => ({}) })
 vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
   getSavingsMoveStore: () => moves,
 }))
@@ -130,7 +129,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({

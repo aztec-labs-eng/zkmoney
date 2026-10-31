@@ -5,16 +5,16 @@ import {
   WebPasskeyIdentityMap,
   hasOpeningBreadcrumb,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { pageDatabase } from "../../../src/platform/storage/deviceKeys"
 import { stageIdentityCleared } from "../../../src/session/account"
 import {
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
-  writeCachedMsk,
 } from "../../../src/platform/storage/activeStorage"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 const entry = {
   credentialId: "credential",
@@ -28,19 +28,19 @@ const cache = {
   credentialId: entry.credentialId,
   msk: `0x${"ef".repeat(32)}`,
 }
-const map = (rpId: string) => new WebPasskeyIdentityMap(pageDatabase(), rpId)
+const map = (rpId: string) => new WebPasskeyIdentityMap(deviceDb, rpId)
 
 beforeEach(() => localStorage.clear())
 
 describe("discarding state before account restoration", () => {
   it("clears old-RP records and active pointers", async () => {
     await map("wallet.zk.money").upsert(entry)
-    await setActiveStorageId(cache.storageId)
-    await setActiveCredentialId(entry.credentialId)
-    await writeCachedMsk(cache)
+    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
+    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
+    await writeDeviceKeys(deviceDb, { msk: JSON.stringify(cache) })
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState("auth.zk.money", stageIdentityCleared)
+    await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
     expect(readCachedMsk()).toBeNull()
@@ -53,11 +53,11 @@ describe("discarding state before account restoration", () => {
 
   it("preserves current records and keys", async () => {
     await map("localhost").upsert(entry)
-    await setActiveStorageId(cache.storageId)
-    await setActiveCredentialId(entry.credentialId)
-    await writeCachedMsk(cache)
+    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
+    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
+    await writeDeviceKeys(deviceDb, { msk: JSON.stringify(cache) })
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState("localhost", stageIdentityCleared)
+    await discardIncompatiblePasskeyState(deviceDb, "localhost", stageIdentityCleared)
     expect(getActiveStorageId()).toBe(cache.storageId)
     expect(readCachedMsk()).toEqual(cache)
   })
@@ -70,7 +70,7 @@ describe("discarding state before account restoration", () => {
         JSON.stringify({ version: 1, entries }),
       )
       await expect(
-        discardIncompatiblePasskeyState("auth.zk.money", stageIdentityCleared),
+        discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared),
       ).resolves.toBeUndefined()
       expect(getActiveStorageId()).toBeNull()
     },
@@ -78,11 +78,11 @@ describe("discarding state before account restoration", () => {
 
   it("drops a different session's key while preserving the valid active session", async () => {
     await map("auth.zk.money").upsert(entry)
-    await setActiveStorageId(cache.storageId)
-    await setActiveCredentialId(entry.credentialId)
-    await writeCachedMsk({ ...cache, credentialId: "stale" })
+    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
+    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
+    await writeDeviceKeys(deviceDb, { msk: JSON.stringify({ ...cache, credentialId: "stale" }) })
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState("auth.zk.money", stageIdentityCleared)
+    await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
     expect(getActiveCredentialId()).toBe(entry.credentialId)
     expect(readCachedMsk()).toBeNull()
   })

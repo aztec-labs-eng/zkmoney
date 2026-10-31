@@ -11,6 +11,7 @@
  * Readers take the saved pointers per call. Only the active tab opens the wallet database, so writes
  * here do not race another tab.
  */
+import type { Database } from "@obsidion/front-core"
 import { DEVICE_KEYS, readDeviceKey, writeDeviceKeys } from "./deviceKeys"
 import { removeOldWalletKeys } from "./rollupStorage"
 import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"
@@ -31,17 +32,9 @@ export function getActiveStorageId(): string | null {
   return readDeviceKey("storageId")
 }
 
-export function setActiveStorageId(id: string): Promise<void> {
-  return writeDeviceKeys({ storageId: id })
-}
-
 /** The passkey the active session was entered with — refresh-unlock asserts against it. */
 export function getActiveCredentialId(): string | null {
   return readDeviceKey("credentialId")
-}
-
-export function setActiveCredentialId(id: string): Promise<void> {
-  return writeDeviceKeys({ credentialId: id })
 }
 
 let sessionTurn: Promise<unknown> = Promise.resolve()
@@ -72,12 +65,8 @@ export function readSessionTuple(): SessionTuple {
 }
 
 /** Saves the whole tuple as one transaction. */
-export function writeSessionTuple(tuple: SessionTuple): Promise<void> {
-  return writeDeviceKeys(tuple)
-}
-
-export function clearActiveStorage(): Promise<void> {
-  return writeSessionTuple(NO_SESSION)
+export function writeSessionTuple(db: Database, tuple: SessionTuple): Promise<void> {
+  return writeDeviceKeys(db, tuple)
 }
 
 /**
@@ -156,10 +145,6 @@ export function sessionCacheIn(entries: ReadonlyMap<string, string>): CachedMsk 
   return bound ? cache : null
 }
 
-export function writeCachedMsk(cache: CachedMsk): Promise<void> {
-  return writeDeviceKeys({ msk: JSON.stringify(cache) })
-}
-
-export function clearCachedMsk(): Promise<void> {
-  return writeDeviceKeys({ msk: null })
+export function clearCachedMsk(db: Database): Promise<void> {
+  return writeDeviceKeys(db, { msk: null })
 }

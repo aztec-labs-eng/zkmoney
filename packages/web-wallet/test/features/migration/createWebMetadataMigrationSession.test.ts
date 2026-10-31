@@ -32,9 +32,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
   getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ signMetadataChallenge: h.sign }),
-}))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: {}, pubkeyHex: "0x04ab", authProvider: {} }),
@@ -54,10 +51,8 @@ vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
 const { createWebMetadataMigration } = await import(
   "../../../src/features/migration/createWebMetadataMigration"
 )
-const { setActiveCredentialId, setActiveStorageId } = await import(
-  "../../../src/platform/storage/activeStorage"
-)
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
+const { DEVICE_KEYS } = await import("../../../src/platform/storage/deviceKeys")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
@@ -79,13 +74,15 @@ beforeEach(() => {
 })
 
 async function compose(): Promise<Run> {
-  await setActiveStorageId("wallet-1")
-  await setActiveCredentialId("cred-a")
-  await walletStorage.flush()
+  await walletStorage.commitTransaction([
+    [DEVICE_KEYS.storageId, "wallet-1"],
+    [DEVICE_KEYS.credentialId, "cred-a"],
+  ])
   const run = await createWebMetadataMigration({
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
+    auth: { signMetadataChallenge: h.sign } as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
@@ -106,7 +103,7 @@ describe("the browser's migration run", () => {
 
   it("ends once the account is signed in under another passkey", async () => {
     const run = await compose()
-    await setActiveCredentialId("cred-b")
+    await walletStorage.commitItem(DEVICE_KEYS.credentialId, "cred-b")
     await walletStorage.flush()
     await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
     expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
@@ -127,7 +124,7 @@ describe("the browser's migration run", () => {
 
   it("ends once another account is signed in", async () => {
     const run = await compose()
-    await setActiveStorageId("wallet-2")
+    await walletStorage.commitItem(DEVICE_KEYS.storageId, "wallet-2")
     await walletStorage.flush()
     await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
   })

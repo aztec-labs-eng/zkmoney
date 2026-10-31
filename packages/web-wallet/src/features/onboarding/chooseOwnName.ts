@@ -63,5 +63,5 @@ export async function chooseOwnName(
   const userHandle = userHandleFor(rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
   else console.warn("[passkey] rename skipped: no user handle stored for this passkey")
-  await rememberUsertag(rpId, credentialId, tag).catch(() => {})
+  await rememberUsertag(session().database, rpId, credentialId, tag).catch(() => {})
 }

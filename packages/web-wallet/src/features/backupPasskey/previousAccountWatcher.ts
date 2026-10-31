@@ -45,8 +45,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { openedSession } from "../../session/session"
+import { openedSession, session as current } from "../../session/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -193,7 +192,7 @@ export class PreviousAccountWatcher {
       return
     }
     try {
-      const keys = await getAuthService().sessionKeys()
+      const keys = await current().auth.sessionKeys()
       if (life !== this.life) return
       if (keys?.authProvider !== found.signer) return this.restart(life)
       if (found.previous) await this.check(life, found.previous)
@@ -295,7 +294,7 @@ export class PreviousAccountWatcher {
     }
     const signer = keys.authProvider
     const session = keys.account.getAddress()
-    const record = await getAuthService().accountRecord(session.toString())
+    const record = await current().auth.accountRecord(session.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
       this.clear(life)
@@ -413,7 +412,7 @@ export class PreviousAccountWatcher {
 
   private async register(previous: Previous): Promise<Registered> {
     const account = await singleKeyAccount(
-      { wallet: previous.wallet, session: getAuthService() },
+      { wallet: previous.wallet, session: current().auth },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
@@ -568,7 +567,7 @@ async function moveDeps(
     },
     outcome: outcomeOf(wallet),
     destinationOk: async () => {
-      const record = await getAuthService().accountRecord(destination.toString())
+      const record = await current().auth.accountRecord(destination.toString())
       if (!record?.passkeySet) return false
       const derived = await wallet.deriveAccountAddress(session.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false

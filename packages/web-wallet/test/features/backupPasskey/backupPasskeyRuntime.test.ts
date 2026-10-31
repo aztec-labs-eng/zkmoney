@@ -9,7 +9,8 @@ import {
 } from "@obsidion/passkey-web"
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
@@ -39,7 +40,7 @@ const fakes = vi.hoisted(() => ({
 
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
+const fakeAuth = () => h.auth
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
 }))
@@ -117,6 +118,8 @@ const {
 } = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
+
+beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal", async () => {

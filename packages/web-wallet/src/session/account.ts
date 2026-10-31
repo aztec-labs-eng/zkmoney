@@ -4,11 +4,11 @@ import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
 import { WalletError } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
-import { getAuthService } from "../platform/auth/useAuthenticator"
 import { getActiveCredentialId } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
+import { session } from "./session"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -76,7 +76,9 @@ export function saveWalletIdentity(
   const handle = identity.handle
   if (identity.pending || !handle || !credentialId) return saved
   return saved.then(() =>
-    rememberUsertag(getConfig().rpId, credentialId, handle, stillOwns).catch(() => {}),
+    rememberUsertag(session().database, getConfig().rpId, credentialId, handle, stillOwns).catch(
+      () => {},
+    ),
   )
 }
 
@@ -123,12 +125,12 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
 
 /**
  * Gather the key material the claim + FPC steps need. Call right after
- * `createAccount` — `getAuthService()` is the same singleton it drove,
- * so the MSK / auth provider are already committed. The pair is the session's, so the account
+ * `createAccount`, which drove the session's auth service, so the MSK / auth provider are already
+ * committed. The pair is the session's, so the account
  * must be too: one built for a session since replaced is refused as `SessionChangedError`.
  */
 export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
-  const keys = await getAuthService().sessionKeys()
+  const keys = await session().auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
   if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
   const { secretKey, authProvider } = keys

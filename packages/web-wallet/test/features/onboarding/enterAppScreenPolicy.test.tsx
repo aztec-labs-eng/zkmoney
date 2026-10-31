@@ -9,7 +9,6 @@ import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
-import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
   type HeldRequest,
@@ -90,14 +89,6 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
 vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
   boundNameGrantOwner: h.boundNameGrantOwner,
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    probePhoneReach: async () => h.reach,
-    recoverFromCache: h.recoverFromCache,
-  }),
-  peekAuthService: () =>
-    h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
@@ -241,11 +232,19 @@ type Entry = { pathname: string; search?: string; state?: unknown }
  * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
  * session the screen's sign-in opens reads the same wallet.
  */
+/** The passkey the session pointers name. */
+async function seedCredential(credentialId: string) {
+  const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
+  const { testPage } = await import("../../support/page")
+  await writeDeviceKeys(testPage().database, { credentialId })
+}
+
 async function openPage() {
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+  const { testPage } = await import("../../support/page")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -255,7 +254,12 @@ async function openPage() {
   )
   wallet.demand()
   await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
-  switchSession(namespaceOf(null), pageSessionDeps)
+  const auth = {
+    probePhoneReach: async () => h.reach,
+    recoverFromCache: h.recoverFromCache,
+    recordsStale: () => h.recordsStale === true,
+  }
+  switchSession(namespaceOf(null), pageSessionDeps(testPage(auth)))
 }
 
 async function render(path: string | Entry = "/enter") {
@@ -1550,7 +1554,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
   it.each([
     ["a remembered account", () => remember("cred-bob", "bob")],
     ["a nameless account", () => remember("cred-nameless")],
-    ["the credential the session was entered with", () => setActiveCredentialId("cred-held")],
+    ["the credential the session was entered with", () => seedCredential("cred-held")],
   ])("%s means a passkey worked here: the screen, with no card", async (_name, seed) => {
     await seed()
     await open(UA.iosInstagram)
@@ -1572,7 +1576,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
     await act(async () => root.unmount())
     root = createRoot(container)
-    await setActiveCredentialId("cred-held")
+    await seedCredential("cred-held")
     await open(UA.iosInstagram, "/enter?choose=1")
     expect(notice()).toBeNull()
     expect(screen()).not.toBeNull()

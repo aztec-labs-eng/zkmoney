@@ -31,7 +31,6 @@ import {
   type PasskeyAttemptHandle,
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
-import { peekAuthService } from "../../../platform/auth/useAuthenticator"
 import {
   handOffAccount,
   servesAnotherAccount,
@@ -71,7 +70,6 @@ import {
   observedOf,
   type Observation,
 } from "../../../platform/auth/WebAlphaAuthService"
-import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import {
   hasOpeningBreadcrumb,
   listRetiredUsertagCandidates,
@@ -319,6 +317,7 @@ export function EnterAppScreen() {
   }, [])
   const [params] = useSearchParams()
   const config = getConfig()
+  const { auth } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   // Router state normally, and the URL when this screen replaced its own document. Only a path
@@ -512,7 +511,7 @@ export function EnterAppScreen() {
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
   const storesStale = () =>
-    peekAuthService()?.recordsStale() === true ||
+    auth.recordsStale() ||
     servesAnotherAccount() ||
     (previousStorageId.current !== null && previousStorageId.current !== getActiveStorageId())
 
@@ -741,7 +740,7 @@ export function EnterAppScreen() {
     void (async () => {
       try {
         await getOxideTuple(config)
-        await getAuthService().recoverFromCache()
+        await auth.recoverFromCache()
         if (gen === prepareGen.current) setPrepared("ready")
       } catch {
         if (gen === prepareGen.current) setPrepared("failed")

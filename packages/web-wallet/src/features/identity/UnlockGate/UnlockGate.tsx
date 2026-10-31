@@ -23,7 +23,6 @@ import {
   signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
@@ -228,7 +227,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     void run(async () => {
       try {
         await tracked.run((own) =>
-          getAuthService().unlock(
+          session.auth.unlock(
             (msk, passkeys) =>
               obsidionWallet
                 .deriveAccountAddress(msk, passkeys)
@@ -301,7 +300,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attempt.current?.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
-      await signOut()
+      await signOut(session)
       await leavePage(
         avoid ? `/enter?choose=1&avoid=${encodeURIComponent(avoid)}` : "/enter?choose=1",
       )
@@ -313,7 +312,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
     attempt.current?.abort()
     attemptRef.current?.userCancelled()
     void run(async () => {
-      await signOut()
+      await signOut(session)
       await leavePage(`/enter?pick=${encodeURIComponent(credentialId!)}`)
     }, "identity:choose-passkey")
   }

@@ -119,9 +119,7 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach }),
-}))
+const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
 }))
@@ -252,7 +250,7 @@ function listKeys(count: number) {
 }
 
 beforeEach(() => {
-  openTestSession({ wallet: h.obsidionWallet })
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   page.extension = "none"

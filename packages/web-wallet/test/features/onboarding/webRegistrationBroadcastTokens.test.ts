@@ -120,6 +120,9 @@ import { createWebRegistrationBroadcaster } from "../../../src/features/registra
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 // The session's visibility input reads the page.
 vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
@@ -168,7 +171,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
   afterEach(closeSession)
   beforeEach(async () => {
     // The broadcast caches its fresh claim in the account's session.
-    await writeDeviceKeys({ storageId: "a1" })
+    await writeDeviceKeys(deviceDb, { storageId: "a1" })
     openTestSession()
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])

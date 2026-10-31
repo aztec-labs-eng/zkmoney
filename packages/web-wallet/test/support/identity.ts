@@ -1,4 +1,6 @@
+import { openDatabase } from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
+import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import {
   clearWalletIdentity,
   saveWalletIdentity,
@@ -17,5 +19,7 @@ export async function setIdentity(identity?: Partial<WalletIdentity> | null) {
 export async function seedOnboarded(identity: Partial<WalletIdentity>, rpId: string) {
   await setIdentity(identity)
   const entry = { rpId, l2Address: identity.address ?? ADDRESS, isMskRoot: true, createdAt: 1 }
-  await writeDeviceKeys({ passkeyMap: JSON.stringify({ version: 1, entries: { cred: entry } }) })
+  await writeDeviceKeys(openDatabase(opfsBackend), {
+    passkeyMap: JSON.stringify({ version: 1, entries: { cred: entry } }),
+  })
 }

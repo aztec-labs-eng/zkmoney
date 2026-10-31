@@ -98,7 +98,6 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -694,7 +693,7 @@ async function createSponsoredLinkFlow(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const masterSecret = await getAuthService().getSecretKey()
+  const masterSecret = await session().auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
   // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace

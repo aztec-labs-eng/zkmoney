@@ -19,6 +19,9 @@ import {
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
+import { testPage } from "../../../support/page"
+
+const deviceDb = testPage().database
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const TUPLE_TOKEN = `0x${"22".repeat(20)}` as Address
@@ -286,7 +289,7 @@ describe("recoverSipaDeposit", () => {
       "../../../../src/features/registration/registrationQuoteRecovery"
     )
     localStorage.clear()
-    await writeDeviceKeys({ storageId: "a1" })
+    await writeDeviceKeys(deviceDb, { storageId: "a1" })
     openTestSession()
     const pending = {
       account: WALLET,

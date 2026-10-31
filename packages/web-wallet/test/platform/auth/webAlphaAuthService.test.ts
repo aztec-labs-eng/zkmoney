@@ -37,21 +37,22 @@ import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
-  clearActiveStorage,
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
   storageIdFromSecret,
 } from "../../../src/platform/storage/activeStorage"
 import {
   FakePasskeyCeremony,
   type FakeCeremonyOptions,
   type FakeRoute,
-  deviceDatabase,
 } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
 vi.mock("../../../src/features/onboarding/backupSignIn", () => ({
@@ -73,7 +74,7 @@ function makeService({
   ...fake
 }: ServiceOptions = {}) {
   const ceremony = new FakePasskeyCeremony(fake)
-  const storage = deviceDatabase()
+  const storage = testPage().database
   const service = new WebAlphaAuthService({
     database: storage,
     rpId: "localhost",
@@ -205,7 +206,7 @@ describe("metadata consent challenge", () => {
       const assert = ceremony.assert.bind(ceremony)
       vi.spyOn(ceremony, "assert").mockImplementation(async (request) => {
         const result = await assert(request)
-        await setActiveStorageId("another-account")
+        await writeDeviceKeys(deviceDb, { storageId: "another-account" })
         return result
       })
       await expect(service.signMetadataChallenge(`0x${"42".repeat(32)}`)).rejects.toMatchObject({
@@ -298,7 +299,7 @@ const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 /** Another browser holding the same authenticators: a service over its own storage. */
 const freshOver = (
   ceremony: PasskeyCeremony,
-  storage: Database = deviceDatabase(),
+  storage: Database = openDatabase(memoryBackend()),
   posture: DevicePosture = "laptop",
 ) =>
   new WebAlphaAuthService({
@@ -332,8 +333,12 @@ function refusable(opts: FakeCeremonyOptions) {
 }
 
 /** A device database whose identity-map commits can be held or refused. */
+/** A write of the session pointers, not of the identity map beside them. */
+const isSessionWrite = (ops: readonly (readonly [string, string | null])[]) =>
+  ops.some(([key]) => key === "webwallet.storageId")
+
 function gatedDatabase(): Database & { gate?: () => Promise<void> } {
-  const backend = memoryBackend()
+  const backend = opfsBackend
   const db: Database & { gate?: () => Promise<void> } = openDatabase({
     ...backend,
     async apply(ops) {
@@ -506,7 +511,7 @@ describe("WebAlphaAuthService learns transports from sign-in", () => {
   it("a record written after a key sign-in on a fresh browser carries the inference", async () => {
     const { service, ceremony } = laptop(KEY)
     const created = await service.createPasskey("@alice")
-    const storage = deviceDatabase()
+    const storage = testPage().database
     const fresh = freshOver(ceremony, storage)
     await fresh.recoverPasskey({ credentialId: created.credentialId })
     await recordWithout(fresh, created)
@@ -577,10 +582,11 @@ describe("WebAlphaAuthService learns transports from sign-in", () => {
       await expect(signWith(provider)).rejects.toMatchObject({ name: "NotAllowedError" })
       state.refuse = false
       service.clear()
-      // The unlock completes while the clear still holds the map: its heal is queued, not awaited.
-      await service.unlock(deriveFor(created, "0xacct"), {})
-      expect(service.isUnlocked()).toBe(true)
+      // The unlock's commit waits behind the clear's map write; its heal is queued, not awaited.
+      const unlocking = service.unlock(deriveFor(created, "0xacct"), {})
       release()
+      await unlocking
+      expect(service.isUnlocked()).toBe(true)
       await flush()
       expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(
         PHYSICAL,
@@ -679,7 +685,7 @@ describe("WebAlphaAuthService learns where a synced passkey answered", () => {
 
   it("an answer seen by an attempt cancelled afterwards never reaches a later record", async () => {
     const { ceremony, created } = await recorded()
-    const storage = deviceDatabase()
+    const storage = testPage().database
     const fresh = new WebAlphaAuthService({
       database: storage,
       rpId: "localhost",
@@ -708,7 +714,7 @@ describe("WebAlphaAuthService learns where a synced passkey answered", () => {
 
   it("the key-settling second assertion teaches too", async () => {
     const { ceremony, created } = await recorded()
-    const storage = deviceDatabase()
+    const storage = openDatabase(memoryBackend())
     const fresh = new WebAlphaAuthService({
       database: storage,
       rpId: "localhost",
@@ -781,7 +787,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
     })
     try {
       const service = new WebAlphaAuthService({
-        database: deviceDatabase(),
+        database: testPage().database,
         rpId: "localhost",
         ceremony: new FakePasskeyCeremony({ route: "local", aaguid: WINDOWS_HELLO_AAGUID }),
         posture: () => "laptop",
@@ -933,7 +939,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
           prfAtAssert: false,
         })
         const service = new WebAlphaAuthService({
-          database: deviceDatabase(),
+          database: testPage().database,
           rpId: "localhost",
           ceremony,
           posture: () => "laptop",
@@ -964,7 +970,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
         withdrawn: ["apple"],
       }
       const service = new WebAlphaAuthService({
-        database: deviceDatabase(),
+        database: testPage().database,
         rpId: "localhost",
         ceremony: new FakePasskeyCeremony({ route: "local", aaguid: APPLE_ICLOUD_AAGUID }),
         posture: () => "laptop",
@@ -981,7 +987,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
     it("under the e2e seam the request still asks this device, with no hints", async () => {
       const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: GPM_AAGUID })
       const service = new WebAlphaAuthService({
-        database: deviceDatabase(),
+        database: testPage().database,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -1064,7 +1070,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
       })
       try {
         const service = new WebAlphaAuthService({
-          database: deviceDatabase(),
+          database: testPage().database,
           rpId: "localhost",
           ceremony: new FakePasskeyCeremony({ route: "local", aaguid: GPM_AAGUID }),
           posture: () => "laptop",
@@ -1131,7 +1137,7 @@ describe("WebAlphaAuthService on a browser that mislabels a cross-device answer"
         attachment: "platform",
       })
       const service = new WebAlphaAuthService({
-        database: deviceDatabase(),
+        database: testPage().database,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -1221,7 +1227,7 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const created = await service.createPasskey("@alice")
     // New service over EMPTY storage — same ceremony (the "synced credential").
     const fresh = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
@@ -1243,7 +1249,7 @@ describe("WebAlphaAuthService.beginRecovery", () => {
     const { service, ceremony } = laptop(opts)
     const created = await service.createPasskey("@alice")
     const fresh = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
@@ -1448,7 +1454,7 @@ describe("WebAlphaAuthService.unlock", () => {
     const restore = stubLocalStorage()
     try {
       const { service, ceremony } = laptop()
-      await setActiveCredentialId("unknown-credential")
+      await writeDeviceKeys(deviceDb, { credentialId: "unknown-credential" })
       await expect(service.unlock(async () => "0x", {})).rejects.toThrow(/enter with your passkey/)
       expect(ceremony.assertRequests).toHaveLength(0)
     } finally {
@@ -1464,7 +1470,7 @@ describe("WebAlphaAuthService.unlock", () => {
       await record(service, a, "0xa")
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
-      await setActiveStorageId("storage-of-a")
+      await writeDeviceKeys(deviceDb, { storageId: "storage-of-a" })
       await expect(service.unlock(async () => "0xb", {})).rejects.toThrow(/enter with your passkey/)
       expect(ceremony.assertRequests).toHaveLength(0)
       expect(getActiveStorageId()).toBe("storage-of-a")
@@ -1545,7 +1551,7 @@ describe("WebAlphaAuthService.unlock", () => {
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
       // Bob is now the newest root on the device, but Alice's session is the active one.
-      await setActiveCredentialId(a.credentialId)
+      await writeDeviceKeys(deviceDb, { credentialId: a.credentialId })
       service.clear()
       await service.unlock(deriveFor(a, "0xa"), {})
       expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
@@ -2643,8 +2649,11 @@ describe("WebAlphaAuthService cached key restore", () => {
   })
 
   it.each([
-    ["the storage pointer moved", () => setActiveStorageId("someone-else")],
-    ["the credential pointer moved", () => setActiveCredentialId("someone-else")],
+    ["the storage pointer moved", () => writeDeviceKeys(deviceDb, { storageId: "someone-else" })],
+    [
+      "the credential pointer moved",
+      () => writeDeviceKeys(deviceDb, { credentialId: "someone-else" }),
+    ],
   ])(
     "%s: the cache is dropped, this tab's own pointers stay, the service stays locked",
     async (_name, disturb) => {
@@ -2792,7 +2801,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       const pending = fresh.getSecretKey()
       await hung.ready
       fresh.clear()
-      await clearActiveStorage()
+      await writeSessionTuple(deviceDb, NO_SESSION)
       hung.release()
       expect(await pending).toBeUndefined()
       expect(fresh.isUnlocked()).toBe(false)
@@ -2837,7 +2846,7 @@ describe("WebAlphaAuthService cached key restore", () => {
       service.clear()
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       const { clearCachedMsk } = await import("../../../src/platform/storage/activeStorage")
-      await clearCachedMsk()
+      await clearCachedMsk(deviceDb)
       await walletStorage.flush()
       service.clear()
       expect(await service.getSecretKey()).toBeUndefined()
@@ -3024,7 +3033,7 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const fresh = freshOver(ceremony, storage)
       expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(alice.pubkey)
       // With no session open, the newest opening record stands in.
-      await clearActiveStorage()
+      await writeSessionTuple(deviceDb, NO_SESSION)
       await walletStorage.flush()
       const idle = freshOver(ceremony, storage)
       expect(await pubkeyOf((await idle.getAuthProvider())!)).toBe(bob.pubkey)
@@ -3122,12 +3131,15 @@ describe("WebAlphaAuthService and the account's key set", () => {
     let reached!: () => void
     const published = new Promise<void>((resolve) => (reached = resolve))
     const apply = opfsBackend.apply.bind(opfsBackend)
-    const spy = vi.spyOn(opfsBackend, "apply").mockImplementationOnce((ops) =>
-      apply(ops).then(async () => {
+    let armed = true
+    const spy = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) => {
+      if (!armed || !isSessionWrite(ops)) return apply(ops)
+      armed = false
+      return apply(ops).then(async () => {
         reached()
         await held
-      }),
-    )
+      })
+    })
     return { published, release, restore: () => spy.mockRestore() }
   }
 
@@ -3138,9 +3150,13 @@ describe("WebAlphaAuthService and the account's key set", () => {
     let reach!: () => void
     const reached = new Promise<void>((resolve) => (reach = resolve))
     const apply = opfsBackend.apply.bind(opfsBackend)
-    const spy = vi.spyOn(opfsBackend, "apply").mockImplementationOnce(async (ops) => {
-      reach()
-      await held
+    let armed = true
+    const spy = vi.spyOn(opfsBackend, "apply").mockImplementation(async (ops) => {
+      if (armed && isSessionWrite(ops)) {
+        armed = false
+        reach()
+        await held
+      }
       return apply(ops)
     })
     return { reached, release, restore: () => spy.mockRestore() }
@@ -3418,7 +3434,7 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
       expect(ceremony.assertRequests).toHaveLength(before)
       service.clear()
       const { clearCachedMsk } = await import("../../../src/platform/storage/activeStorage")
-      await clearCachedMsk()
+      await clearCachedMsk(deviceDb)
       expect(await service.recoverFromCache()).toBeUndefined()
     } finally {
       restore()
@@ -3502,7 +3518,7 @@ function dualRoute(over: FakeCeremonyOptions = {}) {
     routeFromRequest: true,
     ...over,
   })
-  const storage = deviceDatabase()
+  const storage = testPage().database
   const service = new WebAlphaAuthService({
     database: storage,
     rpId: "localhost",
@@ -3541,14 +3557,14 @@ describe("WebAlphaAuthService laptop recovery", () => {
   it("a key-settling second assertion keeps the first attempt's observation", async () => {
     const { ceremony } = dualRoute()
     const owner = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
     })
     const created = await owner.createPasskey("@alice")
     const fresh = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
@@ -3565,14 +3581,14 @@ describe("WebAlphaAuthService laptop recovery", () => {
   it("a fresh browser this-device answer has no expected address and never commits unanchored", async () => {
     const { ceremony } = dualRoute()
     const owner = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
     })
     const created = await owner.createPasskey("@alice")
     const fresh = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",
@@ -3658,7 +3674,7 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
     const restore = stubLocalStorage()
     try {
       const { ceremony } = refusable(KEY)
-      const storage = deviceDatabase()
+      const storage = testPage().database
       const service = freshOver(ceremony, storage)
       const created = await service.createPasskey("@alice")
       // A record with no creation list, the shape a sign-in's inference is offered to.
@@ -3800,7 +3816,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
         divergent: true,
       })
       const service = new WebAlphaAuthService({
-        database: deviceDatabase(),
+        database: testPage().database,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -3853,7 +3869,7 @@ describe("WebAlphaAuthService attempt scope", () => {
     const { service } = laptop()
     const created = await service.createPasskey("@alice")
     const fresh = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony: (service as unknown as { ceremony: PasskeyCeremony }).ceremony,
       posture: () => "laptop",

@@ -42,6 +42,9 @@ import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }
@@ -62,7 +65,7 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
   hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
     subscribed.includes(user.toString()),
   )
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   const { nameClaims } = openTestSession()
   for (const { getAddress } of [accounts.payer, accounts.acting] as never as {
     getAddress: () => { toString(): string }

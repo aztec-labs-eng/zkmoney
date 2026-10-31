@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { lastPasskeyEnvironment } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../../support/page"
 import { PASSKEY_ENVIRONMENT_KEY } from "../../../../src/platform/auth/passkeyEnvironmentKey"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
-import { FakePasskeyCeremony, deviceDatabase } from "../../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "../../../support/fakePasskeyCeremony"
 
 const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 const MAC_SAFARI =
@@ -22,7 +23,7 @@ function stubBrowser(navigatorExtras: Record<string, unknown> = {}) {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 const last = () => lastPasskeyEnvironment(PASSKEY_ENVIRONMENT_KEY)
 
-function laptop(ceremony: FakePasskeyCeremony, storage = deviceDatabase()) {
+function laptop(ceremony: FakePasskeyCeremony, storage = testPage().database) {
   return new WebAlphaAuthService({
     database: storage,
     rpId: "localhost",
@@ -43,7 +44,7 @@ describe("passkey environment collection in the auth service", () => {
       attachment: "platform",
     })
     const service = new WebAlphaAuthService({
-      database: deviceDatabase(),
+      database: testPage().database,
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",

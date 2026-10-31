@@ -1,4 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { testPage } from "../../support/page"
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -93,7 +94,7 @@ describe("RequestDetailModal", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await switchSession(activeNamespace(), pageSessionDeps).requests.add(pendingRow)
+    await switchSession(activeNamespace(), pageSessionDeps(testPage())).requests.add(pendingRow)
   })
 
   afterEach(() => {

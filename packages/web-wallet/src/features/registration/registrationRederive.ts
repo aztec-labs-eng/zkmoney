@@ -18,11 +18,11 @@ import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
 import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import { loadWalletIdentity } from "../../session/account"
 import { registrationAddressDeps } from "./registrationDeps"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
 
@@ -95,9 +95,10 @@ export async function discoverRegistrationDeposits(
   config: WebWalletConfig,
   networkId: string,
   milestones: Pick<Milestones, "after">,
+  auth: Pick<WebAlphaAuthService, "getSecretKey">,
 ): Promise<number> {
   const identity = loadWalletIdentity()
-  const secret = await getAuthService()?.getSecretKey?.()
+  const secret = await auth.getSecretKey()
   if (!identity?.handle || !secret) return 0
   const key = `${DISCOVERED_KEY}.${identity.address.toLowerCase()}.${identity.handle}`
   if (walletStorage.getItem(key)) return 0

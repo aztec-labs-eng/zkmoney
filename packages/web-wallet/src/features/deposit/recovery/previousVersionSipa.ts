@@ -14,8 +14,8 @@ import {
 import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../../config/oxideTuple"
-import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import { session } from "../../../session/session"
+import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../../../session/account"
@@ -27,23 +27,25 @@ import copy from "./sipaRecovery.copy"
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
 export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
-  const { sipaDeposits, wallet, account } = session()
+  const { sipaDeposits, wallet, account, auth } = session()
   if (!account) throw new Error(copy.signInToLookUp)
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
-    (await fromSourceGeneration(sipa, {
-      wallet: await readyValue(wallet),
-      account: await readyValue(account),
-    }))
+    (await fromSourceGeneration(
+      sipa,
+      { wallet: await readyValue(wallet), account: await readyValue(account) },
+      auth,
+    ))
   if (record) await sipaDeposits.adopt(record)
 }
 
 async function fromSourceGeneration(
   sipa: Address,
   active: SourceRollupWallet,
+  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
 ): Promise<SipaDepositFields | null> {
   const config = getConfig()
-  const masterSecret = await getAuthService().getSecretKey()
+  const masterSecret = await auth.getSecretKey()
   if (!masterSecret) throw new Error(copy.unlockPasskey)
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
@@ -57,7 +59,7 @@ async function fromSourceGeneration(
     if (!isRetiredRollupSource(tuple, current)) continue
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
-    const chain = await sourceChain(active, current, tuple)
+    const chain = await sourceChain(active, current, tuple, auth)
     if (chain.kind !== "generation") continue
     // A failed registration search still lets the history find a plain deposit address.
     let registrationFailure: unknown

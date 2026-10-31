@@ -1,6 +1,5 @@
 import { reloadPage } from "../platform/storage/walletStorage"
-import { getAuthService } from "../platform/auth/useAuthenticator"
-import { servesAnotherAccount } from "./session"
+import { servesAnotherAccount, session } from "./session"
 import { getActiveStorageId } from "../platform/storage/activeStorage"
 import { clearWalletIdentity, loadWalletIdentity } from "./account"
 
@@ -17,7 +16,7 @@ export function reloadIfSessionSwitched(
   const identity = loadWalletIdentity()
   if (identity && identity.address.toLowerCase() !== l2Address.toLowerCase()) clearWalletIdentity()
   if (
-    getAuthService()?.recordsStale?.() ||
+    session().auth.recordsStale() ||
     servesAnotherAccount() ||
     (previousStorageId !== null && previousStorageId !== getActiveStorageId())
   ) {

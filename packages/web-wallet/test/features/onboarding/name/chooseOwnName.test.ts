@@ -1,6 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../../support/page"
 import type { Hex } from "viem"
 import { seedBootConfig } from "../../../support/seedBootConfig"
+
+const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({
   claimTag: vi.fn(async () => ({ kind: "pending" })),
@@ -19,7 +22,6 @@ const { loadWalletIdentity, saveWalletIdentity } = await import("../../../../src
 const { accountRecords } = await import("../../../support/registrationFixtures")
 const { writeDeviceKeys } = await import("../../../../src/platform/storage/deviceKeys")
 const { getConfig } = await import("../../../../src/config/env")
-const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
 const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
 const { usertagFor } = await import("../../../../src/platform/auth/WebPasskeyIdentityMap")
 
@@ -30,7 +32,7 @@ const wallet = {} as never
 
 async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
   localStorage.clear()
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   await accountRecords.upsert(
     ACCOUNT,
     {},
@@ -63,7 +65,7 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
 )
 
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage())))
 afterEach(closeSession)
 
 describe("chooseOwnName", () => {
@@ -93,7 +95,7 @@ describe("chooseOwnName", () => {
   it("renames the passkey under the handle it was created with and remembers the new name", async () => {
     await seed()
     const { rpId } = getConfig()
-    await setActiveCredentialId("cred-1")
+    await writeDeviceKeys(deviceDb, { credentialId: "cred-1" })
     walletStorage.setItem(
       "obsidion.obsidion_web_passkey_identity_map",
       JSON.stringify({
@@ -154,7 +156,7 @@ describe("chooseOwnName", () => {
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeSession()
-    switchSession(activeNamespace(), pageSessionDeps)
+    switchSession(activeNamespace(), pageSessionDeps(testPage()))
     expect(session().withdrawals.list.get().hydrated).toBe(false)
     await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()

@@ -1,4 +1,3 @@
-import { pageDatabase } from "../../src/platform/storage/deviceKeys"
 /**
  * The line that tells a laptop user this computer's copy of the passkey may answer: who sees it,
  * how its three showings are counted, and where the working beat puts it.
@@ -15,7 +14,6 @@ import { OperationHandOff } from "../../src/features/operations/OperationHandOff
 import { getOperationStore } from "../../src/features/operations/operations"
 import { WebAlphaAuthService } from "../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../src/platform/auth/WebPasskeyIdentityMap"
-import { setActiveCredentialId } from "../../src/platform/storage/activeStorage"
 import { deviceStorage } from "../../src/platform/storage/rollupStorage"
 import { walletStorage } from "../../src/platform/storage/walletStorage"
 import {
@@ -23,6 +21,10 @@ import {
   localPasskeyHintApplies,
   localPasskeyHintCopy,
 } from "../../src/ui/LocalPasskeyHint"
+import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
+import { testPage } from "../support/page"
+
+const deviceDb = testPage().database
 
 const RP = "localhost"
 const SHOWN_KEY = "webwallet.local-passkey-hint-shown"
@@ -31,10 +33,10 @@ const hash = `0x${"ab".repeat(32)}`
 
 /** A session whose passkey this browser saw answer from `answered`; `null` for no answer yet. */
 async function session(answered: "remote" | "local" | null = "remote") {
-  const map = new WebPasskeyIdentityMap(pageDatabase(), RP)
+  const map = new WebPasskeyIdentityMap(deviceDb, RP)
   await map.upsert({ credentialId: "cred", l2Address: "0xacct", pubkey: "ab", isMskRoot: true })
   if (answered) await map.setAnswered("cred", answered)
-  await setActiveCredentialId("cred")
+  await writeDeviceKeys(deviceDb, { credentialId: "cred" })
 }
 const shown = () => localStorage.getItem(SHOWN_KEY)
 const attempt = () => act(async () => provingProgress.emitSigningStart())
@@ -109,7 +111,7 @@ describe("from a real signature to the line", () => {
       transports: ["hybrid", "internal"],
     })
     const service = new WebAlphaAuthService({
-      database: pageDatabase(),
+      database: deviceDb,
       rpId: RP,
       ceremony,
       posture: () => "laptop",

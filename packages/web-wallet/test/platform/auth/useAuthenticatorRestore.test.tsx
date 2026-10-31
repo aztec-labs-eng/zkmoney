@@ -14,6 +14,11 @@ import {
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedBootConfig } from "../../support/seedBootConfig"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { testPage } from "../../support/page"
+
+const page = testPage()
+const deviceDb = page.database
 
 const ADDR = `0x${"0a".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
@@ -21,31 +26,28 @@ const CRED = "cred-1"
 
 const h = { wallet: undefined as unknown }
 
-const { bindWalletAuth, getAuthService, writeStoredSigner } = await import(
+const { bindWalletAuth, writeStoredSigner } = await import(
   "../../../src/platform/auth/useAuthenticator"
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
-const { pageDatabase } = await import("../../../src/platform/storage/deviceKeys")
 /** A fresh device database each test, as the page's is. */
 let accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
 const accountsOf = () => accounts
-const {
-  readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
-  storageIdFromSecret,
-  writeCachedMsk,
-} = await import("../../../src/platform/storage/activeStorage")
+const { readCachedMsk, storageIdFromSecret } = await import(
+  "../../../src/platform/storage/activeStorage"
+)
 
 const msk = Fr.random()
 
 /** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
-  await setActiveStorageId(storageId)
-  await setActiveCredentialId(CRED)
-  await writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
-  await new WebPasskeyIdentityMap(pageDatabase(), "localhost").upsert({
+  await writeDeviceKeys(deviceDb, { storageId: storageId })
+  await writeDeviceKeys(deviceDb, { credentialId: CRED })
+  await writeDeviceKeys(deviceDb, {
+    msk: JSON.stringify({ v: 1, storageId, credentialId: CRED, msk: msk.toString() }),
+  })
+  await new WebPasskeyIdentityMap(deviceDb, "localhost").upsert({
     credentialId: CRED,
     l2Address: ADDR,
     pubkey: PUBKEY,
@@ -68,7 +70,7 @@ beforeAll(seedBootConfig)
 beforeEach(async () => {
   accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
   localStorage.clear()
-  getAuthService().clear()
+  page.auth.clear()
   h.wallet = undefined
   await seedSession()
 })
@@ -76,6 +78,7 @@ beforeEach(async () => {
 /** The page's wallet, up once a test sets `h.wallet`. */
 const render = async () =>
   bindWalletAuth(
+    page.auth,
     h.wallet
       ? fixed("wallet", h.wallet as never)
       : resource<[], ObsidionWallet>(
@@ -86,13 +89,13 @@ const render = async () =>
     accountsOf,
   )
 
-// The service is a process singleton and keeps what the wallet injected; the no-wallet case runs first.
+// The page's service keeps what the wallet injected; the no-wallet case runs first.
 describe("bindWalletAuth and the cached key", () => {
   beforeEach(seedAccount)
 
   it("before the wallet exists nothing is injected and the read stays locked, cache kept", async () => {
     await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
+    expect(await page.auth.getSecretKey()).toBeUndefined()
     expect(readCachedMsk()).not.toBeNull()
   })
 
@@ -103,8 +106,8 @@ describe("bindWalletAuth and the cached key", () => {
     }))
     h.wallet = { deriveAccountAddress }
     await render()
-    expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
-    expect(getAuthService().isUnlocked()).toBe(true)
+    expect((await page.auth.getSecretKey())?.toString()).toBe(msk.toString())
+    expect(page.auth.isUnlocked()).toBe(true)
     expect(readCachedMsk()).not.toBeNull()
     // The cached key is proved under the record's signing key.
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
@@ -117,7 +120,7 @@ describe("bindWalletAuth and the cached key", () => {
       }),
     }
     await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
+    expect(await page.auth.getSecretKey()).toBeUndefined()
     expect(readCachedMsk()).toBeNull()
   })
 })

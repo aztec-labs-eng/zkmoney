@@ -15,6 +15,9 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../../support/registrationFixtures"
+import { testPage } from "../../../support/page"
+
+const deviceDb = testPage().database
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
@@ -51,7 +54,7 @@ function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord 
 
 beforeEach(async () => {
   localStorage.clear()
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   openTestSession()
   mocks.signDomain.mockReset()
 })

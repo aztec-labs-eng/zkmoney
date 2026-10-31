@@ -1,12 +1,19 @@
+import type { Database } from "@obsidion/front-core"
 import { forgetRetiredSession } from "../../platform/auth/retiredSession"
-import { peekAuthService } from "../../platform/auth/useAuthenticator"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import {
   NO_SESSION,
   clearSessionEverywhere,
   withSessionLock,
 } from "../../platform/storage/activeStorage"
-import { pageDatabase, stageDeviceKeys } from "../../platform/storage/deviceKeys"
+import { stageDeviceKeys } from "../../platform/storage/deviceKeys"
 import { stageIdentityCleared } from "../../session/account"
+
+/** The page's auth service and database, which hold the session a sign-out ends. */
+export interface SignOutPage {
+  auth: Pick<WebAlphaAuthService, "lockOut">
+  database: Database
+}
 
 export type SignOutOptions = {
   keepPointers?: boolean
@@ -23,12 +30,12 @@ export type SignOutOptions = {
  * callers that navigate await it. The passkey and the on-chain claim survive. The onboarding wizard
  * keeps the pointers, because its pending registration record lives under them.
  */
-export async function signOut(options: SignOutOptions = {}): Promise<void> {
-  peekAuthService()?.lockOut()
+export async function signOut(page: SignOutPage, options: SignOutOptions = {}): Promise<void> {
+  page.auth.lockOut()
   forgetRetiredSession()
   await withSessionLock(async () => {
     if (!options.localOnly) await clearSessionEverywhere()
-    await pageDatabase().write(async (w) => {
+    await page.database.write(async (w) => {
       stageIdentityCleared(w)
       stageDeviceKeys(w, options.keepPointers ? { msk: null } : NO_SESSION)
     })

@@ -129,6 +129,7 @@ import { seedBootConfig } from "../../support/seedBootConfig"
 import { usdFigure } from "../../../src/ui/format"
 import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPrices"
 
+
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
@@ -137,9 +138,11 @@ import { PAID_ASK, RANDOM, RANDOM_ASK, usd } from "../../support/registrationPri
 const { closeSession, session } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
+const { testPage } = await import("../../support/page")
+const deviceDb = testPage().database
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   await openTestSession({
     wallet: aztec.obsidionWallet,
     account: { getAddress: () => "0xaztec" },

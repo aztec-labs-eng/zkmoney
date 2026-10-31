@@ -81,7 +81,6 @@ cycle features/withdraw -> features/operations
 cycle features/withdraw -> features/paylink
 cycle features/withdraw -> features/savings
 platform platform/auth/WebAlphaAuthService.ts -> features/onboarding/backupSignIn.ts
-platform platform/auth/useAuthenticator.ts -> config/env.ts
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts
 platform platform/sourceGeneration.ts -> config/env.ts

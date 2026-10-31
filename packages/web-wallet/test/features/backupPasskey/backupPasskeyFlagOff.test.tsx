@@ -65,9 +65,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 vi.mock("../../../src/features/registration/generationAddresses", () => ({
   generationAddresses: () => () => ({}),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys }),
-}))
+const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupAddDeps: h.buildBackupAddDeps,
   buildBackupFlowDeps: async () => {
@@ -112,7 +110,7 @@ const entry = () => byTestId("backup-add")
 const press = (id: string) => act(async () => byTestId(id)!.click())
 
 beforeEach(() => {
-  openTestSession({ wallet: h.obsidionWallet })
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   h.depsBuilt = 0

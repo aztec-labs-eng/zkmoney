@@ -1,4 +1,4 @@
-import { memoryBackend, openDatabase, type IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/front-core"
 
 // The one fake authenticator both web fronts' suites drive lives with the package it fakes.
 export {
@@ -26,6 +26,3 @@ export class MemoryStorage implements IStorageAdapter {
     this.map.clear()
   }
 }
-
-/** One simulated browser's device database. */
-export const deviceDatabase = () => openDatabase(memoryBackend())

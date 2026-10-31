@@ -1,6 +1,9 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -25,7 +28,7 @@ let root: Root
 
 beforeEach(async () => {
   HTMLDialogElement.prototype.showModal = vi.fn()
-  await writeDeviceKeys({ analyticsConsent: null, storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { analyticsConsent: null, storageId: "a1" })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -62,7 +65,7 @@ describe("AnalyticsConsentPrompt", () => {
     await render()
     expect(prompt()).toBeNull()
     await saveWalletIdentity({ address: "0x1", claimedAt: 1, handle: "taga" })
-    await saveSetting("analyticsConsent", true)
+    await saveSetting(deviceDb, "analyticsConsent", true)
     await render()
     expect(prompt()).toBeNull()
   })

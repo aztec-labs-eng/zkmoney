@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../support/page"
 import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
@@ -72,7 +73,7 @@ describe("capture service boundary contracts", () => {
     provingProgress.on("signing-end", end)
     // No document here: the page is always visible.
     vi.stubGlobal("document", { visibilityState: "visible", addEventListener() {}, removeEventListener() {} })
-    switchSession(activeNamespace(), pageSessionDeps)
+    switchSession(activeNamespace(), pageSessionDeps(testPage()))
   })
 
   afterEach(() => {

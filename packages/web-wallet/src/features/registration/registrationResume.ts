@@ -9,7 +9,6 @@ import { type OxideResumeDeps, type PendingRegistrationRecord } from "@obsidion/
 
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { session } from "../../session/session"
 import type { OnboardingKeys } from "../../session/account"
 import { buildRetrySignDeps } from "./registrationDeps"
@@ -18,7 +17,7 @@ import { buildRetrySignDeps } from "./registrationDeps"
 export async function unlockedSessionKeys(
   wallet: ObsidionWallet,
 ): Promise<OnboardingKeys | undefined> {
-  const keys = await getAuthService().sessionKeys()
+  const keys = await session().auth.sessionKeys()
   if (!keys) return undefined
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()

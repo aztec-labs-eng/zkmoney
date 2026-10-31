@@ -54,11 +54,7 @@ import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import { rememberRegistrationPayload } from "../broadcasts/registrationExecutor"
-import type {
-  ContractService,
-  ObsidionWallet,
-  ObsidionAccount,
-} from "@obsidion/sdk"
+import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
@@ -81,7 +77,6 @@ import {
   type CeremonyRequest,
   type InstalledKey,
 } from "../identity/passkeyAccount"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import type { OnboardingKeys } from "../../session/account"
 import { session } from "../../session/session"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
@@ -736,7 +731,7 @@ export async function enterWithPasskey(
     ? deriveAddressWith(wallet, recovered.staleSet)
     : deriver.derive
   const { observed } = recovered
-  const auth = getAuthService()
+  const auth = session().auth
   let resolved: ResolvedMsk
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined

@@ -19,13 +19,13 @@ import {
   type ObsidionWallet,
   type RecoveryMetadata,
 } from "@obsidion/sdk"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
   holdsSubscription,
   type SponsorAccounts,
   type SponsorAccountsResolver,
 } from "./claimSponsorship"
+import { session as current } from "../../session/session"
 
 /** What the rule reads and writes on this browser. */
 export interface SponsorSession {
@@ -197,7 +197,7 @@ export const sessionSponsorAccounts: SponsorAccountsResolver = (deps, sponsor) =
   sponsorAccounts(
     {
       wallet: deps.wallet,
-      session: getAuthService(),
+      session: current().auth,
       holdsSubscription: (account) => holdsSubscription(deps.wallet, sponsor, account),
     },
     deps.account,

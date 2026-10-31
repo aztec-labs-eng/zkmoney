@@ -4,6 +4,7 @@
  * pinned to the address still in the field. Nothing here blocks; the screener does that.
  */
 import { act, createElement } from "react"
+import { testPage } from "../../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
@@ -29,7 +30,7 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage())))
 afterEach(closeSession)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)

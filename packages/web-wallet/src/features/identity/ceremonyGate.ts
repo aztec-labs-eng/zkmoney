@@ -11,8 +11,8 @@ import {
   mayStartLaptopCeremony,
   routeForChoice,
 } from "@obsidion/passkey-web"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { signUpSheetOptions } from "./signUpSheetOptions"
+import { session } from "../../session/session"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -112,7 +112,7 @@ type Attempt = { reject: (err: Error) => void }
 
 async function probeReach(): Promise<PhoneReach> {
   try {
-    return (await getAuthService().probePhoneReach()) ?? "unknown"
+    return await session().auth.probePhoneReach()
   } catch {
     return "unknown"
   }
@@ -120,7 +120,7 @@ async function probeReach(): Promise<PhoneReach> {
 
 async function probeCreation(): Promise<LaptopCreation> {
   try {
-    return (await getAuthService().probeLaptopCreation?.()) ?? PHONE_CREATION
+    return await session().auth.probeLaptopCreation()
   } catch {
     return PHONE_CREATION
   }

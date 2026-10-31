@@ -220,7 +220,9 @@ export function sessionTasks(core: SessionCore) {
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
-  const sipaKeys = account ? sipaKeysResource(wallet, account, deps.secretKey) : null
+  const sipaKeys = account
+    ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
+    : null
   const sipaDiscovery = sipaDiscoveryResource(wallet)
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)

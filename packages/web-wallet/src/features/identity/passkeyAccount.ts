@@ -17,7 +17,6 @@ import {
   type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
 import { reportBackupPasskeySignIn } from "../../lib/backupPasskeyTelemetry"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
   type AccountPasskeys,
@@ -28,6 +27,7 @@ import {
 import { withSessionLock } from "../../platform/storage/activeStorage"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
+import { session } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "save">
@@ -85,7 +85,7 @@ export async function adoptRecoveredAccount(
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
 ): Promise<{ account: ObsidionAccount; held: () => boolean }> {
-  const auth = getAuthService()
+  const auth = session().auth
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
@@ -244,7 +244,7 @@ export async function resolveKeySource(
   if (request.chooser || request.phone || request.account) {
     return { kind: "ceremony-required", request }
   }
-  const service = getAuthService()
+  const service = session().auth
   const cached = await service.recoverFromCache(
     options?.restore === false ? { restore: false } : undefined,
   )
@@ -271,10 +271,10 @@ async function ceremonyFor(
     ...(own ? { own } : {}),
     ...(request.phone ? { phone: true } : {}),
   }
-  if (request.discover) return getAuthService().beginRecovery({ discover: true, ...cancel })
+  if (request.discover) return session().auth.beginRecovery({ discover: true, ...cancel })
   return request.account
-    ? await getAuthService().adoptAccountPasskey({ ...request.account, ...cancel })
-    : await getAuthService().beginRecovery({
+    ? await session().auth.adoptAccountPasskey({ ...request.account, ...cancel })
+    : await session().auth.beginRecovery({
         credentialId: request.credentialId,
         ...(request.chosen ? { chosen: true } : {}),
         ...cancel,
@@ -441,4 +441,3 @@ export async function reusePasskeyAccount(
   )
   return keysFor(account, settled, picked.msk, () => owns() && held())
 }
-

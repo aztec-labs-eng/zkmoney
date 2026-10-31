@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 const h = vi.hoisted(() => ({ stale: false, reload: vi.fn() }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ recordsStale: () => h.stale }),
-}))
+const fakeAuth = () => ({ recordsStale: () => h.stale })
 import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
-import { setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 import { closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+
+const deviceDb = testPage().database
 
 const address = `0x${"ab".repeat(32)}`
 
@@ -19,12 +20,16 @@ describe("reloadIfSessionSwitched", () => {
     h.reload.mockClear()
     vi.stubGlobal("window", { location: { reload: h.reload }, dispatchEvent: vi.fn() })
     vi.stubGlobal("location", { reload: h.reload })
+    switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage(fakeAuth())))
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    closeSession()
+    vi.unstubAllGlobals()
+  })
 
   it("reloads after an account switch and clears the unrelated entered identity", async () => {
     await saveWalletIdentity({ address: "other-account", claimedAt: 1 })
-    await setActiveStorageId("new-account")
+    await writeDeviceKeys(deviceDb, { storageId: "new-account" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched("old-account", address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
@@ -33,14 +38,14 @@ describe("reloadIfSessionSwitched", () => {
 
   it("reloads when recovery into an existing namespace left stores stale without an old pointer", async () => {
     h.stale = true
-    await setActiveStorageId("existing-account")
+    await writeDeviceKeys(deviceDb, { storageId: "existing-account" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
   })
 
   it("keeps a fresh or unchanged account on the current page", async () => {
-    await setActiveStorageId("same-account")
+    await writeDeviceKeys(deviceDb, { storageId: "same-account" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(false)
     expect(reloadIfSessionSwitched("same-account", address)).toBe(false)
@@ -50,8 +55,8 @@ describe("reloadIfSessionSwitched", () => {
 
   // Last: from here on this page has served "acct-a".
   it("reloads a passkey reuse that committed another account than the page serves", async () => {
-    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps)
-    await setActiveStorageId("acct-b")
+    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps(testPage(fakeAuth())))
+    await writeDeviceKeys(deviceDb, { storageId: "acct-b" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
@@ -59,11 +64,11 @@ describe("reloadIfSessionSwitched", () => {
   })
 
   it("reloads a sign-in after a dropped key when the page served another account", async () => {
-    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps)
+    switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps(testPage(fakeAuth())))
     // The dropped key: the page falls back to the anonymous namespace.
     closeSession()
-    switchSession({ id: null, prefix: "" }, pageSessionDeps)
-    await setActiveStorageId("acct-b")
+    switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage(fakeAuth())))
+    await writeDeviceKeys(deviceDb, { storageId: "acct-b" })
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))

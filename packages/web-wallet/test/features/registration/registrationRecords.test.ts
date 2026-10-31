@@ -4,10 +4,11 @@
  * close that retracts the identity in the same write.
  */
 import { act, createElement } from "react"
+import { testPage } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { pageDatabase, writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 import {
   activeNamespace,
@@ -47,6 +48,8 @@ import {
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { getConfig } from "../../../src/config/env"
 
+const deviceDb = testPage().database
+
 const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
 const NS = "a1"
 let record: PendingRegistrationRecord
@@ -58,12 +61,12 @@ const identity = { handle: "taga", address: L2_ADDRESS, claimedAt: 1 }
 
 /** An account's session; `blob` is the legacy record blob its namespace holds before it opens. */
 async function open(blob?: string) {
-  await writeDeviceKeys({ storageId: NS })
+  await writeDeviceKeys(deviceDb, { storageId: NS })
   if (blob !== undefined)
-    await pageDatabase().write(async (w) =>
+    await deviceDb.write(async (w) =>
       w.put(`obsidion.${NS}.@obsidion/pending-registration/records`, blob),
     )
-  await followSavedSession(pageSessionDeps)
+  await followSavedSession(pageSessionDeps(testPage()))
   const { withdrawals } = session()
   // The session's watchers keep the withdrawals loaded: a stage is known once they land.
   unwatch = withdrawals.list.subscribe(() => {})
@@ -111,8 +114,8 @@ describe("the identity's pending tag", () => {
 
 describe("a view over the registrations", () => {
   it("follows a signup that opens the account's session in place of the visitor's", async () => {
-    await writeDeviceKeys({ storageId: null })
-    await switchSession(activeNamespace(), pageSessionDeps).registrations.ready
+    await writeDeviceKeys(deviceDb, { storageId: null })
+    await switchSession(activeNamespace(), pageSessionDeps(testPage())).registrations.ready
     let pending: boolean | undefined
     const root = createRoot(document.createElement("div"))
     const Probe = () => {

@@ -1,9 +1,11 @@
 import { fixed, type Balances } from "@obsidion/front-core"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
+import { testPage } from "./page"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
+  auth?: unknown
   wallet?: unknown
   account?: unknown
   token?: unknown
@@ -21,6 +23,7 @@ export interface SessionValues {
 
 /** Values the session holds as they are, not as resources. */
 const PLAIN = new Set([
+  "auth",
   "balances",
   "sipaProcessingObserver",
   "sipaAddresses",
@@ -34,7 +37,7 @@ const PLAIN = new Set([
  * resource, ready from the start. A value left out keeps the session's own resource.
  */
 export function openTestSession(values: SessionValues = {}): Session {
-  const session = switchSession(activeNamespace(), pageSessionDeps)
+  const session = switchSession(activeNamespace(), pageSessionDeps(testPage(values.auth)))
   for (const [name, value] of Object.entries(values)) {
     if (value === undefined) continue
     Object.defineProperty(session, name, {

@@ -49,16 +49,6 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
 }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => {
-  const auth = () => ({
-    unlock: h.unlock,
-    probePhoneReach: h.probePhoneReach,
-    suggestedRoute: h.suggestedRoute,
-    clear: h.clear,
-    lockOut: h.clear,
-  })
-  return { getAuthService: auth, peekAuthService: auth }
-})
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ rpId: "localhost" }),
@@ -97,7 +87,14 @@ async function openLockedSession() {
   const { resource } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
   const { giveAccountRecord } = await import("../../support/accountRecord")
-  const session = openTestSession({ wallet: h.wallet })
+  const auth = {
+    unlock: h.unlock,
+    probePhoneReach: h.probePhoneReach,
+    suggestedRoute: h.suggestedRoute,
+    clear: h.clear,
+    lockOut: h.clear,
+  }
+  const session = openTestSession({ wallet: h.wallet, auth })
   await giveAccountRecord(
     {
       completeAddress: "0xacct",
@@ -140,11 +137,9 @@ async function render(entry: string | { pathname: string; state: unknown } = "/"
 
 /** This browser's record for the active passkey, the way a commit leaves it. */
 async function seedRecord(credentialId = "cred") {
-  const { setActiveCredentialId, setActiveStorageId } = await import(
-    "../../../src/platform/storage/activeStorage"
-  )
-  await setActiveStorageId("aaa")
-  await setActiveCredentialId(credentialId)
+  const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
+  const { testPage } = await import("../../support/page")
+  await writeDeviceKeys(testPage().database, { storageId: "aaa", credentialId })
   walletStorage.setItem(
     "obsidion.obsidion_web_passkey_identity_map",
     JSON.stringify({

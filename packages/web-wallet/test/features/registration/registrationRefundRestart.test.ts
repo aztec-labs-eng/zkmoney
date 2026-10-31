@@ -44,6 +44,10 @@ import {
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { DAI, earnedTerms, nameClaim, accountRecords } from "../../support/registrationFixtures"
 import { PAID, PAID_ASK, RANDOM, RANDOM_ASK } from "../../support/registrationPrices"
+import { testPage } from "../../support/page"
+
+const page = testPage()
+const deviceDb = page.database
 
 const h = vi.hoisted(() => ({
   sign: vi.fn(),
@@ -100,9 +104,6 @@ vi.mock("../../../src/features/paylink/linkIdentity", () => ({
 vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
   ContractService: { getInstance: () => ({}) },
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  peekAuthService: () => undefined,
 }))
 // The portal's per-transaction cap. The manual sweep signs nothing without it.
 vi.mock("../../../src/features/token/oxideToken", async (original) => ({
@@ -262,7 +263,7 @@ const keys = {
 } as never
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   // The session's pending-deposit observer is the one a case drives.
   const session = openTestSession()
   Object.defineProperty(session, "sipaProcessingObserver", {
@@ -364,7 +365,7 @@ const forgetClaim = async () => {
 }
 /** A sign-in on this account: its namespace committed again, and its pending identity saved. */
 async function signInPending(claimedAt: number) {
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   return saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
 }
 /** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
@@ -609,7 +610,7 @@ describe("refund then restart the earned registration", () => {
   it("restarts from a refund whose receipt wait was interrupted before it confirmed", async () => {
     const rail = railStore()
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: HASH })
-    await signOut()
+    await signOut(page)
     await signInPending(2)
     const result = await restart()
     expect(result.kind).toBe("pending")
@@ -626,7 +627,7 @@ describe("refund then restart the earned registration", () => {
       recoveryTxHash: HASH,
       amount: String(REFUND),
     })
-    await signOut()
+    await signOut(page)
     await signInPending(2)
     // The record no longer names the refunded address, so the plain earned claim resumes it.
     const result = await claimTag("demo", keys, h.config, {} as never, undefined, true)
@@ -647,7 +648,7 @@ describe("refund then restart the earned registration", () => {
     expect(terms && "feeWaived" in terms).toBe(false)
   })
   it("keeps wallet entry when a funded registration is recovered from the activity list", async () => {
-    await signOut()
+    await signOut(page)
     await signInPending(2)
     await accountRecords.upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     await railStore().upsert(OLD, {
@@ -663,7 +664,7 @@ describe("refund then restart the earned registration", () => {
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(15n * DAI) },
     })
     expect(accountRecords.get(OWNER)?.fundedAt).toBeUndefined()
-    await signOut()
+    await signOut(page)
     await signInPending(3)
     const result = await restart(accountRecords.get(OWNER)!)
     expect(result.kind).toBe("pending")
@@ -700,11 +701,11 @@ describe("refund then restart the earned registration", () => {
       sipaAddress: NEW,
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
     })
-    await signOut()
+    await signOut(page)
     await signInPending(2)
   })
   it("restarts on a refund below the earned total without buying wallet entry", async () => {
-    await signOut()
+    await signOut(page)
     await signInPending(2)
     h.receipt.mockResolvedValue(transfer(RANDOM.fee))
     const result = await restart()

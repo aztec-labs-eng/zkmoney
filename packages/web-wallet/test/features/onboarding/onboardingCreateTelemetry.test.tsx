@@ -96,16 +96,14 @@ vi.mock("../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => {
-  const auth = () => ({
-    probePhoneReach: h.probePhoneReach,
-    probeLaptopCreation: h.probeLaptopCreation,
-    useLaptopCreation: h.useLaptopCreation,
-    recoverFromCache: async () => undefined,
-    clear: () => {},
-    lockOut: () => {},
-  })
-  return { getAuthService: auth, peekAuthService: auth }
+const fakeAuth = () => ({
+  probePhoneReach: h.probePhoneReach,
+  probeLaptopCreation: h.probeLaptopCreation,
+  useLaptopCreation: h.useLaptopCreation,
+  recoverFromCache: async () => undefined,
+  recordsStale: () => false,
+  clear: () => {},
+  lockOut: () => {},
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about wiring.
 vi.mock("@obsidion/web-ds", () => ({
@@ -295,7 +293,9 @@ async function toCreateRequest() {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => openTestSession({ wallet: { wallet: true } }).registrations.ready)
+beforeEach(
+  () => openTestSession({ auth: fakeAuth(), wallet: { wallet: true } }).registrations.ready,
+)
 afterEach(closeSession)
 
 beforeEach(async () => {

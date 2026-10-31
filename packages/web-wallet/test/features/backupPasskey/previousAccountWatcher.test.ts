@@ -70,7 +70,7 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
+const fakeAuth = () => h.auth
 vi.mock("../../../src/session/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/session/session")>()
   const { fixed } = await import("@obsidion/front-core")
@@ -317,7 +317,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.passFor.mockReset().mockResolvedValue({ completed: true })
-  openTestSession({ sipaPipeline: { passFor: h.passFor } })
+  openTestSession({ auth: fakeAuth(), sipaPipeline: { passFor: h.passFor } })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),

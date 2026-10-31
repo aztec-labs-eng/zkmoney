@@ -6,6 +6,7 @@
  * where the wiring must open a real commitment.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 import { pad, toHex, type Address, type Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 
@@ -81,11 +82,9 @@ vi.mock("../../../src/features/sipa/l1ExitChannels", () => ({
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => h.bridgeActive.current,
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    sessionKeys: async () => ({ secretKey: SECRET, authProvider: h.provider }),
-  }),
-}))
+const fakeAuth = () => ({
+  sessionKeys: async () => ({ secretKey: SECRET, authProvider: h.provider }),
+})
 vi.mock("../../../src/platform/auth/oxideAccountPasskey", () => ({
   oxideAccountPasskey: h.oxideAccountPasskey,
 }))
@@ -177,7 +176,7 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
-  await switchSession(activeNamespace(), pageSessionDeps).withdrawals.create({ ...record(), networkId: "0xnet" })
+  await switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))).withdrawals.create({ ...record(), networkId: "0xnet" })
   h.bridgeActive.current = false
 })
 

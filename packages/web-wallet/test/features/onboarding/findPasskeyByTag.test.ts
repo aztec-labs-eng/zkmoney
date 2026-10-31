@@ -9,11 +9,16 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
+import { openTestSession } from "../../support/session"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
-import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
+import {
+  WebPasskeyIdentityMap,
+  rememberUsertag,
+} from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
   getActiveCredentialId,
   getActiveStorageId,
@@ -21,7 +26,7 @@ import {
 } from "../../../src/platform/storage/activeStorage"
 import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
-import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -36,7 +41,6 @@ const h = vi.hoisted(() => ({
   readUserRecord: vi.fn(async () => ({ l2Address: ADDR, rollupVersion: 1n })),
 }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
@@ -92,7 +96,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { isCommittedFailure, PasskeyMismatchError } = await import("../../../src/features/identity/passkeyAccount")
+const { isCommittedFailure, PasskeyMismatchError } = await import(
+  "../../../src/features/identity/passkeyAccount"
+)
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../../../src/features/onboarding/findPasskeyByTag"
@@ -163,10 +169,10 @@ function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
   } as never
 }
 
-/** A phone answering with its own passkey; the service under test is the one `getAuthService` hands out. */
+/** A phone answering with its own passkey; the service under test is the session's. */
 function phone() {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
-  const storage = deviceDatabase()
+  const storage = testPage().database
   const service = new WebAlphaAuthService({
     database: storage,
     rpId: "localhost",
@@ -174,6 +180,7 @@ function phone() {
     posture: () => "phone",
   })
   h.service = service
+  openTestSession({ auth: h.service })
   const map = new WebPasskeyIdentityMap(storage, "localhost")
   return { service, ceremony, storage, map }
 }
@@ -188,7 +195,7 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
     routeFromRequest: true,
     ...over,
   })
-  const storage = deviceDatabase()
+  const storage = testPage().database
   const service = new WebAlphaAuthService({
     database: storage,
     rpId: "localhost",
@@ -196,6 +203,7 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
     posture: () => "laptop",
   })
   h.service = service
+  openTestSession({ auth: h.service })
   const map = new WebPasskeyIdentityMap(storage, "localhost")
   return { service, ceremony, storage, map }
 }
@@ -218,7 +226,7 @@ async function committed(service: WebAlphaAuthService, created: Created) {
 
 /** The tag this browser remembers for a credential, as `usertagFor` reads it from local storage. */
 function remember(created: Created, usertag: string) {
-  walletStorage.setItem(
+  return walletStorage.commitItem(
     "obsidion.obsidion_web_passkey_identity_map",
     JSON.stringify({
       version: 1,
@@ -535,7 +543,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
     h.readNameOf.mockResolvedValue(nameOf("bob"))
-    remember(a, "bob")
+    await remember(a, "bob")
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
       accounts: accounts,
       contractService: {} as never,
@@ -833,13 +841,15 @@ describe("enterWithPasskey under a credential hint", () => {
       createObsidionAccount,
     })
     const held = deferred<void>()
-    const holding = storage.write(() => held.promise)
+    let holding: Promise<void> | undefined
     const queued = deferred<void>()
     const upsert = WebPasskeyIdentityMap.prototype.upsert
     vi.spyOn(WebPasskeyIdentityMap.prototype, "upsert").mockImplementation(function (
       this: WebPasskeyIdentityMap,
       ...args
     ) {
+      // Held ahead of the rewrite, on the database the commit wrote through.
+      holding ??= storage.write(() => held.promise)
       queued.resolve()
       return upsert.apply(this, args)
     })
@@ -1341,11 +1351,12 @@ describe("enterWithPasskey under a credential hint", () => {
 
 describe("strictTag on the session's own key", () => {
   it("refuses the remembered tag and lands on confirm; the plain entry takes it", async () => {
-    const { service } = phone()
+    const { service, storage } = phone()
     const a = await service.createPasskey("@alice")
     await committed(service, a)
     h.readNameOf.mockResolvedValue(nameOf("bob"))
-    remember(a, "bob")
+    // Through the map's own writes, which the commit's are queued with.
+    await rememberUsertag(storage, "localhost", a.credentialId, "bob")
     const wallet = walletFor(a.secretKey)
     const strict = await enterWithPasskey(wallet, config, "alice", {
       accounts: accounts,

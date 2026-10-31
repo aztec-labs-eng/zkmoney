@@ -4,6 +4,7 @@
  * reads again as rows land.
  */
 import { act } from "react"
+import { testPage } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
@@ -98,7 +99,7 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
-  const { activity } = switchSession(activeNamespace(), pageSessionDeps)
+  const { activity } = switchSession(activeNamespace(), pageSessionDeps(testPage()))
   for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")

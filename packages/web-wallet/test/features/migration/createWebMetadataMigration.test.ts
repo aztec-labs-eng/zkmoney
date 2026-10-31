@@ -49,15 +49,13 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   getFeeTokenBridgeTuple: () => h.feeBridge(),
   getOxideDeployment: () => h.deployment(),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 vi.mock("../../../src/platform/storage/activeStorage", () => ({
   getActiveStorageId: () => "store",
   getActiveCredentialId: () => "cred",
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
+vi.mock("../../../src/session/account", () => ({
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
@@ -105,6 +103,7 @@ async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
+    auth: {} as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
@@ -224,6 +223,7 @@ it("passes an ordinary-recovery queue role through to the shared session", async
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
+    auth: {} as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
@@ -255,6 +255,7 @@ describe("a manifest that can't be read", () => {
     wallet: {} as never,
     account,
     deposits: { get: async () => undefined },
+    auth: {} as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,

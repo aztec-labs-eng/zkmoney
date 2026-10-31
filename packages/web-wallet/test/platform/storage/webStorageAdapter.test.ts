@@ -6,13 +6,17 @@ import {
   holdsAccountRecords,
 } from "../../../src/platform/storage/WebStorageAdapter"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
-import { clearActiveStorage, setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 /** The namespace moves once the pointer is saved. */
 const bind = async (storageId: string | null) => {
-  if (storageId) await setActiveStorageId(storageId)
-  else await clearActiveStorage()
+  if (storageId) await writeDeviceKeys(deviceDb, { storageId: storageId })
+  else await writeSessionTuple(deviceDb, NO_SESSION)
   await walletStorage.flush()
 }
 

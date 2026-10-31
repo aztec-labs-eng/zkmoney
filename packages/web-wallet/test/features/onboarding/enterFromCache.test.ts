@@ -8,6 +8,7 @@ import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -23,23 +24,21 @@ const h = vi.hoisted(() => ({
   recordedL2: vi.fn(),
 }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    rpId: "localhost",
-    adoptAccountPasskey: h.adoptAccountPasskey,
-    beginRecovery: h.beginRecovery,
-    recoverFromCache: h.recoverFromCache,
-    commitSecret: h.commitSecret,
-    sessionHeld: () => true,
-    sessionAddress: async () => undefined,
-    markRecordsStale: () => {},
-    recordRecoveryMetadata: h.recordRecoveryMetadata,
-    rootCredentialId: h.rootCredentialId,
-    answeredLocally: () => false,
-    // A held key answered no route, so a record mismatch is never the certain wrong key.
-    mismatchVerdict: () => "not-reproduced",
-  }),
-}))
+const fakeAuth = () => ({
+  rpId: "localhost",
+  adoptAccountPasskey: h.adoptAccountPasskey,
+  beginRecovery: h.beginRecovery,
+  recoverFromCache: h.recoverFromCache,
+  commitSecret: h.commitSecret,
+  sessionHeld: () => true,
+  sessionAddress: async () => undefined,
+  markRecordsStale: () => {},
+  recordRecoveryMetadata: h.recordRecoveryMetadata,
+  rootCredentialId: h.rootCredentialId,
+  answeredLocally: () => false,
+  // A held key answered no route, so a record mismatch is never the certain wrong key.
+  mismatchVerdict: () => "not-reproduced",
+})
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,
@@ -139,6 +138,8 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllGlobals())
+
+beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 
 describe("enterWithPasskey from the session's key", () => {
   it("a zero Registry record is a nameless account, adopted with no ceremony and no gate", async () => {

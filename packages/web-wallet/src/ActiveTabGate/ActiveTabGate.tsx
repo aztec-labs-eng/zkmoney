@@ -12,7 +12,7 @@ import { WalletError, bestEffort } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
-import { getConfig, type WebBootConfig } from "../config/env"
+import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
@@ -23,7 +23,7 @@ import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import { stageIdentityCleared } from "../session/account"
 import { accountsOfSession, activeNamespace, switchSession } from "../session/session"
-import { pageSessionDeps } from "../app/sessionDeps"
+import { pageSessionDeps, type Page, type PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
@@ -86,7 +86,7 @@ async function openPxeStore(
   )
 }
 
-function walletDeps(): ActiveTabDeps<OpenedWallet> {
+function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   const config = getConfig()
   const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
   let reads: ReturnType<typeof identityReads> | undefined
@@ -152,10 +152,10 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(config.rpId, stageIdentityCleared)
+      await discardIncompatiblePasskeyState(page.database, config.rpId, stageIdentityCleared)
       await findRetiredSession(config.rpId)
-      bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
-      const session = switchSession(activeNamespace(), pageSessionDeps)
+      bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
+      const session = switchSession(activeNamespace(), pageSessionDeps(page))
       // The tag's pending state derives from these records, and the first render reads them. A
       // failed open is the store's `failed` view.
       await bestEffort("unknown", session.registrations.ready)
@@ -169,12 +169,12 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
 let lifecycle: ActiveTabLifecycle<OpenedWallet> | undefined
 
 /** One per page, so StrictMode's replayed effects share it. */
-function walletLifecycle(): ActiveTabLifecycle<OpenedWallet> {
-  lifecycle ??= new ActiveTabLifecycle(walletDeps())
+function walletLifecycle(page: Page): ActiveTabLifecycle<OpenedWallet> {
+  lifecycle ??= new ActiveTabLifecycle(walletDeps(page))
   return lifecycle
 }
 
-export function ActiveTabGate({ boot }: { boot: WebBootConfig }) {
+export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
   useState(stashInboundNameGrant)
@@ -185,7 +185,7 @@ export function ActiveTabGate({ boot }: { boot: WebBootConfig }) {
  * Demo mode boots no PXE and takes no lock: its wallet database is in memory and belongs to this
  * page alone. The tab counts as active from page load.
  */
-function DemoWallet({ boot }: { boot: WebBootConfig }) {
+function DemoWallet({ boot }: { boot: PageBoot }) {
   const [activeTab] = useState<ActiveTabBoot>(() => {
     const config = getConfig()
     return {
@@ -197,8 +197,8 @@ function DemoWallet({ boot }: { boot: WebBootConfig }) {
   return <App boot={boot} activeTab={activeTab} />
 }
 
-function ActiveTabWallet({ boot }: { boot: WebBootConfig }) {
-  const tab = walletLifecycle()
+function ActiveTabWallet({ boot }: { boot: PageBoot }) {
+  const tab = walletLifecycle(boot.page)
   const state = useSyncExternalStore(tab.subscribe, tab.getState)
   useEffect(() => tab.start(), [tab])
 

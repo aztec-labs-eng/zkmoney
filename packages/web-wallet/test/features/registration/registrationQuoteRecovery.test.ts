@@ -24,6 +24,9 @@ import {
   registrationRefundConfirmed,
   registrationRefunded,
 } from "../../../src/features/registration/registrationQuoteRecovery"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({
   balance: vi.fn(),
@@ -123,7 +126,7 @@ beforeEach(async () => {
   localStorage.clear()
   h.config = { l1ChainId: 11155111 }
   h.mainnetTable = false
-  await writeDeviceKeys({ storageId: "a1" })
+  await writeDeviceKeys(deviceDb, { storageId: "a1" })
   openTestSession()
   await accountRecords.upsert(account, {}, record)
   await rail().load()
