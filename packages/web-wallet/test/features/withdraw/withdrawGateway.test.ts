@@ -494,6 +494,27 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     scannedEvents.mockResolvedValue([])
   })
 
+  it("scans a token again when its pass could not read a burn's executor", async () => {
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    scannedEvents.mockImplementation(async (source) => {
+      await source.readExecutor(getAddress(WIRED_TUPLE.plainWithdrawalExecutor)).catch(() => {})
+      return []
+    })
+    executorAt.mockRejectedValueOnce(new Error("L1 read timed out"))
+    const rescan = rescanWithdrawals(rescanDeps())
+    const token = { tokenService: d.tokenService }
+    const scans = scannedEvents.mock.calls.length
+
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
+
+    // The read that failed drops the pass; the next one reads its executor and is kept.
+    expect(scannedEvents.mock.calls.length).toBe(scans + 2)
+    scannedEvents.mockImplementation(async () => [])
+  })
+
   it("persists the confirm-time simulation for the detail sheet", async () => {
     const record = await submitSponsoredWithdrawal(
       deps(),

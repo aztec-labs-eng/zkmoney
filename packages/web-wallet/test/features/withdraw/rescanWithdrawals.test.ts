@@ -16,16 +16,14 @@ type TokenRescan = NonNullable<Parameters<typeof rescanWithdrawals>[1]>
 const record = (id: string) => ({ localId: id } as WithdrawalRecord)
 
 /** A scan that answers from `outcomes` in turn, per token, and counts its calls. */
-function scanner(outcomes: Record<string, Array<"ok" | "fail" | "forget">>) {
+function scanner(outcomes: Record<string, Array<"ok" | "fail">>) {
   const calls: string[] = []
-  const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _account, token, forget) => {
+  const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _account, token) => {
     const key = token.tuple?.l2Token ?? "main"
     calls.push(key)
-    // A pass reads the chain before it can find an executor it cannot read.
     await Promise.resolve()
     const outcome = outcomes[key]?.shift() ?? "ok"
     if (outcome === "fail") throw new Error("rpc down")
-    if (outcome === "forget") forget()
     return [record(`${key}-${calls.length}`)]
   })
   return { scan, calls }
@@ -45,7 +43,6 @@ describe("rescanWithdrawals", () => {
 
   it.each([
     ["failed", { main: ["fail" as const] }, MAIN],
-    ["could not read a burn's executor", { main: ["forget" as const] }, MAIN],
     ["ran without every executor", {}, { ...MAIN, partial: true }],
   ])("scans a token again after its pass %s", async (_, outcomes, first) => {
     const { scan, calls } = scanner(outcomes)
