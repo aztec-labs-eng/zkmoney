@@ -41,8 +41,7 @@ describe("cached master key", () => {
   )
 
   it("goes with the pointers", async () => {
-    await writeDeviceKeys(deviceDb, { storageId: "s" })
-    await writeDeviceKeys(deviceDb, { credentialId: "c" })
+    await writeDeviceKeys(deviceDb, { storageId: "s", credentialId: "c" })
     await writeDeviceKeys(deviceDb, {
       msk: JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: MSK }),
     })

@@ -68,12 +68,9 @@ import {
   RAIL_REGISTRATION_BROADCAST,
   RAIL_REGISTERED,
 } from "../../../src/features/registration/rails"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { testPage } from "../../support/page"
-
-const deviceDb = testPage().database
+import { seedDeviceKeys } from "../../support/page"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
   ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)
@@ -165,7 +162,7 @@ async function manifestDeps(fpc: string, account: string) {
   }))
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
-  await writeDeviceKeys(deviceDb, { storageId: "a1" })
+  await seedDeviceKeys({ storageId: "a1" })
   await openTestSession().nameClaims.put({
     address: account,
     handle: "taga",

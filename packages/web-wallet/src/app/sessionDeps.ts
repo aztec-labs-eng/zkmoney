@@ -181,24 +181,7 @@ export interface Page {
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
-  /** Built on first read, once the wallet database is open. */
-  readonly device: ReadonlyStore<DeviceState>
-}
-
-export function pageOf(
-  database: Database,
-  auth: WebAlphaAuthService,
-  visible: ReadonlyStore<boolean>,
-): Page {
-  let device: ReadonlyStore<DeviceState> | undefined
-  return {
-    database,
-    auth,
-    visible,
-    get device() {
-      return (device ??= deviceState(database))
-    },
-  }
+  device: ReadonlyStore<DeviceState>
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -207,7 +190,7 @@ export type PageBoot = WebBootConfig & { page: Page }
 export function openPage(config: Parameters<typeof createAuthService>[0]): Page {
   const database = openDatabase(opfsBackend)
   const auth = createAuthService(config, database, () => followSavedSession(sessions))
-  const page = pageOf(database, auth, documentVisible)
+  const page = { database, auth, visible: documentVisible, device: deviceState(database) }
   const sessions = pageSessionDeps(page)
   return page
 }
@@ -220,9 +203,7 @@ export const pageSessionDeps =
       namespace,
       database: page.database,
       auth: page.auth,
-      get device() {
-        return page.device
-      },
+      device: page.device,
       wallet,
       contractService: pageContractService(wallet),
       visible: page.visible,

@@ -91,7 +91,7 @@ export interface SessionDeps {
   database: Database
   /** The page's, as are `database`, `device` and `visible`. */
   auth: WebAlphaAuthService
-  readonly device: ReadonlyStore<DeviceState>
+  device: ReadonlyStore<DeviceState>
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -245,9 +245,7 @@ export function openSession(deps: SessionDeps) {
     /** The page's database, every namespace's. */
     database: deps.database,
     auth: deps.auth,
-    get device() {
-      return deps.device
-    },
+    device: deps.device,
     get network() {
       return deps.network
     },

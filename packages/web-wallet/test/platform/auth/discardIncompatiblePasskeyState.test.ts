@@ -35,9 +35,11 @@ beforeEach(() => localStorage.clear())
 describe("discarding state before account restoration", () => {
   it("clears old-RP records and active pointers", async () => {
     await map("wallet.zk.money").upsert(entry)
-    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
-    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
-    await writeDeviceKeys(deviceDb, { msk: JSON.stringify(cache) })
+    await writeDeviceKeys(deviceDb, {
+      storageId: cache.storageId,
+      credentialId: entry.credentialId,
+      msk: JSON.stringify(cache),
+    })
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
     await walletStorage.flush()
     await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
@@ -53,9 +55,11 @@ describe("discarding state before account restoration", () => {
 
   it("preserves current records and keys", async () => {
     await map("localhost").upsert(entry)
-    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
-    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
-    await writeDeviceKeys(deviceDb, { msk: JSON.stringify(cache) })
+    await writeDeviceKeys(deviceDb, {
+      storageId: cache.storageId,
+      credentialId: entry.credentialId,
+      msk: JSON.stringify(cache),
+    })
     await walletStorage.flush()
     await discardIncompatiblePasskeyState(deviceDb, "localhost", stageIdentityCleared)
     expect(getActiveStorageId()).toBe(cache.storageId)
@@ -78,9 +82,11 @@ describe("discarding state before account restoration", () => {
 
   it("drops a different session's key while preserving the valid active session", async () => {
     await map("auth.zk.money").upsert(entry)
-    await writeDeviceKeys(deviceDb, { storageId: cache.storageId })
-    await writeDeviceKeys(deviceDb, { credentialId: entry.credentialId })
-    await writeDeviceKeys(deviceDb, { msk: JSON.stringify({ ...cache, credentialId: "stale" }) })
+    await writeDeviceKeys(deviceDb, {
+      storageId: cache.storageId,
+      credentialId: entry.credentialId,
+      msk: JSON.stringify({ ...cache, credentialId: "stale" }),
+    })
     await walletStorage.flush()
     await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
     expect(getActiveCredentialId()).toBe(entry.credentialId)

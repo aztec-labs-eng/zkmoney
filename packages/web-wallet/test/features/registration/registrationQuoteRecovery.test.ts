@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { loadRecords, type PendingRegistrationRecord, type SipaDeposit } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../../src/config/env"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import {
@@ -24,9 +23,7 @@ import {
   registrationRefundConfirmed,
   registrationRefunded,
 } from "../../../src/features/registration/registrationQuoteRecovery"
-import { testPage } from "../../support/page"
-
-const deviceDb = testPage().database
+import { seedDeviceKeys } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   balance: vi.fn(),
@@ -126,7 +123,7 @@ beforeEach(async () => {
   localStorage.clear()
   h.config = { l1ChainId: 11155111 }
   h.mainnetTable = false
-  await writeDeviceKeys(deviceDb, { storageId: "a1" })
+  await seedDeviceKeys({ storageId: "a1" })
   openTestSession()
   await accountRecords.upsert(account, {}, record)
   await rail().load()

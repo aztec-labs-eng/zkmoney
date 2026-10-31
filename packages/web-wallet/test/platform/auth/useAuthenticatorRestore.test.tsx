@@ -42,8 +42,7 @@ const msk = Fr.random()
 /** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
-  await writeDeviceKeys(deviceDb, { storageId: storageId })
-  await writeDeviceKeys(deviceDb, { credentialId: CRED })
+  await writeDeviceKeys(deviceDb, { storageId, credentialId: CRED })
   await writeDeviceKeys(deviceDb, {
     msk: JSON.stringify({ v: 1, storageId, credentialId: CRED, msk: msk.toString() }),
   })

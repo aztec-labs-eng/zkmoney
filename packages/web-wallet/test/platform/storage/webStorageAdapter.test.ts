@@ -15,7 +15,7 @@ const deviceDb = testPage().database
 
 /** The namespace moves once the pointer is saved. */
 const bind = async (storageId: string | null) => {
-  if (storageId) await writeDeviceKeys(deviceDb, { storageId: storageId })
+  if (storageId) await writeDeviceKeys(deviceDb, { storageId })
   else await writeSessionTuple(deviceDb, NO_SESSION)
   await walletStorage.flush()
 }

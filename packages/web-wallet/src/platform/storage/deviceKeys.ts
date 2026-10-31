@@ -9,7 +9,13 @@ import {
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
 } from "@obsidion/core/constants"
-import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type Database,
+  type ReadonlyStore,
+  type Store,
+  type Write,
+} from "@obsidion/front-core"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 import { walletStorage } from "./walletStorage"
 
@@ -93,11 +99,17 @@ export function readDeviceState(): DeviceState {
   }
 }
 
-/** The device state over `db`, read again when one of its keys commits. */
+/**
+ * The device state over `db`, read again when one of its keys commits. It is read on first use:
+ * the page builds it before the wallet database opens.
+ */
 export function deviceState(db: Database): ReadonlyStore<DeviceState> {
-  const state = memoryStore(readDeviceState())
-  db.onCommit((ops) => {
-    if (ops.some(([key]) => WATCHED.has(key))) state.set(readDeviceState())
-  })
-  return state.readonly
+  let state: Store<DeviceState> | undefined
+  const opened = () => {
+    if (state) return state
+    const store = (state = memoryStore(readDeviceState()))
+    db.onCommit((ops) => ops.some(([key]) => WATCHED.has(key)) && store.set(readDeviceState()))
+    return store
+  }
+  return { get: () => opened().get(), subscribe: (listener) => opened().subscribe(listener) }
 }

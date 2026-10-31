@@ -31,8 +31,7 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../session/account"
-import type { WebAlphaAuthService } from "../auth/WebAlphaAuthService"
-import { session, useSession } from "../../session/session"
+import { session, useSession, type Session } from "../../session/session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -57,11 +56,11 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   signal: AbortSignal,
-  allowNonContactRequests: () => boolean,
   networkId: string,
-  auth: WebAlphaAuthService,
+  { auth, device }: Pick<Session, "auth" | "device">,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
+  const allowNonContactRequests = () => device.get().allowNonContactRequests
   const msk = await auth.getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
   const storage = webStorage
@@ -221,7 +220,6 @@ async function mountReceivePipeline(
 const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
   const session = useSession()
-  const { auth, device } = session
   const ready = useAfter(session.milestones, AFTER)
   const networkId = useResource(session.wallet)?.networkId
   useEffect(() => {
@@ -237,20 +235,13 @@ export function XmtpMount(): null {
         document.addEventListener("visibilitychange", listener)
         return () => document.removeEventListener("visibilitychange", listener)
       },
-      deriveDbKey: () => auth.getDerivedKey("xmtp-store"),
-      createClient: (key, signal) =>
-        createLeaderClient(
-          key,
-          signal,
-          () => device.get().allowNonContactRequests,
-          networkId,
-          auth,
-        ),
+      deriveDbKey: () => session.auth.getDerivedKey("xmtp-store"),
+      createClient: (key, signal) => createLeaderClient(key, signal, networkId, session),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
     return () => lifecycle.stop()
-  }, [ready, networkId, auth, device])
+  }, [ready, networkId, session])
   return null
 }

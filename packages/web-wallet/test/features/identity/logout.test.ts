@@ -17,6 +17,12 @@ import { testPage } from "../../support/page"
 
 const page = testPage()
 const deviceDb = page.database
+const CACHE = JSON.stringify({
+  v: 1,
+  storageId: "aaa",
+  credentialId: "cred-a",
+  msk: `0x${"11".repeat(32)}`,
+})
 
 describe("logout", () => {
   const assign = vi.fn()
@@ -35,16 +41,7 @@ describe("logout", () => {
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
     saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
-    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
-    await writeDeviceKeys(deviceDb, { credentialId: "cred-a" })
-    await writeDeviceKeys(deviceDb, {
-      msk: JSON.stringify({
-        v: 1,
-        storageId: "aaa",
-        credentialId: "cred-a",
-        msk: `0x${"11".repeat(32)}`,
-      }),
-    })
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
     await logout(page, stopPxe)
     expect(loadWalletIdentity()).toBeNull()
@@ -77,15 +74,7 @@ describe("logout", () => {
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {
-    await writeDeviceKeys(deviceDb, { storageId: "aaa" })
-    await writeDeviceKeys(deviceDb, {
-      msk: JSON.stringify({
-        v: 1,
-        storageId: "aaa",
-        credentialId: "cred-a",
-        msk: `0x${"11".repeat(32)}`,
-      }),
-    })
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     await walletStorage.flush()
     testWalletDbs().onApply = () => {
       throw new Error("blocked")
