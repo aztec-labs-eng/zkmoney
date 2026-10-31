@@ -23,7 +23,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { AnalyticsConsentPrompt } = await import(
-  "../../../src/features/onboarding/AnalyticsConsentModal"
+  "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
 
 let container: HTMLDivElement
