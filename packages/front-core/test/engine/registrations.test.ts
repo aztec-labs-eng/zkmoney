@@ -82,6 +82,7 @@ describe("createRegistrations migration", () => {
       account: OTHER_ACCOUNT,
       sipaAddress: CLOSED,
       phase: "confirmed",
+      fundedAt: 150,
       endTime: 200,
     })
     seed(backend, [{ ...legacyRecord(), nextAttemptAt: 5 } as PendingRegistrationRecord, closed])
@@ -90,6 +91,8 @@ describe("createRegistrations migration", () => {
     const records = await loadRecords(store.view)
     expect(records.map((r) => r.sipaAddress).sort()).toEqual([OPEN, CLOSED].sort())
     expect(records.find((r) => r.sipaAddress === OPEN)).not.toHaveProperty("nextAttemptAt")
+    // A funding an older build saw is the record's first.
+    expect(records.find((r) => r.sipaAddress === CLOSED)?.firstFundedAt).toBe(150)
     expect(await db.get(`acct/registrations/${OPEN.toLowerCase()}`)).toBeDefined()
     // The blob stays for a rollback, and nothing writes it again.
     expect(backend.entries.has(NS + PENDING_REGISTRATION_STORAGE_KEY)).toBe(true)
@@ -441,7 +444,7 @@ describe("createRegistrations writes", () => {
 
     await store.apply(OPEN, { type: "funded" })
     await store.apply(OPEN, { type: "funded" })
-    expect(heard).toEqual([["fundedAt"]])
+    expect(heard).toEqual([["fundedAt", "firstFundedAt"]])
   })
 
   it("refuses a write with no account session", async () => {

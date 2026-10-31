@@ -80,6 +80,9 @@ function carried(value: unknown): PendingRegistrationRecord {
     throw unreadable(`the saved record at ${String(value.sipaAddress)} is not one`)
   const { nextAttemptAt, ...record } = value
   void nextAttemptAt
+  // A record an older build saw funded keeps that as its first funding.
+  if (typeof record.fundedAt === "number" && record.firstFundedAt === undefined)
+    record.firstFundedAt = record.fundedAt
   return record as unknown as PendingRegistrationRecord
 }
 

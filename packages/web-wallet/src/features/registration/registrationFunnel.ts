@@ -21,9 +21,9 @@ export const registrationFunnel =
         if (record.route) fire("registration_deposit_shown", { route: record.route })
         else fire("registration_deposit_shown")
       }
-      if (set.has("fundedAt") && record.fundedAt !== undefined)
+      if (set.has("firstFundedAt") && record.firstFundedAt !== undefined)
         fire("registration_deposit_funded", {
-          duration_ms: lap(record.fundedAt - record.startTime),
+          duration_ms: lap(record.firstFundedAt - record.startTime),
         })
       if (set.has("sweptAt") && record.sweptAt !== undefined)
         fire("registration_deposit_swept", {

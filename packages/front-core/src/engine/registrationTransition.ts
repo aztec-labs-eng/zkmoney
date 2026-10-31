@@ -22,6 +22,7 @@ export type RegistrationStart = Omit<
   | "notice"
   | "lapsedAt"
   | "fundedAt"
+  | "firstFundedAt"
   | "fundingTxHash"
   | "sweptAt"
   | "sweepTxHash"
@@ -168,6 +169,7 @@ function next(
         ...record,
         phase: "funded",
         fundedAt: record.fundedAt ?? now,
+        firstFundedAt: record.firstFundedAt ?? record.fundedAt ?? now,
         ...(event.fundingTxHash ? { fundingTxHash: event.fundingTxHash } : {}),
       }
     case "swept":
@@ -178,6 +180,7 @@ function next(
         sweptAt: now,
         sweepTxHash: record.sweepTxHash ?? event.txHash,
         fundedAt: record.fundedAt ?? now,
+        firstFundedAt: record.firstFundedAt ?? record.fundedAt ?? now,
       }
     case "refunded": {
       const txHashes = record.refunds?.txHashes ?? []

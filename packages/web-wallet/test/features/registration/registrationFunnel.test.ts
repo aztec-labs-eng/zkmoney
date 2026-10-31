@@ -42,6 +42,20 @@ const started = (
 ) => ({ type: "started", record: { ...start, ...over }, route: "past_user", terms } as const)
 
 describe("the registration funnel", () => {
+  it("reports a funding once when a refund on the same address is funded again", async () => {
+    const { store, fired } = await funnel()
+    await store.start(started())
+    await store.apply(SIPA, { type: "funded" })
+    const entry = {
+      sipaAddress: SIPA,
+      recoveryTxHash: `0x${"7e".repeat(32)}` as const,
+      amount: "5",
+    }
+    await store.apply(SIPA, { type: "refunded", txHash: entry.recoveryTxHash, amount: "5", entry })
+    await store.apply(SIPA, { type: "funded" })
+    expect(fired.filter(([event]) => event === "registration_deposit_funded")).toHaveLength(1)
+  })
+
   it("reports each lap once, from the write that first sets it", async () => {
     const { store, fired } = await funnel()
     await store.start(started())

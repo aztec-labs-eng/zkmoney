@@ -54,6 +54,8 @@ export interface PendingRegistrationRecord {
   broadcast: boolean
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
+  /** ms epoch the SIPA was first funded. A refund that clears `fundedAt` keeps it. */
+  firstFundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */
   fundingTxHash?: Hex
   /** ms epoch the registration sweep was observed (a `Sweep` event on the SIPA). */
