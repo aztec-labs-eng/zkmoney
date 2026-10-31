@@ -68,17 +68,10 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
     enterWithPasskey: h.enterWithPasskey,
     nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
-    isCommittedFailure: (err: unknown) =>
-      typeof err === "object" &&
-      err !== null &&
-      (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
     // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-    PasskeyMismatchError: class PasskeyMismatchError extends Error {
-      name = "PasskeyMismatchError"
-    },
     PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
       name = "PasskeySetUnreadError"
     },
@@ -1816,9 +1809,7 @@ describe("EnterAppScreen passkey telemetry", () => {
   })
 
   it("a pinned sign-in the wrong passkey answered reads as a passkey mismatch", async () => {
-    const { PasskeyMismatchError } = await import(
-      "../../../src/features/onboarding/oxideOnboarding"
-    )
+    const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyAccount")
     await toFoundPasskey()
     answeredEntry(() => {
       throw new PasskeyMismatchError()

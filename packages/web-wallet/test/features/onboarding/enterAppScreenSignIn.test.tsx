@@ -72,20 +72,10 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
       tag,
       deadline: Number(claim.deadline),
     }),
-    isCommittedFailure: (err: unknown) =>
-      typeof err === "object" &&
-      err !== null &&
-      (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
     // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-    PasskeyMismatchError: class PasskeyMismatchError extends Error {
-      name = "PasskeyMismatchError"
-      constructor() {
-        super("that isn't the passkey this claim was started with")
-      }
-    },
     PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
       name = "PasskeySetUnreadError"
       constructor() {
@@ -1864,9 +1854,7 @@ describe("the pinned sign-in", () => {
 
   it("a passkey that answered but is not the tag's keeps its row, Back, and is counted as the wrong credential", async () => {
     await reachFound()
-    const { PasskeyMismatchError } = await import(
-      "../../../src/features/onboarding/oxideOnboarding"
-    )
+    const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyAccount")
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeyMismatchError())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyMismatchError")

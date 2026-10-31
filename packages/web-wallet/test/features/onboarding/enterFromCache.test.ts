@@ -94,9 +94,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createOxideL1Reader: () => reader,
 }))
 
-const { enterWithPasskey, reusePasskeyAccount } = await import(
-  "../../../src/features/onboarding/oxideOnboarding"
-)
+const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { reusePasskeyAccount } = await import("../../../src/features/identity/passkeyAccount")
 const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`

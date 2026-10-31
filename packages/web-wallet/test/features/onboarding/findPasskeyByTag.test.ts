@@ -91,9 +91,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 
-const { enterWithPasskey, isCommittedFailure, PasskeyMismatchError } = await import(
-  "../../../src/features/onboarding/oxideOnboarding"
-)
+const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { isCommittedFailure, PasskeyMismatchError } = await import("../../../src/features/identity/passkeyAccount")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../../../src/features/onboarding/findPasskeyByTag"

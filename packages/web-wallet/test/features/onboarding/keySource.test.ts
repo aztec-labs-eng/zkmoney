@@ -14,7 +14,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   }),
 }))
 
-const { resolveKeySource } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { resolveKeySource } = await import("../../../src/features/identity/passkeyAccount")
 
 const held = { credentialId: "cred-held" }
 

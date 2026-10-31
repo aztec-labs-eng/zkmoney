@@ -140,13 +140,15 @@ import {
   isRegistrationStage,
   nameGrantToken,
   NameTakenError,
-  PasskeyMismatchError,
-  reusePasskeyAccount,
   type ClaimTagOutcome,
   type LinkDeposit,
-  type PasskeyHints,
   type SignupStage,
 } from "../oxideOnboarding"
+import {
+  PasskeyMismatchError,
+  reusePasskeyAccount,
+  type PasskeyHints,
+} from "../../identity/passkeyAccount"
 import { prewarmGoldenTicket } from "../goldenTicket"
 import {
   clearNameGrant,

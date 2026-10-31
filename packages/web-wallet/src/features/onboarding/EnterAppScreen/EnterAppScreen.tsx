@@ -93,13 +93,12 @@ import {
   type MissDiagnosis,
   type UnknownDiagnosis,
 } from "../findPasskeyByTag"
+import { PasskeyMismatchError, isCommittedFailure } from "../../identity/passkeyAccount"
 import {
-  PasskeyMismatchError,
   PasskeySetUnreadError,
   claimTag,
   confirmTag,
   enterWithPasskey,
-  isCommittedFailure,
   nameGrantToken,
   reservedTagMatch,
   type EnteredClaim,

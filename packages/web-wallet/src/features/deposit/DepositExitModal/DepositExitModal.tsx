@@ -45,7 +45,7 @@ import {
   type PasskeyAttemptHandle,
 } from "@obsidion/passkey-web"
 import { GateStep } from "../../identity/PhoneSteps"
-import { reusePasskeyAccount } from "../../onboarding/oxideOnboarding"
+import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
