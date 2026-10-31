@@ -66,6 +66,25 @@ function editMap(
   })
 }
 
+/** {@link editMap} on `rpId`'s entry for `credentialId`: no entry, or a false `change`, writes nothing. */
+const editEntry = (
+  db: Database,
+  rpId: string,
+  credentialId: string,
+  change: (entry: StoredEntry) => StoredEntry | false,
+  stillOwns?: () => boolean,
+) =>
+  editMap(
+    db,
+    (map) => {
+      const entry = map.entries[credentialId]
+      const next = entry?.rpId === rpId && change(entry)
+      if (!next) return false
+      map.entries[credentialId] = next
+    },
+    stillOwns,
+  )
+
 /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the form every key comparison uses. */
 const normalKey = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
 
@@ -269,13 +288,11 @@ export function rememberUsertag(
   usertag: string,
   stillOwns?: () => boolean,
 ): Promise<void> {
-  return editMap(
+  return editEntry(
     pageDatabase(),
-    (map) => {
-      const entry = map.entries[credentialId]
-      if (entry?.rpId !== rpId || entry.usertag === usertag) return false
-      map.entries[credentialId] = { ...entry, usertag }
-    },
+    rpId,
+    credentialId,
+    (entry) => entry.usertag !== usertag && { ...entry, usertag },
     stillOwns,
   )
 }
@@ -339,19 +356,16 @@ export class WebPasskeyIdentityMap {
     transports: readonly string[] | undefined,
     stillOwns?: () => boolean,
   ): Promise<void> {
-    await editMap(
+    await editEntry(
       this.db,
-      (map) => {
-        const entry = map.entries[credentialId]
-        if (entry?.rpId !== this.rpId) return false
-        if (transports) {
-          if (entry.transports || entry.inferredTransports) return false
-          map.entries[credentialId] = { ...entry, inferredTransports: transports }
-        } else {
-          if (!entry.inferredTransports) return false
-          const { inferredTransports: _, ...rest } = entry
-          map.entries[credentialId] = rest
-        }
+      this.rpId,
+      credentialId,
+      ({ inferredTransports, ...entry }) => {
+        if (transports)
+          return (
+            !entry.transports && !inferredTransports && { ...entry, inferredTransports: transports }
+          )
+        return !!inferredTransports && entry
       },
       stillOwns,
     )
@@ -366,24 +380,18 @@ export class WebPasskeyIdentityMap {
     where: PasskeyAnswer,
     stillOwns?: () => boolean,
   ): Promise<void> {
-    await editMap(
+    await editEntry(
       this.db,
-      (map) => {
-        const entry = map.entries[credentialId]
-        if (entry?.rpId !== this.rpId || entry.answered === where) return false
-        map.entries[credentialId] = { ...entry, answered: where }
-      },
+      this.rpId,
+      credentialId,
+      (entry) => entry.answered !== where && { ...entry, answered: where },
       stillOwns,
     )
   }
 
   /** Stamp the passkey as the one a session just committed with, on an entry that exists for this RP. */
   async setUsed(credentialId: string): Promise<void> {
-    await editMap(this.db, (map) => {
-      const entry = map.entries[credentialId]
-      if (entry?.rpId !== this.rpId) return false
-      map.entries[credentialId] = { ...entry, usedAt: Date.now() }
-    })
+    await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: Date.now() }))
   }
 
   /**
@@ -391,11 +399,10 @@ export class WebPasskeyIdentityMap {
    * on the entry changes, so the record keeps its place among the opening records.
    */
   async setFeePayer(credentialId: string, fpc: string, payer: FeePayerEntry): Promise<void> {
-    await editMap(this.db, (map) => {
-      const entry = map.entries[credentialId]
-      if (entry?.rpId !== this.rpId) return false
-      map.entries[credentialId] = { ...entry, feePayer: withFeePayer(entry, fpc, payer) }
-    })
+    await editEntry(this.db, this.rpId, credentialId, (entry) => ({
+      ...entry,
+      feePayer: withFeePayer(entry, fpc, payer),
+    }))
   }
 
   async get(credentialId: string): Promise<StoredRecoveryMetadata | undefined> {

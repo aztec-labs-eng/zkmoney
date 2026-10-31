@@ -1,7 +1,7 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeAll, describe, expect, it, vi, beforeEach } from "vitest"
-import { seedIdentity } from "../support/identity"
+import { setIdentity } from "../support/identity"
 
 vi.mock("../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
@@ -46,7 +46,7 @@ const ACTIONS: Action[] = [
   "claim",
 ]
 
-beforeEach(() => seedIdentity({ address: "0xabc", handle: "taga" }))
+beforeEach(() => setIdentity({ address: "0xabc", handle: "taga" }))
 
 describe("whether an action may start", () => {
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {

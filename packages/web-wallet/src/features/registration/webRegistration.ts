@@ -254,14 +254,8 @@ export async function runDetectionTick(
   const account = selected?.account
   try {
     const outcome = await resumeOxideRegistration(deps, opts)
-    const identity = loadWalletIdentity()
-    if (
-      !opts.expectedRecord ||
-      (selected &&
-        identity?.handle === selected.tag &&
-        identity.address.toLowerCase() === selected.l2Address.toLowerCase())
-    )
-      applyIdentityOutcome(outcome, selected)
+    // A pinned record speaks only for its own identity, which `applyIdentityOutcome` checks.
+    if (selected || !opts.expectedRecord) applyIdentityOutcome(outcome, selected)
     if (outcome === "confirmed" && account) {
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
@@ -366,11 +360,6 @@ export function applyIdentityOutcome(
     clearWalletIdentity()
   }
   if (outcome === "confirmed" && record) settleConfirmedTag(record)
-}
-
-/** The name race was lost: a pending identity must never be presented as owned. */
-function retractPendingWalletIdentity(): void {
-  if (isTagPresentationPending(loadWalletIdentity())) clearWalletIdentity()
 }
 
 /** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
@@ -682,12 +671,10 @@ export async function abandonPendingRegistration(account?: string): Promise<bool
   if (hasCustody(record)) return false
   const closed = await getPendingStore().close(record.account, "failed_terminal")
   const identity = loadWalletIdentity()
-  if (
-    !account ||
-    (identity?.handle === record.tag &&
-      identity.address.toLowerCase() === record.l2Address.toLowerCase())
-  )
-    retractPendingWalletIdentity()
+  // A pending identity must never be presented as owned.
+  if ((!account || isIdentityRecord(identity, record)) && isTagPresentationPending(identity)) {
+    clearWalletIdentity()
+  }
   // The user chose this exit, so it is not also reported back to them as a loss.
   walletStorage.setItem(NOTICE_ACK_KEY, noticeEventId(closed))
   return true

@@ -1,7 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../support/identity"
+import { setIdentity } from "../../support/identity"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
@@ -53,7 +53,7 @@ function Probe({ query }: { query: string }) {
   )
 }
 
-beforeEach(() => seedIdentity({ handle: "me" }))
+beforeEach(() => setIdentity({ handle: "me" }))
 
 describe("shared inline contact verification", () => {
   let root: Root

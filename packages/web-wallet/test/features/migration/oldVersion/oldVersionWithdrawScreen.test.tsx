@@ -1,7 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../../support/identity"
+import { setIdentity } from "../../../support/identity"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -135,7 +135,7 @@ afterEach(() => {
   host.remove()
 })
 
-beforeEach(() => seedIdentity({ handle: "brave-otter-42" }))
+beforeEach(() => setIdentity({ handle: "brave-otter-42" }))
 
 describe("withdrawing an old version's funds", () => {
   it("withdraws privately by default, to the address the user checked last", async () => {

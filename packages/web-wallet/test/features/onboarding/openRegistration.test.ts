@@ -1,13 +1,19 @@
+import { act, createElement } from "react"
+import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveWalletIdentity } from "../../../src/session/account"
 import {
   openRegistration,
   registrationCustody,
 } from "../../../src/features/registration/openRegistration"
+import { useOwedRegistration } from "../../../src/features/onboarding/owedRegistration"
+import { rememberRegistrationRoute } from "../../../src/features/registration/registrationFunnel"
 import { getPendingStore } from "../../../src/features/registration/webRegistration"
+import { holdAtSipa } from "../../support/sipaDeposits"
 import {
   ACCOUNT,
   L2_ADDRESS,
+  SIPA,
   pendingRecord,
   resetRegistrationStores,
 } from "../../support/registrationFixtures"
@@ -79,5 +85,26 @@ describe("registrationCustody", () => {
     await getPendingStore().close(ACCOUNT, "confirmed")
     expect(custody.get()).toBeNull()
     off()
+  })
+})
+
+describe("useOwedRegistration", () => {
+  it("asks for the check on an admitting deposit only once its record is funded", async () => {
+    await getPendingStore().upsert(ACCOUNT, {}, record)
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    rememberRegistrationRoute("taga", "random")
+    await holdAtSipa(SIPA, 10n ** 21n)
+    let owed: ReturnType<typeof useOwedRegistration> = null
+    const root = createRoot(document.createElement("div"))
+    const Probe = () => {
+      owed = useOwedRegistration()
+      return null
+    }
+    await act(async () => root.render(createElement(Probe)))
+    // The deposit screen spots it first.
+    expect(owed).toMatchObject({ needsCheck: false })
+    await act(async () => void (await getPendingStore().upsert(ACCOUNT, { phase: "funded" })))
+    expect(owed).toMatchObject({ needsCheck: true })
+    await act(async () => root.unmount())
   })
 })

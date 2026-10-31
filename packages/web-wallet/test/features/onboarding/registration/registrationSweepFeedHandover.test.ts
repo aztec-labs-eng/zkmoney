@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../../support/identity"
+import { setIdentity } from "../../../support/identity"
 import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
 
 const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
@@ -65,7 +65,7 @@ afterEach(closeSession)
  * detection tick write the funds and the sweep onto the rail, and a manual sweep stamps its own
  * receipt, because the rail's scan learns of the deposit only from the Sweep log.
  */
-beforeEach(() => seedIdentity(IDENTITY))
+beforeEach(() => setIdentity(IDENTITY))
 
 describe("registration deposit hands over to the rail exactly once", () => {
   it("the registration speaks while the rail holds nothing at broadcast", async () => {

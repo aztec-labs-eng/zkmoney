@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../support/identity"
+import { setIdentity } from "../../support/identity"
 
 vi.mock("@obsidion/web-ds", () => ({
   ComingSoonPill: () => null,
@@ -132,7 +132,7 @@ const row = () =>
 const dialog = () =>
   document.querySelector<HTMLDialogElement>(`dialog[aria-label="${SHEET_TITLE}"]`)
 
-beforeEach(() => seedIdentity({ handle: "brave-otter-42" }))
+beforeEach(() => setIdentity({ handle: "brave-otter-42" }))
 
 describe("SettingsScreen Limits row", () => {
   it("opens the About limits sheet and returns focus to the row on Escape", async () => {

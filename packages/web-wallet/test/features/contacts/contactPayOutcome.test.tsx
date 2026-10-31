@@ -2,7 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../support/identity"
+import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 
 const m = vi.hoisted(() => ({
@@ -109,7 +109,7 @@ afterEach(() => {
   container.remove()
 })
 
-beforeEach(() => seedIdentity({ handle: "me" }))
+beforeEach(() => setIdentity({ handle: "me" }))
 
 describe("send outcome tracking", () => {
   it.each([true, false])(

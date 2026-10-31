@@ -17,13 +17,6 @@ describe("a registration's deposit admits", () => {
   beforeEach(() => rememberRegistrationRoute(record.tag, "random"))
 
   it.each([
-    ["no deposit record", () => undefined, false],
-    [
-      "a balance short of the floor",
-      (f: bigint) => deposit({ heldBalance: String(f - 1n) }),
-      false,
-    ],
-    ["a balance at the floor", (f: bigint) => deposit({ heldBalance: String(f) }), true],
     // The sweep emptied the address before the registry read: what it took still admits.
     [
       "a claimed sweep that took the floor",

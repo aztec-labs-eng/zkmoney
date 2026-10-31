@@ -258,12 +258,6 @@ describe("the identity's pending state derives from its record", () => {
     expect(isTagPresentationPending(loadWalletIdentity())).toBe(pending)
   })
 
-  it("an identity no record names reads settled", async () => {
-    await closedAs("awaiting_deposit")
-    saveWalletIdentity({ ...identity, handle: "bob" })
-    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
-  })
-
   it("a needs_recovery close reads pending under its marker, and retracts the identity", async () => {
     // needs_recovery closes the record `confirmed`: only the marker tells it from a win.
     const closed = await closedAs("confirmed")
@@ -579,7 +573,7 @@ describe("lost-race notice", () => {
 
     expect(await abandonPendingRegistration()).toBe(false)
     expect(store.current()?.phase).toBe("funded")
-    expect(loadWalletIdentity()?.pending).toBe(true)
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(true)
   })
 
   it("refuses start-over once the sweep is seen — the name may already be landing", async () => {

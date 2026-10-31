@@ -2,7 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { seedIdentity } from "../../support/identity"
+import { setIdentity } from "../../support/identity"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "false"))
@@ -146,7 +146,7 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-beforeEach(() => seedIdentity({ address: `0x${"12".repeat(32)}`, handle: "brave-otter-42" }))
+beforeEach(() => setIdentity({ address: `0x${"12".repeat(32)}`, handle: "brave-otter-42" }))
 
 describe("the Passkeys modal with the backup flag off", () => {
   it("offers no add on a one-key account with no saved rotation", async () => {
