@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedIdentity } from "../../../support/identity"
 
 const m = vi.hoisted(() => ({
   zk: { fee: vi.fn(), run: vi.fn() },
@@ -50,9 +51,6 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
 }))
 vi.mock("../../../../src/ui/detailRows", () => ({ HashRow: () => null, l1TxUrl: () => undefined }))
-vi.mock("../../../../src/session/account", () => ({
-  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
-}))
 vi.mock("../../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
@@ -136,6 +134,8 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
 })
+
+beforeEach(() => seedIdentity({ handle: "brave-otter-42" }))
 
 describe("withdrawing an old version's funds", () => {
   it("withdraws privately by default, to the address the user checked last", async () => {

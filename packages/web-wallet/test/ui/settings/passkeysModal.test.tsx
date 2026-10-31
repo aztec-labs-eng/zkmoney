@@ -1,6 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -53,9 +54,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => h.config }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => h.identity,
-}))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
 }))
@@ -120,7 +118,7 @@ const signsHere = () =>
 
 beforeEach(() => {
   openTestSession({ wallet: h.obsidionWallet })
-  h.identity = { address: L2_ADDRESS }
+  void setIdentity({ address: L2_ADDRESS })
   h.sessionKeys.mockResolvedValue(sessionWith())
   h.generationAddresses.mockReturnValue(h.addressesFor)
   h.addressesFor.mockReturnValue(RETIRED_ADDRESSES)

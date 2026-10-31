@@ -4,7 +4,11 @@ import { useDepositAdmission } from "../registration/admission"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { useOpenRegistration } from "../registration/openRegistration"
 import { useRegistrationRefunded } from "../registration/registrationQuoteRecovery"
-import { quoteExpired, signedWithoutSchedule, useRegistrationTerms } from "../registration/registrationTerms"
+import {
+  quoteExpired,
+  signedWithoutSchedule,
+  useRegistrationTerms,
+} from "../registration/registrationTerms"
 import { useRegistrationPublishStalled } from "../registration/webRegistration"
 import { session } from "../../session/session"
 
@@ -32,7 +36,8 @@ export function useOwedRegistration(): OwedRegistration | null {
     quoteExpired(terms, nowMs) ||
     signedWithoutSchedule(terms) ||
     stalled ||
-    admitted ||
+    // Only a funded record's admission asks for the check: the screen spots the deposit first.
+    (admitted && record.phase === "funded") ||
     refunded
   return { record, needsCheck }
 }

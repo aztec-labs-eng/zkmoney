@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import type { OnNetwork, Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
@@ -12,9 +13,6 @@ const m = vi.hoisted(() => ({
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
-}))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: m.typeAhead,
@@ -40,6 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.entries = []
   m.ownHandle = "me"
+  void setIdentity(m.ownHandle ? { handle: m.ownHandle } : null)
   m.addContact.mockResolvedValue({ success: true })
   switchSession(activeNamespace(), pageSessionDeps)
 })

@@ -44,7 +44,6 @@ import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
 import {
-  recordDepositAdmission,
   hasDepositAdmission,
   useDepositAdmission,
 } from "../../registration/admission"
@@ -2369,11 +2368,11 @@ export function OnboardingScreen({
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
   useEffect(() => {
     if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
-    if (!hasDepositAdmission(record) && !recordDepositAdmission(record, depositSeen)) return
+    if (!depositAdmitted) return
     if (recoveryVisit || entryRetryRef.current) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
-  }, [step, expectedEarned, record, wrongChain, mock, depositSeen, recoveryVisit])
+  }, [step, expectedEarned, record, wrongChain, mock, depositAdmitted, recoveryVisit])
 
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.

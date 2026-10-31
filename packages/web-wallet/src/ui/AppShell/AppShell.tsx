@@ -8,7 +8,11 @@ import { useTagUnpicked } from "../../features/onboarding/tagPick"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
 import { loadOnboardedIdentity, loadWalletIdentity } from "../../session/account"
 import { logout } from "../../features/identity/logout"
-import { isLogoutBlockedByRegistration } from "../../features/registration/webRegistration"
+import {
+  isLogoutBlockedByRegistration,
+  isTagPresentationPending,
+  useTagPresentationPending,
+} from "../../features/registration/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
@@ -156,6 +160,7 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
+  const tagPending = useTagPresentationPending()
   const awaitingActivation = useRegistrationDepositOwed()
   const guard = useActionGuard()
   // An unpicked drawn tag is never shown: no account button and no share.
@@ -183,7 +188,7 @@ export function SidebarLayout({
     phone &&
     unlocked &&
     !!identity?.handle &&
-    !identity.pending &&
+    !tagPending &&
     !!loadOnboardedIdentity() &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
@@ -199,7 +204,7 @@ export function SidebarLayout({
       const currentIdentity = loadOnboardedIdentity()
       if (
         !currentIdentity?.handle ||
-        currentIdentity.pending ||
+        isTagPresentationPending(currentIdentity) ||
         currentIdentity.address !== identity?.address ||
         currentIdentity.handle !== identity.handle ||
         !(await getAuthService().getSecretKey())

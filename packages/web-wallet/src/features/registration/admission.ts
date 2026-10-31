@@ -1,24 +1,19 @@
-// Whether a registration's deposit buys entry to the wallet. A receipt pins the entry to the record
-// it was read for, so a refund or a new registration does not inherit it.
+// Whether a registration's deposit buys entry to the wallet: what its address holds, or what a
+// sweep took from it, against the admission floor. It follows the funds, so a refund that empties the
+// address ends it, and a sign-out does not.
 
 import { registrationFloor } from "@obsidion/core/constants"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  useStore,
+  type PendingRegistrationRecord,
+  type RecordSet,
+  type SipaDeposit,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
-import { useSyncExternalStore } from "react"
-import { walletStorage } from "../../platform/storage/walletStorage"
-import { DEPOSIT_ENTRY_CHANGED, DEPOSIT_ENTRY_KEY } from "../../session/account"
+import { session, useSession } from "../../session/session"
 import { askedTotal, signedSchedule } from "./registrationAsk"
+import { registrationRouteFor } from "./registrationFunnel"
 import { loadRegistrationTerms } from "./registrationTerms"
-
-type DepositEntryRecord = Pick<
-  PendingRegistrationRecord,
-  "account" | "tag" | "nameHash" | "sipaAddress" | "depositToken" | "l1ChainId" | "l2Address"
->
-
-function depositEntry(record: DepositEntryRecord): string {
-  const { account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address } = record
-  return JSON.stringify({ account, nameHash, sipaAddress, depositToken, l1ChainId, l2Address })
-}
 
 /**
  * What a deposit must reach to buy entry to the wallet: the lower of this registration's own
@@ -34,44 +29,51 @@ export function admissionFloor(record: Pick<PendingRegistrationRecord, "account"
   return floor < ask ? floor : ask
 }
 
-/** Records pending wallet access after an L1 read, without changing sweep readiness or pricing. */
-export function recordDepositAdmission(record: DepositEntryRecord, observed: bigint): boolean {
-  if (observed < admissionFloor(record)) return false
-  walletStorage.setItem(DEPOSIT_ENTRY_KEY, depositEntry(record))
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
-  return true
+/** The most the address showed: its held balance, or what one of its sweeps took. */
+function shown(deposit: SipaDeposit): bigint {
+  const amounts = [
+    deposit.heldBalance,
+    ...(deposit.sweeps ?? []).map((sweep) => sweep.grossAmount),
+    ...(deposit.pendingSweeps ?? []).map((sweep) => sweep.grossAmount),
+  ]
+  return amounts.reduce((max, amount) => {
+    const value = BigInt(amount ?? 0)
+    return value > max ? value : max
+  }, 0n)
 }
 
-function subscribeDepositAdmission(onChange: () => void): () => void {
-  window.addEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
-  return () => window.removeEventListener(DEPOSIT_ENTRY_CHANGED, onChange)
+/** The registration is at the earned price: its quote expects it, or its tag was not bought. */
+function expectsEarned(record: Pick<PendingRegistrationRecord, "account" | "tag">): boolean {
+  if (loadRegistrationTerms(record.account, record.tag)?.earnedExpected === true) return true
+  const route = registrationRouteFor(record.tag)
+  return route !== undefined && route !== "paid"
 }
 
-export function useDepositAdmission(record: PendingRegistrationRecord | null): boolean {
-  return useSyncExternalStore(
-    subscribeDepositAdmission,
-    () => record !== null && hasDepositAdmission(record),
+/** Only a registration at the earned price is admitted at the earned ask. */
+export function depositAdmitted(
+  record: Pick<PendingRegistrationRecord, "account" | "tag">,
+  deposit: SipaDeposit | undefined,
+): boolean {
+  return (
+    deposit !== undefined && expectsEarned(record) && shown(deposit) >= admissionFloor(record)
   )
 }
 
-export function hasDepositAdmission(record: PendingRegistrationRecord): boolean {
-  try {
-    const receipt = JSON.parse(
-      walletStorage.getItem(DEPOSIT_ENTRY_KEY) ?? "null",
-    ) as DepositEntryRecord | null
-    return (
-      receipt !== null &&
-      receipt.account === record.account &&
-      receipt.nameHash === record.nameHash &&
-      receipt.sipaAddress === record.sipaAddress &&
-      receipt.depositToken === record.depositToken &&
-      receipt.l1ChainId === record.l1ChainId &&
-      receipt.l2Address === record.l2Address
-    )
-  } catch {
-    return false
-  }
+/** False until the session's deposits load, so a loaded view never takes an entry back. */
+function admittedIn(view: RecordSet<SipaDeposit>, record: PendingRegistrationRecord | null): boolean {
+  if (!record || !view.loaded) return false
+  const key = record.sipaAddress.toLowerCase()
+  return depositAdmitted(
+    record,
+    view.records.find((r) => r.sipaAddress.toLowerCase() === key),
+  )
 }
+
+export const useDepositAdmission = (record: PendingRegistrationRecord | null): boolean =>
+  useStore(useSession().sipaDeposits.view, (view) => admittedIn(view, record))
+
+export const hasDepositAdmission = (record: PendingRegistrationRecord): boolean =>
+  admittedIn(session().sipaDeposits.view.get(), record)
 
 /**
  * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.
@@ -88,11 +90,4 @@ export function refundedEntry(
     recoveryTxHash: refund.txHash,
     amount: refund.amount.toString(),
   }
-}
-
-/** The receipt vouches for funds at one address; a refund that emptied it takes the receipt with it. */
-export function forgetDepositAdmission(record: PendingRegistrationRecord): void {
-  if (!hasDepositAdmission(record)) return
-  walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }

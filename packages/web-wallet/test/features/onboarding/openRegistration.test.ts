@@ -61,9 +61,9 @@ describe("openRegistration", () => {
       pending: true,
     })
     expect(openRegistration()).toBeNull()
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: false })
+    saveWalletIdentity({ handle: "tagb", address: L2_ADDRESS, claimedAt: 1 })
     expect(openRegistration()).toBeNull()
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
     expect(openRegistration()?.stage).toBe("reserved")
   })
 })

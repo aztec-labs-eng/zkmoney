@@ -10,17 +10,8 @@ import type { WebWalletConfig } from "../../../../src/config/env"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
-import {
-  forceSipaDeposit,
-  seedSipaDeposit,
-  testSipaDeposits,
-  viewedSipaDeposit,
-} from "../../../support/sipaDeposits"
+import { forceSipaDeposit, holdAtSipa, seedSipaDeposit, testSipaDeposits, viewedSipaDeposit } from "../../../support/sipaDeposits"
 import { getPendingStore } from "../../../../src/features/registration/webRegistration"
-import {
-  hasDepositAdmission,
-  recordDepositAdmission,
-} from "../../../../src/features/registration/admission"
 import { saveRegistrationTerms } from "../../../../src/features/registration/registrationTerms"
 import { RANDOM_ASK } from "../../../support/registrationPrices"
 import { MAINNET_DAI } from "../../../support/depositTokens"
@@ -279,7 +270,7 @@ describe("earned registration refund", () => {
       refundedEntry: { sipaAddress: sipa, recoveryTxHash: hash, amount: String(5n * dai) },
     })
   })
-  it("takes the deposit receipt with the refund it settles, entry staying on the record", async () => {
+  it("keeps entry on the record for the refund it settles", async () => {
     const earned = {
       ...terms,
       fee: String(dai / 2n),
@@ -287,9 +278,8 @@ describe("earned registration refund", () => {
       feeWaived: true,
     }
     await getPendingStore().upsert(account, { fee: earned.fee })
-    recordDepositAdmission(record, 5n * dai)
+    await holdAtSipa(record.sipaAddress, 5n * dai)
     await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
-    expect(hasDepositAdmission(record)).toBe(false)
     expect(getPendingStore().get(account)?.refundedEntry).toBeDefined()
     expect(registrationNeedsRefund(getPendingStore().get(account)!, earned, true)).toBe(false)
   })

@@ -1,6 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
@@ -111,9 +112,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => h.identity,
-}))
 vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
 }))
@@ -265,7 +263,7 @@ beforeEach(() => {
   h.probePhoneReach.mockResolvedValue("ok")
   h.addInputs.length = 0
   h.authenticators = {}
-  h.identity = { address: L2_ADDRESS, handle: "brave-otter-42" }
+  void setIdentity({ address: L2_ADDRESS, handle: "brave-otter-42" })
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0

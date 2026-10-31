@@ -8,7 +8,6 @@ const state = vi.hoisted(() => ({
   savings: false,
   unlocked: true,
   handle: "alice" as string | undefined,
-  pending: false,
   owed: false,
   blocked: false,
   onboarded: true,
@@ -64,9 +63,8 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 vi.mock("../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/session/account")>()),
-  loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
-  loadOnboardedIdentity: () =>
-    state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
+  loadWalletIdentity: () => ({ handle: state.handle, address: "0x123" }),
+  loadOnboardedIdentity: () => (state.onboarded ? { handle: state.handle, address: "0x123" } : null),
 }))
 vi.mock("../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
@@ -124,6 +122,8 @@ import { MobileMenu } from "../../src/ui/MobileMenu"
 import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
+import { getPendingStore } from "../../src/features/registration/webRegistration"
+import { ACCOUNT, pendingRecord, resetRegistrationStores } from "../support/registrationFixtures"
 
 let host: HTMLDivElement
 let root: Root
@@ -197,13 +197,13 @@ const render = (
 beforeEach(async () => {
   // The analytics question was answered, so the shell renders without it.
   await saveSetting("analyticsConsent", false)
+  resetRegistrationStores()
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
-  state.pending = false
   state.owed = false
   state.blocked = false
   state.onboarded = true
@@ -609,9 +609,11 @@ describe("phone scanner entry guards", () => {
   })
   it.each(["phone", "unlocked", "onboarded", "handle", "pending", "launcher"] as const)(
     "does not expose Scan when %s fails its gate",
-    (gate) => {
+    async (gate) => {
       if (gate === "handle") state.handle = undefined
-      else if (gate === "pending" || gate === "launcher") state[gate] = true
+      else if (gate === "launcher") state.launcher = true
+      else if (gate === "pending")
+        await getPendingStore().upsert(ACCOUNT, {}, pendingRecord({ tag: "alice", l2Address: "0x123" }))
       else state[gate] = false
       render("/", [], false, true)
       if (state.phone) click("Open menu")

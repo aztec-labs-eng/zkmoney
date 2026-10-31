@@ -12,7 +12,7 @@ import { withSessionLock } from "../../platform/storage/activeStorage"
  * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
-import { forgetDepositAdmission, refundedEntry } from "../registration/admission"
+import { refundedEntry } from "../registration/admission"
 import { assertEarnedQuote } from "../registration/earnedQuote"
 import {
   assertRegistrationRefunded,
@@ -969,11 +969,10 @@ export async function claimTag(
         throw new Error("The earned quote did not produce a new address for this wallet.")
       }
       if (reentry) {
-        // The refund emptied the address the deposit receipt vouches for; entry stays on the record.
+        // The refund emptied the address; entry stays on the record.
         if (entry && !refundedRecord.refundedEntry) {
           await getPendingStore().upsert(refundedRecord.account, { refundedEntry: entry })
         }
-        forgetDepositAdmission(refundedRecord)
         forgetReplacedRegistration(refundedRecord.sipaAddress)
         await reopenRefundedDeposit(refundedRecord)
       }

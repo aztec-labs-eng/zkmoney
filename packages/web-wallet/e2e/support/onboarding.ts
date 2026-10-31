@@ -38,6 +38,8 @@ export interface StoredRegistrationRecord {
   /** The predicted L1 OxideAccount the record is keyed by. */
   account: string
   tag: string
+  l2Address: string
+  startTime: number
   phase: string
   sipaAddress: string
   broadcast: boolean
@@ -185,7 +187,23 @@ export async function passkeyNameHint(page: Page): Promise<string | null> {
  */
 export async function isIdentitySettled(page: Page): Promise<boolean> {
   const raw = await readWalletKey(page, "webwallet.identity")
-  return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
+  if (!raw) return false
+  // The wallet derives it as `isTagPresentationPending` does: the tag's newest record is confirmed,
+  // and the recovery marker does not name it.
+  const identity = JSON.parse(raw) as { handle?: string; address: string }
+  const records = await readAccountStorage<Record<string, StoredRegistrationRecord>>(
+    page,
+    RECORDS_KEY,
+  )
+  const record = Object.values(records ?? {})
+    .sort((a, b) => b.startTime - a.startTime)
+    .find(
+      (r) =>
+        r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
+    )
+  if (!record) return true
+  const marker = await readWalletKey(page, "webwallet.registration.recovery")
+  return record.phase === "confirmed" && marker !== record.tag
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */

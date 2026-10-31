@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedIdentity } from "../../../support/identity"
 import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
 
-const identity = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
-vi.mock("../../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/session/account")>()),
-  loadWalletIdentity: () => identity,
-}))
+const IDENTITY = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
 }))
@@ -26,7 +23,7 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     account: ACCOUNT,
     tag: "taga",
     nameHash: `0x${"77".repeat(32)}`,
-    l2Address: identity.address,
+    l2Address: IDENTITY.address,
     l1ChainId: 11155111,
     sipaAddress: SIPA,
     depositToken: "0x00000000000000000000000000000000000000d4",
@@ -68,6 +65,8 @@ afterEach(closeSession)
  * detection tick write the funds and the sweep onto the rail, and a manual sweep stamps its own
  * receipt, because the rail's scan learns of the deposit only from the Sweep log.
  */
+beforeEach(() => seedIdentity(IDENTITY))
+
 describe("registration deposit hands over to the rail exactly once", () => {
   it("the registration speaks while the rail holds nothing at broadcast", async () => {
     await seedDeposit("broadcast", "0")

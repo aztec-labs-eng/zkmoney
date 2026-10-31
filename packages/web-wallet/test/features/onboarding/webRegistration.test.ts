@@ -154,17 +154,16 @@ function settleSpy() {
   return spy
 }
 
-describe("walletIdentity — phase helpers", () => {
-  it("round-trips the pending marker and confirms it away", () => {
+describe("a confirmed outcome", () => {
+  it("spends the tag's name grant", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
+    const closed = await store.close(ACCOUNT, "confirmed")
     sessionStorage.setItem("obsidion.name-grant", "grant-token")
     sessionStorage.setItem("obsidion.name-grant-handle", "alice")
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    expect(loadWalletIdentity()?.pending).toBe(true)
-    expect(sessionStorage.getItem("obsidion.name-grant")).toBe("grant-token")
-    applyIdentityOutcome("confirmed")
-    const settled = loadWalletIdentity()
-    expect(settled?.handle).toBe("alice")
-    expect(settled?.pending).toBeUndefined()
+    applyIdentityOutcome("confirmed", closed)
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
     expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
   })
 })
@@ -239,79 +238,58 @@ describe("logout gate", () => {
   })
 })
 
-describe("boot reconcile — the record close and the identity write are not one write", () => {
-  const pendingIdentity: WalletIdentity = {
-    handle: "alice",
-    address: L2_ADDRESS,
-    claimedAt: 1,
-    pending: true,
-  }
+describe("the identity's pending state derives from its record", () => {
+  const identity: WalletIdentity = { handle: "alice", address: L2_ADDRESS, claimedAt: 1 }
 
-  /** Seeds storage as if the tick crashed between closing the record and updating the identity. */
-  async function crashedAfterClose(phase: PendingRegistrationRecord["phase"]) {
+  async function closedAs(phase: PendingRegistrationRecord["phase"]) {
     const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record())
-    await store.close(ACCOUNT, phase)
-    saveWalletIdentity(pendingIdentity)
-    return store
+    const open = await store.upsert(ACCOUNT, {}, record())
+    return phase === open.phase ? open : store.close(ACCOUNT, phase)
   }
 
-  async function boot() {
-    const { runBootDetection } = await import("../../../src/features/registration/webRegistration")
-    return runBootDetection({} as never)
-  }
-
-  it("retracts a pending identity whose race was lost", async () => {
-    const store = await crashedAfterClose("failed_taken")
-    expect(await boot()).toBe("idle")
-    expect(loadWalletIdentity()).toBeNull()
-    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
-    // The steer survives: the closed record is what tells the user which name went.
-    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
-    expect(store.current()).toBeNull()
+  it.each([
+    ["awaiting_deposit", true],
+    ["failed_taken", true],
+    ["failed_terminal", true],
+    ["confirmed", false],
+  ] as const)("a %s record reads pending: %s", async (phase, pending) => {
+    await closedAs(phase)
+    saveWalletIdentity(identity)
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(pending)
   })
 
-  it("retracts a pending identity whose claim was abandoned", async () => {
-    await crashedAfterClose("failed_terminal")
-    await boot()
-    expect(loadWalletIdentity()).toBeNull()
-  })
-
-  it("settles a pending identity whose record confirmed in another tab", async () => {
-    await crashedAfterClose("confirmed")
-    await boot()
-    expect(loadWalletIdentity()?.pending).toBeUndefined()
+  it("an identity no record names reads settled", async () => {
+    await closedAs("awaiting_deposit")
+    saveWalletIdentity({ ...identity, handle: "bob" })
     expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
   })
 
-  it("retracts on the durable recovery marker, which closes its record confirmed", async () => {
-    // needs_recovery closes the record `confirmed` — only the marker distinguishes it from a win.
-    resetStore()
-    saveWalletIdentity(pendingIdentity)
-    applyIdentityOutcome("needs_recovery")
-    saveWalletIdentity(pendingIdentity)
-
-    await boot()
+  it("a needs_recovery close reads pending under its marker, and retracts the identity", async () => {
+    // needs_recovery closes the record `confirmed`: only the marker tells it from a win.
+    const closed = await closedAs("confirmed")
+    saveWalletIdentity(identity)
+    applyIdentityOutcome("needs_recovery", closed)
     expect(loadWalletIdentity()).toBeNull()
-  })
-
-  it("leaves a pending identity gated when nothing resolves it", async () => {
-    resetStore()
-    saveWalletIdentity(pendingIdentity)
-    expect(await boot()).toBe("idle")
+    expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
+    // An identity written again over the close still never presents the lost name.
+    saveWalletIdentity(identity)
     expect(isTagPresentationPending(loadWalletIdentity())).toBe(true)
   })
 
-  it("leaves a live record to the tick rather than deciding it from an older close", async () => {
-    const store = resetStore()
-    await store.upsert(OTHER, {}, record({ startTime: Date.now() - 60_000 }))
-    await store.close(OTHER, "failed_taken")
-    await store.upsert(ACCOUNT, {}, record())
-    saveWalletIdentity(pendingIdentity)
+  it("a lost race retracts the identity, and the closed record names the tag that went", async () => {
+    const closed = await closedAs("failed_taken")
+    saveWalletIdentity(identity)
+    applyIdentityOutcome("taken", closed)
+    expect(loadWalletIdentity()).toBeNull()
+    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "alice" })
+  })
 
-    // The deps build fails (no config), but the reconcile ran first and must not have retracted.
-    await expect(boot()).rejects.toBeDefined()
-    expect(loadWalletIdentity()?.pending).toBe(true)
+  it("a boot over a close the identity missed keeps the name gated", async () => {
+    await closedAs("failed_taken")
+    saveWalletIdentity(identity)
+    const { runBootDetection } = await import("../../../src/features/registration/webRegistration")
+    expect(await runBootDetection({} as never)).toBe("idle")
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(true)
   })
 })
 
@@ -506,7 +484,7 @@ describe("confirmed side effects", () => {
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
 
     expect(await runDetectionTick(deps)).toBe("confirmed")
-    expect(loadWalletIdentity()?.pending).toBeUndefined()
+    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
     await vi.waitFor(() => expect(console.warn).toHaveBeenCalled())
   })
 
@@ -556,15 +534,17 @@ describe("lost-race notice", () => {
     expect(lostRegistrationNotice()).toBeNull()
   })
 
-  it("carries needs_recovery, which closes its record confirmed and hides from the query", () => {
-    resetStore()
+  it("carries needs_recovery, which closes its record confirmed and hides from the query", async () => {
+    const store = resetStore()
+    await store.upsert(ACCOUNT, {}, record())
     saveWalletIdentity(pending)
-    applyIdentityOutcome("needs_recovery")
+    applyIdentityOutcome("needs_recovery", await store.close(ACCOUNT, "confirmed"))
     expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
 
     // Marked once: a second outcome must not overwrite the tag that actually lost the name.
+    await store.upsert(OTHER, {}, record({ tag: "bob" }))
     saveWalletIdentity({ ...pending, handle: "bob" })
-    applyIdentityOutcome("needs_recovery")
+    applyIdentityOutcome("needs_recovery", await store.close(OTHER, "confirmed"))
     expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "alice" })
 
     acknowledgeLostRegistration()

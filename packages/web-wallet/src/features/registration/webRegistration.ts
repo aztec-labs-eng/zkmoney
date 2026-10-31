@@ -38,17 +38,15 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
+import { bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { session } from "../../session/session"
-import {
-  confirmWalletIdentity,
-  loadWalletIdentity,
-  retractPendingWalletIdentity,
-  type WalletIdentity,
-} from "../../session/account"
+import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
+import { getActiveCredentialId } from "../../platform/storage/activeStorage"
+import { clearWalletIdentity, loadWalletIdentity, type WalletIdentity } from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
 
 export function getPendingStore(): PendingRegistrationStore {
@@ -263,7 +261,7 @@ export async function runDetectionTick(
         identity?.handle === selected.tag &&
         identity.address.toLowerCase() === selected.l2Address.toLowerCase())
     )
-      applyIdentityOutcome(outcome)
+      applyIdentityOutcome(outcome, selected)
     if (outcome === "confirmed" && account) {
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
@@ -346,50 +344,33 @@ export function cacheConfirmedNameClaim(
   })().catch(warnCacheFailure)
 }
 
-/** The tag is confirmed: the identity settles and the tag's name grant is spent. */
-function confirmIdentity(): void {
-  const handle = confirmWalletIdentity()
-  if (handle) clearNameGrant(handle)
+/** The tag is confirmed: the session's passkey remembers it, and its name grant is spent. */
+function settleConfirmedTag(record: PendingRegistrationRecord): void {
+  if (!isIdentityRecord(loadWalletIdentity(), record)) return
+  const credentialId = getActiveCredentialId()
+  if (credentialId) {
+    void bestEffort("unknown", rememberUsertag(getConfig().rpId, credentialId, record.tag))
+  }
+  clearNameGrant(record.tag)
 }
 
-export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
+export function applyIdentityOutcome(
+  outcome: OxideResumeOutcome,
+  record: PendingRegistrationRecord | null = null,
+): void {
   const identity = loadWalletIdentity()
-  if (outcome === "needs_recovery" && identity?.pending && identity.handle) {
-    markRecoveryNotice(identity.handle)
+  // `record` is the one the tick ran on, which it may have closed or removed.
+  const lost = record ? isIdentityRecord(identity, record) : isTagPresentationPending(identity)
+  if (outcome === "needs_recovery" && identity?.handle && lost) markRecoveryNotice(identity.handle)
+  if ((outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") && lost) {
+    clearWalletIdentity()
   }
-  if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
-    retractPendingWalletIdentity()
-  }
-  if (outcome === "confirmed") confirmIdentity()
+  if (outcome === "confirmed" && record) settleConfirmedTag(record)
 }
 
-/**
- * The identity lives under its own key, written after the record closes. A session that died
- * between the two — or another tab that closed the record — leaves a pending identity whose record
- * is already terminal, and a terminal record is invisible to `current()`. Boot resolves that pair
- * before the gate settles: the durable recovery marker or a matching failed close retracts the
- * identity, a matching confirmed close settles it. What it cannot resolve stays pending, and the
- * gate stays shut.
- */
-function reconcilePendingIdentity(store: PendingRegistrationStore): void {
-  const identity = loadWalletIdentity()
-  if (!identity?.pending) return
-  // A live record belongs to the tick; deciding it from an older closed one would settle the
-  // wrong registration.
-  if (store.current()) return
-  if (walletStorage.getItem(RECOVERY_NOTICE_KEY) === identity.handle) {
-    retractPendingWalletIdentity()
-    return
-  }
-  const record = store
-    .list()
-    .find(
-      (r) =>
-        r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
-    )
-  if (!record) return
-  if (record.phase === "confirmed") confirmIdentity()
-  else retractPendingWalletIdentity()
+/** The name race was lost: a pending identity must never be presented as owned. */
+function retractPendingWalletIdentity(): void {
+  if (isTagPresentationPending(loadWalletIdentity())) clearWalletIdentity()
 }
 
 /** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
@@ -397,7 +378,6 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   // No record → nothing to detect; settle the gate without building RPC deps.
   const store = getPendingStore()
   await store.load()
-  reconcilePendingIdentity(store)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"
@@ -533,14 +513,24 @@ export function registrationSwept(
 
 // ── Tag presentation gate ──────────────────────────────────────────────────────
 
+const isIdentityRecord = (
+  identity: WalletIdentity | null,
+  record: PendingRegistrationRecord,
+): identity is WalletIdentity =>
+  identity?.handle === record.tag &&
+  identity.address.toLowerCase() === record.l2Address.toLowerCase()
+
 /**
- * True while the identity must render as claiming-in-progress. The pending marker is the whole
- * gate, and only a confirmation write clears it — so a record that closed while the identity update
- * was lost, or a boot that cannot resolve the pair, keeps the tag surfaces (and the deposit
- * derivation behind them) shut rather than presenting a name the chain may have refused.
+ * True while the identity must render as claiming-in-progress: its tag's record exists and is not
+ * confirmed. A failed record keeps it true, so a name the chain refused is never shown as owned. So
+ * does the recovery marker on its tag: `needs_recovery` closes the record `confirmed`.
  */
 export function isTagPresentationPending(identity: WalletIdentity | null): boolean {
-  return identity?.pending === true
+  const record = getPendingStore()
+    .list()
+    .find((r) => isIdentityRecord(identity, r))
+  if (!record) return false
+  return record.phase !== "confirmed" || walletStorage.getItem(RECOVERY_NOTICE_KEY) === record.tag
 }
 
 function subscribeRegistration(onChange: () => void): () => void {

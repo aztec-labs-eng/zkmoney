@@ -2,6 +2,8 @@ import React, { act } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { holdAtSipa } from "../../../support/sipaDeposits"
+import { rememberRegistrationRoute } from "../../../../src/features/registration/registrationFunnel"
 import { clearWalletPrompt, useWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 
 // The wallet-request slot is page-wide; forget what a case left open.
@@ -671,9 +673,10 @@ describe("RegistrationDepositDetailModal", () => {
       />,
     )
     expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(true)
-    const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
+    // A drawn tag, so the promised earned deposit admits.
+    rememberRegistrationRoute(original.tag, "random")
     await act(async () => {
-      recordDepositAdmission(original, 5n * 10n ** 18n)
+      await holdAtSipa(original.sipaAddress, 5n * 10n ** 18n)
     })
     expect(buttons().some((b) => b.textContent?.includes("Connect your wallet"))).toBe(false)
     expect(container.textContent).toContain("Recover this deposit")
@@ -703,9 +706,8 @@ describe("RegistrationDepositDetailModal", () => {
         deposited="15 DAI"
       />,
     )
-    const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
     await act(async () => {
-      recordDepositAdmission(standard, 15n * 10n ** 18n)
+      await holdAtSipa(standard.sipaAddress, 15n * 10n ** 18n)
     })
     expect(container.textContent).not.toContain("Recover this deposit")
   })

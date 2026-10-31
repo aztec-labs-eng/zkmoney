@@ -14,14 +14,11 @@ export type WalletIdentity = {
   handle?: string
   address: string
   claimedAt: number
-  /** The L1 registration is not yet confirmed — tag surfaces render claiming-in-progress. */
+  /** Written while the tag's registration is open, for an older build; this one derives it. */
   pending?: boolean
 }
 
 const STORAGE_KEY = "webwallet.identity"
-/** The receipt of the deposit that bought entry: it is cleared with the identity. */
-export const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
-export const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 /**
  * Device-local record of the entered account — its L2 address plus the claimed
@@ -67,7 +64,7 @@ export function walletIdentity(): ReadonlyStore<Sourced<WalletIdentity | null>> 
  * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
  * disturb a hint from an earlier claim. The session's passkey carries the tag through logout
  * and account switching, which clear this record. `stillOwns` reaches the hint's write: a sign-in
- * that ended while the map lock was held leaves it unwritten.
+ * that ended while the map write waited leaves it unwritten.
  */
 export function saveWalletIdentity(
   identity: WalletIdentity,
@@ -82,33 +79,13 @@ export function saveWalletIdentity(
   )
 }
 
-/** Stages the identity's removal in `w`, with the deposit-entry receipt that goes with it. */
+/** Stages the identity's removal in `w`. */
 export function stageIdentityCleared(w: Write): void {
   stageDeviceKeys(w, { identity: null })
-  w.remove(DEPOSIT_ENTRY_KEY)
 }
 
 export function clearWalletIdentity(): void {
   walletStorage.removeItem(STORAGE_KEY)
-  walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
-}
-
-/**
- * L1 confirmed: drop the pending marker so tag surfaces render settled ownership. Returns the
- * settled tag, whose name grant is then spent.
- */
-export function confirmWalletIdentity(): string | undefined {
-  const identity = loadWalletIdentity()
-  if (!identity?.pending) return undefined
-  const { pending: _pending, ...settled } = identity
-  saveWalletIdentity(settled).catch((e) => console.error("[walletIdentity] confirm not saved:", e))
-  return settled.handle
-}
-
-/** The name race was lost: a pending identity must never be presented as owned. */
-export function retractPendingWalletIdentity(): void {
-  if (loadWalletIdentity()?.pending) clearWalletIdentity()
 }
 
 /**
