@@ -158,11 +158,12 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 /** The session's token and co-signer were started. */
 let started: ReturnType<typeof vi.fn>
-beforeEach(() => {
+beforeEach(async () => {
   // The page's wallet is up; the token and co-signer start only when a host asks.
   const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" } })
   started = vi.fn()
   session.teeSigner.demand = started
+  await session.registrations.ready
 })
 afterEach(closeSession)
 
@@ -214,11 +215,11 @@ describe("the signup wizard that starts no token", () => {
 
 describe("the signup wizard with the token started", () => {
   it("the paylink host renders the wizard over the session's token and co-signer", async () => {
-    openTestSession({
+    await openTestSession({
       wallet: { wallet: true, networkId: "0xrollup" },
       token: { token: true },
       teeSigner: { tee: true },
-    })
+    }).registrations.ready
     await render(
       "/link",
       <Boundary>

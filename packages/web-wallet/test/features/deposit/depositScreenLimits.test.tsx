@@ -102,7 +102,9 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { default: depositCopy } = await import("../../../src/features/deposit/DepositScreen/DepositScreen.copy")
+const { default: depositCopy } = await import(
+  "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
+)
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
@@ -120,7 +122,7 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
+beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {
@@ -294,7 +296,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("shared capacity", () => {
-
     it("says zero capacity above Copy, with Check again and its details in the drawer", async () => {
       capacity.availableAtomic = 0n
       loadDepositFacts()
@@ -410,7 +411,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("a table with a Savings row", () => {
-
     it("starts the coin pick on Main's DAI when the profile pins sUSDS", async () => {
       demo.pinnedSavings = true
       loadDepositFacts()

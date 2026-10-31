@@ -295,7 +295,7 @@ async function toCreateRequest() {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: { wallet: true } }))
+beforeEach(() => openTestSession({ wallet: { wallet: true } }).registrations.ready)
 afterEach(closeSession)
 
 beforeEach(async () => {

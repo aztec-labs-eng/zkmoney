@@ -118,7 +118,10 @@ const sheet = () => document.querySelector("dialog[aria-label='Deposit address']
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }))
+beforeEach(
+  () =>
+    openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
+)
 afterEach(closeSession)
 
 describe("DepositScreen with the address sheet", () => {
@@ -469,7 +472,7 @@ describe("DepositScreen with the address sheet", () => {
       getBlock.mockClear()
       keys.set({ status: "pending" })
       const open = openTestSession({ wallet: { networkId: "0xnet", node: { getBlock } } })
-      openTestSession({
+      await openTestSession({
         sipaAddresses: createSipaAddresses({
           store: open.sipaDeposits,
           wallet: open.wallet,
@@ -478,7 +481,7 @@ describe("DepositScreen with the address sheet", () => {
           wakeBroadcasts: () => {},
           wake: async () => {},
         }),
-      })
+      }).registrations.ready
     })
 
     it("waits for them with no failure, then derives the address", async () => {

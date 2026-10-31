@@ -197,7 +197,7 @@ const stuck = {
   startTime: STARTED_AT,
 } as SipaDeposit
 
-beforeEach(() => void openTestSession({ sipaProcessingObserver: h.observer }))
+beforeEach(() => openTestSession({ sipaProcessingObserver: h.observer }).registrations.ready)
 afterEach(closeSession)
 
 describe("waitedLabel", () => {
@@ -512,11 +512,11 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await act(() => new Promise((r) => setTimeout(r, 1)))
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     localStorage.clear()
     h.wallet.current = {}
-    openTestSession({ wallet: h.wallet.current })
+    await openTestSession({ wallet: h.wallet.current }).registrations.ready
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -623,7 +623,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
       )
       // The fresh page's own session.
       const fresh = await import("../../support/session")
-      fresh.openTestSession({ wallet: h.wallet.current })
+      await fresh.openTestSession({ wallet: h.wallet.current }).registrations.ready
       harness = await passkeyTelemetryHarness()
       toSignInStep = async () => {
         await fixtures.seedRegistration(registration())
@@ -1029,9 +1029,10 @@ describe("StrandedRecoveryModal", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }))
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+    await openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+      .registrations.ready
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

@@ -140,11 +140,11 @@ const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKe
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys({ storageId: "a1" })
-  openTestSession({
+  await openTestSession({
     wallet: aztec.obsidionWallet,
     account: { getAddress: () => "0xaztec" },
     sipaAddresses: gateway,
-  })
+  }).registrations.ready
 })
 afterEach(closeSession)
 

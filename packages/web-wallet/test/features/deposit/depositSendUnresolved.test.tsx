@@ -50,9 +50,7 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
-  target: undefined as
-    | import("../../../src/features/sipa/depositTarget").DepositTarget
-    | undefined,
+  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
 }))
 vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -179,7 +177,7 @@ const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
-beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
+beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 /** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeSession)
@@ -264,7 +262,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await openSaved()
     // The session reads the database just opened.
     closeSession()
-    openTestSession({ wallet: {}, sipaAddresses: gateway })
+    await openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready
     // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,

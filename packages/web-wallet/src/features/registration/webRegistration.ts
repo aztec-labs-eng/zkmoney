@@ -42,7 +42,7 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -57,9 +57,15 @@ import {
 } from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
 
-/** The session's registrations as loaded. */
-export const loadedRegistrations = (): readonly PendingRegistrationRecord[] =>
-  session().registrations.view.get().records
+/**
+ * The session's registrations. A session is handed out once they have loaded, so an unloaded
+ * view is a read made too early.
+ */
+export function loadedRegistrations(): readonly PendingRegistrationRecord[] {
+  const { records, loaded, failed } = session().registrations.view.get()
+  if (!loaded && !failed) throw new WalletError("wallet.notReady", "registrations not loaded")
+  return records
+}
 
 /**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The

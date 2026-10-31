@@ -31,7 +31,7 @@ import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebSt
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { pageSessionDeps } from "../app/sessionDeps"
-import { activeNamespace, session, switchSession, signedInAccount } from "../session/session"
+import { followSavedSession, session, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -196,7 +196,7 @@ function demoHelp(): string {
  */
 export async function seedDemo(
   scenario: DemoScenario,
-  onSessionSaved: () => void,
+  onSessionSaved: () => Promise<void>,
 ): Promise<boolean> {
   const config = getConfig()
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
@@ -222,7 +222,7 @@ export async function seedDemo(
   await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  switchSession(activeNamespace(), pageSessionDeps)
+  await followSavedSession(pageSessionDeps)
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {

@@ -304,8 +304,11 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
-  /** Hears each saved change of the session pointers: a commit, and a rejected cache's removal. */
-  onSessionSaved?: () => void
+  /**
+   * Hears each saved change of the session pointers: a commit, and a rejected cache's removal. A
+   * commit returns once what it returns settles.
+   */
+  onSessionSaved?: () => Promise<void>
 }
 
 /**
@@ -338,7 +341,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly userAgent: () => Promise<UserAgentInfo>
   private readonly laptopHints: null | undefined
   private readonly extraProviders: readonly string[] | undefined
-  private readonly onSessionSaved: () => void
+  private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
@@ -381,7 +384,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
-    this.onSessionSaved = options.onSessionSaved ?? (() => {})
+    this.onSessionSaved = options.onSessionSaved ?? (async () => {})
   }
 
   /**
@@ -1333,6 +1336,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const fence = this.fence
     const storageId = await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer()))
     const credentialId = this.providerCredential.get(input.authProvider)
+    let followed: Promise<void> | undefined
     const committed = await withSessionLock(async () => {
       if (this.fence !== fence) return false
       if (stillOwns && !stillOwns()) return false
@@ -1375,7 +1379,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         }
 
         if (leavesStale) this.staleRecords = true
-        this.onSessionSaved()
+        followed = this.onSessionSaved()
         this.epoch++
         this.restoreSuppressed = false
         this.msk = input.secretKey
@@ -1392,6 +1396,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         .setUsed(credentialId)
         .catch((err) => console.warn("passkey use not recorded", err))
     }
+    // What a sign-in reads next is the new session's, loaded.
+    await followed
     return committed
   }
 

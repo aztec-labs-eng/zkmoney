@@ -329,6 +329,32 @@ describe("createRegistrations migration", () => {
   })
 })
 
+describe("createRegistrations ready", () => {
+  it("settles once the view holds a record started while its first load reads", async () => {
+    const backend = memoryBackend()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    // The view loads its records in one whole range; the open reads in chunks.
+    const page = openDatabase({
+      ...backend,
+      range: async (prefix, opts) => {
+        if (prefix === `${NS}acct/registrations/` && opts?.limit === undefined) await held
+        return backend.range(prefix, opts)
+      },
+    })
+    const db = page.scoped(NS)
+    const deposits = createSipaDeposits({ db, account: true })
+    const store = createRegistrations({ db, legacy: page, deposits, account: true })
+    const { phase, broadcast, retries, startTime, ...start } = legacyRecord()
+    void [phase, broadcast, retries, startTime]
+    await store.start({ type: "started", record: start })
+
+    release()
+    await store.ready
+    expect(store.view.get().records.map((r) => r.sipaAddress)).toEqual([OPEN])
+  })
+})
+
 describe("createRegistrations writes", () => {
   it("changes a record through the transition, in one commit the view follows", async () => {
     const backend = memoryBackend()

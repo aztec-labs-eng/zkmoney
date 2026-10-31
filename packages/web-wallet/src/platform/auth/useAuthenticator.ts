@@ -52,12 +52,12 @@ function recordingCreateRequests(ceremony: PasskeyCeremony): PasskeyCeremony {
  * change of the session pointers, once the config resolves and before anything else reads it. One
  * built elsewhere, as in a test, follows no saved session.
  */
-export function getAuthService(onSessionSaved?: () => void): WebAlphaAuthService {
+export function getAuthService(onSessionSaved?: () => Promise<void>): WebAlphaAuthService {
   if (singleton && onSessionSaved) throw new WalletError("invariant", "auth service built early")
   return (singleton ??= buildAuthService(onSessionSaved))
 }
 
-function buildAuthService(onSessionSaved?: () => void): WebAlphaAuthService {
+function buildAuthService(onSessionSaved?: () => Promise<void>): WebAlphaAuthService {
   const config = getConfig()
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
   // away from them, and they report a fixed provider id the allowlist would otherwise refuse.

@@ -3,6 +3,7 @@ import type { Database, Reads, Write } from "./database"
 import { WalletError } from "./errors"
 import {
   encodeRecord,
+  loadRecords,
   persistentStore,
   type PersistentStore,
   type RecordSet,
@@ -199,6 +200,7 @@ export interface RegistrationsDeps {
  */
 export interface RegistrationStore {
   readonly view: ReadonlyStore<RecordSet<PendingRegistrationRecord>>
+  /** Settles once `view` has loaded, with every write committed before it settles. */
   readonly ready: Promise<void>
   get(sipaAddress: string, w?: Write): Promise<PendingRegistrationRecord | undefined>
   /** The change when `event` changed the record. */
@@ -370,11 +372,12 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     loaded: false,
     failed: false,
   })
-  const ready = opening.then((store) => {
+  const ready = opening.then(async (store) => {
     const follow = () => view.set(store.view.get())
     store.view.subscribe(follow)
     follow()
-    return store.ready
+    await store.ready
+    await loadRecords(store.view)
   })
   void ready.then(undefined, () => view.set({ ...view.get(), failed: true }))
 

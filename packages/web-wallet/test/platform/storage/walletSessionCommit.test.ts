@@ -17,6 +17,7 @@ import {
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { seedBootConfig } from "../../support/seedBootConfig"
 
 const dbs = testWalletDbs()
 const ADDR = "0xacct"
@@ -33,7 +34,7 @@ function gate() {
   return { promise, open, fail }
 }
 
-async function setup(onSessionSaved?: () => void) {
+async function setup(onSessionSaved?: () => Promise<void>) {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
   const storage = deviceDatabase()
   const make = () =>
@@ -150,6 +151,16 @@ describe("session commit against the wallet database", () => {
     await holder
     expect(await commit).toBe(false)
     expect(getActiveStorageId()).toBeNull()
+  })
+
+  it("returns once the account's session is current and its registrations have loaded", async () => {
+    await seedBootConfig()
+    const { service, input } = await setup(() => followSavedSession(pageSessionDeps))
+    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps)
+    await service.commitSecret(input)
+    const open = openedSession.get()
+    expect(open).not.toBe(anonymous)
+    expect(open?.registrations.view.get().loaded).toBe(true)
   })
 
   it("removes what it saved when its attempt is cancelled mid-save, and opens no session", async () => {

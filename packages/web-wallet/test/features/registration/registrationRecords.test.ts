@@ -9,7 +9,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { pageDatabase, writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
-import { activeNamespace, closeSession, session, switchSession } from "../../../src/session/session"
+import {
+  activeNamespace,
+  closeSession,
+  followSavedSession,
+  session,
+  switchSession,
+} from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   abandonPendingRegistration,
@@ -54,8 +60,8 @@ async function open(blob?: string) {
     await pageDatabase().write(async (w) =>
       w.put(`obsidion.${NS}.@obsidion/pending-registration/records`, blob),
     )
-  const { registrations, withdrawals } = switchSession(activeNamespace(), pageSessionDeps)
-  await registrations.ready.catch(() => undefined)
+  await followSavedSession(pageSessionDeps)
+  const { withdrawals } = session()
   // The session's watchers keep the withdrawals loaded: a stage is known once they land.
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
@@ -103,7 +109,7 @@ describe("the identity's pending tag", () => {
 describe("a view over the registrations", () => {
   it("follows a signup that opens the account's session in place of the visitor's", async () => {
     await writeDeviceKeys({ storageId: null })
-    switchSession(activeNamespace(), pageSessionDeps)
+    await switchSession(activeNamespace(), pageSessionDeps).registrations.ready
     let pending: boolean | undefined
     const root = createRoot(document.createElement("div"))
     const Probe = () => {

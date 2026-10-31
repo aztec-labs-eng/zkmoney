@@ -7,6 +7,7 @@
  */
 import {
   WalletError,
+  bestEffort,
   accountResource,
   createAccountRecord,
   type AccountRecord,
@@ -342,30 +343,42 @@ export function servesAnotherAccount(): boolean {
   return id !== null && pageAccount !== undefined && id !== pageAccount
 }
 
+/** The session a switch makes current, and the open one it replaces when it opens one. */
+type Switch = { next: Session; replaces?: Session | null }
+
+function nextSession(
+  namespace: Namespace,
+  page: PageSessionDeps,
+  handoff?: ObsidionAccount,
+): Switch {
+  const open = current.get()
+  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
+    console.error("[session] another account signed in on this page; it serves the first one")
+    return open ? { next: open } : nextSession(namespaceOf(null), page)
+  }
+  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
+    if (handoff) open.account?.handOff(handoff)
+    return { next: open }
+  }
+  return { next: openSession(page(namespace, handoff)), replaces: open }
+}
+
 /**
- * Makes the namespace's session current: at boot, on sign-in and from the demo seed. The same
- * namespace keeps the open session, which takes `handoff` as its account; an open account's session
- * stays until it closes. Another account's never opens on this page: its sign-in reloads first, and
- * reaching here instead is a bug. `page` builds the deps of a session this opens.
+ * Makes the namespace's session current: at boot and from the demo seed. The same namespace keeps
+ * the open session, which takes `handoff` as its account; an open account's session stays until
+ * it closes. Another account's never opens on this page: its sign-in reloads first, and reaching
+ * here instead is a bug. `page` builds the deps of a session this opens.
  */
 export function switchSession(
   namespace: Namespace,
   page: PageSessionDeps,
   handoff?: ObsidionAccount,
 ): Session {
-  const open = current.get()
-  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
-    console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? switchSession(namespaceOf(null), page)
-  }
-  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
-    if (handoff) open.account?.handOff(handoff)
-    return open
-  }
-  open?.close()
-  const session = openSession(page(namespace, handoff))
-  current.set(session)
-  return session
+  const { next, replaces } = nextSession(namespace, page, handoff)
+  if (replaces === undefined) return next
+  replaces?.close()
+  current.set(next)
+  return next
 }
 
 /** Gives the account a sign-in built to the committed account's session. */
@@ -383,11 +396,24 @@ export function closeSession(): void {
   current.set(null)
 }
 
-/** Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. */
-export function followSavedSession(page: PageSessionDeps): void {
+/**
+ * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A
+ * session it opens becomes current once its registrations have loaded, so no reader sees them
+ * unloaded; the replaced session's work stops at once.
+ */
+export async function followSavedSession(page: PageSessionDeps): Promise<void> {
   const namespace = activeNamespace()
-  if (namespace.id === null) closeSession()
-  switchSession(namespace, page)
+  const open = current.get()
+  const { next, replaces } =
+    namespace.id === null && open && open.namespace.id !== null
+      ? { next: openSession(page(namespace)), replaces: open }
+      : nextSession(namespace, page)
+  replaces?.close()
+  await bestEffort("unknown", next.registrations.ready)
+  if (replaces === undefined) return
+  // A switch that landed while this one loaded stands.
+  if (current.get() !== replaces) return next.close()
+  current.set(next)
 }
 
 function opened(open: Session | null): Session {
