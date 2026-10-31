@@ -1,4 +1,4 @@
-import { leavePage } from "../../platform/storage/walletStorage"
+import { leavePage } from "../../../platform/storage/walletStorage"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import {
@@ -10,10 +10,10 @@ import {
   type ResourceState,
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
-import { isDemoMode } from "../../dev/demoFlag"
-import { failureCode, fireEvent } from "../../lib/analytics"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { getConfig } from "../../../config/env"
+import { isDemoMode } from "../../../dev/demoFlag"
+import { failureCode, fireEvent } from "../../../lib/analytics"
+import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import {
   PHONE_STEPS_COPY,
   currentMacCopyMayBeWrong,
@@ -24,13 +24,13 @@ import {
   signInKeyChoices,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { mismatchVerdictOf, observedOf } from "../../platform/auth/WebAlphaAuthService"
-import { hasRecordFor, walletKeysFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { useAsyncAction } from "../../ui/hooks"
-import { BootSplash } from "../../ui/PxeBoot"
-import { errorCopy } from "../../errors/catalog"
+import { getAuthService } from "../../../platform/auth/useAuthenticator"
+import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
+import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
+import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
+import { useAsyncAction } from "../../../ui/hooks"
+import { BootSplash } from "../../../ui/PxeBoot"
+import { errorCopy } from "../../../errors/catalog"
 import copy from "./UnlockGate.copy"
 import {
   BACKUP_ENVELOPE,
@@ -38,10 +38,10 @@ import {
   STORED_ADDRESS_MISMATCH,
   isPasskeyNotOffered,
   type RouteRefusal,
-} from "./PasskeyRefusal"
-import { KeyCards } from "./KeyCards"
-import { signOut } from "./signOut"
-import { useSession } from "../../session/session"
+} from "../PasskeyRefusal"
+import { KeyCards } from "../KeyCards"
+import { signOut } from "../signOut"
+import { useSession } from "../../../session/session"
 
 /** Another key of the session's wallet: one this browser holds a record for, or the way to find it. */
 type OtherKey = { label: string; credentialId?: string }
