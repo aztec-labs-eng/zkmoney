@@ -14,7 +14,7 @@ import {
   FakePasskeyCeremony,
   type FakeManager,
   type FakeRoute,
-  MemoryStorage,
+  deviceDatabase,
 } from "../../../support/fakePasskeyCeremony"
 
 const MANAGERS: FakeManager[] = ["icloud", "1password", "gpm"]
@@ -26,7 +26,7 @@ const deriveAddress = async (msk: Fr) => msk.toString()
 
 function service(ceremony: FakePasskeyCeremony, posture: DevicePosture) {
   return new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: "localhost",
     ceremony,
     posture: () => posture,

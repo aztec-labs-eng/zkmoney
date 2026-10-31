@@ -5,7 +5,7 @@ import {
   WebPasskeyIdentityMap,
   hasOpeningBreadcrumb,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { WebStorageAdapter } from "../../../src/platform/storage/WebStorageAdapter"
+import { pageDatabase } from "../../../src/platform/storage/deviceKeys"
 import { stageIdentityCleared } from "../../../src/session/account"
 import {
   getActiveCredentialId,
@@ -28,7 +28,7 @@ const cache = {
   credentialId: entry.credentialId,
   msk: `0x${"ef".repeat(32)}`,
 }
-const map = (rpId: string) => new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
+const map = (rpId: string) => new WebPasskeyIdentityMap(pageDatabase(), rpId)
 
 beforeEach(() => localStorage.clear())
 

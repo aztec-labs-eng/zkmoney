@@ -11,7 +11,7 @@ import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { getActiveStorageId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
-import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -104,7 +104,7 @@ function gateFor(route?: "this-device" | "phone" | "security-key") {
 
 const serviceOver = (ceremony: FakePasskeyCeremony) =>
   new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: "localhost",
     ceremony,
     posture: () => "phone",
@@ -113,7 +113,7 @@ const serviceOver = (ceremony: FakePasskeyCeremony) =>
 /** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>
   new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
