@@ -18,7 +18,7 @@ import {
 import { readRegistrationStage } from "../registration/openRegistration"
 import { getConfig } from "../../config/env"
 import { session } from "../../session/session"
-import { loadedRegistrations, subscribeRegistrations } from "../registration/webRegistration"
+import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
@@ -81,11 +81,6 @@ export function boundTicketSignup(
  */
 export function claimPublishesAddress(record: Pick<PendingRegistrationRecord, "terms">): boolean {
   return boundTicketSignup(record.terms) !== null
-}
-
-/** Fires as the open registrations change, when what a ticket-funded signup may do is read again. */
-export function onTicketRegistrationsChanged(listener: () => void): () => void {
-  return subscribeRegistrations(listener)
 }
 
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */

@@ -1,13 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -24,6 +16,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   useResource,
+  useStore,
   WalletError,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
@@ -179,7 +172,6 @@ import {
   loadedRegistrations,
   registrationAddressPublished,
   runDetectionTick,
-  subscribeRegistrations,
 } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "../tagPick"
@@ -291,7 +283,6 @@ function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string
       return copy.paylinkStage.checking
   }
 }
-
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
 const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/
@@ -768,7 +759,8 @@ export function OnboardingScreen({
     }
     return latestOpenRegistration(records) ?? accountRecord()
   }
-  const liveRecord = useSyncExternalStore(subscribeRegistrations, currentRegistration)
+  useStore(useSession().registrations.view)
+  const liveRecord = currentRegistration()
   const record = mockRecord ?? liveRecord
   useEffect(() => {
     if (record) oxideAccountRef.current = record.account

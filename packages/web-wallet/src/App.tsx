@@ -178,14 +178,17 @@ function createAppServices(node: AztecNode) {
  * that never mined is re-sent in the background instead of waiting on a user gesture.
  */
 function RegistrationDetectionMount() {
-  const obsidionWallet = useResource(useSession().wallet)
+  const { wallet, registrations } = useSession()
+  const obsidionWallet = useResource(wallet)
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
+  // The loop runs over the session it is mounted in; a signup's session starts it again.
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
       config,
+      registrations,
       obsidionWallet
         ? {
             buildDeps: () =>
@@ -193,7 +196,7 @@ function RegistrationDetectionMount() {
           }
         : {},
     )
-  }, [obsidionWallet])
+  }, [obsidionWallet, registrations])
   return null
 }
 

@@ -3,13 +3,13 @@
  * wallet's own stores. Surfaces that decide whether to ask for the deposit, show progress or step
  * aside read it here, and combine it with the facts a stage does not cover.
  */
-import { useSyncExternalStore } from "react"
 import {
   currentRegistration,
   depositOwed,
   derived,
   registrationStage,
   routeConfirmsTag,
+  useStore,
   type FundingBurn,
   type Loaded,
   type PendingRegistrationRecord,
@@ -18,13 +18,12 @@ import {
   type RegistrationStage,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { session } from "../../session/session"
+import { session, useSession } from "../../session/session"
 import { loadWalletIdentity } from "../../session/account"
 import {
   isTagPresentationPending,
   loadedRegistrations,
   registrationAddressPublished,
-  subscribeRegistrations,
 } from "./webRegistration"
 
 /**
@@ -85,50 +84,32 @@ export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistrati
   }
 }
 
-/** Every store a stage reads. */
-export function subscribeRegistrationStage(onChange: () => void): () => void {
-  const offs = [
-    subscribeRegistrations(onChange),
-    session().sipaDeposits.view.subscribe(onChange),
-    session().withdrawals.list.subscribe(onChange),
-  ]
-  return () => offs.forEach((off) => off())
-}
-
-/**
- * A primitive snapshot of `openRegistration`: the store hands out fresh objects, which would never
- * settle. The record fields are the ones a surface reads beside the stage.
- */
-function openRegistrationKey(): string | null {
-  const open = openRegistration()
-  if (!open) return null
-  const { record, stage } = open
-  if (!record) return "failed"
-  return [stage, record.account, record.phase, record.broadcast, record.fundedAt, record.sweptAt]
-    .map((v) => v ?? "")
-    .join(":")
+/** Re-renders on every store a stage reads, over the session the view runs in. */
+function useStageReads(): void {
+  const { registrations, sipaDeposits, withdrawals } = useSession()
+  useStore(registrations.view)
+  useStore(sipaDeposits.view)
+  useStore(withdrawals.list)
 }
 
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
 export function useRegistrationDepositOwed(): boolean {
-  return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const open = openRegistration()
-    return open?.stage !== undefined && depositOwed(open.stage)
-  })
+  useStageReads()
+  const open = openRegistration()
+  return open?.stage !== undefined && depositOwed(open.stage)
 }
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function useNameClaimPending(): boolean {
-  return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const open = openRegistration()
-    return (
-      open !== null &&
-      open.stage !== "crediting" &&
-      open.stage !== "registered" &&
-      open.stage !== "failed"
-    )
-  })
+  useStageReads()
+  const open = openRegistration()
+  return (
+    open !== null &&
+    open.stage !== "crediting" &&
+    open.stage !== "registered" &&
+    open.stage !== "failed"
+  )
 }
 
 /**
@@ -153,10 +134,9 @@ export function registrationCustody(
 
 /** Whether the active wallet's pending tag is already claimed on L1, so it can no longer be lost. */
 export function useNameClaimedOnL1(): boolean {
-  return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const open = openRegistration()
-    return open !== null && (open.stage === "crediting" || open.stage === "registered")
-  })
+  useStageReads()
+  const open = openRegistration()
+  return open !== null && (open.stage === "crediting" || open.stage === "registered")
 }
 
 /** `readRegistrationStage` for one record, kept current. Null without a record. */
@@ -169,15 +149,14 @@ export function useRegistrationStage(
 export function useRegistrationStage(
   record: PendingRegistrationRecord | null,
 ): RegistrationStage | undefined | null {
-  return useSyncExternalStore(subscribeRegistrationStage, () =>
-    record ? readRegistrationStage(record) : null,
-  )
+  useStageReads()
+  return record ? readRegistrationStage(record) : null
 }
 
 /** `openRegistration`, kept current. */
 export function useOpenRegistration(): OpenRegistration | null {
-  const key = useSyncExternalStore(subscribeRegistrationStage, openRegistrationKey)
-  return key === null ? null : openRegistration()
+  useStageReads()
+  return openRegistration()
 }
 
 // ── Tag confirmation ────────────────────────────────────────────────────────────
@@ -205,21 +184,17 @@ export async function confirmRegistrationTag(record: PendingRegistrationRecord):
   void wake(tasks.sipaBroadcasts)
 }
 
-const subscribeConfirmed = subscribeRegistrationStage
-
 /** `registrationTagConfirmed`, kept current. True without a record: nothing is left to choose. */
 export function useRegistrationTagConfirmed(record: PendingRegistrationRecord | null): boolean {
-  return useSyncExternalStore(subscribeConfirmed, () =>
-    record ? registrationTagConfirmed(record) : true,
-  )
+  useStageReads()
+  return record ? registrationTagConfirmed(record) : true
 }
 
 /** Whether the active wallet may still change its tag: the deposit is owed and the tag not final. */
 export function useRegistrationTagChangeable(): boolean {
-  return useSyncExternalStore(subscribeConfirmed, () => {
-    const open = openRegistration()
-    return (
-      open?.stage !== undefined && depositOwed(open.stage) && !registrationTagConfirmed(open.record)
-    )
-  })
+  useStageReads()
+  const open = openRegistration()
+  return (
+    open?.stage !== undefined && depositOwed(open.stage) && !registrationTagConfirmed(open.record)
+  )
 }

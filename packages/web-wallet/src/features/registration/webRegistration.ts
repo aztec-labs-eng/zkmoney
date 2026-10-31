@@ -22,12 +22,14 @@ import {
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
+  useStore,
   type NameClaimRecord,
   type OxideResume,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type RegistrationClose,
   type RegistrationScheduleAnswer,
+  type RegistrationStore,
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
@@ -45,7 +47,7 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { pageDatabase } from "../../platform/storage/deviceKeys"
-import { openedSession, session } from "../../session/session"
+import { session, useSession } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import {
@@ -58,24 +60,6 @@ import { clearNameGrant } from "./nameGrant"
 /** The session's registrations as loaded. */
 export const loadedRegistrations = (): readonly PendingRegistrationRecord[] =>
   session().registrations.view.get().records
-
-/**
- * Hears the open session's registrations. A signup opens the account's session in place of the
- * visitor's, so the subscription follows it.
- */
-export function subscribeRegistrations(onChange: () => void): () => void {
-  const watch = () => openedSession.get()?.registrations.view.subscribe(onChange) ?? (() => {})
-  let off = watch()
-  const offSession = openedSession.subscribe(() => {
-    off()
-    off = watch()
-    onChange()
-  })
-  return () => {
-    offSession()
-    off()
-  }
-}
 
 /**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
@@ -126,7 +110,12 @@ export function onDetectionSettled(listener: () => void): () => void {
   return () => settleListeners.delete(listener)
 }
 
+/** How many ticks settled: the snapshot a view re-renders on. */
+let settles = 0
+const detectionSettles = () => settles
+
 function markDetectionSettled(): void {
+  settles++
   for (const listener of [...settleListeners]) listener()
 }
 
@@ -364,6 +353,7 @@ const GRACE_MS = FAST_POLL_MS
  */
 export function startDetectionLoop(
   config: WebWalletConfig,
+  registrations: Pick<RegistrationStore, "view">,
   overrides: {
     buildDeps?: () => Promise<WebDetectionDeps>
     tick?: (deps: WebDetectionDeps) => Promise<OxideResume>
@@ -387,7 +377,7 @@ export function startDetectionLoop(
     }
     // No record: nothing to detect (the load-time list emit lands here too) — the listener
     // re-arms on the next change. Too fresh: the foreground session is still settling the POST.
-    const record = currentRegistration(loadedRegistrations())
+    const record = currentRegistration(registrations.view.get().records)
     if (!record || Date.now() - record.startTime < GRACE_MS) {
       schedule()
       return
@@ -411,7 +401,7 @@ export function startDetectionLoop(
     // Hidden tabs poll nothing: a tick that finished after the tab went away would otherwise re-arm
     // behind the visibility handler that just disarmed it. Returning visible ticks and re-arms.
     if (!visible) return
-    const record = currentRegistration(loadedRegistrations())
+    const record = currentRegistration(registrations.view.get().records)
     if (!record) return // the store listener re-arms when a record appears
     // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
     // "pending" without stamping a backoff, so the fast rule would otherwise spin on it.
@@ -429,7 +419,7 @@ export function startDetectionLoop(
   // Ticking (not merely scheduling) on a list change is what makes custody → confirmed prompt:
   // the promotion write fires the listener, and the tick's own grace/single-flight guards absorb
   // the too-fresh and already-running cases.
-  const unsubscribe = subscribeRegistrations(() => void tick())
+  const unsubscribe = registrations.view.subscribe(() => void tick())
   const onVisibility = () => {
     visible = document.visibilityState !== "hidden"
     if (visible) void tick()
@@ -489,20 +479,16 @@ export function isTagPresentationPending(identity: WalletIdentity | null): boole
 const recoveryOwed = (record: PendingRegistrationRecord) =>
   record.notice?.recovery === true && record.notice.acknowledged !== true
 
-function subscribeRegistration(onChange: () => void): () => void {
-  const offSettle = onDetectionSettled(onChange)
-  const offList = subscribeRegistrations(onChange)
-  return () => {
-    offSettle()
-    offList()
-  }
+/** Re-renders on the records of the session the view runs in, and on each settled tick. */
+function useRegistrationReads(): void {
+  useStore(useSession().registrations.view)
+  useSyncExternalStore(onDetectionSettled, detectionSettles)
 }
 
 /** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
-  return useSyncExternalStore(subscribeRegistration, () =>
-    isTagPresentationPending(loadWalletIdentity()),
-  )
+  useRegistrationReads()
+  return isTagPresentationPending(loadWalletIdentity())
 }
 
 /**
@@ -511,10 +497,8 @@ export function useTagPresentationPending(): boolean {
  * step's manual retry.
  */
 export function useRegistrationEscalated(): boolean {
-  return useSyncExternalStore(
-    subscribeRegistration,
-    () => registrationUiState(currentRegistration(loadedRegistrations())) === "escalated",
-  )
+  useRegistrationReads()
+  return registrationUiState(currentRegistration(loadedRegistrations())) === "escalated"
 }
 
 /**

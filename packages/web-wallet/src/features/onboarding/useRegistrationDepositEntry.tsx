@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   currentRegistration,
   selectSipaDeposit,
+  useStore,
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
@@ -13,7 +14,7 @@ import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
-import { session } from "../../session/session"
+import { session, useSession } from "../../session/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../../session/account"
@@ -34,7 +35,7 @@ import {
 import { registrationRecordForSipa } from "../registration/registrationSweep"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { loadedRegistrations, subscribeRegistrations } from "../registration/webRegistration"
+import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
@@ -119,21 +120,10 @@ export interface RegistrationDepositEntry {
  */
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const config = getConfig()
-  const key = useSyncExternalStore(
-    (onChange) => {
-      const offRegistration = subscribeRegistrations(onChange)
-      const offDeposits = session().sipaDeposits.view.subscribe(onChange)
-      return () => {
-        offRegistration()
-        offDeposits()
-      }
-    },
-    () => {
-      const r = registrationForFeed()
-      return r ? `${r.account}:${r.phase}` : null
-    },
-  )
-  const record = key === null ? null : registrationForFeed()
+  const { registrations, sipaDeposits } = useSession()
+  useStore(registrations.view)
+  useStore(sipaDeposits.view)
+  const record = registrationForFeed()
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)

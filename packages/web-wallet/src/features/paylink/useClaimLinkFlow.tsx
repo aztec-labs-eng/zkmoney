@@ -78,7 +78,6 @@ import {
   bindLinkDeposit,
   fundingRefusalCopy,
   loadRegistrations,
-  onTicketRegistrationsChanged,
   releaseLinkDeposit,
   ticketHoldNotice,
   ticketSignupCommitted,
@@ -261,15 +260,8 @@ export function useClaimLinkFlow(
   }, [])
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // The signup moves under Home: its address publishes, or its burn goes out from another surface.
-  useEffect(() => {
-    if (!fragment) return
-    const offRegistrations = onTicketRegistrationsChanged(rerender)
-    const offBurns = session().withdrawals.list.subscribe(rerender)
-    return () => {
-      offRegistrations()
-      offBurns()
-    }
-  }, [fragment])
+  useStore(useSession().registrations.view)
+  useStore(useSession().withdrawals.list)
   // A claim of this link at work, from this mount or an earlier one.
   const running = useClaimRunning(fragment)
   const failure = useClaimFailure(fragment)
