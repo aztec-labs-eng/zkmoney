@@ -371,7 +371,8 @@ export function startDetectionLoop(
 
   const tick = async () => {
     if (disposed) return
-    if (inFlight) {
+    // A write or a return to the tab must not cut short the last tick's floor.
+    if (inFlight || Date.now() < notBefore) {
       schedule()
       return
     }
