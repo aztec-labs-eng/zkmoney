@@ -45,7 +45,7 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { pageDatabase } from "../../platform/storage/deviceKeys"
-import { session } from "../../session/session"
+import { openedSession, session } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import {
@@ -58,6 +58,24 @@ import { clearNameGrant } from "./nameGrant"
 /** The session's registrations as loaded. */
 export const loadedRegistrations = (): readonly PendingRegistrationRecord[] =>
   session().registrations.view.get().records
+
+/**
+ * Hears the open session's registrations. A signup opens the account's session in place of the
+ * visitor's, so the subscription follows it.
+ */
+export function subscribeRegistrations(onChange: () => void): () => void {
+  const watch = () => openedSession.get()?.registrations.view.subscribe(onChange) ?? (() => {})
+  let off = watch()
+  const offSession = openedSession.subscribe(() => {
+    off()
+    off = watch()
+    onChange()
+  })
+  return () => {
+    offSession()
+    off()
+  }
+}
 
 /**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
@@ -158,7 +176,15 @@ export async function buildWebDetectionDeps(
           : undefined
       },
     }),
-    registrations: session().registrations,
+    // The open session's, read at each use: a signup replaces the visitor's session in place.
+    registrations: {
+      get view() {
+        return session().registrations.view
+      },
+      get: (sipa, w) => session().registrations.get(sipa, w),
+      apply: (sipa, event, w) => session().registrations.apply(sipa, event, w),
+      start: (event) => session().registrations.start(event),
+    },
     close: closeRegistration,
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
     sweepSent: async (sipa, txHash) =>
@@ -403,7 +429,7 @@ export function startDetectionLoop(
   // Ticking (not merely scheduling) on a list change is what makes custody → confirmed prompt:
   // the promotion write fires the listener, and the tick's own grace/single-flight guards absorb
   // the too-fresh and already-running cases.
-  const unsubscribe = session().registrations.view.subscribe(() => void tick())
+  const unsubscribe = subscribeRegistrations(() => void tick())
   const onVisibility = () => {
     visible = document.visibilityState !== "hidden"
     if (visible) void tick()
@@ -465,7 +491,7 @@ const recoveryOwed = (record: PendingRegistrationRecord) =>
 
 function subscribeRegistration(onChange: () => void): () => void {
   const offSettle = onDetectionSettled(onChange)
-  const offList = session().registrations.view.subscribe(onChange)
+  const offList = subscribeRegistrations(onChange)
   return () => {
     offSettle()
     offList()

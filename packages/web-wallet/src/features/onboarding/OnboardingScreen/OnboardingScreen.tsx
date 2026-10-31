@@ -179,6 +179,7 @@ import {
   loadedRegistrations,
   registrationAddressPublished,
   runDetectionTick,
+  subscribeRegistrations,
 } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "../tagPick"
@@ -291,8 +292,6 @@ function paylinkSignupLabel(stage: SignupStage | undefined, tag: string): string
   }
 }
 
-const subscribeRegistrations = (onChange: () => void) =>
-  session().registrations.view.subscribe(onChange)
 
 /** Failures passkey_ceremony reports, which onboarding_failed leaves to it. */
 const PASSKEY_STEP_CODE = /^(passkey_|signin_|popup_blocked$)/

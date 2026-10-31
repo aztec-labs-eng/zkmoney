@@ -19,6 +19,7 @@ import {
   isTagPresentationPending,
   lostRegistrationNotice,
   registrationScheduleForSipa,
+  subscribeRegistrations,
 } from "../../../src/features/registration/webRegistration"
 import {
   openRegistration,
@@ -96,6 +97,21 @@ describe("the identity's pending tag", () => {
   ])("follows %s", async (_, over, pending) => {
     if (over) await seed(over)
     expect(isTagPresentationPending(loadWalletIdentity())).toBe(pending)
+  })
+})
+
+describe("a subscription to the registrations", () => {
+  it("follows a signup that opens the account's session in place of the visitor's", async () => {
+    await writeDeviceKeys({ storageId: null })
+    switchSession(activeNamespace(), pageSessionDeps)
+    let heard = 0
+    const off = subscribeRegistrations(() => heard++)
+    await open()
+    await seed()
+    const before = heard
+    await seed({ retries: 1 })
+    expect(heard).toBeGreaterThan(before)
+    off()
   })
 })
 

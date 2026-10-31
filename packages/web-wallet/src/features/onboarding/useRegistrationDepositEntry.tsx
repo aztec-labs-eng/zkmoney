@@ -34,7 +34,7 @@ import {
 import { registrationRecordForSipa } from "../registration/registrationSweep"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { loadedRegistrations } from "../registration/webRegistration"
+import { loadedRegistrations, subscribeRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
@@ -121,7 +121,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const config = getConfig()
   const key = useSyncExternalStore(
     (onChange) => {
-      const offRegistration = session().registrations.view.subscribe(onChange)
+      const offRegistration = subscribeRegistrations(onChange)
       const offDeposits = session().sipaDeposits.view.subscribe(onChange)
       return () => {
         offRegistration()

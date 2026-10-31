@@ -24,6 +24,7 @@ import {
   isTagPresentationPending,
   loadedRegistrations,
   registrationAddressPublished,
+  subscribeRegistrations,
 } from "./webRegistration"
 
 /**
@@ -87,7 +88,7 @@ export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistrati
 /** Every store a stage reads. */
 export function subscribeRegistrationStage(onChange: () => void): () => void {
   const offs = [
-    session().registrations.view.subscribe(onChange),
+    subscribeRegistrations(onChange),
     session().sipaDeposits.view.subscribe(onChange),
     session().withdrawals.list.subscribe(onChange),
   ]
