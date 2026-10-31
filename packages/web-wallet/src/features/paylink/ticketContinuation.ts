@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   currentRegistration,
   fundsIn,
@@ -122,16 +123,19 @@ export function releaseLinkDeposit(
 ): void {
   if (!record.terms?.paylinkDeposit) return
   // Dropping the funding drops every field that binds the link.
-  void updateRegistrationTerms(record, {
-    paylinkFunded: undefined,
-    paylinkId: undefined,
-    paylinkDeposit: undefined,
-    paylinkAmount: undefined,
-    paylinkSender: undefined,
-    paylinkBlocked: undefined,
-    proverTip: undefined,
-    speed: undefined,
-  })
+  void bestEffort(
+    "unknown",
+    updateRegistrationTerms(record, {
+      paylinkFunded: undefined,
+      paylinkId: undefined,
+      paylinkDeposit: undefined,
+      paylinkAmount: undefined,
+      paylinkSender: undefined,
+      paylinkBlocked: undefined,
+      proverTip: undefined,
+      speed: undefined,
+    }),
+  )
 }
 
 /**

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
@@ -90,7 +91,8 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       const open = openRegistration()?.record
       // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
-      if (route === "pay" && open && pathname === "/deposit") void confirmRegistrationTag(open)
+      if (route === "pay" && open && pathname === "/deposit")
+        void bestEffort("unknown", confirmRegistrationTag(open))
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {

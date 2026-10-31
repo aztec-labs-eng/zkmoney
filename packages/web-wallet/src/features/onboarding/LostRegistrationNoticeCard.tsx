@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -52,7 +53,7 @@ export function LostRegistrationNoticeCard() {
 
   if (!notice) return null
   const copy = COPY[notice.kind]
-  const dismiss = () => void acknowledgeLostRegistration()
+  const dismiss = () => void bestEffort("unknown", acknowledgeLostRegistration())
 
   return (
     <Card padding={16} style={{ marginBottom: 24 }}>

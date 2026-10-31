@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
@@ -399,7 +400,7 @@ export function ActivationHome() {
                   className="zkm-btn-reset ww-activation__cta"
                   data-testid="activation-deposit"
                   onClick={() => {
-                    if (!confirmed) void confirmRegistrationTag(record)
+                    if (!confirmed) void bestEffort("unknown", confirmRegistrationTag(record))
                     setDepositing(true)
                   }}
                 >

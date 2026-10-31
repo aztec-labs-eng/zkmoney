@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useState } from "react"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
@@ -131,14 +132,17 @@ export function rememberReissuedClaim(
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.
     if (funded && stored && !stored.paylinkBlocked)
-      void updateRegistrationTerms(record, { paylinkBlocked: true })
+      void bestEffort("unknown", updateRegistrationTerms(record, { paylinkBlocked: true }))
     return { ticketRefused: funded }
   }
   // A claim carrying no schedule refreshes the deadline and leaves the stored schedule standing.
-  void updateRegistrationTerms(record, {
-    ...claimTerms(claim),
-    ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
-  })
+  void bestEffort(
+    "unknown",
+    updateRegistrationTerms(record, {
+      ...claimTerms(claim),
+      ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
+    }),
+  )
   return { ticketRefused: funded && claim.terms !== undefined && !fundable }
 }
 
@@ -155,7 +159,7 @@ export function commitRegistrationProverTip(
 ): void {
   const { terms } = record
   if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
-  void updateRegistrationTerms(record, { proverTip: tip.toString(), speed })
+  void bestEffort("unknown", updateRegistrationTerms(record, { proverTip: tip.toString(), speed }))
 }
 
 /** Stamp the deposit the L1 watcher saw onto the record's terms. */
@@ -164,7 +168,7 @@ export function recordRegistrationDeposit(
   amount: bigint,
 ): void {
   if (record.terms?.depositAmount === amount.toString()) return
-  void updateRegistrationTerms(record, { depositAmount: amount.toString() })
+  void bestEffort("unknown", updateRegistrationTerms(record, { depositAmount: amount.toString() }))
 }
 
 export function useRegistrationTerms(

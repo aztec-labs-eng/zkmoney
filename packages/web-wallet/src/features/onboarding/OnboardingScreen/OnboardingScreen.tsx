@@ -2903,7 +2903,7 @@ export function OnboardingScreen({
   // broadcast. A ticket signup's claim publishes its address itself, so the write owes it nothing.
   const confirmShown = !mock && pendingAddressShown && !!record && record.tagConfirmed !== true
   useEffect(() => {
-    if (confirmShown && record) void confirmRegistrationTag(record)
+    if (confirmShown && record) void bestEffort("unknown", confirmRegistrationTag(record))
   }, [confirmShown, record])
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.

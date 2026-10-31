@@ -196,7 +196,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     broadcasts: pageBroadcasts,
     secretKey: () => getAuthService().getSecretKey(),
     custody: registrationCustody,
-    registrationCommitted: registrationFunnel(fireOnboardingEvent),
+    registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
     features: sessionTasks,
     page: pageSessionDeps,
     ...(namespace.id
