@@ -62,7 +62,6 @@ export async function requireNameClaim(
   // The account service is asked only when no cached claim can sweep the committed fee: a claim
   // signing that fee prices it, and so does a terms-less one where the controller's own fee is it.
   const pricesRecord =
-    record.fee === undefined ||
     usable?.terms?.fee === record.fee ||
     (usable?.terms === undefined &&
       opts.controllerFee !== undefined &&

@@ -640,7 +640,7 @@ export function OnboardingScreen({
           tag: mock.handle,
           nameHash: `0x${"11".repeat(32)}` as Hex,
           l2Address: `0x${"22".repeat(32)}` as Hex,
-          l1ChainId: mock.wrongChain ? config.l1ChainId + 1 : config.l1ChainId,
+          l1ChainId: config.l1ChainId,
           sipaAddress: `0x${"0".repeat(38)}c3`,
           fee: "0",
           beneficiary: `0x${"0".repeat(38)}b5`,
@@ -2104,7 +2104,6 @@ export function OnboardingScreen({
    * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
   const alreadyEntered = loadOnboardedIdentity() !== null
-  const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const stage = useRegistrationStage(record)
   // Unknown while the withdrawals load: nothing is owed or held until then.
   const openPending =
@@ -2318,7 +2317,7 @@ export function OnboardingScreen({
   // promotes the record right away instead of waiting for the detection cadence. A funded record
   // is watched too, while unswept: its refund action reads what the address holds now.
   const watchedDeposit = useDepositWatch(
-    openPending && !wrongChain && !mock && record && canManualRegistrationSweep(record)
+    openPending && !mock && record && canManualRegistrationSweep(record)
       ? (record.sipaAddress as Address)
       : null,
   )
@@ -2353,26 +2352,26 @@ export function OnboardingScreen({
   // A deposit covering the campaign's promised total buys pending access even if the signer
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
   useEffect(() => {
-    if (step !== "pending" || !expectedEarned || !record || wrongChain || mock) return
+    if (step !== "pending" || !expectedEarned || !record || mock) return
     if (!depositAdmitted) return
     if (recoveryVisit || entryRetryRef.current) return
     if (keysRef.current && !recoveredRef.current) completeSignup(record.tag)
     else enterWithRecordIdentity(record)
-  }, [step, expectedEarned, record, wrongChain, mock, depositAdmitted, recoveryVisit])
+  }, [step, expectedEarned, record, mock, depositAdmitted, recoveryVisit])
 
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
   const busyRef = useRef(busy)
   busyRef.current = busy
   useEffect(() => {
-    if (step !== "pending" || !openPending || wrongChain || mock) return
+    if (step !== "pending" || !openPending || mock) return
     const timer = setInterval(() => {
       if (busyRef.current) return
       void checkPendingStatus(true)
     }, AUTO_CHECK_MS)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
-  }, [step, openPending, wrongChain, mock])
+  }, [step, openPending, mock])
   // Wall clock against the claim's chain-time deadline. Custody keeps the machine's own recovery.
   const quoteExpired =
     awaitingDeposit &&
@@ -2399,25 +2398,24 @@ export function OnboardingScreen({
     !custodyHeld &&
     awaitingDeposit &&
     record?.fundedAt === undefined
-  const paylinkPending = paylinkStashed && awaitingDeposit && !wrongChain && !quoteExpired
+  const paylinkPending = paylinkStashed && awaitingDeposit && !quoteExpired
   // The pending step's own claim, not a status check sharing the busy flag.
   const paylinkClaiming = busy && (busyStage === "passkey" || busyStage === "claiming")
   const pendingTitle = (() => {
-    if (needsRefund && !wrongChain) return fmt(copy.pendingTitle.recover, { tag: pendingTag })
-    if (depositAdmitted && !wrongChain) return fmt(copy.pendingTitle.received, { tag: pendingTag })
-    if ((custodyHeld || depositReceived) && !wrongChain)
+    if (needsRefund) return fmt(copy.pendingTitle.recover, { tag: pendingTag })
+    if (depositAdmitted) return fmt(copy.pendingTitle.received, { tag: pendingTag })
+    if ((custodyHeld || depositReceived))
       return fmt(copy.pendingTitle.received, { tag: pendingTag })
-    if (quoteExpired && !wrongChain) return fmt(copy.pendingTitle.refresh, { tag: pendingTag })
+    if (quoteExpired) return fmt(copy.pendingTitle.refresh, { tag: pendingTag })
     // A waived tag is being activated, not bought; a paid one is buying its way off the waitlist.
     // A paylink-funded reservation is claimed, not bought with an L1 send.
-    if (awaitingDeposit && !wrongChain) {
+    if (awaitingDeposit) {
       return paylinkStashed || feeWaived ? copy.activate : copy.instantAccess
     }
     return fmt(copy.pendingTitle.claiming, { tag: pendingTag })
   })()
   const pendingBody = (() => {
     const tag = { tag: pendingTag }
-    if (wrongChain) return copy.pendingBody.wrongChain
     if (needsRefund) {
       return refunded
         ? copy.pendingBody.refunded
@@ -2441,7 +2439,6 @@ export function OnboardingScreen({
   // past the point where waiting is the answer.
   const retryWarranted =
     openPending &&
-    !wrongChain &&
     !quoteExpired &&
     !needsRefund &&
     !replaceUnfunded &&
@@ -2883,7 +2880,6 @@ export function OnboardingScreen({
     !linkBurnOut &&
     !ticketBlocked &&
     openPending &&
-    !wrongChain &&
     !quoteExpired &&
     !depositAdmitted &&
     !needsRefund &&
@@ -3057,7 +3053,7 @@ export function OnboardingScreen({
           }
           notices={
             <>
-              {registrationsPaused && !wrongChain && (
+              {registrationsPaused && (
                 <>
                   <p className={styles.feedback} data-testid="registrations-paused">
                     {REGISTRATIONS_PAUSED_NOTICE}
@@ -3078,7 +3074,7 @@ export function OnboardingScreen({
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) &&
                 record &&
-                !wrongChain && (
+                (
                   <section aria-label={copy.existing.label}>
                     <p>{copy.existing.address}</p>
                     <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
@@ -3094,7 +3090,7 @@ export function OnboardingScreen({
                     </div>
                   </section>
                 )}
-              {(needsRefund || replaceUnfunded) && record && !wrongChain && (
+              {(needsRefund || replaceUnfunded) && record && (
                 <RegistrationRefundAction
                   record={record}
                   unfunded={!needsRefund}
@@ -3102,7 +3098,7 @@ export function OnboardingScreen({
                   onRestart={needsRefund ? restartAfterRefund : replaceAtEarnedPrice}
                 />
               )}
-              {broadcastSpent && record && !wrongChain && canManualRegistrationSweep(record) && (
+              {broadcastSpent && record && canManualRegistrationSweep(record) && (
                 <section aria-label={copy.earned.label}>
                   <p>
                     {(custodyHeld || depositReceived || depositAdmitted) && sweepBlocker
@@ -3156,7 +3152,7 @@ export function OnboardingScreen({
                   onClick={() => void identityRetry()}
                 />
               )}
-              {openPending && !wrongChain && (
+              {openPending && (
                 <>
                   {quoteExpired && !replaceUnfunded && (
                     <PrimaryGradientButton

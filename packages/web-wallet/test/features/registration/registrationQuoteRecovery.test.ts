@@ -211,10 +211,10 @@ describe("earned registration refund", () => {
   it("keeps a refund confirmed off any surface through a later recovery of another token", async () => {
     // Nothing of the registration was mounted for either recovery: the rail's record ends up
     // naming the second token and hash only.
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    await registrationRefundConfirmed(sipa, token, hash, readReceipt)
     expect(registrationRefunded(record)).toBe(true)
     const other = `0x${"77".repeat(32)}` as Hex
-    await registrationRefundConfirmed(sipa, target, 11155111, other, readReceipt)
+    await registrationRefundConfirmed(sipa, target, other, readReceipt)
     await rail().upsert(sipa, {
       phase: "recovered",
       tokenAddress: target,
@@ -236,15 +236,11 @@ describe("earned registration refund", () => {
     await registrationRefundConfirmed(
       sipa,
       target,
-      11155111,
       `0x${"77".repeat(32)}` as Hex,
       readReceipt,
     )
     expect(accountRecords.get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
-    await registrationRefundConfirmed(sipa, token, 1, hash, readReceipt)
-    expect(accountRecords.get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
-    expect(accountRecords.get(account)?.refundedEntry).toBeUndefined()
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    await registrationRefundConfirmed(sipa, token, hash, readReceipt)
     const live = accountRecords.get(account)!
     expect(live.phase).toBe("awaiting_deposit")
     expect(live.fundedAt).toBeUndefined()
@@ -260,7 +256,7 @@ describe("earned registration refund", () => {
     await accountRecords.upsert(account, { phase: "funded", fundedAt: 5, fundingTxHash: hash })
     h.tableDown = true
     try {
-      await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+      await registrationRefundConfirmed(sipa, token, hash, readReceipt)
     } finally {
       h.tableDown = false
     }
@@ -278,7 +274,7 @@ describe("earned registration refund", () => {
     }
     await accountRecords.upsert(account, { fee: earned.fee })
     await holdAtSipa(record.sipaAddress, 5n * dai)
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, readReceipt)
+    await registrationRefundConfirmed(sipa, token, hash, readReceipt)
     expect(accountRecords.get(account)?.refundedEntry).toBeDefined()
     expect(registrationNeedsRefund(accountRecords.get(account)!, earned, true)).toBe(false)
   })
@@ -287,7 +283,7 @@ describe("earned registration refund", () => {
       throw new Error("rpc down")
     }
     await accountRecords.upsert(account, { phase: "funded", fundedAt: 5, fundingTxHash: hash })
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, unread)
+    await registrationRefundConfirmed(sipa, token, hash, unread)
     expect(accountRecords.get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
     expect(accountRecords.get(account)?.refundedEntry).toBeUndefined()
     expect(registrationRefunded(record)).toBe(true)
@@ -311,8 +307,8 @@ describe("earned registration refund", () => {
     }
     const small = `0x${"77".repeat(32)}` as Hex
     await accountRecords.upsert(account, { phase: "funded", fundedAt: 5 })
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, unread)
-    await registrationRefundConfirmed(sipa, token, 11155111, small, moved(dai / 5n))
+    await registrationRefundConfirmed(sipa, token, hash, unread)
+    await registrationRefundConfirmed(sipa, token, small, moved(dai / 5n))
     expect(accountRecords.get(account)).toMatchObject({ phase: "funded", fundedAt: 5 })
     expect(accountRecords.get(account)?.refundedEntry).toBeUndefined()
     h.receipt.mockRejectedValue(new Error("rpc down"))
@@ -336,8 +332,8 @@ describe("earned registration refund", () => {
       refundedEntry: undefined,
       refunds: undefined,
     })
-    await registrationRefundConfirmed(sipa, token, 11155111, hash, unread)
-    await registrationRefundConfirmed(sipa, token, 11155111, small, unread)
+    await registrationRefundConfirmed(sipa, token, hash, unread)
+    await registrationRefundConfirmed(sipa, token, small, unread)
     h.receipt.mockImplementation(async ({ hash: wanted }: { hash: Hex }) => {
       if (wanted === hash) throw new Error("rpc down")
       return moved(dai / 5n)()
@@ -455,13 +451,11 @@ describe("earned registration refund", () => {
     await reconcileRegistrationRefund(record, config)
     expect(registrationRefunded(record)).toBe(true)
   })
-  it.each(["l2Address", "depositToken", "l1ChainId"])(
+  it.each(["l2Address", "depositToken"])(
     "does not read another registration's recovered deposit as this one's: %s",
     async (field) => {
       await markRefunded()
-      expect(registrationRefunded({ ...record, [field]: field === "l1ChainId" ? 1 : target })).toBe(
-        false,
-      )
+      expect(registrationRefunded({ ...record, [field]: target })).toBe(false)
     },
   )
   it.each(["reverted", "no transfer", "wrong token", "wrong source"])(
@@ -493,11 +487,8 @@ describe("earned registration refund", () => {
       expect(accountRecords.get(account)?.sipaAddress).toBe(sipa)
     },
   )
-  it("refuses the wrong chain or a record changed while confirmation was read", async () => {
+  it("refuses a record changed while confirmation was read", async () => {
     await markRefunded()
-    await expect(assertRegistrationRefunded(record, { ...config, l1ChainId: 1 })).rejects.toThrow(
-      "network",
-    )
     h.receipt.mockImplementation(async () => {
       await accountRecords.upsert(account, { sipaAddress: target })
       return { status: "success", logs: [transfer] }
@@ -669,7 +660,6 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       MAINNET_DAI,
-      1,
       hash,
       async () => ({ status: "success", logs: [daiPart] } as never),
     )
@@ -678,7 +668,6 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      1,
       second,
       async () => ({ status: "success", logs: [usdcPart] } as never),
     )
@@ -746,7 +735,6 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      1,
       second,
       async () => ({ status: "success", logs: [usdcPart] } as never),
     )
@@ -768,7 +756,6 @@ describe("a mainnet address funded in a swapped stable", () => {
     await registrationRefundConfirmed(
       sipa,
       USDC,
-      1,
       hash,
       async () => ({ status: "success", logs: [usdcTransfer] } as never),
     )

@@ -55,7 +55,7 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   const stalled = useRegistrationPublishStalled(record)
   const burns = useStore(session().withdrawals.list)
   // Unknown while the withdrawals load: a ticket's burn may already fund it.
-  if (!record || !burns.hydrated || stalled || record.l1ChainId !== config.l1ChainId) return null
+  if (!record || !burns.hydrated || stalled) return null
   if (quoteExpired(terms, Date.now()) || (unsignedFallback && chainAmounts === null)) return null
   if (ticketActivation(record, terms, burns.records)) return null
   const schedule = scheduleForRecord(

@@ -1,5 +1,4 @@
 import { depositOwed, useStore, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
 import { useDepositAdmission } from "../registration/admission"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { useOpenRegistration } from "../registration/openRegistration"
@@ -31,7 +30,6 @@ export function useOwedRegistration(): OwedRegistration | null {
   if (!record || !burns.hydrated) return null
   const nowMs = Date.now()
   const needsCheck =
-    record.l1ChainId !== getConfig().l1ChainId ||
     ticketActivation(record, terms, burns.records, nowMs) !== null ||
     quoteExpired(terms, nowMs) ||
     signedWithoutSchedule(terms) ||

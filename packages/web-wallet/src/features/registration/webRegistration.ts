@@ -420,12 +420,7 @@ export function startDetectionLoop(
     if (!visible) return
     const record = currentRegistration(registrations.view.get().records)
     if (!record) return // the store listener re-arms when a record appears
-    // Slow predicates first — a wrong-chain record can be custody-proven, and its tick returns
-    // "pending" without stamping a backoff, so the fast rule would otherwise spin on it.
-    const slow =
-      record.l1ChainId !== config.l1ChainId ||
-      isRegistrationEscalated(record) ||
-      !hasCustody(record)
+    const slow = isRegistrationEscalated(record) || !hasCustody(record)
     const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
     // The record's own backoff is a floor: a tick that failed against a struggling dependency
     // asks for more room than the state-keyed cadence would give it.
@@ -545,7 +540,6 @@ export function registrationAddressPublished(record: PendingRegistrationRecord):
 export function logoutBlockedByRegistration(
   records: readonly PendingRegistrationRecord[],
   identity: WalletIdentity | null,
-  l1ChainId: number,
   nowMs: number = Date.now(),
 ): boolean {
   if (!identity) return false
@@ -554,7 +548,6 @@ export function logoutBlockedByRegistration(
     (r) =>
       !isTerminalRegistrationPhase(r.phase) &&
       r.l2Address.toLowerCase() === address &&
-      r.l1ChainId === l1ChainId &&
       !isRegistrationEscalated(r, nowMs),
   )
 }
@@ -562,11 +555,7 @@ export function logoutBlockedByRegistration(
 export function isLogoutBlockedByRegistration(): boolean {
   // Records that cannot be read may hold funds in flight.
   if (session().registrations.view.get().failed) return true
-  return logoutBlockedByRegistration(
-    loadedRegistrations(),
-    loadWalletIdentity(),
-    getConfig().l1ChainId,
-  )
+  return logoutBlockedByRegistration(loadedRegistrations(), loadWalletIdentity())
 }
 
 // ── Lost-race notice ───────────────────────────────────────────────────────────

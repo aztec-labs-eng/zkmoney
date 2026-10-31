@@ -790,7 +790,6 @@ async function resumeTickBody(
   ) {
     return settled("pending")
   }
-  if (record.l1ChainId !== env.l1ChainId) return settled("pending")
 
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
@@ -831,10 +830,11 @@ async function resumeTickBody(
 
   // ── Deposit / sweep observation — progress, not confirmation. ──
   const depositToken = record.depositToken as Address
+  // A balance or floor read that cannot answer is unknown: the funding verdict waits for it.
   const [balance, sweeps, floor] = await Promise.all([
-    deposits.readBalance(sipa, depositToken).catch(() => undefined),
+    bestEffort("unknown", deposits.readBalance(sipa, depositToken)),
     deposits.readSweeps(sipa),
-    deposits.floor(depositToken, record.account).catch(() => undefined),
+    bestEffort("unknown", deposits.floor(depositToken, record.account)),
   ])
   // Funded is what the address holds now: a recovery leaves the incoming transfers behind, so
   // their sum overstates a refunded address. An unread balance or an unknown floor leaves the
@@ -856,7 +856,8 @@ async function resumeTickBody(
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded === true && record.fundedAt === undefined) {
-    const funding = await deposits.readFunding(sipa, depositToken).catch(() => [])
+    // An unread funding transfer leaves the record funded without its hash.
+    const funding = (await bestEffort("unknown", deposits.readFunding(sipa, depositToken))) ?? []
     await registrations.apply(sipa, { type: "funded", fundingTxHash: funding[0]?.txHash })
   }
   // The quote ran out with nothing at the address: the funnel hears it once.
@@ -881,13 +882,18 @@ async function resumeTickBody(
     signDeps = null
   }
   if (!signDeps) {
-    if (!spent) await deps.oweBroadcast?.(record, { now: true }).catch(() => {})
+    if (!spent && deps.oweBroadcast)
+      await bestEffort("deposit.broadcastFailed", deps.oweBroadcast(record, { now: true }))
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
   const rebuilt = await rebuildBody(deps, record, signDeps)
   if (rebuilt.kind === "closed") return settled(rebuilt.outcome)
   if (rebuilt.kind === "payload") {
-    await deps.oweBroadcast?.(record, { payload: rebuilt.payload, now: true }).catch(() => {})
+    if (deps.oweBroadcast)
+      await bestEffort(
+        "deposit.broadcastFailed",
+        deps.oweBroadcast(record, { payload: rebuilt.payload, now: true }),
+      )
   }
   return backoff(rebuilt.kind === "wait" ? rebuilt.ms : RESUME_DETECT_POLL_MS)
 }
@@ -918,7 +924,8 @@ export async function deriveRecordedRegistrationSipa(
 ): Promise<RegistrationDerivation> {
   const derivation = await derive(input)
   if (eqAddr(derivation.sipaAddress, sipaAddress)) return derivation
-  const salt = await seededSalt?.(sipaAddress).catch(() => undefined)
+  // An unread seed is no salt: the wallet key's derivation stands.
+  const salt = seededSalt && (await bestEffort("unknown", seededSalt(sipaAddress)))
   if (!salt) return derivation
   const replayed = await derive({ ...input, sharedSecretSalt: salt })
   return eqAddr(replayed.sipaAddress, sipaAddress) ? replayed : derivation
@@ -966,38 +973,26 @@ async function rebuildBody(
     return wait(RESUME_TRANSIENT_RETRY_MS, "Could not save the registration")
   }
 
-  // The record's own committed payment, never a fresh quote: the SIPA address commits to it. A
-  // record written before the intent committed its payment cannot re-derive its address at all,
-  // and takes the same path as a derivation that moved.
-  const committed =
-    record.fee !== undefined && record.beneficiary !== undefined
-      ? { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }
-      : null
-  const derivation = committed
-    ? await deriveRecordedRegistrationSipa(
-        signDeps.deriveRegistrationSipa,
-        {
-          owner: account,
-          nameHash,
-          l2Address: record.l2Address,
-          fee: committed.fee,
-          beneficiary: committed.beneficiary,
-          masterSecret: signDeps.masterSecret,
-        },
-        record.sipaAddress as Address,
-        signDeps.seededSipaSalt,
-      )
-    : null
+  // The record's own committed payment, never a fresh quote: the SIPA address commits to it.
+  const committed = { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }
+  const derivation = await deriveRecordedRegistrationSipa(
+    signDeps.deriveRegistrationSipa,
+    {
+      owner: account,
+      nameHash,
+      l2Address: record.l2Address,
+      fee: committed.fee,
+      beneficiary: committed.beneficiary,
+      masterSecret: signDeps.masterSecret,
+    },
+    record.sipaAddress as Address,
+    signDeps.seededSipaSalt,
+  )
   // A derivation that no longer lands at the recorded SIPA means the system iterated under the
-  // record (new derivation scheme, redeployed stack). No backwards compatibility for a CLEAN
-  // record: it is removed and the caller falls back to a fresh claim. A record money already
-  // touched is never dropped — funds follow the address, so it holds for manual recovery instead
-  // of being silently forgotten.
-  if (
-    committed === null ||
-    derivation === null ||
-    !eqAddr(derivation.sipaAddress, record.sipaAddress)
-  ) {
+  // record (new derivation scheme, redeployed stack). A clean record closes as replaced, and the
+  // caller falls back to a fresh claim. A record money already touched holds for manual recovery:
+  // funds follow the address.
+  if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
       record.fundedAt !== undefined ||
       record.sweptAt !== undefined ||
@@ -1008,25 +1003,28 @@ async function rebuildBody(
     // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
     // old address makes the record custodial no matter what the flags say. An unread balance is
     // no proof the address is empty, so the record holds for a read that can tell.
-    const held = await deposits
-      .readBalance(record.sipaAddress as Address, env.feeToken as Address)
-      .catch(() => undefined)
+    const held = await bestEffort(
+      "unknown",
+      deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address),
+    )
     if (held === undefined || held > 0n)
       return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
     // Closed, not dropped: the old address stays recoverable on the registration route.
     await deps.close(record, { type: "replaced" })
     return { kind: "closed", outcome: "failed" }
   }
-  await signDeps
-    .seedSipaDeposit?.({
-      sipaAddress: derivation.sipaAddress,
-      messageSecret: derivation.sharedSecretSalt,
-      recipientHash: derivation.recipientCommitment,
-      origin: derivation.origin,
-      recipientL2Address: record.l2Address,
-      registrationFee: committed.fee,
-    })
-    .catch(() => {})
+  if (signDeps.seedSipaDeposit)
+    await bestEffort(
+      "unknown",
+      signDeps.seedSipaDeposit({
+        sipaAddress: derivation.sipaAddress,
+        messageSecret: derivation.sharedSecretSalt,
+        recipientHash: derivation.recipientCommitment,
+        origin: derivation.origin,
+        recipientL2Address: record.l2Address,
+        registrationFee: committed.fee,
+      }),
+    )
 
   let claim: NameClaimResponse
   try {
@@ -1072,7 +1070,9 @@ async function rebuildBody(
     signDeps.r1Key,
     signDeps.credentialId,
   )
-  await signDeps.persistStealthScalar?.(derivation.stealthScalar).catch(() => {})
+  // The scalar re-derives from the master secret.
+  if (signDeps.persistStealthScalar)
+    await bestEffort("unknown", signDeps.persistStealthScalar(derivation.stealthScalar))
   return {
     kind: "payload",
     payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address),

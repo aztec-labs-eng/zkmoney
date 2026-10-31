@@ -413,7 +413,9 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
-    await seedPendingClaim({ l1ChainId: 1 })
+    // A lapsed quote needs a re-sign, which only the pending step runs.
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveTerms({ deadline: 1 })
     await render()
 
     expect(container.textContent).toContain("Registration needs a checkCheck on @alice")
