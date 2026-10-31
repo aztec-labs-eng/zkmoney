@@ -9,11 +9,11 @@ import {
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
-  bestEffort,
   latestRegistration,
   loadRecords,
   registrationAt,
   selectSipaDeposit,
+  useStore,
   inRowUnits,
   readSipaBalance,
   readSipaHolding,
@@ -291,17 +291,12 @@ function railRecord(record: PendingRegistrationRecord): SipaDeposit | null {
 /**
  * The record's deposit was recovered in a confirmed L1 transaction and nothing came back since:
  * funds the rail sees at the address again want another recovery, whatever was refunded before.
- * A refund is remembered the first time the rail's record shows it.
+ * Reconciliation remembers the refund the rail's record shows.
  */
 export function registrationRefunded(record: PendingRegistrationRecord): boolean {
   const deposit = railRecord(record)
   if (deposit?.phase === "recoverable" || deposit?.phase === "sweeping") return false
-  if (deposit?.phase === "recovered" && deposit.recoveryTxHash) {
-    // Remembered the first time the rail's record shows it.
-    if (!refundEvidence(record).includes(deposit.recoveryTxHash))
-      void bestEffort("unknown", rememberRefund(record, deposit.recoveryTxHash))
-    return true
-  }
+  if (deposit?.phase === "recovered" && deposit.recoveryTxHash) return true
   return refundEvidence(record).length > 0
 }
 
@@ -419,12 +414,16 @@ export async function reopenRefundedDeposit(record: PendingRegistrationRecord): 
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
   const { sipaDeposits, registrations } = useSession()
   const { view } = sipaDeposits
+  // Each change to the rail's record is reconciled, so the refund it shows is remembered.
+  const deposit = useStore(view, (state) =>
+    record === null ? null : selectSipaDeposit(state, record.sipaAddress) ?? null,
+  )
   useEffect(() => {
     if (record === null) return
     void loadRecords(view)
       .then(() => reconcileRegistrationRefund(record, getConfig()))
       .catch((err) => console.warn("registration refund reconcile failed", err))
-  }, [view, record])
+  }, [view, record, deposit])
   return useSyncExternalStore(
     (notify) => {
       const offDeposits = view.subscribe(notify)

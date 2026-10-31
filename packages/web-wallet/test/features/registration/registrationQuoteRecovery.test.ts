@@ -292,7 +292,7 @@ describe("earned registration refund", () => {
       }
     })
     await markRefunded()
-    expect(registrationRefunded(record)).toBe(true)
+    await reconcileRegistrationRefund(record, config)
     await rail().upsert(sipa, { phase: "recoverable" })
     await rail().upsert(sipa, { phase: "recovered", recoveryTxHash: later })
     await expect(assertRegistrationRefunded(record, config)).resolves.toEqual({
@@ -337,6 +337,15 @@ describe("earned registration refund", () => {
       expect(accountRecords.get(account)?.sipaAddress).toBe(sipa)
     },
   )
+  it("writes nothing when read, and reconciliation remembers the refund the rail shows", async () => {
+    await markRefunded()
+    expect(registrationRefunded(record)).toBe(true)
+    // A write the read started would have landed by the next task.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(accountRecords.get(account)?.refunds).toBeUndefined()
+    await reconcileRegistrationRefund(record, config)
+    expect(accountRecords.get(account)?.refunds?.txHashes).toEqual([hash])
+  })
   it("refuses a record changed while confirmation was read", async () => {
     await markRefunded()
     h.receipt.mockImplementation(async () => {
