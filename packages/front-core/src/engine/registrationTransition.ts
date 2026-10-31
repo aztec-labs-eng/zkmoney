@@ -41,7 +41,6 @@ export type RegistrationEvent =
   | { type: "replaced" }
   | { type: "funded"; fundingTxHash?: Hex }
   | { type: "swept"; txHash: Hex }
-  | { type: "sweepSent"; txHash: Hex }
   /** A refund off the address; `entry` is the wallet entry it bought, when it bought one. */
   | {
       type: "refunded"
@@ -144,8 +143,6 @@ function next(
         sweepTxHash: record.sweepTxHash ?? event.txHash,
         fundedAt: record.fundedAt ?? now,
       }
-    case "sweepSent":
-      return record.sweepTxHash ? undefined : { ...record, sweepTxHash: event.txHash }
     case "refunded": {
       const txHashes = record.refunds?.txHashes ?? []
       const amounts = record.refunds?.amounts ?? {}

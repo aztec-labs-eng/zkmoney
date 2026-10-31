@@ -286,7 +286,7 @@ export async function manualRegistrationSweep(
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
   // clears the stuck-sweep affordance on the deposit surface too.
   try {
-    await session().registrations.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
+    await session().registrations.apply(record.sipaAddress, { type: "swept", txHash: hash })
     await session().sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
   } catch (err) {
     console.warn("[registrationSweep] sweep landed but the local stamp failed", err)

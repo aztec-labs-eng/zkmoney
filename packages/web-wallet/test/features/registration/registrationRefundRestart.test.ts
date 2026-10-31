@@ -423,7 +423,11 @@ describe("refund then restart the earned registration", () => {
       expect.anything(),
     )
     expect(h.send).toHaveBeenCalledWith(OWNER, "0x1234")
-    expect(accountRecords.get(OWNER)?.sweepTxHash).toBe(HASH)
+    // The landed sweep is the record's swept fact, which the funnel reports.
+    expect(accountRecords.get(OWNER)).toMatchObject({
+      sweepTxHash: HASH,
+      sweptAt: expect.any(Number),
+    })
   })
   it("sweeps an address shown before the wallet's salt key, from the salt seeded with it", async () => {
     const record = await fundedReplacement()
