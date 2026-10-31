@@ -8,7 +8,7 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError } from "@obsidion/front-core"
+import { WalletError, bestEffort } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -158,7 +158,9 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       // The tag's pending state derives from these records, and the first render reads it.
       await getPendingStore().load()
       bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
-      switchSession(activeNamespace(), pageSessionDeps)
+      const session = switchSession(activeNamespace(), pageSessionDeps)
+      // A failed open is the store's `failed` view, which its readers show.
+      await bestEffort("unknown", session.registrationStore.ready)
     },
     activate: activateTab,
     revoke: revokeTab,
