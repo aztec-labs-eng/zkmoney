@@ -1093,9 +1093,8 @@ export function OnboardingScreen({
       if (resumeTicketWithKeys(keys, previousStorageId)) return
       if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
       setCreateBusyPhase("claim")
-      // Every key this screen holds was handed to the session it claims in.
-      const own = handOffAccount(keys.account)
-      await applyClaimOutcome(own, await claimWithAnalytics(own, keys, route))
+      const { own, outcome } = await claimWithAnalytics(keys, route)
+      await applyClaimOutcome(own, outcome)
       // Kept at signup: the tag is settled, so its address may be broadcast.
       const claimed = drawn ? currentRegistration(own) : null
       if (claimed) await own.confirmTag(claimed)
@@ -1384,12 +1383,14 @@ export function OnboardingScreen({
     })
   }
 
-  const claimWithAnalytics = (own: Session, keys: OnboardingKeys, route?: RegistrationRoute) => {
+  const claimWithAnalytics = (keys: OnboardingKeys, route?: RegistrationRoute) => {
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
     const ticketMarker = fromPaylink ? peekTicketSignup() : null
     const elapsed = lapTimer()
     const lap = lapTimer()
     setSignupStage(undefined)
+    // Every key this screen holds was handed to the session it claims in.
+    const own = handOffAccount(keys.account)
     return claimTag(
       own,
       handle,
@@ -1421,7 +1422,7 @@ export function OnboardingScreen({
           l2Address: keys.account.getAddress().toString(),
         })
       }
-      return outcome
+      return { own, outcome }
     })
   }
 
@@ -1597,8 +1598,8 @@ export function OnboardingScreen({
     setModalBusy(true)
     try {
       if (resumeTicketWithKeys(keys)) return
-      const own = handOffAccount(keys.account)
-      await applyClaimOutcome(own, await claimWithAnalytics(own, keys))
+      const { own, outcome } = await claimWithAnalytics(keys)
+      await applyClaimOutcome(own, outcome)
     } catch (err) {
       const code = failureCode(err)
       fireEvent("action_failed", { action: "claim_tag", code })
