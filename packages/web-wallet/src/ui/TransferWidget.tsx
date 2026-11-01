@@ -15,6 +15,8 @@ export interface TransferSide {
   who: string
   /** The figure, or the field that sets it. */
   amount: ReactNode
+  /** The figure follows from the other side: marked "≈", outside any field's value. */
+  approx?: boolean
   /** Under the figure: a balance with MAX, or the fee. */
   note?: ReactNode
   asset: TransferAsset
@@ -66,7 +68,14 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
           </span>
           <div className="ww-transfer__row">
             <span className="ww-transfer__amount">
-              {side.amount}
+              {side.approx ? (
+                <span className="ww-transfer__approx">
+                  <span aria-hidden>≈</span>
+                  {side.amount}
+                </span>
+              ) : (
+                side.amount
+              )}
               {side.note && <small>{side.note}</small>}
             </span>
             <AssetChip asset={side.asset} />

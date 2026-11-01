@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -12,6 +13,7 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bridgeDetailTarget,
+  bridgeInPaying,
   depositDetailItem,
   depositDetailOffer,
   findBridgeItem,
@@ -56,8 +58,10 @@ import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMo
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
+import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/deposit/loadDepositFacts"
+import { useSavedL1Wallets } from "../../../features/withdraw/WithdrawScreen"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
 import { useRegistrationDepositEntry } from "../../../features/onboarding/useRegistrationDepositEntry"
@@ -125,6 +129,8 @@ export type DetailTarget =
   | { kind: "cancelRequest"; id: string }
   | { kind: "sentRequest"; id: string }
   | { kind: "incomingRequest"; id: string }
+  /** A bridge-in from another chain, by origin hash. */
+  | { kind: "bridgeIn"; id: string }
 
 /**
  * The open exit sheet, held by value: a submitted exit advances its record out of the list under
@@ -195,6 +201,8 @@ interface RouterState {
   openUpgradeRun?: string
   /** A request link's id: its share sheet. */
   openRequestId?: string
+  /** A bridge-in's origin hash. */
+  openBridgeIn?: string
   /** Full text of the notification that opened the detail. */
   notice?: string
   noticeStaleOn?: "success"
@@ -252,6 +260,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     notice: routedText,
     noticeStaleOn: routedStale,
   } = (useLocation().state as RouterState | null) ?? {}
@@ -349,7 +358,8 @@ export function ActivityDetailHost({
         routedText ? { text: routedText } : undefined,
       )
     if (openRequestId && feed.csv.requests.some((r) => r.id === openRequestId))
-      settle({ kind: "requestLink", id: openRequestId })
+      return settle({ kind: "requestLink", id: openRequestId })
+    if (openBridgeIn) settle({ kind: "bridgeIn", id: openBridgeIn })
   }, [
     openTxHash,
     openPaylink,
@@ -357,6 +367,7 @@ export function ActivityDetailHost({
     openDepositAddress,
     openUpgradeRun,
     openRequestId,
+    openBridgeIn,
     routedText,
     routedStale,
     feed,
@@ -550,7 +561,7 @@ export function ActivityDetailHost({
           now,
         })
         return (
-          <DepositDetailModal
+          <BridgedDepositDetail
             record={record}
             registrationTag={registrationTagForDeposit(regs, record)}
             exit={
@@ -639,6 +650,8 @@ export function ActivityDetailHost({
           />
         ) : null
       }
+      case "bridgeIn":
+        return <BridgeInDetailModal originTxHash={detail.id} onClose={close} />
       case "cancelLink":
         return <CancelRequestLinkModal requestId={detail.id} onClose={close} />
       case "cancelRequest":
@@ -754,4 +767,15 @@ export function ActivityDetailHost({
       {modal()}
     </HostContext.Provider>
   )
+}
+
+/** A deposit's detail, with the bridge-in that paid it where one did. */
+function BridgedDepositDetail(props: ComponentProps<typeof DepositDetailModal>) {
+  const record = useStore(useSession().bridgeIns.list, ({ records }) =>
+    bridgeInPaying(records, props.record.sipaAddress),
+  )
+  const wallet = useSavedL1Wallets(Infinity).find(
+    (w) => w.address.toLowerCase() === record?.depositor.toLowerCase(),
+  )
+  return <DepositDetailModal {...props} bridgeIn={record && { record, walletName: wallet?.name }} />
 }

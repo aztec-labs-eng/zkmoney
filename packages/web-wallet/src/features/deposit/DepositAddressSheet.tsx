@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { ChainIcon } from "../../ui/ChainIcon"
 import {
   GradientText,
   Icon,
@@ -29,19 +30,27 @@ export function CoinIcon({
   token,
   size = 44,
   badge = true,
+  chain,
 }: {
   token: Pick<DepositTokenOption, "icon">
   size?: number
   badge?: boolean
+  /** Another chain's logo in place of the Ethereum badge. */
+  chain?: { chainId: number; name: string }
 }) {
   return (
     <span className="ww-deposit-sheet__coin" style={{ width: size, height: size }}>
       <img src={token.icon} alt="" width={size} height={size} />
-      {badge && (
-        <span className="ww-deposit-sheet__coin-badge">
-          <img src={ethBadge} alt="" width={10} height={10} />
-        </span>
-      )}
+      {badge &&
+        (chain ? (
+          <span className="ww-deposit-sheet__coin-badge ww-deposit-sheet__coin-badge--chain">
+            <ChainIcon chainId={chain.chainId} name={chain.name} size={16} />
+          </span>
+        ) : (
+          <span className="ww-deposit-sheet__coin-badge">
+            <img src={ethBadge} alt="" width={10} height={10} />
+          </span>
+        ))}
     </span>
   )
 }
@@ -107,6 +116,8 @@ export function DepositAddressSheet({
   limitLabel,
   onOpenActivity,
   ask,
+  crumb,
+  onBack,
   onClose,
 }: {
   token: DepositTokenOption
@@ -152,6 +163,10 @@ export function DepositAddressSheet({
   onOpenActivity?: () => void
   /** How much to send, when the address asks for a set amount. */
   ask?: ReactNode
+  /** A flow's network and coin over the sheet; changeable only while the address is ready. */
+  crumb?: (locked: boolean) => ReactNode
+  /** The step before the address; offered only while the address is ready to copy. */
+  onBack?: () => void
   onClose: () => void
 }) {
   const phone = usePhoneLayout()
@@ -246,12 +261,7 @@ export function DepositAddressSheet({
         ) : (
           showQr && (
             <div className="ww-deposit-sheet__qr-wrap">
-              <div
-                className={`ww-deposit-sheet__qr${
-                  phase === "waiting" ? " ww-deposit-sheet__qr--pulse" : ""
-                }`}
-                aria-label="Deposit address QR code"
-              >
+              <div className="ww-deposit-sheet__qr" aria-label="Deposit address QR code">
                 <StyledQr value={paymentUri} icon={token.icon} />
               </div>
               {copiedNow && (
@@ -284,9 +294,15 @@ export function DepositAddressSheet({
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
+      {onBack && phase === "ready" && (
+        <div className="ww-deposit-warning__back">
+          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+        </div>
+      )}
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
+      {phase !== "spotted" && crumb?.(phase !== "ready")}
       <div className="ww-deposit-sheet__head">
         {phase === "waiting" || phase === "creating" ? (
           <span className="ww-deposit-sheet__coin-spin" aria-busy="true">

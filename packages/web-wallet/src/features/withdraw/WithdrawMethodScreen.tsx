@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Outlet, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, Icon, NumberedStepRow } from "@obsidion/web-ds"
+import { ContactRow, GradientText, Icon, NumberedStepRow } from "@obsidion/web-ds"
+import walletIcon from "../../assets/deposit/wallet-line.svg"
+import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { getConfig } from "../../config/env"
+import { bridgeOutEnabled } from "../../config/features"
 import { fireEvent } from "../../lib/analytics"
 import { ChainIcon, IconStack } from "../../ui/ChainIcon"
 import { MethodOption } from "../../ui/MethodOption"
@@ -36,10 +39,10 @@ const WALLET_GUIDES = [
     ],
   },
   {
-    name: "Coinbase",
+    name: "Rabby",
     steps: [
-      "Open Coinbase Wallet and tap the account name at the top.",
-      "Choose Add & manage wallets, then Create a new wallet.",
+      "Open Rabby and click the address at the top.",
+      "Choose Add an address, then Add from current seed phrase.",
       "Copy the new address and paste it on the next step.",
     ],
   },
@@ -97,11 +100,94 @@ function FreshAddressHowTo() {
   )
 }
 
+/** The branches report their own open; the picker reports once it shows on its own. */
+function useReportPickerOpened() {
+  const atPicker = useMatch("/withdraw") !== null
+  const pickerReported = useRef(false)
+  useEffect(() => {
+    if (!atPicker || pickerReported.current) return
+    pickerReported.current = true
+    fireEvent("withdraw_opened", { method: "picker" })
+  }, [atPicker])
+}
+
 /**
  * The method step of `/withdraw`, and the panel the existing-address and ether.fi sheets open over.
  * Each card opens its branch. A deployment without the swap stack offers the existing address alone.
  */
 export function WithdrawMethodScreen() {
+  return bridgeOutEnabled ? <WithdrawLanding /> : <WithdrawMethodPicker />
+}
+
+function WithdrawMethodPicker() {
+  const available = useFreshAddressAvailable()
+  const etherfi = useEtherfiAvailable()
+  const navigate = useNavigate()
+  useReportPickerOpened()
+
+  return (
+    <div className="ww-panel ww-withdraw">
+      <h2 className="ww-chat__head ww-invite-modal-title">
+        <GradientText weight={700}>Select withdrawal method</GradientText>
+      </h2>
+      {available !== undefined && etherfi !== undefined && (
+        <div className="ww-panel__scroll">
+          <div className="ww-paymethods" style={{ gap: 24 }}>
+            {available && (
+              <div className="ww-contacts__section">
+                <MethodOption
+                  icon={<img src={spyIcon} alt="" width={24} height={24} />}
+                  title="Withdraw to a fresh address"
+                  body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
+                  recommended
+                  testId="withdraw-fresh"
+                  onOpen={() => navigate("/withdraw/fresh")}
+                >
+                  <span className="ww-withdraw__tags">
+                    <span className="ww-withdraw__tag ww-withdraw__tag--private">
+                      Fully private
+                    </span>
+                    <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
+                      <GradientText gradient="brand" size={11} weight={600}>
+                        Recommended
+                      </GradientText>
+                    </span>
+                  </span>
+                </MethodOption>
+                <FreshAddressHowTo />
+              </div>
+            )}
+            <MethodOption
+              icon={<img src={walletIcon} alt="" width={19} height={17} />}
+              title="Withdraw to an existing address"
+              body="The destination address may have transaction history on the blockchain."
+              testId="withdraw-new-address"
+              onOpen={() => navigate("/withdraw/existing")}
+            />
+            {etherfi && (
+              <MethodOption
+                icon={<Icon name="bank" size={22} color="#fff" />}
+                title="Withdraw to ether.fi"
+                body="Fund your ether.fi Cash balance from the address it gives you."
+                onOpen={() => navigate("/withdraw/etherfi")}
+              >
+                <span className="ww-withdraw__tags">
+                  <span className="ww-withdraw__tag" data-tone="warning">
+                    {ETHERFI_ASSETS_COPY}
+                  </span>
+                </span>
+              </MethodOption>
+            )}
+          </div>
+        </div>
+      )}
+      <Outlet />
+    </div>
+  )
+}
+
+/** The landing behind `bridgeOutEnabled`: entry banners over the saved wallets. */
+function WithdrawLanding() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
   const navigate = useNavigate()
@@ -112,14 +198,7 @@ export function WithdrawMethodScreen() {
   const tuple = useOxideTuple()
   const routes = tuple ? bridgeOutChains(tuple) : []
   const [bridgingOut, setBridgingOut] = useState(false)
-  // The branches report their own open; the picker reports once it shows on its own.
-  const atPicker = useMatch("/withdraw") !== null
-  const pickerReported = useRef(false)
-  useEffect(() => {
-    if (!atPicker || pickerReported.current) return
-    pickerReported.current = true
-    fireEvent("withdraw_opened", { method: "picker" })
-  }, [atPicker])
+  useReportPickerOpened()
 
   return (
     <div className="ww-move-landing">

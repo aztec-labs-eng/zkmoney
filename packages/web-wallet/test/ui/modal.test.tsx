@@ -333,6 +333,25 @@ describe("Modal", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it("does not replay a suspended sheet's open animation when it comes back", async () => {
+    const form = (suspended: boolean) => (
+      <ModalSuspension suspended={suspended}>
+        <Modal title="Deposit">
+          <button>Connect</button>
+        </Modal>
+      </ModalSuspension>
+    )
+    await render(form(false))
+    const frame = dialog() as HTMLDialogElement
+    const finish = vi.fn()
+    frame.getAnimations = () => [{ finish } as unknown as Animation]
+    await render(form(true))
+    expect(finish).toHaveBeenCalledTimes(1)
+    await render(form(false))
+    expect(frame.open).toBe(true)
+    expect(finish).toHaveBeenCalledTimes(2)
+  })
+
   it("keeps newly mounted sheets closed during suspension and never restores removed sheets", async () => {
     const form = (suspended: boolean, title?: string) => (
       <ModalSuspension suspended={suspended}>

@@ -13,15 +13,14 @@ export const L1_BALANCE_REFRESH_MS = 15_000
  */
 export function useL1TokenBalance(opts: {
   account: Address | null
-  wrongChain: boolean
   token?: Address
 }): L1TokenBalance | undefined {
-  const { account, wrongChain, token } = opts
+  const { account, token } = opts
   const [balance, setBalance] = useState<L1TokenBalance>()
 
   useEffect(() => {
     setBalance(undefined)
-    if (!account || wrongChain) return
+    if (!account) return
     let live = true
     // Only the newest read lands, so a slow older one cannot undo it.
     let latest = 0
@@ -50,7 +49,7 @@ export function useL1TokenBalance(opts: {
       window.removeEventListener("focus", read)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [account, wrongChain, token])
+  }, [account, token])
 
   return balance
 }

@@ -4,35 +4,41 @@
   "steps": [
     {
       "action": "waitFor",
-      "selector": ".ww-deposit-disclaimer"
+      "testId": "deposit-select-continue"
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Got it!",
+      "testId": "deposit-coin-select"
+    },
+    {
+      "action": "click",
+      "role": "option",
+      "name": "USDC",
       "exact": false
     },
     {
       "action": "click",
-      "selector": "button.ww-deposit__pill[aria-expanded]"
-    },
-    {
-      "action": "click",
-      "selector": ".ww-deposit__picker-row:nth-child(2)"
+      "testId": "deposit-select-continue"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Connect your wallet",
+      "name": "Connect wallet",
+      "exact": false
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Another wallet",
       "exact": false
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input"
+      "label": "Amount to receive"
     },
     {
       "action": "fill",
-      "selector": ".ww-fund__amount input",
+      "label": "Amount to receive",
       "value": "4999.76"
     },
     {
@@ -41,7 +47,7 @@
     },
     {
       "action": "hover",
-      "selector": "dialog[open] button:disabled:has-text(\"Deposit funds\")"
+      "selector": "dialog[open] button:disabled:has-text(\"Review\")"
     },
     {
       "action": "screenshot",
@@ -57,7 +63,7 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-fund__amount input[value=\"4999.75\"]"
+      "selector": "dialog:modal input[aria-label=\"Amount to receive\"][value=\"4999.75\"]"
     },
     {
       "action": "waitFor",
@@ -66,7 +72,7 @@
     },
     {
       "action": "waitFor",
-      "selector": "dialog[open] button:enabled:has-text(\"Deposit funds\")"
+      "selector": "dialog[open] button:enabled:has-text(\"Review\")"
     },
     {
       "action": "waitFor",
@@ -75,12 +81,12 @@
     },
     {
       "action": "hover",
-      "selector": "dialog[open] button:enabled:has-text(\"Deposit funds\")"
+      "selector": "dialog[open] button:enabled:has-text(\"Review\")"
     },
     {
       "action": "screenshot",
       "file": "usdc-at-limit.png",
-      "state": "USDC at the limit: its conversion credit is unknown, so nothing is said about capacity and Deposit funds is available"
+      "state": "USDC at the limit: its conversion credit is unknown, so nothing is said about capacity and Review is available"
     }
   ],
   "finalScreenshot": false,

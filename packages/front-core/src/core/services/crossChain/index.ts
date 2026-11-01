@@ -5,7 +5,6 @@ import type { BridgeInProvider } from "./types"
 export { AcrossBridgeIn } from "./acrossBridgeIn"
 export { FakeBridgeIn } from "./fakeBridgeIn"
 export type { FakeFill } from "./fakeBridgeIn"
-export { BridgeInStorage, KEY_BRIDGE_INS, isBridgeInPending, settleBridgeIns } from "./BridgeInStorage"
 export { BRIDGE_IN_TERMINAL } from "./types"
 export type {
   BridgeInProvider,

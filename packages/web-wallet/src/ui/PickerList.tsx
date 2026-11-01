@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { ComingSoonPill, Icon } from "@obsidion/web-ds"
+import { fmt } from "../lib/fmt"
+import copy from "./PickerList.copy"
 
 export interface PickerItem {
   id: string
@@ -24,7 +26,8 @@ export function PickerList({
   selected?: string
   onPick: (id: string) => void
   searchLabel: string
-  section: string
+  /** A label over the rows. */
+  section?: string
 }) {
   const [query, setQuery] = useState("")
   const needle = query.trim().toLowerCase()
@@ -43,39 +46,45 @@ export function PickerList({
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
-      <div className="ww-picker-list__rows" role="listbox" aria-label={section}>
-        <span className="ww-picker-list__section">{section}</span>
-        {shown.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="option"
-            className="zkm-btn-reset ww-picker-list__row"
-            data-testid={`picker-${item.id}`}
-            aria-selected={item.id === selected}
-            disabled={item.comingSoon}
-            onClick={() => onPick(item.id)}
-          >
-            {item.icon}
-            <span className="ww-picker-list__text">
-              <b>
-                {item.title}
-                {item.tag && <small>{item.tag}</small>}
-              </b>
-              {item.detail && <small>{item.detail}</small>}
-            </span>
-            {item.comingSoon ? (
-              <ComingSoonPill />
-            ) : (
-              item.id === selected && (
-                <span className="ww-picker-list__check">
-                  <Icon name="check" size={12} color="#212121" />
-                </span>
-              )
-            )}
-          </button>
-        ))}
-      </div>
+      {needle && shown.length === 0 ? (
+        <p className="ww-picker-list__empty" role="status">
+          {fmt(copy.noResults, { query: query.trim() })}
+        </p>
+      ) : (
+        <div className="ww-picker-list__rows" role="listbox" aria-label={section ?? searchLabel}>
+          {section && <span className="ww-picker-list__section">{section}</span>}
+          {shown.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="option"
+              className="zkm-btn-reset ww-picker-list__row"
+              data-testid={`picker-${item.id}`}
+              aria-selected={item.id === selected}
+              disabled={item.comingSoon}
+              onClick={() => onPick(item.id)}
+            >
+              {item.icon}
+              <span className="ww-picker-list__text">
+                <b>
+                  {item.title}
+                  {item.tag && <small>{item.tag}</small>}
+                </b>
+                {item.detail && <small>{item.detail}</small>}
+              </span>
+              {item.comingSoon ? (
+                <ComingSoonPill />
+              ) : (
+                item.id === selected && (
+                  <span className="ww-picker-list__check">
+                    <Icon name="check" size={12} color="#212121" />
+                  </span>
+                )
+              )}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

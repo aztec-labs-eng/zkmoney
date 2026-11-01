@@ -9,6 +9,8 @@ import {
   type ActivityItem,
 } from "../core/services/bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { BridgeInRecord } from "../core/services/crossChain/types"
+import { bridgeInDelivers, bridgeInPaying } from "./bridgeIns"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -97,6 +99,7 @@ export interface FeedSources {
   requestsLoaded?: boolean
   deposits: Loaded<SIPADepositRecord>
   withdrawals: Loaded<WithdrawalRecord>
+  bridgeIns: Loaded<BridgeInRecord>
   /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
     items: readonly UpgradeBatchItem[]
@@ -201,10 +204,13 @@ export type FeedItem = Base &
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
         /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
+        /** The bridge-in that paid the address from another chain. */
+        bridgeIn?: BridgeInRecord
       }
     | { kind: "tagPurchase"; record: SIPADepositRecord; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+    | { kind: "bridgeIn"; record: BridgeInRecord }
   )
 
 export interface SavingsItem extends Base {
@@ -576,6 +582,7 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
+  const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
   // The tag's price came out of the deposit before it reached L2; its own row says where it went.
   const price = tagPriceOf(record)
   const purchase: FeedItem[] =
@@ -610,8 +617,31 @@ function depositItems(
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
+      ...(bridgeIn ? { bridgeIn } : {}),
     },
   ]
+}
+
+/**
+ * Bridge-ins from another chain. One still delivering shows until its deposit is funded, then the
+ * deposit's row carries it.
+ */
+function bridgeInItems(sources: FeedSources): FeedItem[] {
+  const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
+  return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
+    const deposit = deposits.get(lower(record.recipient))
+    if (bridgeInDelivers(record) && deposit && !isUnfundedSipaDeposit(deposit)) return []
+    return [
+      {
+        kind: "bridgeIn",
+        id: `bridge-in:${lower(record.originTxHash)}`,
+        ts: record.startTime,
+        direction: "in",
+        pending: record.status === "pending" || record.status === "filled",
+        record,
+      },
+    ]
+  })
 }
 
 function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[] {
@@ -769,6 +799,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       }),
     ),
     ...groupItems(groups, now),
+    ...bridgeInItems(sources),
     ...bridge.flatMap((item): FeedItem[] => {
       if (item.kind === "bridge.withdrawal")
         return item.record.groupId ? [] : [withdrawalItem(item.record, sources, ctx, moves)]
@@ -813,6 +844,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       sources.deposits.hydrated &&
       sources.upgrades.loaded &&
       sources.withdrawals.hydrated &&
+      sources.bridgeIns.hydrated &&
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,

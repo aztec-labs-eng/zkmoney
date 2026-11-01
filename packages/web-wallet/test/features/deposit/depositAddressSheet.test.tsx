@@ -90,6 +90,7 @@ const l1 = vi.hoisted(() => ({
     l1.pickerOpen = true
   }),
   disconnect: vi.fn(),
+  wallets: [],
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 // Which surface shows is the question; the funding sheet has its own suite.
@@ -101,13 +102,13 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
-const { openDepositSheet } = await import("../../support/depositFlow")
+const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { SIPADepositStore } = await import("@obsidion/front-core")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
-const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")
+const sheet = depositAddressSheet
 
 const { closeSession } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
@@ -167,14 +168,9 @@ describe("DepositScreen with the address sheet", () => {
     container.remove()
   })
 
-  it("lands on the address banner, then asks for privacy and the coin before any address", async () => {
+  it("lands on New address, then asks for the coin, the method and privacy before any address", async () => {
     await render()
-    expect(byTestId("deposit-show-address")!.textContent).toContain("DAI, USDC and USDT")
-    await act(async () => byTestId("deposit-show-address")!.click())
-    const agree = byTestId("deposit-privacy-continue") as HTMLButtonElement
-    expect(agree.disabled).toBe(true)
-    await act(async () => byTestId("deposit-privacy-agree")!.click())
-    await act(async () => agree.click())
+    await act(async () => byTestId("deposit-new-address")!.click())
     await act(async () => byTestId("deposit-coin-select")!.click())
     const rows = [...document.querySelectorAll("[data-testid^='picker-']")]
     expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual([
@@ -182,6 +178,13 @@ describe("DepositScreen with the address sheet", () => {
       "picker-USDC",
       "picker-USDT",
     ])
+    expect(sheet()).toBeNull()
+    await act(async () => byTestId("picker-USDC")!.click())
+    await act(async () => byTestId("deposit-select-continue")!.click())
+    await act(async () => button("Deposit addressSend from any exchange or wallet")!.click())
+    // The privacy step needs no agreement to continue.
+    const proceed = byTestId("deposit-privacy-continue") as HTMLButtonElement
+    expect(proceed.disabled).toBe(false)
     expect(sheet()).toBeNull()
     // The open reads the pool only; nothing derives until a coin row is pressed.
     expect(depositAddress).toHaveBeenCalledTimes(1)
@@ -341,7 +344,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("USDC")
     const pay = byTestId("deposit-pay-with-wallet") as HTMLButtonElement
-    expect(pay.textContent).toBe("Or connect a wallet to fund")
+    expect(pay.textContent).toBe("Or send from a connected wallet")
     expect(pay.disabled).toBe(false)
     await act(async () => pay.click())
     expect(sheet()).toBeNull()

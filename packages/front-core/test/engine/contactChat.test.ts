@@ -65,6 +65,7 @@ function feedAt(
       upgrades: { items: [], recipients: new Set(), loaded: true },
       moves: { records: [], hydrated: true },
       oldVersionWithdrawals: [],
+      bridgeIns: { records: [], hydrated: true },
       processing: new Map(),
       refunding: new Set(),
       catchingUp: false,

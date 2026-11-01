@@ -3,11 +3,15 @@ import { zeroAddress } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { OperationRecord } from "../../src/core/services/operations/OperationStore"
 import type { PendingRegistrationRecord } from "../../src/core/services/registration/PendingRegistrationStore"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
+import { createBridgeIns } from "../../src/engine/bridgeIns"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { LIVE_DEPOSIT_PHASES, LIVE_WITHDRAWAL_PHASES } from "../../src/engine/notificationBridge"
 import { isNativeEth } from "../../src/oxide/sipaFunding"
 import {
@@ -108,6 +112,7 @@ const loaded = <T>(records: T[]) => ({ records, hydrated: true })
 const sources = (over: Partial<NotificationSources> = {}): NotificationSources => ({
   rows: [],
   oldVersionWithdrawals: [],
+  bridgeIns: { records: [], hydrated: true },
   deposits: loaded([]),
   withdrawals: loaded([]),
   upgrades: { items: [], recipients: new Set(), loaded: true },
@@ -200,6 +205,63 @@ describe("bridge entries", () => {
     expect(done).toMatchObject({ pending: false, severity: "success" })
     const [failed] = select(sources({ oldVersionWithdrawals: [run("failed")] }))
     expect(failed).toMatchObject({ pending: false, severity: "error" })
+  })
+
+  it("reports a bridge-in's ending once it fills or comes back, nothing while it bridges", () => {
+    const hash = `0x${"B1".repeat(32)}`
+    const bridged = (over: Partial<BridgeInRecord>): BridgeInRecord => ({
+      originTxHash: hash,
+      originChainId: 8453,
+      depositor: addr("a1"),
+      recipient: addr("d1"),
+      symbol: "USDC",
+      inputAmount: "20500000",
+      outputAmount: (20n * E18).toString(),
+      fee: "500000",
+      status: "pending",
+      startTime: NOW - HOUR,
+      ...over,
+    })
+    expect(ids(sources({ bridgeIns: loaded([bridged({})]) }))).toEqual([])
+    const [filled] = select(
+      sources({ bridgeIns: loaded([bridged({ status: "filled", endTime: NOW - 5 })]) }),
+    )
+    expect(filled).toMatchObject({
+      id: `bridge-in:${hash.toLowerCase()}:filled`,
+      about: { kind: "bridgeInEnded" },
+      severity: "success",
+      timestampMs: NOW - 5,
+      target: { type: "bridgeIn.detail", originTxHash: hash },
+    })
+    for (const status of ["refunded", "expired", "failed"] as const)
+      expect(
+        select(sources({ bridgeIns: loaded([bridged({ status, endTime: NOW - 5 })]) })),
+      ).toMatchObject([{ id: `bridge-in:${hash.toLowerCase()}:${status}`, severity: "info" }])
+  })
+
+  it("reports a sped-up bridge-in's ending once, under its resend's hash", async () => {
+    const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+    const hash = `0x${"b1".repeat(32)}` as const
+    const resend = `0x${"5e".repeat(32)}` as const
+    const sent: BridgeInRecord = {
+      originTxHash: hash,
+      originChainId: 8453,
+      depositor: addr("a1") as `0x${string}`,
+      recipient: addr("d1") as `0x${string}`,
+      symbol: "USDC",
+      inputAmount: "20500000",
+      outputAmount: (20n * E18).toString(),
+      fee: "500000",
+      status: "pending",
+      startTime: NOW - HOUR,
+    }
+    await store.create(sent)
+    await store.revise(hash, { ...sent, originTxHash: resend, replacedHashes: [hash] })
+    await store.report(resend, { status: "filled", fillTxHash: resend }, NOW - 5)
+    const bridgeIns = { records: [...store.list.get().records], hydrated: true }
+    expect(select(sources({ bridgeIns }))).toMatchObject([
+      { id: `bridge-in:${resend}:filled`, target: { originTxHash: resend } },
+    ])
   })
 
   it("keeps an earlier claim's unread ending when the address is paid and claimed again", () => {

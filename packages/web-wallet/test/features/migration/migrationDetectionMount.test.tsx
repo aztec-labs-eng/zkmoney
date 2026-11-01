@@ -61,6 +61,7 @@ vi.mock("../../../src/platform/session", async () => {
     oldVersionWithdrawals: [],
     deposits: none,
     withdrawals: none,
+    bridgeIns: none,
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     processing: new Map(),
     registrations: [],

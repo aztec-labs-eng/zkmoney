@@ -13,7 +13,7 @@ import {
   type Hex,
   type WalletClient,
 } from "viem"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
 import {
@@ -172,12 +172,17 @@ interface L1WalletState {
   wrongChain: boolean
   /** Open RainbowKit's connect modal (the account modal once connected). */
   connect: () => Promise<void>
-  /** True while RainbowKit's wallet picker is up, the WalletConnect sheet it opens included. */
+  /**
+   * True while a connect is out: RainbowKit's wallet picker is up, the WalletConnect sheet it opens
+   * included, or `connectAnother` waits to open it.
+   */
   pickerOpen: boolean
+  /** Drop the connected wallet and open RainbowKit's connect modal for another. */
+  connectAnother: () => void
   /** Drop the wagmi session. The wallet itself stays permitted until the user revokes it. */
   disconnect: () => void
-  /** Switch to the expected chain (the connector adds it when the wallet lacks it). */
-  switchNetwork: () => Promise<void>
+  /** Switch to the expected chain (the connector adds it when the wallet lacks it); true once switched. */
+  switchNetwork: () => Promise<boolean>
   /** Pick the sending account among the permitted ones. */
   selectAccount: (account: Hex) => void
   /** Re-open the wallet's permission picker to grant more accounts. */
@@ -192,6 +197,8 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const { openAccountModal } = useAccountModal()
   const [selected, setSelected] = useState<Hex | null>(null)
   const [busy, setBusy] = useState(false)
+  // Set by `connectAnother` until the connect modal, defined only once disconnected, opens.
+  const [reopen, setReopen] = useState(false)
 
   const accounts = (addresses ?? []) as Hex[]
   const account =
@@ -203,11 +210,13 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const wrongChain = expectedChainId != null && chainId != null && chainId !== expectedChainId
 
   const switchNetwork = useCallback(async () => {
-    if (expectedChainId == null) return
+    if (expectedChainId == null) return false
     try {
       await switchChainAsync({ chainId: expectedChainId })
+      return true
     } catch (e) {
       if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:network-switch")
+      return false
     }
   }, [expectedChainId, switchChainAsync])
 
@@ -243,6 +252,16 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     })
   }, [])
 
+  const connectAnother = useCallback(() => {
+    disconnect()
+    setReopen(true)
+  }, [disconnect])
+  useEffect(() => {
+    if (!reopen || !openConnectModal) return
+    setReopen(false)
+    openConnectModal()
+  }, [reopen, openConnectModal])
+
   return {
     account,
     accounts,
@@ -251,7 +270,8 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     connecting: isConnecting || isReconnecting || switching || busy,
     wrongChain,
     connect,
-    pickerOpen: connectModalOpen,
+    pickerOpen: connectModalOpen || reopen,
+    connectAnother,
     disconnect,
     switchNetwork,
     selectAccount: setSelected,

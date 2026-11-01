@@ -1,5 +1,5 @@
 /** The words of a bell entry, from its `about`. */
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   SIPA_PROCESSING_COPY,
@@ -18,11 +18,12 @@ import {
   type PaylinkTransaction,
   type TokenTransaction,
 } from "@obsidion/front-core"
+import { profileBridge } from "../features/deposit/bridgeChains"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
-import { fixedCents, shortL1Addr, usdAtomicFloor } from "./format"
+import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
 import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
 
@@ -156,6 +157,42 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
   return { title, description }
 }
 
+/** Origin amounts in the origin token's decimals, USDC's where an older record names none. */
+function bridgeInEnded(
+  about: Extract<NotificationAbout, { kind: "bridgeInEnded" }>,
+): NotificationText {
+  const { record } = about
+  const words = copy.bridgeIn
+  if (record.status === "filled") {
+    const amount = tokenFigure(
+      formatUnits(BigInt(record.outputAmount), record.outputDecimals ?? DEFAULT_DECIMALS),
+      record.outputSymbol ?? "",
+    )
+    return { title: words.filled, description: fmt(words.filledDescription, { amount }) }
+  }
+  const amount = tokenFigure(
+    formatUnits(BigInt(record.inputAmount), record.inputDecimals ?? 6),
+    record.symbol,
+  )
+  const network =
+    profileBridge()?.chains.find((c) => c.chainId === record.originChainId)?.name ??
+    words.otherChain
+  switch (record.status) {
+    case "refunded":
+      return {
+        title: words.refunded,
+        description: fmt(words.refundedDescription, { amount, network }),
+      }
+    case "failed":
+      return { title: words.failed, description: fmt(words.failedDescription, { amount, network }) }
+    default:
+      return {
+        title: words.expired,
+        description: fmt(words.expiredDescription, { amount, network }),
+      }
+  }
+}
+
 function registrationLive(
   about: Extract<NotificationAbout, { kind: "registrationLive" }>,
 ): NotificationText {
@@ -243,6 +280,8 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
     }
     case "registrationLive":
       return registrationLive(about)
+    case "bridgeInEnded":
+      return bridgeInEnded(about)
     case "registrationEnded":
       return about.registered
         ? {

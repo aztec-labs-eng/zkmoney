@@ -56,6 +56,7 @@ import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } 
 import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
+import { mockPay, PayMockList } from "../../dev/mockPay"
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
@@ -142,7 +143,9 @@ function FullRequestLanding({
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const standing = !fragment && pathTag !== undefined
-  const packet = useMemo(() => {
+  // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
+  const mock = import.meta.env.DEV ? mockPay() : undefined
+  const read = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
     // different case resolves differently. Fold it once here so every consumer agrees; a tag
     // that does not survive the fold is a link nothing can be paid to.
@@ -159,10 +162,13 @@ function FullRequestLanding({
       return null
     }
   }, [fragment, pathTag])
+  const packet = (import.meta.env.DEV && mock?.packet) || read
   // Synchronous branch: stored identity + MSK breadcrumb, no gate needed.
   const identity = loadOnboardedIdentity()
   const hasIdentity = !!identity
 
+  if (import.meta.env.DEV && mock?.name === "list" && packet)
+    return <PayMockList tag={packet.requesterTag} />
   if (!packet) {
     return (
       <div className="ww-flow">
@@ -177,7 +183,7 @@ function FullRequestLanding({
   }
   // The payee sees their own page as payers do, with a way to share it.
   const own = !!identity?.handle && normalizeTag(identity.handle) === packet.requesterTag
-  return hasIdentity && !forceExternal && !own ? (
+  return hasIdentity && !forceExternal && !own && !mock ? (
     <SignedInRequest
       packet={packet}
       standing={standing}
@@ -187,7 +193,7 @@ function FullRequestLanding({
   ) : (
     // Another payee starts afresh: no quote or open sheet carries over from the last one.
     <AccountlessRequest
-      key={`${packet.requesterTag}#${fragment}`}
+      key={`${packet.requesterTag}#${fragment}${mock ? location.search : ""}`}
       packet={packet}
       standing={standing}
       node={node}
@@ -331,7 +337,7 @@ function AccountlessRequest({
   const [signup, setSignup] = useState(false)
   // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
-  const [payOpen, setPayOpen] = useState(false)
+  const [payOpen, setPayOpen] = useState(() => !!(import.meta.env.DEV && mockPay()?.seed))
   const { demandBoot } = usePxeBoot()
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
@@ -356,7 +362,9 @@ function AccountlessRequest({
 
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
+      const mocked = import.meta.env.DEV ? mockPay()?.result : undefined
       const result = (async (): Promise<PanelState> => {
+        if (mocked) return { kind: "resolved", result: mocked }
         try {
           const config = getConfig()
           const publicClient = createPublicClient({

@@ -11,8 +11,10 @@ import {
   accountResource,
   balanceScope,
   bestEffort,
+  bridgeInTracker,
   createActivity,
   createBalances,
+  createBridgeIns,
   createMilestones,
   createNotifications,
   createRequests,
@@ -36,6 +38,7 @@ import {
   type Activity,
   type Balances,
   type BalanceSource,
+  type BridgeIns,
   type BalanceStorage,
   type CatchUp,
   type ContactStorage,
@@ -64,6 +67,7 @@ import {
 } from "@obsidion/sdk"
 import { useEffect } from "react"
 import { broadcastState } from "../features/broadcasts/broadcastState"
+import { bridgeInProvider, bridgeOriginChain } from "../features/deposit/bridgeChains"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
@@ -146,6 +150,7 @@ function views(
   db: Database,
   activity: Activity,
   withdrawals: Withdrawals,
+  bridgeIns: BridgeIns,
   notifications: Notifications,
   observer: SipaProcessingObserver | undefined,
   milestones: Milestones,
@@ -162,7 +167,7 @@ function views(
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const base = feedBase(requests, withdrawals, observer)
+  const base = feedBase(requests, withdrawals, bridgeIns, observer)
   const rows = bellRows(activity, notifications, reads.open)
   const sources = notificationSources(base, rows, identity, milestones)
   // Home: the window, with every pending row, escrowed link and request payment.
@@ -196,6 +201,7 @@ export function openSession(deps: SessionDeps) {
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
+  const bridgeIns = createBridgeIns({ db })
   const notifications = createNotifications(db)
   const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -217,7 +223,15 @@ export function openSession(deps: SessionDeps) {
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(db, activity, withdrawals, notifications, deps.sipaObserver, milestones)
+    built = views(
+      db,
+      activity,
+      withdrawals,
+      bridgeIns,
+      notifications,
+      deps.sipaObserver,
+      milestones,
+    )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
       // The payer of each paid request becomes a full contact.
@@ -307,6 +321,11 @@ export function openSession(deps: SessionDeps) {
       store: withdrawals,
       rails: deps.withdrawalRails,
     }),
+    bridgeInTracker: bridgeInTracker({
+      store: bridgeIns,
+      provider: bridgeInProvider,
+      origin: bridgeOriginChain,
+    }),
     transferScan: work?.scan.task ?? null,
   }
   const { operations } = deps
@@ -314,6 +333,7 @@ export function openSession(deps: SessionDeps) {
   const runtime = startRuntime(
     [
       tasks.withdrawalTracker,
+      tasks.bridgeInTracker,
       reorg({
         wallet,
         activity,
@@ -346,6 +366,8 @@ export function openSession(deps: SessionDeps) {
     activity,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
+    /** Bridge-ins from other chains; the tracker follows them in every session. */
+    bridgeIns,
     notifications,
     milestones,
     wallet,

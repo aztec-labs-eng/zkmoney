@@ -9,6 +9,9 @@ import {
 } from "./withdrawAssets"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
+/** Withdraw-side names where they differ from the shared token names. */
+const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = { DAI: "Dai (direct)" }
+
 /** A labeled listbox over the given output choices; closes on an outside press or Escape. */
 export function AssetPicker<A extends WithdrawalReceiveAsset>({
   value,
@@ -74,7 +77,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
               <img src={option.icon} alt="" width={30} height={30} />
               <span>
                 <b>{option.symbol}</b>
-                <small>{option.name}</small>
+                <small>{PICKER_NAMES[option.id] ?? option.name}</small>
               </span>
             </button>
           ))}

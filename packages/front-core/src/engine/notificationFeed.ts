@@ -13,6 +13,9 @@ import {
 } from "../core/services/registration/registrationStage"
 import { sipaReasonShown, type SipaProcessingKind } from "../core/services/deposits/sipaProcessing"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
+import type { BridgeInRecord } from "../core/services/crossChain/types"
+import { isBridgeInPending } from "./bridgeIns"
+import type { Loaded } from "./recordSource"
 import {
   bridgeEntries,
   recoveredWithdrawalIds,
@@ -47,6 +50,7 @@ export type NotificationTarget =
   | { type: "registration.pending"; tag: string }
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
+  | { type: "bridgeIn.detail"; originTxHash: string }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -65,6 +69,8 @@ export type NotificationAbout =
   | { kind: "operation"; record: OperationRecord }
   /** A "Withdraw to Ethereum" run from old versions. */
   | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
+  /** A bridge-in from another chain filled, or came back. */
+  | { kind: "bridgeInEnded"; record: BridgeInRecord }
   /** `tx`: the paylink row a reclaim notice names. */
   | { kind: "event"; event: NotificationEvent; tx?: PaylinkTransaction }
 
@@ -86,6 +92,7 @@ export interface NotificationSources extends BridgeSources {
   rows: readonly Transaction[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   registrations: readonly PendingRegistrationRecord[]
+  bridgeIns: Loaded<BridgeInRecord>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
   /**
@@ -192,6 +199,30 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
+/** One entry per bridge-in's ending: filled, refunded, expired or failed. */
+function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
+  return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
+    if (isBridgeInPending(record) || record.endTime === undefined) return []
+    const filled = record.status === "filled"
+    return [
+      {
+        id: `bridge-in:${lower(record.originTxHash)}:${record.status}`,
+        about: { kind: "bridgeInEnded", record },
+        timestampMs: record.endTime,
+        severity: filled ? "success" : "info",
+        icon: filled
+          ? "checkmark.circle.fill"
+          : record.status === "failed"
+          ? "xmark.circle.fill"
+          : "arrow.uturn.backward",
+        pending: false,
+        target: { type: "bridgeIn.detail", originTxHash: record.originTxHash },
+        settledAt: record.endTime,
+      },
+    ]
+  })
+}
+
 function rowEntries(
   sources: NotificationSources,
   reversed: ReadonlySet<string>,
@@ -294,6 +325,7 @@ export function deriveNotifications(
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
+    ...bridgeInEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()].map((event) => eventEntry(event, sources.rows)),
   ]

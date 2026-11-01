@@ -12,6 +12,7 @@ import { WithdrawFreshModal } from "./WithdrawFreshModal/WithdrawFreshModal"
 import { BridgeOutModal } from "./BridgeOutModal"
 import { bridgeOutChains } from "./bridgeOut"
 import { useOxideTuple } from "./useOxideTuple"
+import { bridgeOutEnabled } from "../../config/features"
 import { getConfig } from "../../config/env"
 
 export type VerdictKind = keyof typeof FRESH_ADDRESS_VERDICT_COPY
@@ -46,7 +47,7 @@ export function WithdrawFreshScreen() {
   const [amountOpen, setAmountOpen] = useState(false)
   // The amount typed when the review's network was switched to another chain.
   const [bridging, setBridging] = useState<string>()
-  const tuple = useOxideTuple()
+  const tuple = useOxideTuple(bridgeOutEnabled)
   const routes = tuple ? bridgeOutChains(tuple) : []
   const navigate = useNavigate()
   const back = useBack("/withdraw")

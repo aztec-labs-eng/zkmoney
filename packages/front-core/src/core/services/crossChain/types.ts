@@ -24,11 +24,13 @@ export type BridgeInQuoteRequest = {
 /** Base units of the input token, except `outputAmount`, the least that lands. */
 export interface BridgeInQuote {
   inputAmount: bigint
+  /** The most the bridge call may pull, slippage included: what the approvals grant. */
+  maxInputAmount: bigint
   outputAmount: bigint
   fee: bigint
   fillSeconds: number
-  /** ms; a quote signed after this is refused by the provider. */
-  expiresAt: number
+  /** ms; the bridge call reverts once mined after this. Undefined when the provider names none. */
+  expiresAt?: number
   /** Approvals first, then the bridge call. */
   txs: BridgeTx[]
 }
@@ -39,6 +41,8 @@ export type BridgeInStatus =
   /** Returned to the depositor on the origin chain. */
   | { status: "refunded"; refundTxHash?: Hex }
   | { status: "expired" }
+  /** Nothing left the wallet: the origin call reverted, lost its nonce, or outlived its quote. */
+  | { status: "failed" }
 
 export interface BridgeInProvider {
   quote(request: BridgeInQuoteRequest): Promise<BridgeInQuote>
@@ -46,9 +50,14 @@ export interface BridgeInProvider {
   status(originChainId: number, originTxHash: Hex): Promise<BridgeInStatus | undefined>
 }
 
-/** A bridge-in this front sent. `originTxHash` is the store's key. */
+/**
+ * A bridge-in this front sent. `originTxHash` is the store's key: the bridge call's hash, or its
+ * sped-up resend's once one replaced it.
+ */
 export interface BridgeInRecord {
   originTxHash: Hex
+  /** Hashes a sped-up resend replaced, oldest first. */
+  replacedHashes?: Hex[]
   originChainId: number
   depositor: Address
   /** The one-time deposit address the bridge pays on L1. */
@@ -58,11 +67,28 @@ export interface BridgeInRecord {
   inputAmount: string
   outputAmount: string
   fee: string
+  /** `inputAmount` and `fee` are in the origin token's decimals, `outputAmount` in `outputSymbol`'s. */
+  inputDecimals?: number
+  outputSymbol?: string
+  outputDecimals?: number
   status: BridgeInStatus["status"]
   fillTxHash?: Hex
   refundTxHash?: Hex
   startTime: number
   endTime?: number
+  /** The bridge call, to tell a sped-up resend of it from a cancel. */
+  call?: { to: Address; data: Hex }
+  /** The bridge call's nonce, as the origin chain reports it. */
+  nonce?: number
+  /** The sender's pending nonce read before the send; unchecked, so it only finds a resend. */
+  nonceHint?: number
+  /** ms; the quote's expiry, after which the bridge call reverts on the origin chain. */
+  quoteExpiresAt?: number
 }
 
-export const BRIDGE_IN_TERMINAL: readonly BridgeInStatus["status"][] = ["filled", "refunded", "expired"]
+export const BRIDGE_IN_TERMINAL: readonly BridgeInStatus["status"][] = [
+  "filled",
+  "refunded",
+  "expired",
+  "failed",
+]

@@ -97,6 +97,10 @@ export function notificationRoute(entry: NotificationEntry): NotificationRoute |
     t.type === "reorg.txDetail" || (t.bridgeKind === "withdrawal" && /:failed(:|$)/.test(entry.id))
   const noticeStale: Record<string, string> =
     failure && entry.severity === "error" ? { noticeStaleOn: "success" } : {}
+  if (t.type === "bridgeIn.detail") {
+    const hash = (entry.target as { originTxHash?: string }).originTxHash
+    return hash ? { to: "/activity", state: { openBridgeIn: hash, notice } } : null
+  }
   if (t.type === "upgrade.run" && t.run) {
     return { to: "/activity", state: { openUpgradeRun: t.run, notice } }
   }

@@ -13,14 +13,14 @@ These captures show the production components, route guards, navigation, packet 
 | `send-post-signing-failure.json`, `withdraw-post-signing-failure.json` | Simulated submission failure after the hand-off to the bell; the failure lands only on its notification row. |
 | `send-cancel.json` | Cancel before proving begins; the service reaches the existing cancellation callback. |
 | `withdraw.json`, `withdraw-retry.json` | Recipient and alias, amount and fee, confirmation with the Standard/Faster speed choice, simulated signing, the hand-off to the bell and its running row, failure and retry. |
-| `deposit.json` | Privacy notice, generated address and nested QR, one-time warning, connected-wallet amount/review, simulated submission and persisted pending deposit detail. |
+| `deposit.json` | The page's first step, open on arrival with no saved wallet to offer, through the address method, privacy notice, generated address, then from the address to a connected wallet: amount, review, simulated submission and the sent sheet waiting for the deposit. |
 | `withdraw-swap.json`, `withdraw-quote-states.json` | Output asset selection, illustrative quote, amount/review, simulated withdrawal handoff, loading and unavailable estimate. |
 | `withdraw-limits.json` | A 10,000 balance: the per-withdrawal limit before typing, MAX at 5,000, one cent over with the limit notice and its disabled action scrolled into view, and Enter on "Use maximum" and "Withdraw funds" reaching the review at the limit. |
 | `withdraw-unavailable.json` | A swap route the screen cannot price is closed before any amount: the warning and a disabled Continue. |
-| `deposit-desktop-unresolved.json` | Desktop-bridge mode with discovery's unfunded record for the published address. An approved send without a hash pauses funding and hides the address; the hold is kept after leaving and returning in the app, and "Start a new deposit" shows a different address. |
+| `deposit-desktop-unresolved.json` | Desktop-bridge mode with discovery's unfunded record for the published address. An approved send without a hash pauses funding and hides the address; the hold is kept after leaving and returning in the app, and after "Start a new deposit" the flow hands out a different address. |
 | `deposit-desktop-unresolved-funded.json` | The same hold, then a funded record for the address ends it and opens the deposit detail. |
-| `limits-usdc-over.json` | USDC one cent over the $5,000 gross limit with its disabled action scrolled into view; Enter on "Use maximum" clears the limit, and with the conversion credit unknown nothing is said about capacity and Deposit funds is available. |
-| `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, so capacity is unknown; nothing is said and Deposit funds stays available. |
+| `limits-usdc-over.json` | USDC one cent over the $5,000 gross limit with its disabled action scrolled into view; Enter on "Use maximum" clears the limit, and with the conversion credit unknown nothing is said about capacity and Review is available. |
+| `limits-clock-ahead.json` | A device clock ahead of the chain head: the capacity read looks old, so capacity is unknown; nothing is said and Review stays available. |
 | `limits-keyboard-retry-recover.json` | Enter on About limits' Check again after a failed original-portal lookup, and Enter on a recoverable deposit's Recover. |
 | `limits-registration-origin.json` | An earned registration held by its original portal's empty bucket while the active bucket has room; the funding panel and the wait's details name the original bucket. |
 | `receive.json` | Create a request link from Receive, persist its real request row, and inspect share/details and final controls. |

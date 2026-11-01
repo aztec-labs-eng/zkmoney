@@ -3,6 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
@@ -14,7 +15,10 @@ import {
   type FeedItem,
   type FeedSources,
 } from "../../src/engine/activityFeed"
+import { createBridgeIns } from "../../src/engine/bridgeIns"
+import { openDatabase } from "../../src/engine/database"
 import { depositDetailId, depositDetailItem } from "../../src/engine/feedRules"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { resolveRequests, type PaymentRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
 
@@ -94,6 +98,8 @@ function feedOf(
     requests: PaymentRequest[]
     deposits: SIPADepositRecord[]
     withdrawals: WithdrawalRecord[]
+    bridgeIns: BridgeInRecord[]
+    bridgeInsHydrated: boolean
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
@@ -106,6 +112,7 @@ function feedOf(
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], hydrated: true },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
+    bridgeIns: { records: over.bridgeIns ?? [], hydrated: over.bridgeInsHydrated ?? true },
     upgrades: {
       items: over.upgrades ?? [],
       recipients: new Set((over.upgrades ?? []).map((b) => b.recipient.toLowerCase())),
@@ -478,6 +485,91 @@ describe("selectFeed", () => {
       pending: true,
     })
     expect(feedOf({ oldVersionWithdrawals: [run("done")] }).items[0].pending).toBe(false)
+  })
+
+  describe("bridge-ins", () => {
+    const bridged = (status: BridgeInRecord["status"]): BridgeInRecord => ({
+      originTxHash: `0x${"b1".repeat(32)}`,
+      originChainId: 8453,
+      depositor: addr("a1"),
+      recipient: addr("D1"),
+      symbol: "USDC",
+      inputAmount: "20500000",
+      outputAmount: (20n * E18).toString(),
+      fee: "500000",
+      status,
+      startTime: NOW - HOUR,
+    })
+    const unfunded = deposit({ phase: "broadcast", amount: "0", netAmount: undefined })
+
+    it("lists a bridge-in while it bridges, and once it comes back", () => {
+      const [pending] = feedOf({ bridgeIns: [bridged("pending")] }).items
+      expect(pending).toMatchObject({
+        kind: "bridgeIn",
+        id: `bridge-in:0x${"b1".repeat(32)}`,
+        direction: "in",
+        pending: true,
+      })
+      for (const status of ["refunded", "expired"] as const)
+        expect(feedOf({ bridgeIns: [bridged(status)] }).items).toMatchObject([
+          { kind: "bridgeIn", pending: false },
+        ])
+    })
+
+    it("hands a bridge-in to its deposit's row only once the deposit is funded", () => {
+      for (const status of ["pending", "filled"] as const) {
+        const record = bridged(status)
+        const row = `bridgeIn:bridge-in:0x${"b1".repeat(32)}`
+        // No deposit record yet, or one that has not seen the funds: the bridge-in stands for it.
+        expect(kinds(feedOf({ bridgeIns: [record] }).items)).toEqual([row])
+        expect(kinds(feedOf({ bridgeIns: [record], deposits: [unfunded] }).items)).toEqual([row])
+        expect(kinds(feedOf({ bridgeIns: [record], deposits: [deposit()] }).items)).toEqual([
+          `deposit:${addr("d1")}`,
+        ])
+      }
+    })
+
+    it("names the bridge-in on the funded deposit it paid, once, on one row", () => {
+      // Funds can reach the address before the provider reports the fill.
+      for (const status of ["pending", "filled"] as const) {
+        // The recipient is matched without case.
+        const record = { ...bridged(status), recipient: addr("d1").toUpperCase() as Hex }
+        const { items } = feedOf({ bridgeIns: [record], deposits: [deposit()] })
+        expect(items).toHaveLength(1)
+        expect(items[0]).toMatchObject({ kind: "deposit", bridgeIn: record })
+      }
+    })
+
+    it("names no bridge-in on a deposit another address or a returned bridge-in paid", () => {
+      const other = { ...bridged("filled"), recipient: addr("e9") }
+      const withOther = feedOf({ bridgeIns: [other], deposits: [deposit()] }).items
+      expect(withOther.find((i) => i.kind === "deposit")).not.toHaveProperty("bridgeIn")
+      for (const status of ["refunded", "expired"] as const) {
+        const items = feedOf({ bridgeIns: [bridged(status)], deposits: [deposit()] }).items
+        expect(items.find((i) => i.kind === "deposit")).not.toHaveProperty("bridgeIn")
+        expect(kinds(items)).toContain(`bridgeIn:bridge-in:0x${"b1".repeat(32)}`)
+      }
+    })
+
+    it("lists a sped-up bridge-in once, under its resend's hash", async () => {
+      const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
+      const sent = bridged("pending")
+      const resend = `0x${"5e".repeat(32)}` as Hex
+      await store.create(sent)
+      await store.revise(sent.originTxHash, {
+        ...sent,
+        originTxHash: resend,
+        replacedHashes: [sent.originTxHash],
+      })
+      expect(kinds(feedOf({ bridgeIns: [...store.list.get().records] }).items)).toEqual([
+        `bridgeIn:bridge-in:${resend}`,
+      ])
+    })
+
+    it("is not hydrated until the bridge-ins load", () => {
+      expect(feedOf({}).hydrated).toBe(true)
+      expect(feedOf({ bridgeInsHydrated: false }).hydrated).toBe(false)
+    })
   })
 
   it("leaves a deposit to a rotated wallet's previous account out of what Home counts as arriving", () => {

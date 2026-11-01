@@ -10,6 +10,7 @@ export default {
     unknownSender: "Unknown sender",
     tag: "@{tag}",
     backupPasskey: "Backup passkey",
+    bridgeIn: "Bridge in",
   },
   badge: {
     leftOldVersion: "Left old version",
@@ -68,5 +69,6 @@ export default {
     transaction: "Open transaction details",
     tagPurchase: "Open tag purchase details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
+    bridgeIn: "Open bridge details",
   },
 } as const

@@ -1,21 +1,23 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 
-/** The one rule of a private deposit, agreed to before an address is handed out. */
+/** The one rule of a private deposit, shown before an address is handed out. */
 export function DepositPrivacyDisclaimer({
-  minimum,
+  crumb,
   rows,
   onContinue,
+  onBack,
   onClose,
 }: {
-  minimum: string
+  /** A flow's network and coin over the sheet. */
+  crumb?: ReactNode
   /** The minimum, fee and limit rows. */
   rows: ReactNode
   onContinue: () => void
+  onBack?: () => void
   onClose: () => void
 }) {
-  const [agreed, setAgreed] = useState(false)
   return (
     <Modal
       variant="bare"
@@ -23,9 +25,15 @@ export function DepositPrivacyDisclaimer({
       label="Deposit privately"
       onClose={onClose}
     >
+      {onBack && (
+        <div className="ww-deposit-warning__back">
+          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+        </div>
+      )}
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
+      {crumb}
       <div className="ww-deposit-sheet__head">
         <span className="ww-deposit-coin__icon ww-deposit-disclaimer__icon" aria-hidden>
           i
@@ -39,19 +47,9 @@ export function DepositPrivacyDisclaimer({
         </p>
       </div>
       <div className="ww-deposit-coin__rows">{rows}</div>
-      <label className="ww-deposit-warning__again ww-deposit-disclaimer__agree">
-        <input
-          type="checkbox"
-          checked={agreed}
-          data-testid="deposit-privacy-agree"
-          onChange={(e) => setAgreed(e.target.checked)}
-        />
-        I understand that I will only send to this address once, at least {minimum} USD.
-      </label>
       <PrimaryGradientButton
         title="Continue"
         testId="deposit-privacy-continue"
-        isDisabled={!agreed}
         onClick={onContinue}
         className="ww-deposit-sheet__cta"
       />

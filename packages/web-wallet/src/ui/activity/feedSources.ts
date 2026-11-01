@@ -14,6 +14,7 @@ import {
   legacyStore,
   syncCatchUp,
   type Activity,
+  type BridgeIns,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
@@ -101,6 +102,7 @@ export type FeedBase = Omit<FeedSources, "rows">
 export function feedBase(
   requests: Requests,
   withdrawals: Withdrawals,
+  bridgeIns: BridgeIns,
   observer: SipaProcessingObserver | undefined,
 ): ReadonlyStore<FeedBase> {
   // Attaches the processing observer and loads the upgrade runs, for the bell's feed too.
@@ -115,6 +117,7 @@ export function feedBase(
       requests.loaded,
       depositRecords(),
       withdrawals.list,
+      bridgeIns.list,
       upgradesStore(),
       savingsMoves(),
       oldVersionWithdrawalRecords(),
@@ -128,6 +131,7 @@ export function feedBase(
       requestsLoaded,
       deposits,
       withdrawals,
+      bridgeIns,
       upgrades,
       moves,
       oldVersionWithdrawals,
@@ -140,6 +144,7 @@ export function feedBase(
       requestsLoaded,
       deposits,
       withdrawals,
+      bridgeIns,
       upgrades: upgrades.value,
       moves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,

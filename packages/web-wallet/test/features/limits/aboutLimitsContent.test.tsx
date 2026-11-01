@@ -98,23 +98,30 @@ describe("AboutLimitsContent", () => {
     expect(byTestId("about-limits-capacity-state")?.textContent).toBe(copy.CAPACITY_UNAVAILABLE)
   })
 
-  it("hides Check again for a current read or when no retry is supplied", async () => {
-    await render({ facts: facts(), onRetryCapacity: vi.fn() })
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+  it("offers Check again in a read's Last checked row, only when a retry is supplied", async () => {
+    const onRetryCapacity = vi.fn()
+    await render({ facts: facts(), onRetryCapacity })
+    const checked = [...byTestId("about-limits-capacity")!.querySelectorAll("dl > div")].find(
+      (row) => row.querySelector("dt")?.textContent === copy.CAPACITY_ROW.checked,
+    )!
+    const pill = byTestId("about-limits-capacity-retry")!
+    expect(checked.querySelector("dd")!.contains(pill)).toBe(true)
+    expect(container.querySelector(".ww-about-limits__retry")).toBeNull()
+    await act(async () => pill.click())
+    expect(onRetryCapacity).toHaveBeenCalledOnce()
+
     await render({ facts: facts({ capacity: { state: "stale", observation } }) })
     expect(byTestId("about-limits-capacity-retry")).toBeNull()
   })
 
   it("keeps keyboard focus in the section when a retry succeeds", async () => {
-    await render({
-      facts: facts({ capacity: { state: "stale", observation } }),
-      onRetryCapacity: vi.fn(),
-    })
+    await render({ facts: facts({ capacity: { state: "unavailable" } }), onRetryCapacity: vi.fn() })
     const button = byTestId("about-limits-capacity-retry")!
     button.focus()
     await act(async () => button.click())
     await render({ facts: facts(), onRetryCapacity: vi.fn() })
-    expect(byTestId("about-limits-capacity-retry")).toBeNull()
+    // The read's own row takes over Check again.
+    expect(container.querySelector(".ww-about-limits__retry")).toBeNull()
     expect(document.activeElement).toBe(byTestId("about-limits-capacity-state"))
     expect(byTestId("about-limits-capacity-state")?.tabIndex).toBe(-1)
   })

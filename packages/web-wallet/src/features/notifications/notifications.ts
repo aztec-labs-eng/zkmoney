@@ -136,6 +136,7 @@ export function notificationSources(
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
+      bridgeIns: feed.bridgeIns,
       upgrades: feed.upgrades,
       processing: feed.processing,
       registrations: registrations.records,
@@ -152,6 +153,7 @@ export function notificationSources(
         !rows.failed &&
         feed.deposits.hydrated &&
         feed.withdrawals.hydrated &&
+        feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
         registrations.hydrated &&
         identity.loaded &&

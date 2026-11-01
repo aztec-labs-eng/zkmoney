@@ -26,6 +26,18 @@ export default {
     fromSavings: "From Savings",
     eth: "{amount} ETH",
   },
+  bridgeIn: {
+    filled: "Bridge complete",
+    filledDescription: "Your {amount} reached Ethereum and is on its way to your private balance.",
+    refunded: "Funds back in your wallet",
+    refundedDescription: "Your {amount} is back in your wallet on {network}.",
+    expired: "Returning your funds",
+    expiredDescription:
+      "The bridge didn't deliver your {amount} in time. It's being returned to your wallet on {network}.",
+    failed: "Bridge didn't go through",
+    failedDescription: "Your {amount} stayed in your wallet on {network}.",
+    otherChain: "the other network",
+  },
   oldVersionWithdrawal: {
     sending: "Withdrawing to Ethereum",
     done: "Withdrawn to Ethereum",

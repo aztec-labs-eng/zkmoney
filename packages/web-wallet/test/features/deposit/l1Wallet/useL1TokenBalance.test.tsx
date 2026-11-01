@@ -22,7 +22,7 @@ const holds = (raw: bigint): L1TokenBalance => ({
 
 let balance: L1TokenBalance | undefined
 function Probe() {
-  balance = useL1TokenBalance({ account: "0x1", wrongChain: false })
+  balance = useL1TokenBalance({ account: "0x1" })
   return null
 }
 

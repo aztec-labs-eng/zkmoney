@@ -5,7 +5,13 @@ import { expect, test, type Page } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { L1_RPC } from "../support/l1"
 import { onboard } from "../support/onboarding"
-import { navigateTo, openDepositCoinStep, waitForDepositAddress } from "../support/wallet"
+import {
+  continueToAddress,
+  depositAddressDialog,
+  navigateTo,
+  openDepositCoinStep,
+  waitForDepositAddress,
+} from "../support/wallet"
 
 /**
  * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
@@ -166,9 +172,9 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
   expect(coins).not.toContain(`picker-${savings}`)
   const main = coins[0]!.replace("picker-", "")
   await page.getByTestId(`picker-${main}`).click()
-  await coinStep.getByTestId("deposit-coin-continue").click({ timeout: 180_000 })
+  await continueToAddress(page, coinStep, 180_000)
   await expect(page.getByTestId("deposit-address")).toBeVisible({ timeout: 180_000 })
-  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  const sheet = depositAddressDialog(page)
   await expect(sheet).not.toContainText(savings)
   await sheet.getByRole("button", { name: "Close" }).click()
   await navigateTo(page, "Settings")

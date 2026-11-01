@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core"
 import { notificationText } from "../../src/ui/notificationText"
+import copy from "../../src/ui/notifications.copy"
+import { fmt } from "../../src/lib/fmt"
+
+vi.mock("../../src/features/deposit/bridgeChains", () => ({
+  profileBridge: () => ({ chains: [{ chainId: 8453, name: "Base" }] }),
+}))
 
 const record = (phase: WithdrawalRecord["phase"]) =>
   ({
@@ -47,5 +53,34 @@ describe("bridge-out notifications", () => {
       migration: false,
     })
     expect(failed.title).toBe("Bridge out failed")
+  })
+})
+
+describe("bridge-in notifications", () => {
+  it("says a bridge-in that never went through stayed in the wallet", () => {
+    const failed = text({
+      kind: "bridgeInEnded",
+      record: {
+        originTxHash: `0x${"ab".repeat(32)}`,
+        originChainId: 8453,
+        depositor: `0x${"a1".repeat(20)}`,
+        recipient: `0x${"f0".repeat(20)}`,
+        symbol: "USDC",
+        inputAmount: "20500000",
+        outputAmount: "20000000000000000000",
+        fee: "500000",
+        inputDecimals: 6,
+        status: "failed",
+        startTime: 0,
+        endTime: 1,
+      },
+    })
+    expect(failed).toEqual({
+      title: copy.bridgeIn.failed,
+      description: fmt(copy.bridgeIn.failedDescription, {
+        amount: "20.50 USDC",
+        network: "Base",
+      }),
+    })
   })
 })

@@ -4,7 +4,21 @@
   "steps": [
     {
       "action": "waitFor",
-      "selector": ".ww-deposit-disclaimer"
+      "testId": "deposit-select-continue"
+    },
+    {
+      "action": "click",
+      "testId": "deposit-select-continue"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit address",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-privacy-continue"
     },
     {
       "action": "screenshot",
@@ -13,9 +27,15 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Got it!",
-      "exact": false
+      "testId": "deposit-privacy-continue"
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-address"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"deposit-copy\"]:not([aria-disabled])"
     },
     {
       "action": "screenshot",
@@ -24,40 +44,17 @@
     },
     {
       "action": "click",
-      "role": "button",
-      "name": "Show",
-      "exact": false
-    },
-    {
-      "action": "screenshot",
-      "file": "one-time-warning.png",
-      "state": "one time warning"
+      "testId": "deposit-pay-with-wallet"
     },
     {
       "action": "click",
       "role": "button",
-      "name": "Got it!",
-      "exact": false
-    },
-    {
-      "action": "screenshot",
-      "file": "qr.png",
-      "state": "qr"
-    },
-    {
-      "action": "press",
-      "selector": "dialog:modal",
-      "key": "Escape"
-    },
-    {
-      "action": "click",
-      "role": "button",
-      "name": "Connect your wallet",
+      "name": "Another wallet",
       "exact": false
     },
     {
       "action": "fill",
-      "selector": ".ww-fund__amount input",
+      "label": "Amount to receive",
       "value": "24"
     },
     {
@@ -68,8 +65,14 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Deposit funds",
-      "exact": false
+      "name": "Review",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Send DAI",
+      "exact": true
     },
     {
       "action": "screenshot",
@@ -79,8 +82,8 @@
     {
       "action": "click",
       "role": "button",
-      "name": "Confirm deposit",
-      "exact": false
+      "name": "Send DAI",
+      "exact": true
     },
     {
       "action": "wait",
@@ -93,12 +96,12 @@
     },
     {
       "action": "waitFor",
-      "selector": ".ww-sheet--detail"
+      "selector": "dialog:modal >> text=\"Waiting for your DAI\""
     },
     {
       "action": "screenshot",
-      "file": "submitted-detail.png",
-      "state": "submitted detail"
+      "file": "submitted.png",
+      "state": "submitted: waiting for the sent deposit"
     }
   ],
   "finalScreenshot": false,

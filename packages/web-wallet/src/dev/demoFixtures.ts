@@ -12,6 +12,7 @@ import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
+  BridgeInRecord,
   Contact,
   PaylinkTransaction,
   StoredRequest,
@@ -24,6 +25,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/sipaRecovery"
+import { DEMO_PENDING_BRIDGE_IN } from "../features/deposit/bridgeChains"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
 
@@ -113,7 +115,7 @@ const keyed = (row: DemoRow): Transaction =>
     ...row,
     id: row.operationId ?? row.txHash,
     amountAtomic: "token" in row && row.token ? parseUnits(String(row.token.amount), 18) : 0n,
-  }) as Transaction
+  } as Transaction)
 
 const daiToken = (amount: number) => ({
   address: DEMO_L2_TOKEN,
@@ -458,7 +460,10 @@ export function demoTransactions(now: number): Transaction[] {
       // The send path keeps the thrown message as detail; this is aztec.js's receipt wait giving up
       // on a transaction the sequencer dropped after it was broadcast.
       status: "failed",
-      failure: { code: "tx.failed", detail: `Transaction ${hash("44")} was dropped. Reason: unknown` },
+      failure: {
+        code: "tx.failed",
+        detail: `Transaction ${hash("44")} was dropped. Reason: unknown`,
+      },
       txHash: hash("44"),
     },
     {
@@ -835,6 +840,18 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       sweepTxHash: hash("e7"),
       claimTxHash: hash("e8"),
     },
+    // Paid by the demo's filled bridge-in from another chain: a "Bridge in" row.
+    {
+      seed: "ec",
+      phase: "claimed" as const,
+      amount: "499.75",
+      ageMs: 40 * MINUTE,
+      netAmount: atomic("499.75"),
+      fee: DEMO_FEE,
+      fundingTxHash: hash("ec"),
+      sweepTxHash: hash("ed"),
+      claimTxHash: hash("ee"),
+    },
     {
       seed: "e2",
       phase: "sweeping" as const,
@@ -896,6 +913,94 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     // Address published, never paid — the feed hides it.
     { seed: "e8", phase: "broadcast" as const, amount: "0", ageMs: 30 * MINUTE },
   ].map((spec) => depositFrom(spec, now))
+}
+
+/**
+ * One bridge-in per status, from the profile's bridge chains. A filled one paying the unfunded
+ * "e8" deposit address keeps its row until that deposit is funded.
+ */
+export function demoBridgeIns(now: number, chainIds: readonly number[]): BridgeInRecord[] {
+  const chain = (i: number) => chainIds[i % chainIds.length] ?? 0
+  const bridgeIn = (spec: {
+    hash: Hash
+    chain: number
+    symbol: string
+    amount: string
+    status: BridgeInRecord["status"]
+    ageMs: number
+    recipient?: Address
+    fee?: string
+    fillTxHash?: Hash
+  }): BridgeInRecord => {
+    const startTime = now - spec.ageMs
+    const input = parseUnits(spec.amount, 6)
+    // The fake bridge's 0.1%; what lands is in 18 decimals.
+    const fee = spec.fee ? parseUnits(spec.fee, 6) : input / 1000n
+    return {
+      originTxHash: spec.hash,
+      originChainId: spec.chain,
+      depositor: DEMO_L1_FUNDER,
+      recipient: spec.recipient ?? address("b9"),
+      symbol: spec.symbol,
+      inputAmount: input.toString(),
+      outputAmount: ((input - fee) * 10n ** 12n).toString(),
+      fee: fee.toString(),
+      inputDecimals: 6,
+      outputSymbol: WALLET_TOKEN_SYMBOL,
+      outputDecimals: 18,
+      status: spec.status,
+      ...(spec.fillTxHash && { fillTxHash: spec.fillTxHash }),
+      startTime,
+      ...(spec.status !== "pending" && { endTime: startTime + 4 * MINUTE }),
+    }
+  }
+  return [
+    bridgeIn({
+      hash: DEMO_PENDING_BRIDGE_IN,
+      chain: chain(0),
+      symbol: "USDC",
+      amount: "500",
+      status: "pending",
+      ageMs: 2 * MINUTE,
+    }),
+    bridgeIn({
+      hash: hash("b2"),
+      chain: chain(1),
+      symbol: "USDC",
+      amount: "250",
+      status: "filled",
+      ageMs: 15 * MINUTE,
+      recipient: address("e8"),
+    }),
+    // Paid the claimed "ec" deposit, which shows as a completed bridge-in.
+    bridgeIn({
+      hash: hash("b5"),
+      chain: chain(0),
+      symbol: "USDC",
+      amount: "500.5",
+      fee: "0.5",
+      status: "filled",
+      ageMs: 45 * MINUTE,
+      recipient: address("ec"),
+      fillTxHash: hash("ec"),
+    }),
+    bridgeIn({
+      hash: hash("b3"),
+      chain: chain(0),
+      symbol: "USDT",
+      amount: "120",
+      status: "refunded",
+      ageMs: 3 * HOUR,
+    }),
+    bridgeIn({
+      hash: hash("b4"),
+      chain: chain(2),
+      symbol: "USDC",
+      amount: "80",
+      status: "expired",
+      ageMs: DAY,
+    }),
+  ]
 }
 
 /**

@@ -71,6 +71,7 @@ const l1 = vi.hoisted(() => ({
     l1.pickerOpen = true
   }),
   disconnect: vi.fn(),
+  wallets: [],
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
@@ -112,7 +113,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     return buttonContaining(text)
   }
   const clickConnect = async () => {
-    const connect = await walletButton("connect a wallet")
+    const connect = await walletButton("connected wallet")
     expect(connect?.disabled).toBe(false)
     await act(async () => connect!.click())
   }
@@ -158,7 +159,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     // Restored from storage, or connected from another screen: not this click's wallet.
     walletLands()
     await render()
-    expect(await walletButton("Deposit from")).toBeDefined()
+    expect(await walletButton("connected wallet")).toBeDefined()
     expect(sheets()).toBe(0)
   })
 

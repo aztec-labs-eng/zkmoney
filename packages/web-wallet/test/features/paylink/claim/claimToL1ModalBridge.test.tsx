@@ -1,6 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
@@ -136,6 +136,9 @@ vi.mock("../../../../src/features/withdraw/bridgeOut", () => ({
   ],
   quoteBridgeOut,
 }))
+// Another chain is offered only with bridge-out on; the flag is read once, as the module loads.
+vi.stubEnv("VITE_BRIDGE_OUT", "true")
+afterAll(() => vi.unstubAllEnvs())
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
 const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement

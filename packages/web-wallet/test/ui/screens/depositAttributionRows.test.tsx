@@ -6,8 +6,18 @@ import { act } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hash } from "viem"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { BridgeInRecord, SIPADepositRecord } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/format"
+
+// The profile's bridge names the origin chain.
+vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()),
+  profileBridge: () => ({
+    provider: "across",
+    apiUrl: "https://across.example/api",
+    chains: [{ chainId: 8453, name: "Base", etaMinutes: 7, rpcUrl: "", in: [], out: [] }],
+  }),
+}))
 
 import { DepositDetailModal } from "../../../src/ui/screens/DepositDetailModal"
 import { whenLabel } from "../../../src/ui/detailRows"
@@ -60,10 +70,14 @@ describe("DepositDetailModal", () => {
   /** The date under that figure. */
   const subtitle = () => container.querySelector(".ww-sheet__title small")?.textContent?.trim()
 
-  const show = (r: SIPADepositRecord) =>
+  const show = (r: SIPADepositRecord, bridgeIn?: { record: BridgeInRecord; walletName?: string }) =>
     act(async () => {
-      root.render(<DepositDetailModal record={r} onClose={vi.fn()} />)
+      root.render(<DepositDetailModal record={r} bridgeIn={bridgeIn} onClose={vi.fn()} />)
     })
+  const labels = () =>
+    Array.from(container.querySelectorAll(".ww-sheet__fact")).map(
+      (row) => row.querySelector("span")?.textContent,
+    )
 
   beforeAll(async () => {
     await seedTestnetBootConfig()
@@ -183,5 +197,62 @@ describe("DepositDetailModal", () => {
     await show(record({ phase: "recoverable", endTime: undefined }))
 
     expect(headline()).toBe("$115")
+  })
+
+  describe("paid by a bridge-in", () => {
+    const DEPOSITOR = `0x${"d0".repeat(20)}` as Address
+    const ORIGIN_TX = `0x${"0b".repeat(32)}` as Hash
+    const FILL_TX = `0x${"f1".repeat(32)}` as Hash
+    const bridged: BridgeInRecord = {
+      originTxHash: ORIGIN_TX,
+      originChainId: 8453,
+      depositor: DEPOSITOR,
+      recipient: record().sipaAddress as Address,
+      symbol: "USDC",
+      inputAmount: "20500000",
+      outputAmount: "20000000000000000000",
+      fee: "500000",
+      inputDecimals: 6,
+      outputSymbol: "DAI",
+      outputDecimals: 18,
+      status: "filled",
+      fillTxHash: FILL_TX,
+      startTime: 1_700_000_000_000,
+    }
+    const funded = record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX })
+
+    it("says what left the origin chain, in its coin, with the bridge's fee and both legs", async () => {
+      await show(funded, { record: bridged, walletName: "Rabby" })
+
+      expect(valueOf("From")).toBe(`Rabby · ${shortL1Addr(DEPOSITOR)}`)
+      expect(container.textContent).not.toContain(shortL1Addr(FUNDER))
+      expect(valueOf("Token")).toBe("USDC")
+      expect(valueOf("Network")).toBe("Base → Ethereum")
+      expect(valueOf("Sent")).toBe("20.50 USDC")
+      expect(valueOf("Bridge fee")).toBe("0.50 USDC")
+      expect(valueOf("Tx hash")).toContain(ORIGIN_TX.slice(0, 6))
+      expect(valueOf("Bridge tx")).toContain(FILL_TX.slice(0, 6))
+      const links = Array.from(container.querySelectorAll("a")).map((a) => a.href)
+      expect(links).toContain(`https://basescan.org/tx/${ORIGIN_TX}`)
+      expect(links).toContain(`https://basescan.org/address/${DEPOSITOR}`)
+      expect(links).toContain(`https://sepolia.etherscan.io/tx/${FILL_TX}`)
+      expect(links.some((href) => href.includes(FUNDING_TX))).toBe(false)
+      // What landed is still the deposit's own.
+      expect(valueOf("Received")).toBe("114.25 DAI")
+    })
+
+    it("names the depositor alone when the wallet is unsaved", async () => {
+      await show(funded, { record: bridged })
+      expect(valueOf("From")).toBe(shortL1Addr(DEPOSITOR))
+    })
+
+    it("keeps a plain deposit's rows without one", async () => {
+      await show(funded)
+      expect(labels()).not.toContain("Bridge fee")
+      expect(labels()).not.toContain("Bridge tx")
+      expect(valueOf("Network")).toBe("Ethereum (ERC20)")
+      expect(valueOf("Sent")).toBe("$115")
+      expect(valueOf("Tx hash")).toContain(FUNDING_TX.slice(0, 6))
+    })
   })
 })

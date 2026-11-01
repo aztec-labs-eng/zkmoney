@@ -73,6 +73,7 @@ export function WaitingBlock({
   checking,
   onCheck,
   action,
+  card = false,
 }: {
   title?: string
   /** The balance at the address, or how short a partial deposit falls. */
@@ -82,9 +83,12 @@ export function WaitingBlock({
   readError?: boolean
   /** A read is out. */
   checking: boolean
-  onCheck: () => void
+  /** Reads again; without it there is no pill. */
+  onCheck?: () => void
   /** Sits beside the pill. */
   action?: ReactNode
+  /** A card with the dot beside the text, and "Last checked" on its own row beside the pill. */
+  card?: boolean
 }) {
   const [now, setNow] = useState(() => Date.now())
   // "Last checked 8s ago" ticks once a second.
@@ -96,12 +100,36 @@ export function WaitingBlock({
   }, [lastReadAt])
   const sinceRead =
     lastReadAt === undefined ? undefined : Math.max(0, Math.floor((now - lastReadAt) / 1000))
-  const pill = <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />
+  const pill = onCheck && (
+    <CheckAgainPill checking={checking} onClick={onCheck} testId="deposit-check-again" />
+  )
+  if (card)
+    return (
+      <div className="ww-deposit-sheet__status ww-deposit-sheet__status--waiting">
+        <span className="ww-deposit-sheet__dot ww-deposit-sheet__dot--pulse" />
+        <span className="ww-deposit-sheet__status-text">
+          <span className="ww-deposit-sheet__status-lines">
+            <b>{title}</b>
+            <span data-testid="deposit-balance">
+              {readError
+                ? "Couldn't check this address. Check your connection and try again."
+                : line}
+            </span>
+          </span>
+          {(sinceRead !== undefined || pill) && (
+            <span className="ww-deposit-sheet__checked">
+              {sinceRead !== undefined && `Last checked ${sinceRead}s ago`}
+              {pill}
+            </span>
+          )}
+        </span>
+      </div>
+    )
   return (
     <div className="ww-deposit-sheet__live">
       <span className="ww-deposit-sheet__status-text">
         <b>
-          <span className="ww-deposit-sheet__dot" />
+          <span className="ww-deposit-sheet__dot ww-deposit-sheet__dot--pulse" />
           {title}
         </b>
         <span data-testid="deposit-balance">
@@ -117,6 +145,18 @@ export function WaitingBlock({
         ) : (
           pill
         )}
+      </span>
+    </div>
+  )
+}
+
+/** What the wallet is waiting on the user for, in the callout the sheets use for it. */
+export function WalletCallout({ text }: { text: string }) {
+  return (
+    <div className="ww-deposit-sheet__status ww-deposit-sheet__status--pending" role="status">
+      <Icon name="wallet" size={16} color="var(--accent-gold)" />
+      <span className="ww-deposit-sheet__status-text">
+        <b>{text}</b>
       </span>
     </div>
   )

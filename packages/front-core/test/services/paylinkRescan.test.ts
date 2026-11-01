@@ -499,6 +499,7 @@ describe("a rebuilt claim in the bell", () => {
     const sources = {
       rows: [...(await storage.all())],
       oldVersionWithdrawals: [],
+      bridgeIns: { records: [], hydrated: true },
       deposits: { records: [], hydrated: true },
       withdrawals: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },

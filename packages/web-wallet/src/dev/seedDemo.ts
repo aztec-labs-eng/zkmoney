@@ -38,8 +38,10 @@ import {
   DEMO_SCENARIOS,
   type DemoScenario,
 } from "./demoFlag"
+import { profileBridge } from "../features/deposit/bridgeChains"
 import {
   activityDeposits,
+  demoBridgeIns,
   demoClaimFragments,
   demoContacts,
   demoRequests,
@@ -134,6 +136,13 @@ async function seedDeposits(records: SIPADepositRecord[]): Promise<void> {
 async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   const store = session().withdrawals
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
+}
+
+async function seedBridgeIns(now: number): Promise<void> {
+  const chains = (profileBridge()?.chains ?? []).map((c) => c.chainId)
+  if (!chains.length) return
+  const { bridgeIns } = session()
+  for (const record of demoBridgeIns(now, chains)) await bridgeIns.create(record)
 }
 
 /** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
@@ -242,6 +251,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     await seedTransactions(demoTransactions(now))
     await seedWithdrawals(demoWithdrawals(now))
     await seedDeposits(activityDeposits(now))
+    await seedBridgeIns(now)
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,

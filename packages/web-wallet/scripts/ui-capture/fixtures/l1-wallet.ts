@@ -15,14 +15,16 @@ export const useL1Wallet: typeof actual.useL1Wallet = (opts) => {
   const active = useSyncExternalStore(subscribe, () => connected)
   const pickerOpen = useSyncExternalStore(subscribe, () => picking)
   if (!fixtureState()) return real
+  const connect = async () => { picking = true; notify(); await pause(300); setConnected(true) }
   return {
     account: active ? DEMO_L1_ACCOUNT : null,
     accounts: active ? [DEMO_L1_ACCOUNT] : [],
     chainId: active ? opts?.expectedChainId ?? 31337 : null,
     walletName: active ? "Capture wallet" : null,
     connecting: false, wrongChain: false, pickerOpen,
-    connect: async () => { picking = true; notify(); await pause(300); setConnected(true) },
+    connect,
+    connectAnother: connect,
     disconnect: () => setConnected(false),
-    switchNetwork: async () => {}, selectAccount: () => {}, switchAccount: async () => {},
+    switchNetwork: async () => true, selectAccount: () => {}, switchAccount: async () => {},
   }
 }

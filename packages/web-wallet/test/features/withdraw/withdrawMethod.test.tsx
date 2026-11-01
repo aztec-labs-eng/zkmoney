@@ -49,6 +49,14 @@ vi.mock("../../../src/features/withdraw/bridgeOut", () => ({
 vi.mock("../../../src/features/withdraw/BridgeOutModal", () => ({
   BridgeOutModal: () => <div data-bridge-out />,
 }))
+// `VITE_BRIDGE_OUT`: on, the landing with the bridge-out banner; off, the method picker.
+const flags = vi.hoisted(() => ({ bridgeOut: true }))
+vi.mock("../../../src/config/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/config/features")>()),
+  get bridgeOutEnabled() {
+    return flags.bridgeOut
+  },
+}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
 }))
@@ -64,50 +72,54 @@ const Probe = () => {
   )
 }
 
-describe("WithdrawMethodScreen", () => {
-  let container: HTMLDivElement
-  let root: Root
+let container: HTMLDivElement
+let root: Root
 
-  const text = () => container.textContent ?? ""
-  const options = () =>
-    Array.from(
-      container.querySelectorAll<HTMLButtonElement>(
-        "[data-testid='withdraw-fresh'], [data-testid='withdraw-new-address'], .ww-deposit__connect",
-      ),
+beforeEach(() => {
+  env.network = Network.SANDBOX
+  env.tuple = () => Promise.resolve(STACK)
+  saved.wallets = []
+  bridge.routes = []
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+})
+
+const text = () => container.textContent ?? ""
+const options = () =>
+  Array.from(
+    container.querySelectorAll<HTMLButtonElement>(
+      "[data-testid='withdraw-fresh'], [data-testid='withdraw-new-address'], .ww-deposit__connect",
+    ),
+  )
+const titles = () => options().map((o) => o.querySelector("b")!.textContent)
+const location = () => container.querySelector("[data-location]")?.textContent
+const button = (label: string) =>
+  Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
+const click = (el: Element) => act(async () => (el as HTMLElement).click())
+const render = (path = "/withdraw") =>
+  act(async () => {
+    root.render(
+      <MemoryRouter initialEntries={[path]}>
+        <Probe />
+        <Routes>
+          <Route path="/withdraw" element={<WithdrawMethodScreen />}>
+            <Route path="existing" element={<p data-sheet />} />
+          </Route>
+          <Route path="*" element={null} />
+        </Routes>
+      </MemoryRouter>,
     )
-  const titles = () => options().map((o) => o.querySelector("b")!.textContent)
-  const location = () => container.querySelector("[data-location]")?.textContent
-  const button = (label: string) =>
-    Array.from(container.querySelectorAll("button")).find((b) => b.textContent === label)!
-  const click = (el: Element) => act(async () => (el as HTMLElement).click())
-  const render = (path = "/withdraw") =>
-    act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={[path]}>
-          <Probe />
-          <Routes>
-            <Route path="/withdraw" element={<WithdrawMethodScreen />}>
-              <Route path="existing" element={<p data-sheet />} />
-            </Route>
-            <Route path="*" element={null} />
-          </Routes>
-        </MemoryRouter>,
-      )
-    })
-
-  beforeEach(() => {
-    env.network = Network.SANDBOX
-    env.tuple = () => Promise.resolve(STACK)
-    saved.wallets = []
-    bridge.routes = []
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
   })
 
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
+describe("WithdrawMethodScreen with bridge-out, the landing", () => {
+  beforeEach(() => {
+    flags.bridgeOut = true
   })
 
   it("offers every method, the fresh address as the page's banner, with the how-to when the manifest names the stack", async () => {
@@ -123,8 +135,8 @@ describe("WithdrawMethodScreen", () => {
     expect(text()).not.toContain("Open MetaMask")
     await click(button("Need a fresh address? See how to create one."))
     expect(text()).toContain("Open MetaMask and click the account name at the top.")
-    await click(button("Coinbase"))
-    expect(text()).toContain("Open Coinbase Wallet and tap the account name at the top.")
+    await click(button("Rabby"))
+    expect(text()).toContain("Open Rabby and click the address at the top.")
     expect(text()).not.toContain("Open MetaMask")
   })
 
@@ -198,5 +210,48 @@ describe("WithdrawMethodScreen", () => {
     await render()
     await click(options().find((o) => o.textContent!.includes(name))!)
     expect(location()).toBe(route)
+  })
+})
+
+describe("WithdrawMethodScreen without bridge-out, the method picker", () => {
+  beforeEach(() => {
+    flags.bridgeOut = false
+    bridge.routes = [{ chain: { chainId: 8453, name: "Base", etaMinutes: 2 }, tokens: [] }]
+  })
+  const cards = () =>
+    Array.from(container.querySelectorAll(".ww-paymethods b")).map((b) => b.textContent)
+
+  it("offers every method and no bridge-out, with the how-to and Rabby's steps", async () => {
+    saved.wallets = [{ address: RAINBOW, name: "Rainbow", entry: {} }]
+    await render()
+    expect(cards()).toEqual([
+      "Withdraw to a fresh address",
+      "Withdraw to an existing address",
+      "Withdraw to ether.fi",
+    ])
+    expect(container.querySelector("[data-testid='withdraw-bridge-out']")).toBeNull()
+    expect(text()).not.toContain("Rainbow")
+    await click(button("Need a fresh address? See how to create one."))
+    await click(button("Rabby"))
+    expect(text()).toContain("Open Rabby and click the address at the top.")
+    expect(text()).not.toContain("Coinbase")
+  })
+
+  it("offers the existing address alone without the swap stack", async () => {
+    env.network = Network.TESTNET
+    env.tuple = undefined
+    await render()
+    expect(cards()).toEqual(["Withdraw to an existing address"])
+    await click(container.querySelector("[data-testid='withdraw-new-address']")!)
+    expect(location()).toBe("/withdraw/existing")
+  })
+
+  it("reports the picker's open once", async () => {
+    fireEvent.mockClear()
+    await render()
+    await render()
+    expect(fireEvent.mock.calls.filter(([e]) => e === "withdraw_opened")).toEqual([
+      ["withdraw_opened", { method: "picker" }],
+    ])
   })
 })

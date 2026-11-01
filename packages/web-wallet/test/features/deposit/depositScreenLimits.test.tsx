@@ -94,6 +94,7 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
     wrongChain: false,
     connect: vi.fn(),
     disconnect: vi.fn(),
+    wallets: [],
   }),
 }))
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
@@ -108,7 +109,9 @@ const { DepositScreen, QUOTE_PENDING } = await import("../../../src/features/dep
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
-const { openDepositSheet, toDepositCoinStep } = await import("../../support/depositFlow")
+const { openDepositSheet, toDepositCoinStep, depositAddressSheet } = await import(
+  "../../support/depositFlow"
+)
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { ROW_USDC } from "../../support/depositTokens"
 import * as copy from "../../../src/features/limits/limitsCopy"
@@ -286,7 +289,7 @@ describe("DepositScreen limits in the address sheet", () => {
     expect(byTestId("deposit-swap-note")?.textContent).toBe(
       "USDC is swapped to DAI at the market rate, so the DAI credited can differ.",
     )
-    expect(byTestId("deposit-fee")?.textContent).toContain("0.25 DAI")
+    expect(byTestId("deposit-fee")?.textContent).toBe("$0.25")
     const details = await openLimit()
     expect(maxSend(details)).toBe(`${grouped(LIMIT)} USDC`)
     // The swap sets the DAI credited, so no credit is stated.
@@ -295,7 +298,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("shared capacity", () => {
-
     it("says zero capacity above Copy, with Check again and its details in the drawer", async () => {
       capacity.availableAtomic = 0n
       loadDepositFacts()
@@ -378,9 +380,9 @@ describe("DepositScreen limits in the address sheet", () => {
       sweepFeeAtomic: 100_000n,
       txAmountCap: 5_166n * 10n ** 6n,
     }
-    const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")!
+    const sheet = () => depositAddressSheet()!
 
-    it("says the USDC row credits USDC, prices its fee in USDC and names no DAI", async () => {
+    it("says the USDC row credits USDC, prices its fee in dollars and names no DAI", async () => {
       demo.rows = true
       loadDepositDisplayFacts.mockImplementation(async (token?: { settlesIn: string }) =>
         token?.settlesIn === ROW_USDC ? usdcFacts : FACTS,
@@ -389,7 +391,7 @@ describe("DepositScreen limits in the address sheet", () => {
       await openSheet("USDC")
       await openDrawer()
 
-      expect(byTestId("deposit-fee")?.textContent).toContain("0.10 USDC")
+      expect(byTestId("deposit-fee")?.textContent).toBe("$0.10")
       expect(byTestId("deposit-credit-note")?.textContent).toBe(
         "Each USDC you send is credited as 1 USDC, less the fee.",
       )
@@ -411,7 +413,6 @@ describe("DepositScreen limits in the address sheet", () => {
   })
 
   describe("a table with a Savings row", () => {
-
     it("starts the coin pick on Main's DAI when the profile pins sUSDS", async () => {
       demo.pinnedSavings = true
       loadDepositFacts()

@@ -49,6 +49,7 @@ import { LimitReason } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon"
+import { bridgeOutEnabled } from "../../config/features"
 import { PickerList } from "../../ui/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import {
@@ -253,7 +254,7 @@ export function ClaimToL1Modal({
     return paylinkTuple(link.tokenAddress)
   }, [link.tokenAddress])
   useEffect(() => {
-    if (isEmail) return
+    if (isEmail || !bridgeOutEnabled) return
     let live = true
     readSource()
       .then((tuple) => live && setRoutes(bridgeOutChains(tuple)))

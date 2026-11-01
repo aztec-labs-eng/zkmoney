@@ -24,6 +24,7 @@ import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletM
 import { BridgeOutModal } from "./BridgeOutModal"
 import { bridgeOutChains } from "./bridgeOut"
 import { useOxideTuple } from "./useOxideTuple"
+import { bridgeOutEnabled } from "../../config/features"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import {
   FRESH_ADDRESS_VERDICT_COPY,
@@ -47,8 +48,12 @@ export interface SavedL1Wallet {
 }
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
-export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
+export const useSavedL1Wallets = (limit = 3): SavedL1Wallet[] => useSavedL1WalletList(limit).wallets
+
+/** `useSavedL1Wallets`, and whether the contacts were read. */
+export function useSavedL1WalletList(limit = 3): { wallets: SavedL1Wallet[]; loaded: boolean } {
   const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
     // Before the storage is opened `get` throws; the list stays empty like any failed read.
     Promise.resolve()
@@ -66,8 +71,9 @@ export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
         setWallets(rows)
       })
       .catch(() => {})
+      .finally(() => setLoaded(true))
   }, [limit])
-  return wallets
+  return { wallets, loaded }
 }
 
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
@@ -107,7 +113,7 @@ export function WithdrawScreen() {
 
   const saved = useSavedL1Wallets(Infinity)
   const { records } = useWithdrawals()
-  const tuple = useOxideTuple()
+  const tuple = useOxideTuple(bridgeOutEnabled)
   const routes = tuple ? bridgeOutChains(tuple) : []
   // The amount typed when the review's network was switched to another chain.
   const [bridging, setBridging] = useState<string>()

@@ -4,12 +4,14 @@
  * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
  * identity it claimed (`registrationTag`).
  */
+import { formatUnits } from "viem"
 import {
   depositAmounts,
   depositPhaseCopy,
   isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
+  type BridgeInRecord,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
@@ -21,13 +23,15 @@ import {
   settlementToken,
   useDepositTokens,
 } from "../../features/deposit/loadDepositFacts"
+import { profileBridge } from "../../features/deposit/bridgeChains"
+import { ChainIcon } from "../ChainIcon"
 import { getConfig } from "../../config/env"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
-import { l2TxUrl } from "../../lib/explorer"
+import { l2TxUrl, originAddressUrl, originTxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -61,6 +65,7 @@ export function depositStatus(record: SIPADepositRecord): {
 export function DepositDetailModal({
   record,
   registrationTag,
+  bridgeIn,
   exit,
   notice,
   onBack,
@@ -71,6 +76,8 @@ export function DepositDetailModal({
   record: SIPADepositRecord
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
+  /** The bridge-in that paid this deposit: the user sent on its origin chain, not on Ethereum. */
+  bridgeIn?: { record: BridgeInRecord; walletName?: string }
   /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
   exit?: { title: string; onStart: () => void; sweep?: boolean }
   /** Returns to the sheet that opened this one, such as an upgrade's. */
@@ -99,9 +106,16 @@ export function DepositDetailModal({
   const sipaUrl = l1AddressUrl(record.sipaAddress)
   // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
-  const tokenIcon = depositTokens?.options.find((t) => t.symbol === fundingSymbol)?.icon
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
+  const bridged = bridgeIn?.record
+  const bridgeChain = bridged
+    ? profileBridge()?.chains.find((c) => c.chainId === bridged.originChainId)
+    : undefined
+  const bridgedFigure = (atomic: string) =>
+    bridged && tokenFigure(formatUnits(BigInt(atomic), bridged.inputDecimals ?? 6), bridged.symbol)
+  const sentSymbol = bridged?.symbol ?? fundingSymbol
+  const sentIcon = depositTokens?.options.find((t) => t.symbol === sentSymbol)?.icon
 
   return (
     <Modal
@@ -148,24 +162,49 @@ export function DepositDetailModal({
           </DepositFact>
         )}
         {/* A direct migration deposit has no funder: the upgrade made it. */}
-        {!record.direct && (
+        {bridged ? (
           <DepositFact label="From">
             <b>
-              {title}
-              {title && address && " · "}
-              {address &&
-                (funderUrl ? (
-                  <a href={funderUrl} target="_blank" rel="noreferrer">
-                    <L1AddressLabel address={address} />
-                  </a>
-                ) : (
-                  <L1AddressLabel address={address} />
-                ))}
-              {!title && !address && "--"}
+              {bridgeIn.walletName && `${bridgeIn.walletName} · `}
+              {originAddressUrl(bridged.originChainId, bridged.depositor) ? (
+                <a
+                  href={originAddressUrl(bridged.originChainId, bridged.depositor)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <L1AddressLabel address={bridged.depositor} />
+                </a>
+              ) : (
+                <L1AddressLabel address={bridged.depositor} />
+              )}
             </b>
           </DepositFact>
+        ) : (
+          !record.direct && (
+            <DepositFact label="From">
+              <b>
+                {title}
+                {title && address && " · "}
+                {address &&
+                  (funderUrl ? (
+                    <a href={funderUrl} target="_blank" rel="noreferrer">
+                      <L1AddressLabel address={address} />
+                    </a>
+                  ) : (
+                    <L1AddressLabel address={address} />
+                  ))}
+                {!title && !address && "--"}
+              </b>
+            </DepositFact>
+          )
         )}
-        {fundingTxHash ? (
+        {bridged ? (
+          <DepositHashFact
+            label="Tx hash"
+            hash={bridged.originTxHash}
+            url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
+          />
+        ) : fundingTxHash ? (
           <DepositHashFact label="Tx hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
           <DepositFact label="Tx hash">
@@ -174,19 +213,31 @@ export function DepositDetailModal({
         )}
         <DepositFact label="Token">
           <b>
-            {tokenIcon && <img src={tokenIcon} alt="" width={16} height={16} />}
-            {fundingSymbol}
+            {sentIcon && <img src={sentIcon} alt="" width={16} height={16} />}
+            {sentSymbol}
           </b>
         </DepositFact>
         <DepositFact label="Network">
-          <b>
-            <img src={ethIcon} alt="" width={16} height={16} />
-            {isNativeEth(record.tokenAddress) ? "Ethereum" : "Ethereum (ERC20)"}
-          </b>
+          {bridged ? (
+            <b>
+              <ChainIcon chainId={bridged.originChainId} name={bridgeChain?.name ?? ""} size={16} />
+              {bridgeChain?.name ?? "--"} → Ethereum
+            </b>
+          ) : (
+            <b>
+              <img src={ethIcon} alt="" width={16} height={16} />
+              {isNativeEth(record.tokenAddress) ? "Ethereum" : "Ethereum (ERC20)"}
+            </b>
+          )}
         </DepositFact>
         <DepositFact label="Sent">
-          <b>{sentFigure}</b>
+          <b>{bridged ? bridgedFigure(bridged.inputAmount) : sentFigure}</b>
         </DepositFact>
+        {bridged && (
+          <DepositFact label="Bridge fee">
+            <b>{bridgedFigure(bridged.fee)}</b>
+          </DepositFact>
+        )}
         {showBreakdown && (
           <DepositFact label="Fee">
             <b data-testid="deposit-detail-fee">
@@ -197,6 +248,13 @@ export function DepositDetailModal({
         {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
         {!record.direct && (
           <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
+        )}
+        {bridged?.fillTxHash && (
+          <DepositHashFact
+            label="Bridge tx"
+            hash={bridged.fillTxHash}
+            url={l1TxUrl(bridged.fillTxHash)}
+          />
         )}
         {record.sweepTxHash && !record.direct && (
           <DepositHashFact

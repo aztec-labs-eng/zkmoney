@@ -112,6 +112,7 @@ const l1 = vi.hoisted(() => ({
     l1.pickerOpen = true
   }),
   disconnect: vi.fn(),
+  wallets: [],
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => l1,
@@ -209,7 +210,8 @@ describe("DepositScreen — claiming gate", () => {
     else await openDepositSheet("TEST")
   }
   const tagRow = () => container.querySelector("[data-testid='deposit-tag-row']")
-  const fundSheet = () => document.querySelector("dialog[aria-label='Deposit from wallet']")
+  // The funding sheet's amount field: the sheet is a step of the deposit flow's dialog.
+  const fundSheet = () => document.querySelector("[aria-label='Amount to send']")
 
   /** First visit opens the privacy disclaimer in front of the coin list. */
   const dismissDisclaimer = () =>
@@ -531,7 +533,7 @@ describe("DepositScreen — claiming gate", () => {
     ])
 
     const fund = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Deposit from"),
+      b.textContent?.includes("connected wallet"),
     )
     expect(fund!.disabled).toBe(false)
   })
@@ -672,7 +674,7 @@ describe("DepositScreen — claiming gate", () => {
     const connect = container.querySelector<HTMLButtonElement>(
       "[data-testid='deposit-pay-with-wallet']",
     )
-    expect(connect?.textContent).toBe("Or connect a wallet to fund")
+    expect(connect?.textContent).toBe("Or send from a connected wallet")
     await act(async () => connect!.click())
 
     // The wallet picker is open and there is still nothing to fund from.
@@ -773,7 +775,7 @@ describe("DepositScreen — a target", () => {
     await act(async () =>
       document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
     )
-    expect(row("deposit-fee")).toContain("0.50 TEST")
+    expect(row("deposit-fee")).toContain("$0.50")
   })
 
   it("spots funds only at the target's floor, and tells the target", async () => {

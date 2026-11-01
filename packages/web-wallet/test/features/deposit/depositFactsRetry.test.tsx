@@ -45,6 +45,7 @@ const l1 = vi.hoisted(() => ({
   wrongChain: false,
   connect: vi.fn(),
   disconnect: vi.fn(),
+  wallets: [],
 }))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
@@ -52,7 +53,7 @@ const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
   "../../../src/features/deposit/DepositScreen"
 )
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
-const { tokenFigure } = await import("../../../src/ui/format")
+const { usdFigure } = await import("../../../src/ui/format")
 const { openDepositSheet } = await import("../../support/depositFlow")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -128,7 +129,7 @@ describe("DepositScreen — deposit quote", () => {
 
     expect(loadDepositDisplayFacts).toHaveBeenCalledTimes(2)
     expect(retry()).toBeNull()
-    expect(feeValue()).toBe(tokenFigure(FACTS.fee, "TEST"))
+    expect(feeValue()).toBe(usdFigure(FACTS.fee))
     expect(copyButton()?.disabled).toBe(false)
   })
 

@@ -74,10 +74,12 @@ export class AcrossBridgeIn implements BridgeInProvider {
     const approvals = (body.approvalTxns ?? []).map((approval) => exactApproval(approval, pull))
     return {
       inputAmount: BigInt(body.inputAmount),
+      maxInputAmount: pull,
       outputAmount,
       fee: BigInt(body.fees.total.amount),
       fillSeconds: body.expectedFillTime,
-      expiresAt: body.quoteExpiryTimestamp * 1000,
+      // Some routes come back with 0.
+      ...(body.quoteExpiryTimestamp > 0 && { expiresAt: body.quoteExpiryTimestamp * 1000 }),
       txs: [...approvals, body.swapTx].map(tx),
     }
   }

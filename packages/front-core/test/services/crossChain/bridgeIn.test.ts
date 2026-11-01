@@ -1,16 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, erc20Abi, type Hex } from "viem"
 import quoteFixture from "../../fixtures/across/swapApprovalExactOutput.json"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
   AcrossBridgeIn,
-  BridgeInStorage,
   createBridgeIn,
   FakeBridgeIn,
-  settleBridgeIns,
-  type BridgeInProvider,
   type BridgeInQuoteRequest,
-  type BridgeInRecord,
 } from "../../../src/core/services/crossChain"
 
 const request: BridgeInQuoteRequest = {
@@ -60,12 +55,19 @@ describe("AcrossBridgeIn", () => {
     expect(quote.outputAmount).toBe(4_990_000n)
   })
 
+  it("names no expiry when Across returns 0", async () => {
+    const body = { ...quoteFixture, quoteExpiryTimestamp: 0 }
+    const quote = await new AcrossBridgeIn("https://a", respond(200, body)).quote(request)
+    expect(quote.expiresAt).toBeUndefined()
+  })
+
   it("approves only what the bridge call may pull", async () => {
     const body = { ...quoteFixture, maxInputAmount: "5050000" }
     const quote = await new AcrossBridgeIn("https://a", respond(200, body)).quote(request)
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: quote.txs[0].data })
     expect(functionName).toBe("approve")
     expect(args).toEqual([quoteFixture.swapTx.to, 5_050_000n])
+    expect(quote.maxInputAmount).toBe(5_050_000n)
   })
 
   it("refuses a quote that would land less than asked", async () => {
@@ -82,40 +84,6 @@ describe("AcrossBridgeIn", () => {
     [200, { status: "expired" }, { status: "expired" }],
   ])("maps a %i %j status", async (code, body, expected) => {
     expect(await new AcrossBridgeIn("https://a", respond(code, body)).status(84532, TX)).toEqual(expected)
-  })
-})
-
-describe("settleBridgeIns", () => {
-  const record: BridgeInRecord = {
-    originTxHash: TX,
-    originChainId: 84532,
-    depositor: request.depositor,
-    recipient: request.recipient,
-    symbol: "USDC",
-    inputAmount: "5025000",
-    outputAmount: "5000000",
-    fee: "25013",
-    status: "pending",
-    startTime: 1,
-  }
-  const provider = (status: BridgeInProvider["status"]): BridgeInProvider => ({ quote: vi.fn(), status })
-
-  it("records a fill once and leaves finished bridge-ins alone", async () => {
-    const store = new BridgeInStorage(new InMemoryStorageAdapter())
-    await store.put(record)
-    const status = vi.fn(async () => ({ status: "filled" as const, fillTxHash: FILL }))
-
-    expect(await settleBridgeIns(store, provider(status), () => 99)).toHaveLength(1)
-    expect(store.get(TX)).toMatchObject({ status: "filled", fillTxHash: FILL, endTime: 99 })
-    expect(await settleBridgeIns(store, provider(status))).toEqual([])
-    expect(status).toHaveBeenCalledTimes(1)
-  })
-
-  it("keeps a bridge-in pending when the provider cannot be read", async () => {
-    const store = new BridgeInStorage(new InMemoryStorageAdapter())
-    await store.put(record)
-    await settleBridgeIns(store, provider(async () => Promise.reject(new Error("down"))))
-    expect(store.get(TX)?.status).toBe("pending")
   })
 })
 

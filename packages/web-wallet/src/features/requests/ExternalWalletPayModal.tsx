@@ -63,6 +63,8 @@ import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
+import { useMockL1 } from "../../dev/mockDeposit"
+import { endPayMock, mockPay, mockPayBridgeIn } from "../../dev/mockPay"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
@@ -99,7 +101,10 @@ export function ExternalWalletPayModal({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
-  const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
+  const mock = import.meta.env.DEV ? mockPay() : undefined
+  const realL1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const l1 = (import.meta.env.DEV ? useMockL1(mock, config.l1ChainId) : undefined) ?? realL1
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
@@ -109,12 +114,22 @@ export function ExternalWalletPayModal({
   const [sent, setSent] = useState(false)
   const payee = result.sipaAddress as Address
   const bridge = profileBridge()
-  const bridgeIn = bridgeInProvider()
+  const bridgeIn = import.meta.env.DEV && mock ? mockPayBridgeIn() : bridgeInProvider()
   // Paying from another chain bridges to the payee's address; it needs a connected wallet too.
-  const [bridging, setBridging] = useState(false)
+  const [bridging, setBridging] = useState(!!mock?.seed?.bridge)
   const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
-  const [unresolved, setUnresolved] = useState(() => paymentHeld(config.network, payee))
+  const [unresolved, setUnresolved] = useState(
+    () => !!mock?.seed?.unresolved || paymentHeld(config.network, payee),
+  )
+  // A mock's sheets start at its view once; reopened, they start the real way.
+  const endMock = <A extends unknown[]>(then: (...args: A) => void) =>
+    import.meta.env.DEV && mock
+      ? (...args: A) => {
+          endPayMock()
+          then(...args)
+        }
+      : then
   const [infoOpen, setInfoOpen] = useState(false)
 
   const listed = depositTokens?.offered.find(
@@ -262,10 +277,10 @@ export function ExternalWalletPayModal({
         variant="bare"
         label="Pay with an Ethereum wallet"
         className="ww-deposit-warning ww-reqpay"
-        onClose={onClose}
+        onClose={endMock(onClose)}
       >
         <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={endMock(onClose)} />
         </div>
         <GradientText size={24} weight={700} className="ww-reqpay__title">
           Pay with Ethereum
@@ -485,12 +500,17 @@ export function ExternalWalletPayModal({
             }
             setSent(true)
           }}
-          onEthereum={() => {
+          onEthereum={endMock(() => {
             setBridging(false)
             payWithWallet()
-          }}
-          onAddressInstead={() => setBridging(false)}
-          onClose={() => setBridging(false)}
+          })}
+          onRetry={endMock(() => {
+            // A bridge that ended short leaves the payment held: the payer chooses to pay again.
+            setBridging(false)
+            setSent(false)
+            setUnresolved(paymentHeld(config.network, payee))
+          })}
+          onClose={endMock(() => setBridging(false))}
         />
       )}
 

@@ -1,0 +1,671 @@
+/**
+ * Dev-only `/deposit?mock=<view>[&network=<slug|chainId>][&coin=<symbol>]`: opens any view of the
+ * deposit flow with fake data, no wallet, address or funds needed. `?mock=list` links every view.
+ * Demo mode only (`?demo=fresh` once per tab): it fakes the session, the L1 and the gateway; this
+ * module fakes the connected wallet, the saved wallets, the bridge quotes and each view's start.
+ *
+ * The screen and its sheets read the seed when they mount, so a view starts in its mock state and
+ * its controls then run the real handlers against the fakes. Closing the flow ends the seed.
+ * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
+ */
+import { useSyncExternalStore } from "react"
+import { Link } from "react-router-dom"
+import { parseUnits, type Address, type Hex } from "viem"
+import type {
+  BridgeInProvider,
+  BridgeInQuote,
+  BridgeInRecord,
+  SIPADepositPhase,
+  SIPADepositRecord,
+} from "@obsidion/front-core"
+import { getConfig } from "../config/env"
+import { showReportableError } from "../errors/errorModal"
+import { isDemoMode } from "./demoFlag"
+import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
+import type { CarriedAmount, SentDeposit } from "../features/deposit/DepositFromWalletModal"
+import { profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
+import type { useL1Wallet } from "../features/deposit/l1Wallet"
+import {
+  settlementDecimals,
+  type DepositTokenOption,
+  type DepositTokens,
+} from "../features/deposit/loadDepositFacts"
+import type { DepositStage } from "../features/deposit/sipaGateway"
+import type { LimitsTopic } from "../features/limits/aboutLimitsView"
+import type { SavedL1Wallet } from "../features/withdraw/WithdrawScreen"
+
+type L1Wallet = ReturnType<typeof useL1Wallet>
+
+const ACCOUNT = "0x7b3E4f19A2c08D5e61B7a9C3f0E28d4b5A61d9F0" as Hex
+export const SIPA = "0x51a0de905170000000000000000000000000d0e5" as Address
+const TX = `0x${"7e".repeat(32)}` as Hex
+const HANDLE = "brave-otter-42"
+
+const saved = (name: string, address: Address): SavedL1Wallet => ({
+  name,
+  address,
+  entry: { name, address, addressKind: "ethereum-l1" },
+})
+const SAVED = [
+  saved("Ledger", "0x2F91c6E0b8D47a3F5e2C19B0d6A8e7F43b1Da4C3"),
+  saved("Rabby", "0x9d4C21aB7E06f3D85c9A1e4B2f7D0c6E38a5b1E7"),
+]
+
+/** Origin-chain decimals by symbol, as the demo profile's tokens have them. */
+const DECIMALS: Record<string, number> = { USDC: 6, USDT: 6, DAI: 18 }
+export const decimalsOf = (symbol: string) => DECIMALS[symbol] ?? 18
+/** Every bridge-in lands as DAI. */
+const LANDING_DECIMALS = 18
+/** The fake bridge takes 0.1%: $0.50 on 500. */
+const BRIDGE_FEE_PER_MILLE = 1n
+
+type FundPhase = "form" | "ready" | "switching" | "depositing"
+type AddressPhase =
+  | "creating"
+  | "capped"
+  | "ready"
+  | "waiting"
+  | "read-error"
+  | "spotted"
+  | "over-limit"
+
+/** Where a view starts. Each part is read by the component that owns that state. */
+export interface DepositSeed {
+  /** The deposit modal is open, from a saved wallet when set. */
+  entry?: { saved?: SavedL1Wallet }
+  flow?: DepositFlowStep[]
+  /** The crumb's network and coin menu. */
+  menu?: boolean
+  address?: AddressPhase
+  aboutLimits?: LimitsTopic
+  /** A desktop send that may still land holds new deposits. */
+  held?: boolean
+  amount?: CarriedAmount
+  fund?: { phase: FundPhase; stage?: DepositStage; note?: string }
+  /** The sent deposit's phase on Ethereum. */
+  sent?: SIPADepositPhase
+  bridge?: {
+    step: "amount" | "progress" | "status"
+    sending?: boolean
+    record?: BridgeInRecord
+    /** The origin wallet's balance, and its decimals. */
+    balance: bigint
+    decimals: number
+  }
+  switching?: boolean
+  /** The reportable error a failure raises. */
+  error?: { context: string; message: string }
+}
+
+export interface DepositMock {
+  name: string
+  handle: string
+  /** The fake wallet starts connected. */
+  connected: boolean
+  saved: SavedL1Wallet[]
+  /** Network and coin from `&network=` and `&coin=`, else the mock's. */
+  origin: { chainId: number; symbol?: string }
+  /** Unset once the flow closes, and on `list`. */
+  seed?: DepositSeed
+}
+
+interface MockDef {
+  about: string
+  group: string
+  connected?: boolean
+  saved?: boolean
+  /** The default origin: `bridge` is the first bridge chain, else the L1. */
+  bridge?: boolean
+  seed?: Omit<DepositSeed, "bridge"> & {
+    bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
+  }
+}
+export type BridgeStatus = BridgeInRecord["status"]
+
+const FROM_500: CarriedAmount = { amount: "500", side: "from" }
+const ADDRESS_FLOW: DepositFlowStep[] = ["select", "method", "privacy"]
+const METHOD: DepositFlowStep[] = ["select", "method"]
+const fund = (fund: DepositSeed["fund"], extra: MockDef["seed"] = {}): MockDef["seed"] => ({
+  entry: {},
+  flow: METHOD,
+  amount: FROM_500,
+  fund,
+  ...extra,
+})
+const sent = (phase: SIPADepositPhase): MockDef["seed"] => ({
+  entry: {},
+  flow: METHOD,
+  sent: phase,
+})
+const address = (phase: AddressPhase): MockDef["seed"] => ({
+  entry: {},
+  flow: ADDRESS_FLOW,
+  address: phase,
+})
+const bridge = (
+  step: "amount" | "progress" | "status",
+  extra: { sending?: boolean; status?: BridgeStatus; error?: string } = {},
+): MockDef["seed"] => ({
+  entry: {},
+  flow: METHOD,
+  amount: FROM_500,
+  bridge: { step, sending: extra.sending, status: extra.status },
+  ...(extra.error && { error: { context: "deposit:bridge-in", message: extra.error } }),
+})
+
+const MOCKS: Record<string, MockDef> = {
+  "landing-empty": { group: "Landing", about: "New address only, no saved wallets" },
+  "landing-saved": {
+    group: "Landing",
+    about: "New address and two saved wallets",
+    saved: true,
+  },
+  "landing-held": {
+    group: "Landing",
+    about: "Deposits paused: a browser-wallet send may still land",
+    seed: { held: true },
+  },
+  "select": {
+    group: "Flow steps",
+    about: "Network and coin",
+    seed: { entry: {}, flow: ["select"] },
+  },
+  "network-picker": {
+    group: "Flow steps",
+    about: "Network picker",
+    seed: { entry: {}, flow: ["select", "network"] },
+  },
+  "coin-picker": {
+    group: "Flow steps",
+    about: "Coin picker (try &network=base for the coming-soon row)",
+    seed: { entry: {}, flow: ["select", "coin"] },
+  },
+  "method": {
+    group: "Flow steps",
+    about: "Address or wallet (try &network=base: address is Ethereum only)",
+    seed: { entry: {}, flow: METHOD },
+  },
+  "crumb-menu": {
+    group: "Flow steps",
+    about: "Method step with the network and coin menu open",
+    seed: { entry: {}, flow: METHOD, menu: true },
+  },
+  "privacy": {
+    group: "Flow steps",
+    about: "Privacy notice with minimum, fee and limit",
+    seed: { entry: {}, flow: ADDRESS_FLOW },
+  },
+  "connect": {
+    group: "Flow steps",
+    about: "Pick a wallet: the connected one and the saved ones",
+    connected: true,
+    saved: true,
+    seed: { entry: {}, flow: [...METHOD, "connect"] },
+  },
+  "about-limits": {
+    group: "Flow steps",
+    about: "About limits sheet over the privacy step",
+    seed: { entry: {}, flow: ADDRESS_FLOW, aboutLimits: "limit" },
+  },
+  "about-capacity": {
+    group: "Flow steps",
+    about: "About network capacity sheet over the privacy step",
+    seed: { entry: {}, flow: ADDRESS_FLOW, aboutLimits: "capacity" },
+  },
+  "address-creating": {
+    group: "Deposit address",
+    about: "Creating your address",
+    seed: address("creating"),
+  },
+  "address-capped": {
+    group: "Deposit address",
+    about: "Creating, held by addresses still publishing",
+    seed: address("capped"),
+  },
+  "address": { group: "Deposit address", about: "Address and QR to copy", seed: address("ready") },
+  "address-waiting": {
+    group: "Deposit address",
+    about: "Copied, waiting for the deposit",
+    seed: address("waiting"),
+  },
+  "address-read-error": {
+    group: "Deposit address",
+    about: "Waiting, the last balance read failed",
+    seed: address("read-error"),
+  },
+  "address-spotted": {
+    group: "Deposit address",
+    about: "500 USDC spotted",
+    seed: address("spotted"),
+  },
+  "address-over-limit": {
+    group: "Deposit address",
+    about: "Spotted over the deposit limit",
+    seed: address("over-limit"),
+  },
+  "send-eth": {
+    group: "Send from wallet (Ethereum)",
+    about: "Amount: 500 USDC from MetaMask",
+    connected: true,
+    seed: fund({ phase: "form" }),
+  },
+  "send-eth-over-limit": {
+    group: "Send from wallet (Ethereum)",
+    about: "Amount over the deposit limit",
+    connected: true,
+    seed: fund({ phase: "form" }, { amount: { amount: "6000", side: "from" } }),
+  },
+  "send-eth-fee-changed": {
+    group: "Send from wallet (Ethereum)",
+    about: "Back on the amount: the fee changed before sending",
+    connected: true,
+    seed: fund({
+      phase: "form",
+      note: "The deposit fee changed. Review the new amount before sending.",
+    }),
+  },
+  "send-eth-review": {
+    group: "Send from wallet (Ethereum)",
+    about: "Review, ready to send",
+    connected: true,
+    seed: fund({ phase: "ready" }),
+  },
+  "send-eth-approving": {
+    group: "Send from wallet (Ethereum)",
+    about: "Approve the transfer in your wallet",
+    connected: true,
+    seed: fund({ phase: "depositing", stage: "sending" }),
+  },
+  "send-eth-switching": {
+    group: "Send from wallet (Ethereum)",
+    about: "Switch to Ethereum in your wallet",
+    connected: true,
+    seed: fund({ phase: "switching" }),
+  },
+  "send-eth-failed": {
+    group: "Send from wallet (Ethereum)",
+    about: "The transfer failed: error over the review",
+    connected: true,
+    seed: fund(
+      { phase: "ready" },
+      {
+        error: {
+          context: "deposit:send",
+          message: "The transfer reverted on Ethereum: transfer amount exceeds balance.",
+        },
+      },
+    ),
+  },
+  "waiting-eth": {
+    group: "Send from wallet (Ethereum)",
+    about: "Sent, waiting for Ethereum to confirm",
+    connected: true,
+    seed: sent("funding"),
+  },
+  "arrived-eth": {
+    group: "Send from wallet (Ethereum)",
+    about: "Confirmed, arriving in the balance",
+    connected: true,
+    seed: sent("sweeping"),
+  },
+  "landed-eth": {
+    group: "Send from wallet (Ethereum)",
+    about: "In your private balance",
+    connected: true,
+    seed: sent("claimed"),
+  },
+  "deposit-failed": {
+    group: "Send from wallet (Ethereum)",
+    about: "Failed deposit: detail sheet",
+    connected: true,
+    seed: sent("failed"),
+  },
+  "deposit-recoverable": {
+    group: "Send from wallet (Ethereum)",
+    about: "Recoverable deposit: detail sheet with Recover",
+    connected: true,
+    seed: sent("recoverable"),
+  },
+  "bridge-in": {
+    group: "Bridge in",
+    about: "Amount: 500 USDC on Base",
+    connected: true,
+    bridge: true,
+    seed: bridge("amount"),
+  },
+  "bridge-review": {
+    group: "Bridge in",
+    about: "Review before approving",
+    connected: true,
+    bridge: true,
+    seed: bridge("progress"),
+  },
+  "bridging-approving": {
+    group: "Bridge in",
+    about: "Approve the bridge in your wallet",
+    connected: true,
+    bridge: true,
+    seed: bridge("progress", { sending: true }),
+  },
+  "bridging-failed": {
+    group: "Bridge in",
+    about: "The bridge call failed: error over the review",
+    connected: true,
+    bridge: true,
+    seed: bridge("progress", { error: "The bridge transaction reverted on Base." }),
+  },
+  "bridging": {
+    group: "Bridge in",
+    about: "Bridging · step 1 of 2",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "pending" }),
+  },
+  "bridged": {
+    group: "Bridge in",
+    about: "Filled on Ethereum, arriving",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "filled" }),
+  },
+  "bridge-refunded": {
+    group: "Bridge in",
+    about: "Refunded on the origin chain",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "refunded" }),
+  },
+  "bridge-expired": {
+    group: "Bridge in",
+    about: "Expired before it filled",
+    connected: true,
+    bridge: true,
+    seed: bridge("status", { status: "expired" }),
+  },
+  "switch-account": {
+    group: "Bridge in",
+    about: "Saved Ledger is not the connected account",
+    connected: true,
+    saved: true,
+    bridge: true,
+    seed: { entry: { saved: SAVED[0] }, flow: METHOD, switching: true },
+  },
+}
+
+/** `ethereum`, `l1` or the L1's id; a bridge chain's name or id. */
+export function chainFor(network: string | null, bridged: boolean): number {
+  const l1 = getConfig().l1ChainId
+  const chains = profileBridge()?.chains ?? []
+  const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "")
+  if (network) {
+    if (["ethereum", "l1", "mainnet", String(l1)].includes(slug(network))) return l1
+    const match = chains.find(
+      (c) => String(c.chainId) === network || slug(c.name).startsWith(slug(network)),
+    )
+    if (match) return match.chainId
+  }
+  return bridged ? chains[0]?.chainId ?? l1 : l1
+}
+
+/** A sent bridge-in at `status`; 500 in, 499.5 DAI out unless `amounts` says otherwise. */
+export function mockBridgeRecord(
+  chainId: number,
+  symbol: string,
+  status: BridgeStatus,
+  amounts = { input: "500", output: "499.5", fee: "0.5" },
+): BridgeInRecord {
+  const unit = (amount: string, decimals: number) => parseUnits(amount, decimals).toString()
+  const decimals = decimalsOf(symbol)
+  const start = Date.now() - 90_000
+  return {
+    originTxHash: TX,
+    originChainId: chainId,
+    depositor: ACCOUNT,
+    recipient: SIPA,
+    symbol,
+    inputAmount: unit(amounts.input, decimals),
+    outputAmount: unit(amounts.output, LANDING_DECIMALS),
+    fee: unit(amounts.fee, decimals),
+    status,
+    startTime: start,
+    ...(status !== "pending" && { endTime: start + 60_000 }),
+  }
+}
+
+let ended = false
+let parsed: { search: string; mock: DepositMock | undefined } | undefined
+
+/** The mock `/deposit` was opened with; undefined anywhere else, and outside demo mode, whose fake
+ *  L1, gateway and bridge keep every control off the network. */
+export function mockDeposit(): DepositMock | undefined {
+  if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
+  if (window.location.pathname.replace(/\/$/, "") !== "/deposit") return undefined
+  const search = window.location.search
+  if (parsed?.search !== search) {
+    // Another mock starts fresh, as on a page load.
+    ended = errorShown = false
+    sentRecord = connected = undefined
+    parsed = { search, mock: parse(search) }
+  }
+  if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
+  return parsed.mock
+}
+
+function parse(search: string): DepositMock | undefined {
+  const q = new URLSearchParams(search)
+  const name = q.get("mock")
+  if (name === "list")
+    return {
+      name,
+      handle: HANDLE,
+      connected: false,
+      saved: [],
+      origin: { chainId: getConfig().l1ChainId },
+    }
+  const def = name ? MOCKS[name] : undefined
+  if (!name || !def) return undefined
+  const chainId = chainFor(q.get("network"), !!def.bridge)
+  const symbol = q.get("coin")?.toUpperCase() ?? "USDC"
+  const { bridge: step, ...rest } = def.seed ?? {}
+  const seed: DepositSeed | undefined = def.seed && {
+    ...rest,
+    ...(step && {
+      bridge: {
+        step: step.step,
+        sending: step.sending,
+        record: step.status && mockBridgeRecord(chainId, symbol, step.status),
+        balance: parseUnits("1240", decimalsOf(symbol)),
+        decimals: decimalsOf(symbol),
+      },
+    }),
+  }
+  return {
+    name,
+    handle: HANDLE,
+    connected: !!def.connected,
+    saved: def.saved ? SAVED : [],
+    origin: { chainId, symbol },
+    seed,
+  }
+}
+
+/** Closing the flow ends the seed: the next open starts the real way, still on the fakes. */
+export function endDepositMock(): void {
+  ended = true
+}
+
+let errorShown = false
+/** The seeded failure's error modal, once per page load. */
+export function showMockError(mock: DepositMock | undefined): void {
+  const error = mock?.seed?.error
+  if (!error || errorShown) return
+  errorShown = true
+  showReportableError(new Error(error.message), error.context)
+}
+
+/** The balance the address sheet spots. */
+export function mockFunded(mock: DepositMock | undefined, token: DepositTokenOption) {
+  const phase = mock?.seed?.address
+  if (phase !== "spotted" && phase !== "over-limit") return undefined
+  return parseUnits(phase === "spotted" ? "500" : "25000", token.decimals)
+}
+
+/** The broadcast the sent-deposit mocks start from. */
+export function mockSent(token: DepositTokenOption): SentDeposit {
+  return {
+    address: SIPA,
+    txHash: TX,
+    amount: "500",
+    tokenSymbol: token.symbol,
+    tokenAddress: token.address,
+    tokenDecimals: token.decimals,
+    walletName: "MetaMask",
+    walletAddress: ACCOUNT,
+  }
+}
+
+let sentRecord: SIPADepositRecord | undefined
+/** The store's record for a mocked sent deposit, at the seeded phase; one object, as a store's. */
+export function mockSentRecord(
+  mock: DepositMock | undefined,
+  sent: SentDeposit,
+  tokens: DepositTokens,
+): SIPADepositRecord | undefined {
+  const phase = mock?.seed?.sent
+  if (!phase) return undefined
+  if (sentRecord?.sipaAddress === sent.address && sentRecord.tokenAddress === sent.tokenAddress)
+    return sentRecord
+  // A record's amounts are in the token it settles in.
+  const decimals = settlementDecimals(tokens, sent.tokenAddress) ?? sent.tokenDecimals
+  const start = Date.now() - 4 * 60_000
+  const fee = parseUnits("0.85", decimals)
+  const gross = parseUnits(sent.amount, decimals)
+  sentRecord = {
+    sipaAddress: sent.address,
+    phase,
+    amount: sent.amount,
+    fee: fee.toString(),
+    ...(phase !== "funding" && { netAmount: (gross - fee).toString() }),
+    tokenSymbol: sent.tokenSymbol,
+    fundingTokenSymbol: sent.tokenSymbol,
+    tokenAddress: sent.tokenAddress,
+    tokenDecimals: sent.tokenDecimals,
+    l1ChainId: getConfig().l1ChainId,
+    startTime: start,
+    fundingTxHash: sent.txHash,
+    fundingFromAddress: ACCOUNT,
+    walletName: sent.walletName,
+    walletAddress: sent.walletAddress,
+    recipientL2Address: `0x${"0a".repeat(32)}`,
+    messageSecret: `0x${"0b".repeat(32)}`,
+    recipientHash: `0x${"0c".repeat(32)}`,
+    recoveryAddress: ACCOUNT,
+    ...(["claimed", "failed", "recovered"].includes(phase) && { endTime: start + 3 * 60_000 }),
+    ...(phase === "failed" && { error: "The sweep reverted on Ethereum." }),
+  }
+  return sentRecord
+}
+
+let connected: boolean | undefined
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+const setConnected = (next: boolean) => {
+  connected = next
+  listeners.forEach((listener) => listener())
+}
+
+/** A fake connected wallet for the mock, MetaMask · 0x7b3E…d9F0; undefined without a mock. */
+export function useMockL1(mock: { connected: boolean } | undefined, expectedChainId: number) {
+  const on = useSyncExternalStore(subscribe, () => connected ?? !!mock?.connected)
+  if (!mock) return undefined
+  const connect = async () => setConnected(true)
+  const wallet: L1Wallet = {
+    account: on ? ACCOUNT : null,
+    accounts: on ? [ACCOUNT] : [],
+    chainId: on ? expectedChainId : null,
+    walletName: on ? "MetaMask" : null,
+    connecting: false,
+    wrongChain: false,
+    connect,
+    pickerOpen: false,
+    connectAnother: connect,
+    disconnect: () => setConnected(false),
+    switchNetwork: async () => true,
+    selectAccount: () => {},
+    switchAccount: async () => {},
+  }
+  return wallet
+}
+
+let bridgeIn: BridgeInProvider | undefined
+/** Quotes at 0.1% with each token's decimals; never sees a bridge call, so nothing fills. */
+export function mockBridgeIn(): BridgeInProvider {
+  if (bridgeIn) return bridgeIn
+  const decimals = new Map<string, number>()
+  for (const chain of profileBridge()?.chains ?? [])
+    for (const token of chain.in) {
+      const address = tokenAddress(token)
+      if (address) decimals.set(address.toLowerCase(), decimalsOf(token.symbol))
+    }
+  const scale = (amount: bigint, from: number, to: number) =>
+    to >= from ? amount * 10n ** BigInt(to - from) : amount / 10n ** BigInt(from - to)
+  bridgeIn = {
+    quote: async (request): Promise<BridgeInQuote> => {
+      const inDecimals = decimals.get(request.inputToken.toLowerCase()) ?? 18
+      const outDecimals = decimals.get(request.outputToken.toLowerCase()) ?? LANDING_DECIMALS
+      const outAsIn = request.outputAmount
+        ? scale(request.outputAmount, outDecimals, inDecimals)
+        : undefined
+      const inputAmount = request.inputAmount ?? (outAsIn! * (1000n + BRIDGE_FEE_PER_MILLE)) / 1000n
+      const fee = outAsIn !== undefined ? inputAmount - outAsIn : inputAmount / 1000n
+      return {
+        inputAmount,
+        maxInputAmount: inputAmount,
+        outputAmount: request.outputAmount ?? scale(inputAmount - fee, inDecimals, outDecimals),
+        fee,
+        fillSeconds: 420,
+        expiresAt: Date.now() + 5 * 60_000,
+        txs: [],
+      }
+    },
+    status: async () => undefined,
+  }
+  return bridgeIn
+}
+
+/** `/deposit?mock=list`: a link to every mock. */
+export function DepositMockList() {
+  const groups = Object.entries(MOCKS).reduce<Record<string, [string, MockDef][]>>(
+    (acc, entry) => ({ ...acc, [entry[1].group]: [...(acc[entry[1].group] ?? []), entry] }),
+    {},
+  )
+  return (
+    <div className="ww-move-landing" style={{ gap: 16 }}>
+      <h1>Deposit mocks</h1>
+      <p style={{ color: "var(--text-secondary)" }}>
+        Add <code>&amp;network=base|arbitrum|optimism|ethereum</code> or <code>&amp;coin=USDT</code>{" "}
+        to any link.
+      </p>
+      {Object.entries(groups).map(([group, entries]) => (
+        <section key={group}>
+          <h2 style={{ fontSize: 16, margin: "8px 0" }}>{group}</h2>
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
+            {entries.map(([name, def]) => (
+              <li key={name}>
+                <Link to={`/deposit?mock=${name}`} style={{ color: "var(--accent-gold)" }}>
+                  {name}
+                </Link>{" "}
+                <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}

@@ -29,23 +29,39 @@ export async function navigateTo(page: Page, label: string) {
 }
 
 /**
- * Wait through the registration gate and the upgrade check, then walk the page's address banner and
- * the privacy step to the coin step; over Home the flow opens past the banner on its own. Returns
- * the coin step's dialog.
+ * Wait through the registration gate and the upgrade check, then open the deposit flow at its coin
+ * pick: the page opens it itself with no saved wallet, or New address does; over Home the privacy
+ * step comes first. Returns the dialog holding the coin pick.
  */
 export async function openDepositCoinStep(page: Page): Promise<Locator> {
-  const show = page.getByTestId("deposit-show-address")
-  const agree = page.getByTestId("deposit-privacy-agree")
+  const start = page.getByTestId("deposit-new-address")
+  const privacy = page.getByTestId("deposit-privacy-continue")
   const select = page.getByTestId("deposit-coin-select")
-  await expect(show.or(agree).or(select).first()).toBeVisible({ timeout: 60_000 })
-  if (await show.isVisible()) await show.click()
-  if (!(await select.isVisible())) {
-    await agree.check({ timeout: 15_000 })
-    await page.getByTestId("deposit-privacy-continue").click()
-  }
+  await expect(start.or(privacy).or(select).first()).toBeVisible({ timeout: 60_000 })
+  // The page may open the flow itself while this looks, which covers New address.
+  if (!(await select.isVisible()) && (await start.isVisible()))
+    await start.click({ timeout: 5_000 }).catch(() => {})
+  await expect(privacy.or(select).first()).toBeVisible({ timeout: 60_000 })
+  if (!(await select.isVisible())) await privacy.click({ timeout: 15_000 })
   await expect(select).toBeVisible({ timeout: 60_000 })
   return page.getByRole("dialog").filter({ has: select })
 }
+
+/**
+ * From the coin pick to the address sheet: Continue over Home; on the page, Continue, the address
+ * method, then the privacy step.
+ */
+export async function continueToAddress(page: Page, coinStep: Locator, timeout = 60_000) {
+  const direct = coinStep.getByTestId("deposit-coin-continue")
+  if (await direct.isVisible()) return direct.click({ timeout })
+  await coinStep.getByTestId("deposit-select-continue").click()
+  await page.getByRole("button", { name: /^Deposit address/ }).click({ timeout })
+  await page.getByTestId("deposit-privacy-continue").click({ timeout })
+}
+
+/** The open dialog showing the deposit address. */
+export const depositAddressDialog = (page: Page): Locator =>
+  page.getByRole("dialog").filter({ has: page.getByTestId("deposit-address") })
 
 /**
  * Open the address sheet for the coin the coin step offers first. Returns the address element with
@@ -53,7 +69,7 @@ export async function openDepositCoinStep(page: Page): Promise<Locator> {
  */
 export async function openDepositSheet(page: Page, addressTimeout = 60_000): Promise<Locator> {
   const coin = await openDepositCoinStep(page)
-  await coin.getByTestId("deposit-coin-continue").click({ timeout: addressTimeout })
+  await continueToAddress(page, coin, addressTimeout)
   const address = page.getByTestId("deposit-address")
   await expect(address).toBeVisible({ timeout: addressTimeout })
   return address
@@ -63,7 +79,7 @@ export async function openDepositSheet(page: Page, addressTimeout = 60_000): Pro
 export async function waitForDepositAddress(page: Page): Promise<string> {
   const address = await openDepositSheet(page)
   const sipa = (await address.getAttribute("title"))!
-  const sheet = page.getByRole("dialog", { name: "Deposit address" })
+  const sheet = depositAddressDialog(page)
   await sheet.getByRole("button", { name: "Close" }).click()
   await expect(sheet).toHaveCount(0)
   return sipa

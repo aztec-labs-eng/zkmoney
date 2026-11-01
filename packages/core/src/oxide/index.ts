@@ -358,10 +358,14 @@ export function parseDeployment(entry: Record<string, unknown>): {
     ),
     swapEscrowFactoryV2:
       optionalString(entry.swapEscrowFactoryV2) ??
-      swapFeatureFactory(entry.features, entry.bridgeId),
+      featureFactory(entry.features, entry.bridgeId, "swap", "swapEscrowFactory"),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
-    acrossBridgeEscrowFactory: optionalString(entry.acrossBridgeEscrowFactory),
-    cctpBridgeEscrowFactory: optionalString(entry.cctpBridgeEscrowFactory),
+    acrossBridgeEscrowFactory:
+      optionalString(entry.acrossBridgeEscrowFactory) ??
+      featureFactory(entry.features, entry.bridgeId, "across", "acrossBridgeEscrowFactory"),
+    cctpBridgeEscrowFactory:
+      optionalString(entry.cctpBridgeEscrowFactory) ??
+      featureFactory(entry.features, entry.bridgeId, "cctp", "cctpBridgeEscrowFactory"),
     features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
@@ -460,22 +464,22 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
 }
 
 /**
- * The SwapEscrowFactory of the deployment's `swap` feature that binds this bridge. A deployment without features names
- * the factory in the bridge's own `swapEscrowFactoryV2`. Two swap features for one bridge fail the entry: the escrow
- * address derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
+ * The escrow factory `contract` of the deployment's `project` feature that binds this bridge. A deployment without
+ * features names the factory on the bridge itself. Two such features for one bridge fail the entry: the escrow address
+ * derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
  */
-function swapFeatureFactory(features: unknown, bridgeId: unknown): string | undefined {
+function featureFactory(features: unknown, bridgeId: unknown, project: string, contract: string): string | undefined {
   if (typeof bridgeId !== "string") return undefined
-  const factories = (parseFeatures(features) ?? []).filter(
-    (feature) => feature.project === "swap" && Object.values(feature.bridges).includes(bridgeId),
+  const matches = (parseFeatures(features) ?? []).filter(
+    (feature) => feature.project === project && Object.values(feature.bridges).includes(bridgeId),
   )
-  if (factories.length > 1) {
-    const ids = factories.map((feature) => feature.id).join(", ")
+  if (matches.length > 1) {
+    const ids = matches.map((feature) => feature.id).join(", ")
     throw new OxideManifestValidationError(
-      `oxide env registry: bridge ${bridgeId} has more than one swap feature (${ids})`,
+      `oxide env registry: bridge ${bridgeId} has more than one ${project} feature (${ids})`,
     )
   }
-  return optionalString(factories[0]?.contracts.swapEscrowFactory)
+  return optionalString(matches[0]?.contracts[contract])
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {

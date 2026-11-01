@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
@@ -56,6 +56,12 @@ function present(dialog: HTMLDialogElement) {
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
+}
+
+/** Reopens a sheet that stays on screen, without playing its open animation again. */
+function inPlace(dialog: HTMLDialogElement, open: () => void) {
+  open()
+  for (const animation of dialog.getAnimations?.({ subtree: true }) ?? []) animation.finish()
 }
 
 const FOCUSABLE =
@@ -142,7 +148,7 @@ function useDialogFocus() {
         cleanupCloseEvents.current += 1
         dialog.close()
         dialog.setAttribute("aria-modal", "false")
-        dialog.show()
+        inPlace(dialog, () => dialog.show())
         lowered = true
       },
       resume() {
@@ -154,7 +160,8 @@ function useDialogFocus() {
           cleanupCloseEvents.current += 1
           dialog.close()
         }
-        present(dialog)
+        if (wasLowered) inPlace(dialog, () => present(dialog))
+        else present(dialog)
         if (returnFocus?.isConnected && dialog.contains(returnFocus)) returnFocus.focus({ preventScroll: true })
         if (!returnFocus || !dialog.contains(document.activeElement)) focusDialogAfterOpen(dialog)
         returnFocus = null
@@ -167,7 +174,7 @@ function useDialogFocus() {
         const focused = document.activeElement
         cleanupCloseEvents.current += 1
         dialog.close()
-        present(dialog)
+        inPlace(dialog, () => present(dialog))
         if (focused instanceof HTMLElement && dialog.contains(focused)) focused.focus({ preventScroll: true })
       },
     }
@@ -280,6 +287,36 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
   </FrameContext.Provider>
 }
 
+/** The steps host a `Modal` renders into; null outside one and inside a step's own content. */
+type StepsHost = { className?: string; setClose: (close: (() => void) | undefined) => void }
+const StepsContext = createContext<StepsHost | null>(null)
+
+/**
+ * One overlay for a flow whose steps are sheets: a `Modal` rendered directly inside becomes the
+ * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
+ */
+export function ModalSteps({ label, className, children }: {
+  label: string
+  /** Added to every step's card. */
+  className?: string
+  children: ReactNode
+}) {
+  const close = useRef<(() => void) | undefined>(undefined)
+  const [closable, setClosable] = useState(false)
+  const host = useMemo<StepsHost>(() => ({
+    className,
+    setClose: (next) => {
+      close.current = next
+      setClosable(!!next)
+    },
+  }), [className])
+  return (
+    <ModalFrame label={label} onClose={closable ? () => close.current?.() : undefined}>
+      <StepsContext.Provider value={host}>{children}</StepsContext.Provider>
+    </ModalFrame>
+  )
+}
+
 /**
  * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
  * Create and bare variants keep caller-owned content and existing specialized scroll containers.
@@ -303,6 +340,49 @@ export function Modal({
   role?: "dialog" | "alertdialog"
   children: ReactNode
 }) {
+  const steps = useContext(StepsContext)
+  useLayoutEffect(() => {
+    steps?.setClose(onClose)
+  })
+  const card = (
+    <div
+      tabIndex={-1}
+      onClick={(e: MouseEvent) => e.stopPropagation()}
+      className={[
+        "ww-modal",
+        variant === "create" && "ww-modal--create",
+        variant === "page" && "ww-modal--page",
+        className,
+        steps?.className,
+      ].filter(Boolean).join(" ")}
+    >
+      {variant === "create" && onBack && (
+        <div className="ww-modal__back">
+          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
+        </div>
+      )}
+      {variant === "create" && onClose && (
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+      )}
+      {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
+        <div className="ww-modal__head">
+          <span className="ww-modal__head-slot">
+            {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
+          </span>
+          <span className="ww-modal__head-title">
+            {title && <GradientText size={24} weight={700}>{title}</GradientText>}
+          </span>
+          <span className="ww-modal__head-slot">
+            {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+          </span>
+        </div>
+      )}
+      <StepsContext.Provider value={null}>{children}</StepsContext.Provider>
+    </div>
+  )
+  if (steps) return card
   return (
     <ModalFrame
       label={label ?? title}
@@ -310,41 +390,7 @@ export function Modal({
       onClose={onClose}
       overlayClassName={variant === "page" ? "ww-modal-overlay--page" : undefined}
     >
-      <div
-        tabIndex={-1}
-        onClick={(e: MouseEvent) => e.stopPropagation()}
-        className={[
-          "ww-modal",
-          variant === "create" && "ww-modal--create",
-          variant === "page" && "ww-modal--page",
-          className,
-        ].filter(Boolean).join(" ")}
-      >
-        {variant === "create" && onBack && (
-          <div className="ww-modal__back">
-            <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
-          </div>
-        )}
-        {variant === "create" && onClose && (
-          <div className="ww-modal__close">
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-          </div>
-        )}
-        {(variant === undefined || variant === "page") && (title || onBack || onClose) && (
-          <div className="ww-modal__head">
-            <span className="ww-modal__head-slot">
-              {onBack && <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />}
-            </span>
-            <span className="ww-modal__head-title">
-              {title && <GradientText size={24} weight={700}>{title}</GradientText>}
-            </span>
-            <span className="ww-modal__head-slot">
-              {onClose && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
-            </span>
-          </div>
-        )}
-        {children}
-      </div>
+      {card}
     </ModalFrame>
   )
 }

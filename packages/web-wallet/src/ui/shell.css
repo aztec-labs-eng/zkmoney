@@ -4141,6 +4141,17 @@
 .ww-deposit-sheet__head p.ww-deposit-sheet__sub--sm {
   font-size: 12px;
 }
+/* A title with a one-line subtitle under it. */
+.ww-deposit-sheet__head.ww-deposit-sheet__head--tight {
+  gap: 4px;
+}
+.ww-deposit-sheet__head--tight p {
+  line-height: 20px;
+}
+/* The icon keeps the full head's 12px above the title. */
+.ww-deposit-sheet__head--tight > .ww-deposit-sheet__coin {
+  margin-bottom: 8px;
+}
 .ww-deposit-sheet__coin {
   position: relative;
   display: inline-flex;
@@ -4161,6 +4172,10 @@
   border-radius: 50%;
   background: #627eea;
   box-shadow: 0 0 0 2px var(--surface-sheet);
+}
+.ww-deposit-sheet__coin-badge--chain {
+  overflow: hidden;
+  background: none;
 }
 .ww-deposit-sheet__card {
   /* The pill, the code and the address share one width. */
@@ -4192,7 +4207,7 @@
   border-radius: 12px;
   background: #fff;
 }
-/* The tile breathes while the address is created or watched; the one spinner rings the coin. */
+/* The placeholder tile breathes while the address is created. */
 .ww-deposit-sheet__qr--pulse {
   animation: ww-qr-pulse 1.8s ease-in-out infinite;
   will-change: opacity;
@@ -4243,11 +4258,38 @@
 }
 .ww-deposit-sheet__live .ww-deposit-sheet__status-text {
   align-items: center;
+  gap: 8px;
+}
+.ww-deposit-sheet__checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* A watched leg, as a card: the dot beside the title, the check row under the lines. */
+.ww-deposit-sheet__status.ww-deposit-sheet__status--waiting {
+  gap: 12px;
+}
+/* The dot sits centered on the title's line. */
+.ww-deposit-sheet__status--waiting .ww-deposit-sheet__status-text b,
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__status-text b {
+  line-height: 20px;
+}
+.ww-deposit-sheet__status--waiting .ww-deposit-sheet__dot,
+.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot {
+  margin-top: 4px;
+}
+.ww-deposit-sheet__status--waiting .ww-deposit-sheet__status-text {
+  gap: 8px;
+}
+.ww-deposit-sheet__status-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .ww-deposit-sheet__live b {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .ww-deposit-sheet__coin-spin {
   position: relative;
@@ -4347,7 +4389,8 @@
   text-align: left;
 }
 .ww-deposit-sheet__status--spotted {
-  align-items: center;
+  align-items: flex-start;
+  gap: 12px;
   border-color: rgba(86, 231, 157, 0.5);
   background: rgba(86, 231, 157, 0.1);
 }
@@ -4358,6 +4401,40 @@
 .ww-deposit-sheet__status--held .ww-deposit-sheet__dot {
   background: var(--accent-pink);
 }
+/* Waiting on the user in their wallet. */
+.ww-deposit-sheet__status--pending {
+  align-items: center;
+  border-color: rgba(238, 208, 78, 0.5);
+  background: rgba(238, 208, 78, 0.1);
+}
+.ww-deposit-sheet__status--pending .ww-deposit-sheet__status-text {
+  gap: 2px;
+  font-size: 12px;
+}
+/* A saved wallet's account is not the connected one. */
+.ww-deposit-sheet__head.ww-deposit-switch__head {
+  gap: 16px;
+}
+.ww-deposit-switch__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ww-deposit-switch__text p {
+  max-width: 280px;
+}
+.ww-deposit-switch__foot,
+.ww-deposit-sheet__foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ww-deposit-switch__foot .ww-deposit-sheet__note,
+.ww-deposit-sheet__foot .ww-deposit-sheet__note {
+  max-width: 222px;
+}
 .ww-deposit-sheet__dot {
   flex: none;
   width: 12px;
@@ -4367,7 +4444,20 @@
   background: var(--accent-green);
   box-shadow: 0 0 0 3px rgba(86, 231, 157, 0.25);
 }
-.ww-deposit-sheet__status--spotted .ww-deposit-sheet__dot,
+.ww-deposit-sheet__dot.ww-deposit-sheet__dot--pulse {
+  box-shadow: 0 0 0 2px rgba(86, 231, 157, 0.25);
+  animation: ww-dot-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ww-dot-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ww-deposit-sheet__dot.ww-deposit-sheet__dot--pulse {
+    animation: none;
+  }
+}
 .ww-deposit-sheet__live .ww-deposit-sheet__dot {
   margin-top: 0;
 }
@@ -4530,10 +4620,8 @@
   font-weight: 700;
   color: #fff;
 }
-.ww-deposit-disclaimer .ww-deposit-disclaimer__agree {
-  align-items: flex-start;
-  font-size: 14px;
-  text-align: left;
+.ww-deposit-disclaimer > .ww-deposit-coin__rows {
+  align-self: stretch;
 }
 
 /* Deposit and withdraw pages: a title, the entry banners, then the saved wallets. */
@@ -4608,6 +4696,19 @@
   font-size: 18px;
   font-weight: 600;
   color: #fdfdfd;
+}
+/* The deposit landing's row, beside the saved wallets. */
+.zkm-btn-reset.ww-move-landing__new--contact {
+  gap: 12px;
+  padding: 16px;
+}
+.ww-move-landing__new--contact .ww-move-landing__plus {
+  width: 44px;
+  height: 44px;
+}
+.ww-move-landing__new--contact b {
+  font-size: 16px;
+  font-weight: 500;
 }
 .ww-move-landing__new small {
   display: flex;
@@ -4882,6 +4983,24 @@
   color: inherit;
   outline: none;
 }
+/* "≈" before a derived figure, outside the field's value. */
+.ww-transfer__approx {
+  position: relative;
+  display: block;
+  padding-left: 24px;
+}
+.ww-transfer__approx > span[aria-hidden] {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+.ww-transfer__approx:has(> input) {
+  padding-left: 0;
+}
+.ww-transfer__approx > input {
+  box-sizing: border-box;
+  padding-left: 24px;
+}
 .ww-transfer__amount small {
   display: flex;
   align-items: center;
@@ -4896,7 +5015,8 @@
   background: rgba(255, 255, 255, 0.1);
   font-size: 8px;
 }
-.ww-transfer__chip {
+.ww-transfer__chip,
+.zkm-btn-reset.ww-transfer__chip {
   display: flex;
   flex: none;
   align-items: center;
@@ -4974,6 +5094,13 @@
   font-size: 13px;
   color: var(--text-secondary);
 }
+.ww-picker-list__empty {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
 .zkm-btn-reset.ww-picker-list__row {
   display: flex;
   align-items: center;
@@ -5009,7 +5136,7 @@
   color: var(--text-secondary);
 }
 .ww-picker-list__text b small {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
 }
 .ww-picker-list__check {
@@ -5047,9 +5174,6 @@
   font-size: 11px;
   line-height: 1.35;
   color: var(--text-secondary);
-}
-.ww-deposit-disclaimer .ww-deposit-warning__again {
-  color: #fff;
 }
 /* A move into Savings: the terms, then the box that accepts them, above Confirm. */
 .ww-savings__terms {
@@ -9091,4 +9215,22 @@ details[open] .ww-withdraw__warning-chevron {
     top: 16px;
     left: 16px;
   }
+}
+
+/* A bridge-in's Activity avatar: the origin chain, badged as a deposit. */
+.ww-bridge-avatar {
+  position: relative;
+  display: flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.ww-bridge-avatar__badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  background: var(--gradient-brand);
+  box-shadow: 0 0 0 2px var(--surface-canvas);
 }

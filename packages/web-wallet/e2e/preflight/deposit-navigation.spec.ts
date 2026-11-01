@@ -27,29 +27,30 @@ test("delayed deposit entry permits navigation home", async ({ page }) => {
       node.addEventListener("click", onClick)
       return node
     }
+    // The page's deposit flow: one dialog whose steps swap in place.
     const address = () => {
       const close = el("button", { "aria-label": "Close" })
       close.addEventListener("click", () => close.parentElement!.remove())
       step(
-        "Deposit address",
+        "Deposit",
         el("span", { "data-testid": "deposit-address", "title": "0xsipa" }, "0xsipa"),
         close,
       )
     }
-    const coin = () =>
+    const privacy = () => step("Deposit", button("deposit-privacy-continue", address))
+    const method = () => {
+      const row = el("button", {}, "Deposit addressSend from any exchange or wallet")
+      row.addEventListener("click", privacy)
+      step("Deposit", row)
+    }
+    const select = () =>
       step(
-        "Deposit funds",
+        "Deposit",
         el("button", { "data-testid": "deposit-coin-select" }, "DAI"),
-        button("deposit-coin-continue", address),
-      )
-    const privacy = () =>
-      step(
-        "Deposit privately",
-        el("input", { "type": "checkbox", "data-testid": "deposit-privacy-agree" }),
-        button("deposit-privacy-continue", coin),
+        button("deposit-select-continue", method),
       )
     setTimeout(() => {
-      document.querySelector("main")!.replaceChildren(button("deposit-show-address", privacy))
+      document.querySelector("main")!.replaceChildren(button("deposit-new-address", select))
     }, 100)
   })
 

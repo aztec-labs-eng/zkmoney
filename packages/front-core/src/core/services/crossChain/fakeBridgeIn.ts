@@ -16,6 +16,7 @@ export class FakeBridgeIn implements BridgeInProvider {
     const outputAmount = request.outputAmount ?? request.inputAmount - FAKE_FEE
     return {
       inputAmount: outputAmount + FAKE_FEE,
+      maxInputAmount: outputAmount + FAKE_FEE,
       outputAmount,
       fee: FAKE_FEE,
       fillSeconds: 5,

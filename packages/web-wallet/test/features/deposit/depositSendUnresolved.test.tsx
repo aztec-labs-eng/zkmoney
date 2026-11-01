@@ -154,6 +154,21 @@ vi.mock("../../../src/ui/screens/DepositDetailModal", () => ({
     </div>
   ),
 }))
+// In the deposit flow a sent deposit still on its way shows the sent sheet.
+vi.mock("../../../src/features/deposit/DepositSentSheet", () => ({
+  DepositSentSheet: ({
+    record,
+    onClose,
+  }: {
+    record: { sipaAddress: string }
+    onClose: () => void
+  }) => (
+    <div data-testid="deposit-detail">
+      {record.sipaAddress}
+      <button type="button" aria-label="close detail" onClick={onClose} />
+    </div>
+  ),
+}))
 vi.mock("../../../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,
@@ -164,11 +179,12 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
     pickerOpen: false,
     connect: vi.fn(),
     disconnect: vi.fn(),
+    wallets: [],
   }),
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { openDepositSheet } = await import("../../support/depositFlow")
+const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
@@ -219,10 +235,10 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
   const openSheet = async (address = FIRST) => {
     await openAddress()
-    await act(async () => buttonContaining("deposit from your browser")!.click())
+    await act(async () => buttonContaining("connected wallet")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(address)
   }
-  const addressSheet = () => document.querySelector("dialog[aria-label='Deposit address']")
+  const addressSheet = depositAddressSheet
   /** Opens the address sheet for the one coin the sandbox lists. */
   const openAddress = () => openDepositSheet("TEST")
   const closeAddress = () =>

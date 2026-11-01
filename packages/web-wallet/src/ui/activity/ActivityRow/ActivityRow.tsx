@@ -3,6 +3,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ActivityListRow,
   GradientInitialAvatar,
+  Icon,
   avatarColors,
   type StatusLabel,
 } from "@obsidion/web-ds"
@@ -16,6 +17,7 @@ import {
   useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
+  type BridgeInRecord,
   type FeedItem,
   type SavingsItem,
   type WithdrawalExit,
@@ -25,6 +27,7 @@ import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
+import { profileBridge } from "../../../features/deposit/bridgeChains"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
@@ -34,8 +37,9 @@ import {
   withdrawalSent,
 } from "../../../features/withdraw/oldVersionWithdrawals"
 import { l1TxUrl } from "../../detailRows"
-import { rowTimestamp, shortL1Addr, usdFigure } from "../../format"
+import { rowTimestamp, shortL1Addr, tokenFigure, usdFigure } from "../../format"
 import { usePhoneLayout } from "../../usePhoneLayout"
+import { ChainIcon } from "../../ChainIcon"
 import {
   depositRowAmount,
   depositRowStatusLabel,
@@ -323,6 +327,8 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? fmt(copy.counterparty.tag, { tag: item.tag! })
           : intent === "migration"
           ? copy.counterparty.upgrade
+          : item.bridgeIn
+          ? copy.counterparty.bridgeIn
           : copy.counterparty.deposit
       }
       counterpartyBadge={
@@ -347,6 +353,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
+      avatar={item.bridgeIn && <BridgeAvatar chainId={item.bridgeIn.originChainId} />}
       avatarIcon="arrow-down-circle"
       onClick={() => host.open({ kind: "deposit", address: depositDetailId(item) })}
       ariaLabel={copy.aria.deposit}
@@ -393,6 +400,54 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
             ]
           : []
       }
+    />
+  )
+}
+
+const BRIDGE_IN_LABEL: Record<BridgeInRecord["status"], StatusLabel> = {
+  pending: "Pending",
+  filled: "Receiving",
+  refunded: "Refunded",
+  expired: "Expired",
+  failed: "Failed",
+}
+
+/** A bridge-in's avatar: its origin chain, badged as a deposit. */
+function BridgeAvatar({ chainId }: { chainId: number }) {
+  const name = profileBridge()?.chains.find((c) => c.chainId === chainId)?.name ?? ""
+  return (
+    <span className="ww-bridge-avatar">
+      <ChainIcon chainId={chainId} name={name} size={44} />
+      <span className="zkm-avatar__disc ww-bridge-avatar__badge">
+        <Icon name="arrow-down-circle" size={12} color="#fff" />
+      </span>
+    </span>
+  )
+}
+
+/** A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short. */
+function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
+  const host = useActivityHost()
+  const { record } = item
+  const back = record.status !== "pending" && record.status !== "filled"
+  return (
+    <ActivityListRow
+      counterparty={copy.counterparty.bridgeIn}
+      timestamp={rowTimestamp(record.startTime)}
+      amount={
+        back
+          ? tokenFigure(
+              formatUnits(BigInt(record.inputAmount), record.inputDecimals ?? 6),
+              record.symbol,
+            )
+          : `+${usdFigure(
+              formatUnits(BigInt(record.outputAmount), record.outputDecimals ?? DEFAULT_DECIMALS),
+            )}`
+      }
+      statusLabel={BRIDGE_IN_LABEL[record.status]}
+      avatar={<BridgeAvatar chainId={record.originChainId} />}
+      onClick={() => host.open({ kind: "bridgeIn", id: record.originTxHash })}
+      ariaLabel={copy.aria.bridgeIn}
     />
   )
 }
@@ -452,6 +507,8 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       return <>{host.registrationNode}</>
     case "oldVersionWithdrawal":
       return <OldVersionWithdrawalRow item={item} />
+    case "bridgeIn":
+      return <BridgeInRow item={item} />
   }
 }
 

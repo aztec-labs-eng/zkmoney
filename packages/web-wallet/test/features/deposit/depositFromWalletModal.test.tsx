@@ -138,7 +138,9 @@ vi.mock("../../../src/lib/analytics", () => ({
   amountBucket: () => "b",
 }))
 
-const { DepositFromWalletModal } = await import("../../../src/features/deposit/DepositFromWalletModal")
+const { DepositFromWalletModal } = await import(
+  "../../../src/features/deposit/DepositFromWalletModal"
+)
 
 const l1 = {
   account: ACCOUNT,
@@ -149,7 +151,7 @@ const l1 = {
   wrongChain: false,
   connect: async () => {},
   disconnect: () => {},
-  switchNetwork: async () => {},
+  switchNetwork: async () => true,
   selectAccount: () => {},
   switchAccount: async () => {},
 } as never
@@ -179,11 +181,12 @@ async function render(
   /** `null`: no valuation for this token. */
   valuation: UsdValuation | null = NOMINAL_USD_VALUATION,
   paying: { payee?: string; fixedAmount?: string } = {},
+  wallet: unknown = l1,
 ) {
   await act(async () => {
     root.render(
       <DepositFromWalletModal
-        l1={l1}
+        l1={wallet as never}
         deposit={{ address: "0xdeadbeef" as Hex, name: "alice" }}
         token={pick}
         fee={fee}
@@ -205,8 +208,12 @@ async function render(
 async function settleReads() {
   for (let i = 0; i < 5; i++) await act(async () => {})
 }
+/** The To field: what lands. The From field shows that plus the fee. */
+const receiveInput = () =>
+  container.querySelector<HTMLInputElement>('[aria-label="Amount to receive"]')!
+const sendInput = () => container.querySelector<HTMLInputElement>('[aria-label="Amount to send"]')!
 async function type(value: string) {
-  const input = container.querySelector("input")!
+  const input = receiveInput()
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
   await act(async () => {
     setter.call(input, value)
@@ -277,17 +284,18 @@ afterEach(async () => {
 
 describe("DepositFromWalletModal paying someone else", () => {
   const confirm = async () => {
-    await act(async () => button("Continue").click())
-    await act(async () => button("Confirm payment").click())
+    await act(async () => button("Review").click())
+    await act(async () => button("Send DAI").click())
     await settleReads()
   }
 
   it("sends exactly a fixed request's amount plus the fee, which the payer cannot change", async () => {
     checkedDeposit()
     await render("0.5", token, NOMINAL_USD_VALUATION, { payee: "river", fixedAmount: "2.25" })
-    const input = container.querySelector("input")!
+    const input = receiveInput()
     expect(input.value).toBe("2.25")
     expect(input.readOnly).toBe(true)
+    expect(sendInput().readOnly).toBe(true)
     await confirm()
     expect(transfer).toHaveBeenCalledWith("2.75")
     expect(deposit.mock.calls[0][0].record).toBe(false)
@@ -297,8 +305,8 @@ describe("DepositFromWalletModal paying someone else", () => {
     checkedDeposit()
     await render("0.5")
     await type("3")
-    await act(async () => button("Deposit funds").click())
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Review").click())
+    await act(async () => button("Send DAI").click())
     await settleReads()
     expect(deposit.mock.calls[0][0].record).toBe(true)
   })
@@ -363,26 +371,26 @@ describe("DepositFromWalletModal", () => {
   it("charges amount + fee and blocks when that total exceeds the balance", async () => {
     await render("0.5")
     await type("9.6")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain("Not enough funds")
     await type("9.5")
-    expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain("You send10 DAI")
+    expect(button("Review").disabled).toBe(false)
+    expect(sendInput().value).toBe("10")
   })
 
   it("shows the wallet balance, and MAX enters it less the fee", async () => {
     await render("0.5")
     expect(container.textContent).toContain("Balance: $10")
     await act(async () => button("MAX").click())
-    expect(container.querySelector("input")!.value).toBe("9.5")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(receiveInput().value).toBe("9.5")
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("caps MAX at the published limit", async () => {
     balance.current = holds(String(2 * LIMIT))
     await render("0.5")
     await act(async () => button("MAX").click())
-    expect(container.querySelector("input")!.value).toBe(typed(LIMIT - 0.5))
+    expect(receiveInput().value).toBe(typed(LIMIT - 0.5))
   })
 
   it("offers no MAX when the balance does not cover the fee", async () => {
@@ -396,11 +404,11 @@ describe("DepositFromWalletModal", () => {
     balance.current = holds("0")
     await render("0.5")
     await type("5")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     balance.current = holds("1000")
     await render("0.5")
     expect(container.textContent).toContain("Balance: $1,000")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
@@ -410,55 +418,51 @@ describe("DepositFromWalletModal", () => {
     deposit.mockRejectedValueOnce(new InsufficientL1BalanceError(holds("2")))
     await render("0.5")
     await type("5")
-    await act(async () => button("Deposit funds").click())
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Review").click())
+    await act(async () => button("Send DAI").click())
     await settleReads()
     expect(container.textContent).toContain("Not enough funds")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     balance.current = holds("10")
     await render("0.5")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("stays enabled when the balance could not be read", async () => {
     balance.current = undefined
     await render("0.5")
     await type("5")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("cannot submit until the fee is known", async () => {
     await render(undefined)
     await type("5")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
   })
 
   it(`counts the gross send, fee included, against the ${LIMIT_USD} limit and offers the largest amount that fits`, async () => {
     balance.current = holds(String(2 * LIMIT))
     await render("0.5")
     await type(typed(LIMIT - 0.5))
-    expect(button("Deposit funds").disabled).toBe(false)
-    expect(container.textContent).toContain(`You send${grouped(LIMIT)} DAI`)
+    expect(button("Review").disabled).toBe(false)
+    expect(sendInput().value).toBe(String(LIMIT))
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
 
     await type(typed(LIMIT - 0.49))
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.getAttribute("role")).toBe("alert")
     expect(notice.textContent).toContain(`Over the ${LIMIT_USD} limit`)
-    // Said once: the field keeps its figure instead of repeating the reason.
-    expect(container.querySelector(".ww-fund__amount small")!.textContent).not.toMatch(
-      /limit|maximum/i,
-    )
-    // Nothing lands, so nothing is quoted as sent or received either.
-    expect(container.textContent).toContain("You send--")
-    expect(container.textContent).toContain("You receive--")
+    // Said once: the fields keep their figures instead of repeating the reason.
+    for (const note of container.querySelectorAll(".ww-transfer__amount small"))
+      expect(note.textContent).not.toMatch(/limit|maximum/i)
 
     // The correction is the user's choice, never applied on its own.
-    expect(container.querySelector("input")!.value).toBe(typed(LIMIT - 0.49))
+    expect(receiveInput().value).toBe(typed(LIMIT - 0.49))
     await act(async () => button(`Use maximum ($${grouped(LIMIT - 0.5, true)})`).click())
-    expect(container.querySelector("input")!.value).toBe(typed(LIMIT - 0.5))
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(receiveInput().value).toBe(typed(LIMIT - 0.5))
+    expect(button("Review").disabled).toBe(false)
   })
 
   it("checks the credit against the protocol ceiling separately from the published limit", async () => {
@@ -468,14 +472,14 @@ describe("DepositFromWalletModal", () => {
     balance.current = holds(String(2 * LIMIT))
     await render("0.5", token, cheap)
     await type(formatUnits(TX_AMOUNT_CAP, 18))
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
     await type(`${formatUnits(TX_AMOUNT_CAP, 18)}.01`)
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.textContent).toContain("Over the network's maximum per deposit")
     expect(notice.textContent).not.toMatch(/5,?166/)
     await act(async () => button("Use maximum").click())
-    expect(container.querySelector("input")!.value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
+    expect(receiveInput().value).toBe(formatUnits(TX_AMOUNT_CAP, 18))
   })
 
   it("refuses to send a token it cannot value against the limit", async () => {
@@ -484,7 +488,7 @@ describe("DepositFromWalletModal", () => {
       `can't be checked against the ${LIMIT_USD} limit`,
     )
     await type("5")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
   })
 
   it("counts a 6-decimal token's send in its own units and does not promise a 1:1 swap", async () => {
@@ -495,7 +499,7 @@ describe("DepositFromWalletModal", () => {
     expect(container.querySelector('[data-testid="limit-notice"]')).toBeNull()
     expect(container.textContent).toContain("USDC is swapped to DAI at the market rate")
     // The row takes its fee in DAI, as the deposit screen states it.
-    expect(byTestId("fund-fee")?.textContent).toBe("0.50 DAI")
+    expect(byTestId("fund-fee")?.textContent).toBe("Fee 0.50 DAI")
     await type(typed(LIMIT - 0.49))
     expect(container.querySelector('[data-testid="limit-notice"]')).not.toBeNull()
   })
@@ -506,12 +510,11 @@ describe("DepositFromWalletModal", () => {
     balance.current = undefined
     await render("0.1", usdcRow)
     await type("10")
-    await act(async () => button("Deposit funds").click())
-    expect(byTestId("fund-fee")?.textContent).toBe("0.10 USDC")
+    expect(byTestId("fund-fee")?.textContent).toBe("Fee 0.10 USDC")
     expect(byTestId("fund-credit-note")?.textContent).toBe(
       "Each USDC you send is credited as 1 USDC, less the fee.",
     )
-    expect(container.textContent).toContain("10.10 USDC")
+    expect(sendInput().value).toBe("10.1")
     expect(container.textContent).not.toContain("DAI")
     expect(new Set(rowCap.asked)).toEqual(new Set([ROW_USDC]))
     expect(new Set(capacity.rowTokens)).toEqual(new Set([ROW_USDC]))
@@ -521,7 +524,7 @@ describe("DepositFromWalletModal", () => {
     screening.cleared = false
     await render("0.5")
     await type("5")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain("screening-notice")
   })
 
@@ -535,10 +538,10 @@ describe("DepositFromWalletModal", () => {
     )
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     expect(deposit).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("Confirm deposit")
-    await act(async () => button("Confirm deposit").click())
+    expect(container.textContent).toContain("Send DAI")
+    await act(async () => button("Send DAI").click())
     expect(deposit.mock.calls[0][0]).toMatchObject({ amountDisplay: "2.5", tokenSymbol: "DAI" })
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
@@ -552,6 +555,99 @@ describe("DepositFromWalletModal", () => {
     )
   })
 
+  it("reviews without the wallet; Send switches its chain, then sends the reviewed total to the address", async () => {
+    const switchNetwork = vi.fn(async () => true)
+    const wrong = { ...(l1 as object), wrongChain: true, switchNetwork }
+    checkedDeposit()
+    await render("0.5", token, NOMINAL_USD_VALUATION, {}, wrong)
+    await type("2")
+    await act(async () => button("Review").click())
+    expect(container.textContent).toContain("Send from your wallet")
+    const total = [...container.querySelectorAll(".ww-sheet__fact")].find(
+      (row) => row.querySelector("span")?.textContent === "Total",
+    )
+    expect(total?.querySelector("b")?.textContent).toBe("2.50 DAI")
+    expect(switchNetwork).not.toHaveBeenCalled()
+    expect(deposit).not.toHaveBeenCalled()
+
+    await act(async () => button("Send DAI").click())
+    expect(switchNetwork).toHaveBeenCalledOnce()
+    // The send waits for the wallet to land on the chain.
+    expect(deposit).not.toHaveBeenCalled()
+    await render("0.5", token, NOMINAL_USD_VALUATION, {}, { ...wrong, wrongChain: false })
+    expect(deposit).toHaveBeenCalledOnce()
+    expect(deposit.mock.calls[0][0]).toMatchObject({
+      target: { address: "0xdeadbeef" },
+      amountDisplay: "2.5",
+      tokenSymbol: "DAI",
+      from: ACCOUNT,
+    })
+    expect(transfer).toHaveBeenCalledWith("2.5")
+    expect(onSent).toHaveBeenCalledWith(
+      expect.objectContaining({ address: "0xdeadbeef", amount: "2.5" }),
+    )
+  })
+
+  it("stays on the review, sending nothing, when the wallet refuses the chain switch", async () => {
+    const switchNetwork = vi.fn(async () => false)
+    await render(
+      "0.5",
+      token,
+      NOMINAL_USD_VALUATION,
+      {},
+      {
+        ...(l1 as object),
+        wrongChain: true,
+        switchNetwork,
+      },
+    )
+    await type("2")
+    await act(async () => button("Review").click())
+    await act(async () => button("Send DAI").click())
+    expect(switchNetwork).toHaveBeenCalledOnce()
+    expect(deposit).not.toHaveBeenCalled()
+    expect(button("Send DAI").disabled).toBe(false)
+  })
+
+  it("returns to the review, sending nothing, when the wallet says it switched but stays put", async () => {
+    const switchNetwork = vi.fn(async () => true)
+    await render(
+      "0.5",
+      token,
+      NOMINAL_USD_VALUATION,
+      {},
+      { ...(l1 as object), wrongChain: true, switchNetwork },
+    )
+    await type("2")
+    await act(async () => button("Review").click())
+    vi.useFakeTimers()
+    try {
+      await act(async () => button("Send DAI").click())
+      await act(async () => vi.advanceTimersByTime(59_000))
+      expect(reason()).toBeUndefined()
+      expect(button("Send DAI").disabled).toBe(true)
+      await act(async () => vi.advanceTimersByTime(1_000))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(deposit).not.toHaveBeenCalled()
+    expect(reason()).toMatch(/^Switch your wallet to .+, then try again\.$/)
+    expect(button("Send DAI").disabled).toBe(false)
+  })
+
+  it("keeps both amounts in step: From is To plus the fee, either way it is typed", async () => {
+    await render("0.5")
+    await type("2")
+    expect(sendInput().value).toBe("2.5")
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(sendInput(), "10")
+      sendInput().dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(receiveInput().value).toBe("9.5")
+    expect(sendInput().value).toBe("10")
+  })
+
   it("hands off once broadcast and reports a later confirmation failure to the caller", async () => {
     deposit.mockImplementationOnce(async (params) => {
       await params.preflight({ feeDisplay: "0.5" })
@@ -560,8 +656,8 @@ describe("DepositFromWalletModal", () => {
     })
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Review").click())
+    await act(async () => button("Send DAI").click())
     // The charged amount is the whole figure the caller needs; the fee is already inside it.
     expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ txHash: "0xabc", amount: "2.5" }))
     expect(onSendFailed).toHaveBeenCalled()
@@ -583,19 +679,19 @@ describe("DepositFromWalletModal shared capacity", () => {
     capacity.availableAtomic = 500n * DAI
     await render("0.5")
     await type("2000")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("This deposit needs 2,000 DAI; 500 DAI is available now.")
     // Said once, by the capacity line.
     expect(reason()).toBeUndefined()
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     expect(deposit).not.toHaveBeenCalled()
     expect(transfer).not.toHaveBeenCalled()
 
     // A smaller amount only when the user asks for it.
-    expect(container.querySelector("input")!.value).toBe("2000")
+    expect(receiveInput().value).toBe("2000")
     await act(async () => byTestId("funding-capacity-use-available")!.click())
-    expect(container.querySelector("input")!.value).toBe("500")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(receiveInput().value).toBe("500")
+    expect(button("Review").disabled).toBe(false)
     // A fit is not a promise: the whole of a low bucket says only that it is low.
     expect(capacityReason()).toBe("Network capacity is low.")
   })
@@ -603,16 +699,16 @@ describe("DepositFromWalletModal shared capacity", () => {
   it("returns to the form, with no transfer, when capacity drops between entry and confirmation", async () => {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     // The review keeps to the transfer itself; capacity rules are in the details.
     expect(container.textContent).not.toContain("doesn't reserve capacity")
     capacity.availableAtomic = DAI
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     await settleReads()
     expect(transfer).not.toHaveBeenCalled()
     expect(onSent).not.toHaveBeenCalled()
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("This deposit needs 2 DAI; 1 DAI is available now.")
     expect(reason()).toBeUndefined()
   })
@@ -620,9 +716,9 @@ describe("DepositFromWalletModal shared capacity", () => {
   it("does not call a later capacity drop a failed transfer", async () => {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(transfer).toHaveBeenCalledWith("2.5")
     capacity.availableAtomic = 0n
     await act(async () => void (capacity.store as PortalCapacityStore).retry())
@@ -633,9 +729,9 @@ describe("DepositFromWalletModal shared capacity", () => {
   it("stops before the transfer when the fee read for the send differs from the one shown", async () => {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     checkedDeposit("0.6")
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(transfer).not.toHaveBeenCalled()
     expect(reason()).toBe("The deposit fee changed. Review the new amount before sending.")
     expect(onFeeChanged).toHaveBeenCalledOnce()
@@ -661,9 +757,9 @@ describe("DepositFromWalletModal shared capacity", () => {
       })
       await render("0.5")
       await type("2")
-      await act(async () => button("Deposit funds").click())
+      await act(async () => button("Review").click())
       checkedDeposit("0.5", true)
-      await act(async () => button("Confirm deposit").click())
+      await act(async () => button("Send DAI").click())
       expect(onApproving).toHaveBeenCalledOnce()
       expect(onApproving).toHaveBeenCalledWith("submission-1")
       expect(transfer).not.toHaveBeenCalled()
@@ -681,14 +777,14 @@ describe("DepositFromWalletModal shared capacity", () => {
       onApproving.mockResolvedValue(undefined)
       await render("0.5")
       await type("2")
-      await act(async () => button("Deposit funds").click())
+      await act(async () => button("Review").click())
       deposit.mockImplementationOnce(async (params) => {
         await params.beforeApprove?.("submission-1")
         throw name === "DesktopSendUnresolvedError"
           ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
           : new desktop.DesktopRecheckTimeoutError()
       })
-      await act(async () => button("Confirm deposit").click())
+      await act(async () => button("Send DAI").click())
       if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
       else expect(onNotApproved).not.toHaveBeenCalled()
     },
@@ -697,10 +793,10 @@ describe("DepositFromWalletModal shared capacity", () => {
   it("does not save a hold when capacity refuses the approval", async () => {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     capacity.availableAtomic = DAI
     checkedDeposit("0.5", true)
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(onApproving).not.toHaveBeenCalled()
     expect(transfer).not.toHaveBeenCalled()
   })
@@ -724,11 +820,11 @@ describe("DepositFromWalletModal shared capacity", () => {
       vi.mocked(showReportableError).mockClear()
       await render("0.5")
       await type("2")
-      await act(async () => button("Deposit funds").click())
+      await act(async () => button("Review").click())
       deposit.mockImplementationOnce(async () => {
         throw new desktop[name]()
       })
-      await act(async () => button("Confirm deposit").click())
+      await act(async () => button("Send DAI").click())
       expect(reason()).toBe(note)
       expect(showReportableError).not.toHaveBeenCalled()
     },
@@ -741,12 +837,13 @@ describe("DepositFromWalletModal shared capacity", () => {
     await type("2")
     expect(capacityReason()).toBe("")
     expect(byTestId("funding-capacity-retry")).toBeNull()
-    expect(button("Deposit funds").disabled).toBe(false)
-    await act(async () => button("Deposit funds").click())
-    expect(capacityReason()).toBe("")
+    expect(button("Review").disabled).toBe(false)
+    await act(async () => button("Review").click())
+    // The review has no capacity line.
+    expect(capacityReason()).toBeUndefined()
     const before = capacity.attempts
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     // The last check still reads again; a failed read is not a reason to stop.
     expect(capacity.attempts).toBeGreaterThan(before)
     expect(transfer).toHaveBeenCalledWith("2.5")
@@ -760,9 +857,9 @@ describe("DepositFromWalletModal shared capacity", () => {
     await type("2")
     expect(capacityReason()).toBe("")
     expect(byTestId("funding-capacity-retry")).toBeNull()
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(capacity.attempts).toBe(0)
     expect(transfer).toHaveBeenCalledWith("2.5")
     vi.restoreAllMocks()
@@ -771,12 +868,12 @@ describe("DepositFromWalletModal shared capacity", () => {
   it("sends when the read before the transfer finds the bucket out of date", async () => {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     // An hour-old block: the empty bucket it reports proves nothing.
     capacity.availableAtomic = 0n
     capacity.blockAgeS = 3_600
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(transfer).toHaveBeenCalledWith("2.5")
   })
 
@@ -784,26 +881,26 @@ describe("DepositFromWalletModal shared capacity", () => {
     const { DesktopSendUnresolvedError } = await import("../../../src/platform/desktopBridge")
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     deposit.mockImplementationOnce(async () => {
       throw new DesktopSendUnresolvedError(new Error("Network capacity changed."))
     })
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(onSendUnresolved).toHaveBeenCalledOnce()
     expect(onSendFailed).not.toHaveBeenCalled()
-    expect(container.textContent).not.toContain("Deposit funds")
+    expect(button("Review")).toBeUndefined()
   })
 
   it("returns to the form when the desktop recheck ran out of time before any approval", async () => {
     const { DesktopRecheckTimeoutError } = await import("../../../src/platform/desktopBridge")
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     deposit.mockImplementationOnce(async () => {
       throw new DesktopRecheckTimeoutError()
     })
-    await act(async () => button("Confirm deposit").click())
-    expect(button("Deposit funds")).toBeDefined()
+    await act(async () => button("Send DAI").click())
+    expect(button("Review")).toBeDefined()
     expect(reason()).toBe("Checking this transfer took too long.")
   })
 })
@@ -828,9 +925,9 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
   })
 
   async function reviewAndConfirm(feeDisplay = "0.5") {
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     checkedDeposit(feeDisplay)
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send USDC").click())
   }
 
   it("says nothing about capacity, and sends past the last check", async () => {
@@ -840,14 +937,15 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     expect(capacityReason()).toBe("")
     expect(byTestId("funding-capacity-retry")).toBeNull()
     expect(container.textContent).not.toMatch(UNCERTAIN)
-    expect(button("Deposit funds").disabled).toBe(false)
-    await act(async () => button("Deposit funds").click())
-    expect(capacityReason()).toBe("")
+    expect(button("Review").disabled).toBe(false)
+    await act(async () => button("Review").click())
+    // The review has no capacity line.
+    expect(capacityReason()).toBeUndefined()
     expect(container.textContent).not.toMatch(UNCERTAIN)
-    expect(button("Confirm deposit").disabled).toBe(false)
+    expect(button("Send USDC").disabled).toBe(false)
     const before = capacity.reads
     checkedDeposit()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send USDC").click())
     expect(capacity.reads).toBeGreaterThan(before)
     expect(transfer).toHaveBeenCalledWith("2.5")
     expect(deposit.mock.calls[0][0]).toMatchObject({
@@ -867,7 +965,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     expect(container.textContent).not.toContain("Network capacity is low")
     expect(byTestId("funding-capacity-use-available")).toBeNull()
     expect(byTestId("funding-capacity-retry")).toBeNull()
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
     await reviewAndConfirm()
     expect(transfer).toHaveBeenCalledWith("2000.5")
   })
@@ -878,7 +976,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     await render("0.5", pick)
     await type("2")
     expect(capacityReason()).toBe("")
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
     await reviewAndConfirm()
     expect(transfer).toHaveBeenCalledWith("2.5")
     vi.restoreAllMocks()
@@ -894,31 +992,31 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     await act(async () => void (capacity.store as PortalCapacityStore).retry())
     expect(capacity.attempts).toBeGreaterThan(before)
     expect((capacity.store as PortalCapacityStore).getState().status).toBe("unavailable")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("No network capacity is available right now.")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     expect(deposit).not.toHaveBeenCalled()
   })
 
   it(`keeps the ${LIMIT_USD} limit, the balance and screening`, async () => {
     await render("0.5", pick)
     await type(typed(LIMIT - 0.49))
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(byTestId("limit-notice")!.textContent).toContain(`Over the ${LIMIT_USD} limit`)
     await type(typed(LIMIT - 0.5))
-    expect(button("Deposit funds").disabled).toBe(false)
+    expect(button("Review").disabled).toBe(false)
 
     balance.current = holdsStable("2")
     await render("0.5", pick)
     await type("2")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain("Not enough funds")
 
     balance.current = holdsStable(String(2 * LIMIT))
     screening.cleared = false
     await render("0.5", pick)
     await type("2")
-    expect(button("Deposit funds").disabled).toBe(true)
+    expect(button("Review").disabled).toBe(true)
     expect(container.textContent).toContain("screening-notice")
   })
 })
@@ -932,7 +1030,7 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   async function toPrompt() {
     await render("0.5")
     await type("2")
-    await act(async () => button("Deposit funds").click())
+    await act(async () => button("Review").click())
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
@@ -943,7 +1041,7 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
       params.onSubmitted?.(txHash)
       return { txHash, address: "0xdeadbeef", name: "alice" }
     })
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(container.textContent).toContain("Approve the transfer in your wallet")
     return held
   }
@@ -958,7 +1056,7 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
     expect(note()!.textContent).toContain("Still waiting for Rainbow.")
     await cancel()
     expect(note()).toBeNull()
-    expect(button("Confirm deposit").disabled).toBe(false)
+    expect(button("Send DAI").disabled).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -984,16 +1082,16 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
     expect(showReportableError).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
     expect(onSendFailed).not.toHaveBeenCalled()
-    expect(button("Confirm deposit").disabled).toBe(false)
+    expect(button("Send DAI").disabled).toBe(false)
   })
 
   it("refuses a second confirm while the wallet still holds the first request", async () => {
     await toPrompt()
     await stall()
     await cancel()
-    await act(async () => button("Confirm deposit").click())
+    await act(async () => button("Send DAI").click())
     expect(deposit).toHaveBeenCalledTimes(1)
     expect(reason()).toBe(OPEN)
-    expect(button("Confirm deposit").disabled).toBe(false)
+    expect(button("Send DAI").disabled).toBe(false)
   })
 })
