@@ -9,18 +9,23 @@ import { expectRegistrationSheet } from "../support/onboarding"
 // None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
 // boot needs L1 to vouch for the node.
 
+/** A full page load boots the wallet behind the PXE gate, which takes long when the pool is busy. */
+const BOOT_TIMEOUT = 180_000
+
 test("the landing offers one way in, and a claim link's field gates on a valid handle", async ({
   page,
 }) => {
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
-    timeout: 15_000,
+    timeout: BOOT_TIMEOUT,
   })
   await expect(page.getByRole("textbox", { name: "Your tag" })).toHaveCount(0)
   await expect(page.getByTestId("create-wallet")).toBeEnabled()
 
   await page.goto("/claim/honktheg00se")
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: BOOT_TIMEOUT,
+  })
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
 
@@ -48,7 +53,7 @@ test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", 
   })
   await page.goto("/claim")
   await expect(page.getByRole("heading", { name: "Money that moves privately" })).toBeVisible({
-    timeout: 15_000,
+    timeout: BOOT_TIMEOUT,
   })
   await page.getByTestId("have-wallet").click()
   await expect(page).toHaveURL(/\/enter$/)
@@ -113,7 +118,7 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
 }) => {
   await page.goto("/claim")
   const heading = page.getByRole("heading", { name: "Money that moves privately" })
-  await expect(heading).toBeVisible({ timeout: 15_000 })
+  await expect(heading).toBeVisible({ timeout: BOOT_TIMEOUT })
   const pill = page.getByTestId("invite-endpoints")
   await expect(pill).toHaveText("ENDPOINTS")
   await pill.click()
@@ -157,7 +162,9 @@ test("a browser without passkey support is detected and explained", async ({ pag
   })
   const handle = suiteHandle("np")
   await page.goto(`/claim/${handle}`)
-  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({
+    timeout: BOOT_TIMEOUT,
+  })
   // Unlock access adopts the typed handle directly and opens the deposit terms, where the
   // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()
