@@ -127,7 +127,7 @@ import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
-import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
+import { useRegistrationSpeed, type RegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
 import { getAuthService } from "../../../platform/auth/useAuthenticator"
@@ -593,7 +593,7 @@ export function OnboardingScreen({
   const restartRef = useRef<string | undefined>(undefined)
   // The ticket signup's passkey CTA is held; its actions read this, so a retry holds too.
   const ticketHeldRef = useRef(false)
-  const settleTicketSpeedRef = useRef<() => void>(undefined)
+  const ticketSpeedRef = useRef<RegistrationSpeed>(undefined)
   const [busyStage, setBusyStage] = useState<keyof typeof copy.busy>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   // A policy refusal on the pending step's retry, rendered with its own retry.
@@ -1221,7 +1221,7 @@ export function OnboardingScreen({
       reopenRef.current = undefined
       return
     }
-    if (fromPaylink) settleTicketSpeedRef.current?.()
+    if (fromPaylink) ticketSpeedRef.current?.settle()
     const identity = loadWalletIdentity()
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
@@ -1955,6 +1955,7 @@ export function OnboardingScreen({
           }
           if (!addressRef.current) addressRef.current = rec.l2Address
           setBusyStage("claiming")
+          await ticketSpeedRef.current?.saved()
           await consumeStashedPaylink(fragment, keysRef.current?.account)
           await enterPastClaim(rec.tag)
         } catch (err) {
@@ -2283,11 +2284,11 @@ export function OnboardingScreen({
     initialSpeed: ticketStash?.speed ?? terms?.speed,
     onCommit: (tip, speed) => {
       updateTicketSignup({ proverTip: tip.toString(), speed })
-      if (record) commitRegistrationProverTip(record, tip, speed)
+      return record ? commitRegistrationProverTip(record, tip, speed) : undefined
     },
     commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,
   })
-  settleTicketSpeedRef.current = ticketSpeed.settle
+  ticketSpeedRef.current = ticketSpeed
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
   // and a passkey started before then commits Standard (`settle`). The review claims at the tip it
   // committed, so it waits for the quote.

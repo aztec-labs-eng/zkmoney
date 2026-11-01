@@ -152,14 +152,14 @@ export function committedProverTip(terms: RegistrationTerms | null | undefined):
 }
 
 /** Commits the speed and prover tip a review showed to the registration's stored terms. */
-export function commitRegistrationProverTip(
+export async function commitRegistrationProverTip(
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   tip: bigint,
   speed: "standard" | "faster",
-): void {
+): Promise<void> {
   const { terms } = record
   if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
-  void bestEffort("unknown", updateRegistrationTerms(record, { proverTip: tip.toString(), speed }))
+  await updateRegistrationTerms(record, { proverTip: tip.toString(), speed })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the record's terms. */

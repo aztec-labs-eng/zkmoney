@@ -141,16 +141,18 @@ export function resetRunningClaimsForTests(): void {
   autoClaimed.clear()
 }
 
-/** Resolves to the claim tx hash. */
+/** Resolves to the claim tx hash. `saved`: the terms write the burn is priced off. */
 async function runClaim(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   link: PaymentLink,
   onStage: (stage: ClaimStage) => void,
   fundRegistration: boolean,
+  saved: Promise<void>,
   signal?: AbortSignal,
 ): Promise<string> {
   try {
+    await saved
     let zkProof
     if (link.flavor === "email") {
       zkProof = await obtainEmailClaimProof(
@@ -405,7 +407,11 @@ export function useClaimLinkFlow(
    * Starts the claim; false when nothing could start. `auto`: Home's own try, retried, which may
    * start off this tab's earlier read.
    */
-  const claim = (auto = false, fundRegistration = continuation !== null): boolean => {
+  const claim = (
+    auto = false,
+    fundRegistration = continuation !== null,
+    saved = reviewSpeed.saved(),
+  ): boolean => {
     if (
       !fragment ||
       !link ||
@@ -452,6 +458,7 @@ export function useClaimLinkFlow(
           if (live() && s !== "proving" && s !== "submitting") setBeat(s)
         },
         fundRegistration,
+        saved,
         signIn.signal,
       ).then(
         () => {
@@ -692,9 +699,7 @@ export function useClaimLinkFlow(
     schedule: reviewSchedule,
     withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
-    onCommit: (tip, speed) => {
-      if (reviewRecord) commitRegistrationProverTip(reviewRecord, tip, speed)
-    },
+    onCommit: (tip, speed) => reviewRecord && commitRegistrationProverTip(reviewRecord, tip, speed),
     commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
   // The registration this link may fund: its split, shown before the claim, with the speed choice
@@ -767,14 +772,13 @@ export function useClaimLinkFlow(
     if (!unfunded || !fragment || fundQuote?.covers !== true || !voucher.uses) return
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
-    // The terms read back at once: the claim's slice is priced off this binding.
-    void bindLinkDeposit(
+    const bound = bindLinkDeposit(
       unfunded.record,
       { fragment, amount: paylinkAmount, senderTag: link?.senderTag },
       committed.tip,
       committed.speed,
     )
-    claim(false, true)
+    claim(false, true, bound ?? Promise.resolve())
   }
 
   // A review opened over a running or sent claim shows the tip that claim burns.

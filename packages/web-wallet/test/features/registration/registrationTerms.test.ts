@@ -12,6 +12,7 @@ import {
   rememberReissuedClaim,
 } from "../../../src/features/registration/registrationTerms"
 import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
+import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
   ACCOUNT,
   SIPA,
@@ -171,6 +172,18 @@ describe("the terms actions", () => {
       deadline: 1,
       depositAmount: "12",
     })
+  })
+
+  it("resolve a tip's commit once it is saved, and reject when the save fails", async () => {
+    const record = pendingRecord({ terms: { deadline: 1 } })
+    await seedRegistration(record)
+    await commitRegistrationProverTip(record, 4n, "faster")
+    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ proverTip: "4", speed: "faster" })
+    testWalletDbs().onApply = () => {
+      throw new Error("disk full")
+    }
+    await expect(commitRegistrationProverTip(record, 5n, "faster")).rejects.toThrow()
+    testWalletDbs().onApply = undefined
   })
 
   it("are read by both halves of what the quote priced, never by the account alone", async () => {
