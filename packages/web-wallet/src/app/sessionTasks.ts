@@ -65,6 +65,7 @@ import { chainPricing, registrationPricing } from "../features/registration/regi
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
+  registrationEntry,
   registrationHeal,
   registrationRederive,
   registrationRefunds,
@@ -310,6 +311,20 @@ export function sessionTasks(core: SessionCore) {
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(chainPricing(getConfig))
+  /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
+  const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
+    await core.registrations.confirmTag(record.sipaAddress)
+    wakeBroadcasts()
+  }
+  const entry = registrationEntry({
+    ...pricing,
+    registrations: core.registrations,
+    sipaDeposits,
+    withdrawals,
+    registrationRecovery: recovery,
+    linkFunds: (record) => claimPublishesAddress(record),
+    confirmTag,
+  })
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
@@ -328,6 +343,7 @@ export function sessionTasks(core: SessionCore) {
     broadcasts.task,
     detection,
     refunds,
+    entry,
     ...(account
       ? [
           registrationRederive({ wallet }, seeding),
@@ -391,11 +407,7 @@ export function sessionTasks(core: SessionCore) {
         if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
       }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
       registrationPayloads,
-      /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
-      async confirmTag(record: Pick<PendingRegistrationRecord, "sipaAddress">) {
-        await core.registrations.confirmTag(record.sipaAddress)
-        wakeBroadcasts()
-      },
+      confirmTag,
       registrationRecovery: recovery,
       ...pricing,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */

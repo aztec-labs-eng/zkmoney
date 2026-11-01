@@ -39,7 +39,11 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
-import { hasDepositAdmission, useDepositAdmission } from "../../registration/admission"
+import {
+  expectsEarned,
+  hasDepositAdmission,
+  useDepositAdmission,
+} from "../../registration/admission"
 import {
   PHONE_CREATION,
   isGateCancelled,
@@ -113,6 +117,7 @@ import {
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
   boundTicketSignup,
+  claimPublishesAddress,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
@@ -227,6 +232,7 @@ import {
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
 import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { pendingEntry } from "../../registration/registrationTasks"
 import { bestEffort } from "@obsidion/core/errors"
 import { handOffAccount, useSession, signedInAccount, type Session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -2207,7 +2213,11 @@ export function OnboardingScreen({
       restartAfterLoss(current.tag)
     }
   }
-  const expectedEarned = terms?.earnedExpected === true || depositAdmitted || drawn
+  // The pending step prices the record's own route; the terms step and the claim, the draw.
+  const expectedEarned =
+    step === "pending" && record && !mock
+      ? expectsEarned(record)
+      : terms?.earnedExpected === true || depositAdmitted || drawn
   const signedTerms = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay": the stored expectation stands.
@@ -2835,14 +2845,12 @@ export function OnboardingScreen({
 
   // One "scan this code" at a time: the deposit address steps aside for the phone steps. A stashed
   // paylink funds the SIPA — never offer an L1 send beside it.
-  const pendingAddressShown = step === "pending" && settles && gateState.kind !== "awaiting-action"
-  // The pending step settles the tag, whatever its route: the confirming write owes the address's
-  // broadcast. A ticket signup's claim publishes its address itself, so the write owes it nothing.
-  const confirmShown =
-    !mock && step === "pending" && settles && !!record && record.tagConfirmed !== true
-  useEffect(() => {
-    if (confirmShown && record) void bestEffort("unknown", rendered.confirmTag(record))
-  }, [confirmShown, record, rendered])
+  // The address shows where the `registrationEntry` task owes its broadcast.
+  const entrySettles = mock
+    ? settles
+    : record !== null && pendingEntry(rendered, record, nowMs, claimPublishesAddress).settles
+  const pendingAddressShown =
+    step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =

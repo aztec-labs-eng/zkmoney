@@ -1,4 +1,7 @@
-/** The registration rail's background work: detection, seeding, refunds and rail readiness. */
+/**
+ * The registration rail's background work: detection, seeding, refunds, the pending entry and rail
+ * readiness.
+ */
 import {
   WalletError,
   bestEffort,
@@ -6,7 +9,10 @@ import {
   isRegistrationEscalated,
   loadRecords,
   readyValue,
+  selectPendingEntry,
+  selectSipaDeposit,
   task,
+  valueOf,
   within,
   type PendingRegistrationRecord,
   type RegistrationRecovery,
@@ -24,7 +30,11 @@ import {
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
+import { depositAdmitted, expectsEarned } from "./admission"
+import { readRegistrationStage } from "./openRegistration"
+import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
+import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import { sponsoredRailPending, type RailPending } from "./sponsoredRailReadiness"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
@@ -141,6 +151,76 @@ export function registrationRefunds(own: {
         loadRecords(own.sipaDeposits.view),
       ]).then(([records]) => Promise.all(records.map((r) => own.recovery.reconcile(r))))
       await within(reconciled, "registrationRefunds", { signal })
+    },
+  })
+}
+
+/** What the pending entry reads beside the record. */
+export type EntryReads = Parameters<typeof readRegistrationStage>[0] &
+  RegistrationPricing & { registrationRecovery: Pick<RegistrationRecovery, "refunded"> }
+
+/** `selectPendingEntry` over the record's own facts. `linkFunds` says a link on this tab pays it. */
+export function pendingEntry(
+  own: EntryReads,
+  record: PendingRegistrationRecord,
+  nowMs: number,
+  linkFunds: (record: PendingRegistrationRecord) => boolean,
+) {
+  const terms = record.terms ?? null
+  const deposit = selectSipaDeposit(own.sipaDeposits.view.get(), record.sipaAddress)
+  const earned = expectsEarned(record)
+  // A stored record without a signed schedule is no quote, so it waives nothing on its own.
+  const signedWaiver = terms?.fee !== undefined ? terms.feeWaived === true : undefined
+  const held = BigInt(deposit?.heldBalance ?? 0)
+  const stamped = BigInt(terms?.depositAmount ?? "0")
+  return selectPendingEntry({
+    record,
+    terms,
+    stage: readRegistrationStage(own, record),
+    paylinkStashed: linkFunds(record),
+    depositAdmitted: depositAdmitted(record, deposit),
+    refunded: own.registrationRecovery.refunded(record),
+    depositSeen: held > stamped ? held : stamped,
+    sweepFee: valueOf(own.sweepFee),
+    expectedEarned: earned,
+    feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),
+    signedQuote: signedSchedule(terms),
+    // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
+    claimDeadline: terms?.deadline || undefined,
+    registrationsPaused: signedWithoutSchedule(terms) && valueOf(own.registrationSchedule) === null,
+    earnedAsk: askedTotal("earned_tag"),
+    nowMs,
+  })
+}
+
+/**
+ * Settles the open registration's tag once its address is the one it settles on, and so owes the
+ * address's broadcast, whatever surface shows it. It writes the ledger only: the broadcasts task
+ * proves, after the first balance and never over the user's own transaction.
+ */
+export function registrationEntry(
+  own: EntryReads & {
+    registrations: Pick<RegistrationStore, "view">
+    linkFunds(record: PendingRegistrationRecord): boolean
+    confirmTag(record: PendingRegistrationRecord): Promise<void>
+  },
+): Task {
+  return task("registrationEntry", {
+    needs: {},
+    every: 5_000,
+    whenHidden: "pause",
+    backoff: { baseMs: 5_000, maxMs: 60_000 },
+    async run({ signal }) {
+      const records = await within(loadRecords(own.registrations.view), "registrations", { signal })
+      const record = currentRegistration(records)
+      if (!record || record.tagConfirmed === true) return
+      // Only an earned tag's refund reads the sweep fee; only an unsigned quote reads the schedule.
+      const prices: Resource<unknown>[] = []
+      if (expectsEarned(record)) prices.push(own.sweepFee)
+      if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
+      await Promise.all(prices.map((r) => readyValue(r, signal)))
+      if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
+      await within(own.confirmTag(record), "registrationEntry", { signal })
     },
   })
 }

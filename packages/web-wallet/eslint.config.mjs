@@ -123,6 +123,7 @@ export default migrated({
     "test/features/registration/claimRestart.test.ts",
     "test/features/registration/claimTicket.test.ts",
     "test/features/registration/registrationSweep.test.ts",
+    "test/features/registration/registrationEntry.test.ts",
     "test/features/registration/registrationPricing.test.ts",
     "test/features/registration/registrationTasks.test.ts",
     "test/support/claimHarness.ts",
