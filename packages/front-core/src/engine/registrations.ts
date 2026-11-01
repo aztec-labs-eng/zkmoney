@@ -88,7 +88,7 @@ function carried(value: unknown): PendingRegistrationRecord {
 }
 
 /** The L2 address of the namespace's saved account. Unlock rewrites any older layout to v5. */
-async function ownAddress(raw: string | undefined): Promise<string | undefined> {
+export async function ownAddress(raw: string | undefined): Promise<string | undefined> {
   const saved = sideValue(raw)
   const complete = isObject(saved) ? saved.completeAddress : undefined
   if (typeof complete !== "string" || completeAddressWireFormat(complete) !== "v5") return undefined
