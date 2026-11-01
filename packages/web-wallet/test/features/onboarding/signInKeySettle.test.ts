@@ -215,8 +215,7 @@ const enter = (
   options: { chooser?: boolean; signal?: AbortSignal; tiers?: AnchorTier[] } = {},
 ) =>
   enterWithPasskey(wallet, config, undefined, {
-    accounts: accounts,
-    auth: session().auth,
+    ...signInDeps,
     contractService: {} as never,
     gate,
     tiers: options.tiers ?? registry,
@@ -278,6 +277,13 @@ const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+/** What a sign-in reads beside its request: the account records and the page's auth. */
+const signInDeps = {
+  accounts,
+  get auth() {
+    return session().auth
+  },
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -335,8 +341,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
     await enterWithPasskey(wallet, config, "alice", {
-      accounts: accounts,
-      auth: session().auth,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       chooser: true,
