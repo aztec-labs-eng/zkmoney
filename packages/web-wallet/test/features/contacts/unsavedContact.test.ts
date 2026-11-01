@@ -77,8 +77,9 @@ describe("lookUpUnsavedContact", () => {
   })
 
   it("lets a network failure through so the page can say so", async () => {
-    m.typeAhead.mockRejectedValue(new Error("rpc down"))
-    await expect(lookUpUnsavedContact("grace", OWN)).rejects.toThrow("rpc down")
+    const down = new Error("rpc down")
+    m.typeAhead.mockRejectedValue(down)
+    await expect(lookUpUnsavedContact("grace", OWN)).rejects.toBe(down)
   })
 })
 
