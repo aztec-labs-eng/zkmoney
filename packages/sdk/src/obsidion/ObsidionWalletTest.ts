@@ -66,8 +66,8 @@ import { ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
-/** The sandbox can prune the block the PXE last synced to; a call started on it fails with this. */
-const PRUNED_ANCHOR = /Reference block \S+ not found in the node/
+/** The sandbox can prune the block a PXE call is anchored to; the node's errors then end in this. */
+const PRUNED_ANCHOR = /a reorg has occurred/
 
 /** Runs `call` once more after a prune, by which time the next sync has moved past it. */
 async function retryOnPrunedAnchor<T>(call: () => Promise<T>): Promise<T> {

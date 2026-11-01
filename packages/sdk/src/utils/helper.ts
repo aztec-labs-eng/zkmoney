@@ -187,7 +187,8 @@ export const sendEmptyTxs = async (
   }
 }
 
-const WARP_SLOT_TAKEN = /is expired: L1 synced to/
+/** The warp lost its slot, or a prune moved the tip under it; the follow-up warps catch up. */
+const WARP_SLOT_TAKEN = /is expired: L1 synced to|is not sequential/
 
 type SandboxWarpOptions = { timeoutSeconds?: number; nodeUrl?: string }
 
