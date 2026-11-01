@@ -79,12 +79,17 @@ jobs:
       - name: Save compiled contracts
         run: node .github/scripts/noir-cache.mjs save
 
-      - name: Build
-        uses: ./.github/actions/build-dist-chain
-        with:
-          scope: web
-          oxide-sha: ${{ env.OXIDE_SHA }}
-          aztec-version: ${{ env.AZTEC_VERSION }}
+      - parallel:
+          - name: Build
+            uses: ./.github/actions/build-dist-chain
+            with:
+              scope: web
+              oxide-sha: ${{ env.OXIDE_SHA }}
+              aztec-version: ${{ env.AZTEC_VERSION }}
+          # The browser and the system libraries it needs, which the image does not carry.
+          - name: Install Playwright Chromium
+            working-directory: packages/web-wallet
+            run: pnpm exec playwright install --with-deps chromium
 
       - name: Run every test
         run: scripts/test-all.sh
@@ -94,5 +99,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-all
-          path: .test-all/
+          path: |
+            .test-all/
+            !.test-all/e2e-world/
+            !.test-all/bin/
+          include-hidden-files: true
           retention-days: 7

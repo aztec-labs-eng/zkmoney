@@ -79,11 +79,18 @@ FAILED=$(tail -n +2 "$OUT/joblog" | awk -F'\t' '$7 != 0' | wc -l)
 if [ "$FAILED" -gt 0 ]; then
   echo "failed:"
   tail -n +2 "$OUT/joblog" | awk -F'\t' '$7 != 0 { printf "  %s  %s\n", "'"$OUT"'/results/" $1 "/", $9 }'
+  # Why each failed, so a CI log alone says: its failing tests and errors, else its last lines.
+  tail -n +2 "$OUT/joblog" | awk -F'\t' '$7 != 0 { print $1 "\t" $9 }' | while IFS=$'\t' read -r seq cmd; do
+    printf '\n--- %s\n' "${cmd:0:160}"
+    log=$(cat "$OUT/results/$seq/stdout" "$OUT/results/$seq/stderr" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+    why=$(grep -E '✘|×|FAIL|Error:|Timeout|waiting for|failed' <<< "$log" | grep -v 'browser:warning' | head -12)
+    echo "${why:-$(grep -v '^\s*$' <<< "$log" | tail -12)}"
+  done
 fi
 printf '\n%s commands, %s failed. prepare %.0fs, listing %.0fs, tests %.0fs, %.0fs wall. Logs: %s\n' \
   "$(wc -l < "$OUT/commands")" "$FAILED" "$(since "$T0" "$T1")" "$(since "$T1" "$T2")" \
   "$(since "$T2" "$T3")" "$(since "$T0" "$T3")" "$OUT"
 awk '{ n++; c+=$2; if ($2>=95) sat++ } END { if (n) printf "Host CPU: %d%% busy on average over %ds, at least 95%% busy for %ds.\n", c/n, n, sat }' "$OUT/load"
-echo "Peak host tasks: $(cat "$OUT/peak-tasks" 2>/dev/null) of $(cat /sys/fs/cgroup/pids.max 2>/dev/null)."
+[ -s "$OUT/peak-tasks" ] && echo "Peak host tasks: $(cat "$OUT/peak-tasks") of $(cat /sys/fs/cgroup/pids.max)."
 echo "Not yet without infrastructure (not run): metadata migration and reorg E2E."
 [ "$FAILED" -eq 0 ]
