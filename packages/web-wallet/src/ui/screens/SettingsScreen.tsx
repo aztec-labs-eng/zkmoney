@@ -36,6 +36,7 @@ import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
+import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -338,7 +339,11 @@ export function SettingsScreen() {
       )}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (
-        <ChooseNameSheet tag={identity.handle} onClose={() => setModal(undefined)} />
+        <ChooseNameSheet
+          tag={identity.handle}
+          claim={claimChosenName}
+          onClose={() => setModal(undefined)}
+        />
       )}
     </div>
   )

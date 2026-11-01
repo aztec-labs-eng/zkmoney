@@ -46,6 +46,7 @@ const l1 = vi.hoisted(() => ({
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
   "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
 )
@@ -91,7 +92,7 @@ describe("DepositScreen — deposit quote", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

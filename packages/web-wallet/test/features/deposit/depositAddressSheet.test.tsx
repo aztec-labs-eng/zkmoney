@@ -108,6 +108,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
+const noClaim = () => async () => {}
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 
@@ -136,7 +137,7 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

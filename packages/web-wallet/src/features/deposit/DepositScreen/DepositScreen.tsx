@@ -36,6 +36,7 @@ import {
 } from "../../registration/webRegistration"
 import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../registration/owedRegistration"
+import type { ChosenNameClaim } from "../../registration/chooseOwnName"
 import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
 import {
   RegistrationAskLine,
@@ -150,7 +151,7 @@ function friendlyError(e: unknown): string {
  * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
  * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(props: { onClose?: () => void } = {}) {
+export function DepositScreen(props: { claimName: ChosenNameClaim; onClose?: () => void }) {
   const owed = useOwedRegistration() !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration()
@@ -181,10 +182,12 @@ export function DepositScreen(props: { onClose?: () => void } = {}) {
 }
 
 function DepositScreenBody({
+  claimName,
   onClose,
   tokens,
   intent,
 }: {
+  claimName: ChosenNameClaim
   onClose?: () => void
   tokens: DepositTokens
   intent: SipaIntentName
@@ -1217,7 +1220,7 @@ function DepositScreenBody({
 
       {sheets}
       {choosingName && handle && (
-        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+        <ChooseNameSheet tag={handle} claim={claimName} onClose={() => setChoosingName(false)} />
       )}
 
       {/* The fresh-address model applies to deposits, not the registration address. */}

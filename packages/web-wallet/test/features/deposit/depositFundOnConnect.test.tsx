@@ -73,6 +73,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
+const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/session/session")
@@ -96,7 +97,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

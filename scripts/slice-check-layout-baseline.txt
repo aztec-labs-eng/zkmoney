@@ -19,7 +19,6 @@ cycle features/deposit -> features/cutover
 cycle features/deposit -> features/identity
 cycle features/deposit -> features/limits
 cycle features/deposit -> features/migration
-cycle features/deposit -> features/onboarding
 cycle features/deposit -> features/operations
 cycle features/deposit -> features/requests
 cycle features/deposit -> features/withdraw
@@ -103,7 +102,6 @@ rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/request
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts
 rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/ChooseNameSheet/ChooseNameSheet.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationErrors.ts

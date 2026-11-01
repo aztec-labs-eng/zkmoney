@@ -115,6 +115,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
+const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { RegistrationPendingError } = await import(
   "../../../src/features/registration/registrationRail"
@@ -196,7 +197,7 @@ describe("DepositScreen — claiming gate", () => {
       root.render(
         <MemoryRouter initialEntries={["/deposit"]}>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -285,7 +286,7 @@ describe("DepositScreen — claiming gate", () => {
         <React.StrictMode>
           <MemoryRouter>
             <ScreeningProvider screener={passThroughScreener}>
-              <DepositScreen />
+              <DepositScreen claimName={noClaim} />
             </ScreeningProvider>
           </MemoryRouter>
         </React.StrictMode>,
@@ -460,7 +461,7 @@ describe("DepositScreen — claiming gate", () => {
         root.render(
           <MemoryRouter initialEntries={["/"]}>
             <ScreeningProvider screener={passThroughScreener}>
-              <DepositScreen onClose={() => {}} />
+              <DepositScreen claimName={noClaim} onClose={() => {}} />
             </ScreeningProvider>
           </MemoryRouter>,
         )
@@ -691,7 +692,7 @@ describe("DepositScreen — a target", () => {
       root.render(
         <MemoryRouter initialEntries={["/"]}>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen onClose={() => {}} />
+            <DepositScreen claimName={noClaim} onClose={() => {}} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

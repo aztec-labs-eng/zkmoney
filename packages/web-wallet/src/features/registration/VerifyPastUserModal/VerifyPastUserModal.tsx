@@ -14,8 +14,7 @@ import { fireOnboardingEvent } from "../../../lib/analytics"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { useL1Wallet } from "../../../session/l1Wallet"
-import { chooseOwnName } from "../chooseOwnName"
-import { claimChosenName } from "../../onboarding/oxideOnboarding"
+import { chooseOwnName, type ChosenNameClaim } from "../chooseOwnName"
 import {
   ADDRESS_RE,
   PastUserAddressInput,
@@ -72,6 +71,7 @@ function Result(props: {
  */
 export function VerifyPastUserModal(props: {
   tag?: string
+  claim: ChosenNameClaim
   onChoose: () => void
   onKeepRandom?: () => void
   onPickInstead?: () => void
@@ -144,7 +144,7 @@ export function VerifyPastUserModal(props: {
     setClaiming(true)
     setClaimError(undefined)
     try {
-      const over = claimChosenName(session, obsidionWallet, true, "past_user")
+      const over = props.claim(session, obsidionWallet, true, "past_user")
       await chooseOwnName(session, tag, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: "past_user" })
       setVerifyOpen(false)

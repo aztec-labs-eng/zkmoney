@@ -1,6 +1,10 @@
-import { depositOwed, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  depositOwed,
+  type PendingRegistrationRecord,
+  type RegistrationRoute,
+} from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
-import type { ObsidionAccount } from "@obsidion/sdk"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
@@ -20,6 +24,14 @@ export type ClaimOver = (
   keys: OnboardingKeys,
   replaced: PendingRegistrationRecord,
 ) => Promise<unknown>
+
+/** Builds the session's claim on a chosen name; onboarding supplies it. */
+export type ChosenNameClaim = (
+  own: Session,
+  wallet: ObsidionWallet,
+  earned: boolean,
+  route: RegistrationRoute,
+) => ClaimOver
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(

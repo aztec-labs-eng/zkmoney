@@ -9,8 +9,7 @@ import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendR
 import { useInvite } from "../../invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
-import { chooseOwnName } from "../../registration/chooseOwnName"
-import { claimChosenName } from "../../onboarding/oxideOnboarding"
+import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
 import { confirmRegistrationTag, openRegistration } from "../../registration/openRegistration"
 import { useNameAvailability, type NameAvailability } from "../../registration/nameAvailability"
 import { askedTotal } from "../../registration/registrationAsk"
@@ -57,7 +56,15 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 }
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
+export function ChooseNameSheet({
+  tag,
+  claim: claimName,
+  onClose,
+}: {
+  tag: string
+  claim: ChosenNameClaim
+  onClose: () => void
+}) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
@@ -92,7 +99,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     setBusy(true)
     setError(undefined)
     try {
-      const over = claimChosenName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
+      const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
       await chooseOwnName(session, name, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       const open = openRegistration()?.record
@@ -228,7 +235,9 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           </button>
         </>
       )}
-      {verifying && <VerifyPastUserModal onChoose={() => setRoute("past-user")} />}
+      {verifying && (
+        <VerifyPastUserModal claim={claimName} onChoose={() => setRoute("past-user")} />
+      )}
     </Modal>
   )
 }

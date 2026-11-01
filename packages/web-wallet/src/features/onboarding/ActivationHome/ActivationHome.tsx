@@ -311,7 +311,11 @@ export function ActivationDraft(props: {
       }
     >
       {verifying && (
-        <VerifyPastUserModal onChoose={props.onChooseOwn} onKeepRandom={props.onKeep} />
+        <VerifyPastUserModal
+          claim={claimChosenName}
+          onChoose={props.onChooseOwn}
+          onKeepRandom={props.onKeep}
+        />
       )}
     </ActivationSteps>
   )
@@ -418,10 +422,13 @@ export function ActivationHome() {
         />
       }
     >
-      {depositing && <DepositScreen onClose={() => setDepositing(false)} />}
+      {depositing && (
+        <DepositScreen claimName={claimChosenName} onClose={() => setDepositing(false)} />
+      )}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}
+          claim={claimChosenName}
           onChoose={() => setOwn(true)}
         />
       )}
