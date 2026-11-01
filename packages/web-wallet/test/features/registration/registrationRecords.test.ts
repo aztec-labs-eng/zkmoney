@@ -176,8 +176,8 @@ describe("records that cannot be read", () => {
   })
   it("are unknown, never none, to the paths that route funds", () => {
     // A plain-deposit answer would send a registration address down the sweep that fails parity.
-    expect(() => registrationScheduleForSipa(SIPA)).toThrow(WalletError)
-    expect(() => registrationRecordForSipa(SIPA)).toThrow(WalletError)
+    expect(() => registrationScheduleForSipa(session().registrations, SIPA)).toThrow(WalletError)
+    expect(() => registrationRecordForSipa(session().registrations, SIPA)).toThrow(WalletError)
   })
 })
 
