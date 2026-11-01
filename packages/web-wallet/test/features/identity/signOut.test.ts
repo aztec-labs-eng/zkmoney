@@ -15,10 +15,12 @@ import {
 } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
+import { savedIdentity, setIdentity } from "../../support/identity"
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()
-const page = { auth: { lockOut }, database: deviceDb, sessionLock: testCore().sessionLock }
+const { device, sessionLock } = testCore()
+const page = { auth: { lockOut }, database: deviceDb, device, sessionLock }
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
@@ -68,9 +70,11 @@ describe("signOut", () => {
     expect(other().get("webwallet.identity")).toBe("id")
   })
 
-  it("keeping the pointers keeps them; the cache still goes, here and elsewhere", async () => {
+  it("keeping the pointers keeps them; the cache and the identity still go", async () => {
     seedOtherSessions()
+    await setIdentity({ handle: "alice" })
     await signOut(page, { keepPointers: true })
+    expect(await savedIdentity()).toBeNull()
     expect(cachedMsk(committed())).toBeNull()
     expect(committed().storageId).toBe("s")
     expect(committed().credentialId).toBe("c")
@@ -109,6 +113,7 @@ describe("signOut", () => {
   })
 
   it("a removal that fails keeps the whole session, and a retry finishes the job", async () => {
+    await setIdentity({ handle: "alice" })
     await walletStorage.flush()
     let refuseOnce = true
     testWalletDbs().onApply = () => {
@@ -118,6 +123,7 @@ describe("signOut", () => {
       }
     }
     await expect(signOut(page)).rejects.toThrow(/blocked/)
+    expect((await savedIdentity())?.handle).toBe("alice")
     expect(cachedMsk(committed())).not.toBeNull()
     expect(committed().storageId).toBe("s")
     expect(committed().credentialId).toBe("c")

@@ -1,5 +1,4 @@
 import { useEffect } from "react"
-import { loadWalletIdentity } from "../../session/account"
 import { useResource } from "@obsidion/front-core"
 import { logout } from "../identity/logout"
 import { isLogoutBlockedByRegistration } from "../registration/webRegistration"
@@ -23,12 +22,12 @@ export function CutoverLogoutMount() {
 
 /** The tag pill's account, with its menu's logout; none for an account without a tag. */
 export function cutoverAccount(): CutoverAccount | undefined {
-  const tag = loadWalletIdentity()?.handle
+  const tag = session().identity.get().value?.handle
   return tag
     ? {
         tag,
         logout: {
-          blocked: () => isLogoutBlockedByRegistration(session().registrations),
+          blocked: () => isLogoutBlockedByRegistration(session()),
           run: () => logout(session(), () => stopPxe()),
         },
       }

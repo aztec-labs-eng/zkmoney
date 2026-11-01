@@ -73,18 +73,16 @@ describe("the device store", () => {
     expect(tupleOf(device.get())).toEqual(TUPLE)
   })
 
-  it("reads every key the page holds, and the identity is not one of them", async () => {
+  it("reads every key the page holds", async () => {
     const backend = memoryBackend()
     await backend.apply([
       [DEVICE_KEYS.passkeyMap, "{}"],
       [DEVICE_KEYS.lastCreateRequest, "{}"],
-      [DEVICE_KEYS.identity, "{}"],
     ])
     const device = deviceState(openDatabase(backend))
     await device.load()
 
     expect(device.get()).toMatchObject({ passkeyMap: "{}", lastCreateRequest: "{}" })
-    expect(device.get()).not.toHaveProperty("identity")
   })
 })
 

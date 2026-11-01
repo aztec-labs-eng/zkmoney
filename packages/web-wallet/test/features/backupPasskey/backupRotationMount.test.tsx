@@ -58,9 +58,9 @@ async function render() {
   await flush()
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   boot.status = "booting"
-  void setIdentity({ address: ONE_KEY })
+  await setIdentity({ address: ONE_KEY })
   boot.made = makeFlowDeps()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -128,7 +128,7 @@ describe("BackupRotationMount", () => {
 
   it("leaves a record of another account alone", async () => {
     boot.status = "ready"
-    void setIdentity({ address: word(0x99) })
+    await setIdentity({ address: word(0x99) })
     await boot.made.store.put(signedRecord({ phase: "funded", ...sent() }))
     await render()
     await flush(5)

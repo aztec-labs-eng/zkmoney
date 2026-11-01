@@ -13,14 +13,15 @@ import {
   loadRecords,
   createRegistrationSipaDeriver,
   isTerminalRegistrationPhase,
+  type IdentityView,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationSipaSeed,
   type RegistrationStore,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
-import { loadWalletIdentity } from "../../session/account"
 import { oxideEnvFor } from "../../config/oxideTuple"
 
 /** The salt seeded with a registration address on this device, if any. */
@@ -64,6 +65,7 @@ export function makeRegistrationDepositSeeder(
 export interface RegistrationSeedStores {
   sipaDeposits: Pick<SipaDeposits, "view" | "apply">
   registrations: Pick<RegistrationStore, "view">
+  identity: ReadonlyStore<IdentityView>
   auth: Pick<WebAlphaAuthService, "getSecretKey">
 }
 
@@ -88,7 +90,7 @@ export async function healRegistrationDeposits(
   config: WebWalletConfig,
   networkId: string,
 ): Promise<number> {
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   if (!identity) return 0
   const secret = await own.auth.getSecretKey()
   if (!secret) return 0

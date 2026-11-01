@@ -155,7 +155,7 @@ describe("RequestLandingScreen accountless landing", () => {
     return <div data-testid="enter-next">{(state as { next?: string } | null)?.next}</div>
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     resolve.mockReset()
     fireEvent.mockReset()
@@ -170,7 +170,7 @@ describe("RequestLandingScreen accountless landing", () => {
       rollupAddress: ROLLUP,
       inboxAddress: `0x${"b".repeat(40)}`,
     })
-    void setIdentity(null)
+    await setIdentity(null)
     // The identity gate reads the passkey map from the open session's device keys.
     openTestSession()
     nodeIsDefault.value = true

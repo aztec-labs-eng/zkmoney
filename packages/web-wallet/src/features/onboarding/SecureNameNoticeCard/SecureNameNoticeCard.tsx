@@ -24,7 +24,6 @@ import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { getConfig } from "../../../config/env"
-import { loadWalletIdentity } from "../../../session/account"
 import { openClaimPrompt, openTicketClaimReview, useLinkFunding } from "../../paylink/claimPrompt"
 import { peekClaimStash } from "../../paylink/claimStash"
 import {
@@ -468,7 +467,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
  */
 export function RegisterNameCard() {
   const navigate = useNavigate()
-  const identity = loadWalletIdentity()
+  const identity = useStore(useSession().identity).value
   if (!identity || identity.handle) return null
   return (
     <Card padding={16} style={{ marginBottom: 24 }}>

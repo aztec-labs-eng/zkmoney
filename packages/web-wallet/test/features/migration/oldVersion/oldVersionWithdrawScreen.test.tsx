@@ -72,7 +72,8 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source, ...m.extra],
 }))
-vi.mock("../../../../src/features/operations/operations", () => ({
+vi.mock("../../../../src/features/operations/operations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/features/operations/operations")>()),
   isFlowCancelled: () => false,
   runOperation: (_op: unknown, fn: () => Promise<unknown>) => fn(),
 }))
@@ -135,7 +136,13 @@ afterEach(() => {
   host.remove()
 })
 
-beforeEach(() => setIdentity({ handle: "brave-otter-42" }))
+const { openTestSession } = await import("../../../support/session")
+const { closeSession } = await import("../../../../src/session/session")
+beforeEach(async () => {
+  openTestSession()
+  await setIdentity({ handle: "brave-otter-42" })
+})
+afterEach(closeSession)
 
 describe("withdrawing an old version's funds", () => {
   it("withdraws privately by default, to the address the user checked last", async () => {

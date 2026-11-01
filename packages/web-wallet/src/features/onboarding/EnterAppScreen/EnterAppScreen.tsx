@@ -64,7 +64,7 @@ import {
   type RouteRefusal,
 } from "../../identity/PasskeyRefusal"
 import { GateStep } from "../../identity/PhoneSteps"
-import { collectOnboardingKeys, saveWalletIdentity } from "../../../session/account"
+import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
 import {
   mismatchVerdictOf,
   observedOf,
@@ -565,8 +565,7 @@ export function EnterAppScreen() {
     method: LoginMethod = "chooser",
   ) => {
     if (!live()) return
-    handOffAccount(account)
-    await saveWalletIdentity({ ...entered, claimedAt: Date.now() }, live)
+    await saveIdentity(handOffAccount(account), { ...entered, claimedAt: Date.now() }, live)
     if (!live()) return
     fireOnboardingEvent("login_succeeded", { method })
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
@@ -619,8 +618,8 @@ export function EnterAppScreen() {
     )
     if (record) await result.own.confirmTag(record)
     if (!live()) return
-    handOffAccount(result.account)
-    await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
+    const own = handOffAccount(result.account)
+    await saveIdentity(own, { handle: tag, address, claimedAt: Date.now(), pending: true }, live)
     if (!live()) return
     fireOnboardingEvent("login_succeeded", { method: LOGIN_METHODS[entry.action] })
     navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })

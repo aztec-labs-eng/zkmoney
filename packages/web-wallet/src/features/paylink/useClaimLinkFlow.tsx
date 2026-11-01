@@ -19,7 +19,6 @@ import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { useDepositSkim } from "../registration/registrationTerms"
-import { loadWalletIdentity } from "../../session/account"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -244,7 +243,8 @@ export function useClaimLinkFlow(
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
   // Read off the entered identity too, so the wallet's own boot does not decide the modal.
-  const accountAddress = claimDeps?.account.getAddress().toString() ?? loadWalletIdentity()?.address
+  const entered = useStore(useSession().identity, (s) => s.value?.address)
+  const accountAddress = claimDeps?.account.getAddress().toString() ?? entered
   const unfunded =
     fragment &&
     accountAddress &&

@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({ stale: false, reload: vi.fn() }))
 const fakeAuth = () => ({ recordsStale: () => h.stale })
 import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
+import { savedIdentity, setIdentity } from "../../support/identity"
 import {
   closeSession,
   namespaceOf,
@@ -34,15 +34,14 @@ describe("reloadIfSessionSwitched", () => {
     vi.unstubAllGlobals()
   })
 
-  it("reloads after an account switch and clears the unrelated entered identity", async () => {
-    await saveWalletIdentity({ address: "other-account", claimedAt: 1 })
+  it("reloads after a switch once the committed account's unrelated identity is gone", async () => {
     await seedDeviceKeys({ storageId: "new-account" })
-    await walletStorage.flush()
+    await setIdentity({ address: "other-account" })
     const own = startedUnder("old-account")
     expect(reloadIfSessionSwitched(own, address)).toBe(true)
     own.close()
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
-    expect(loadWalletIdentity()).toBeNull()
+    expect(await savedIdentity()).toBeNull()
   })
 
   it("reloads when recovery into an existing namespace left stores stale without an old pointer", async () => {

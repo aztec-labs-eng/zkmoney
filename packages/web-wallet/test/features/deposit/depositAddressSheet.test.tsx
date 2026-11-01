@@ -107,7 +107,7 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
@@ -151,7 +151,7 @@ describe("DepositScreen with the address sheet", () => {
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     held.mockResolvedValue(0n)
     capacity.availableAtomic = 40_000n * 10n ** 18n
@@ -166,7 +166,7 @@ describe("DepositScreen with the address sheet", () => {
     check = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -479,6 +479,7 @@ describe("DepositScreen with the address sheet", () => {
           wallet: open.wallet,
           keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },
           discovery: open.sipaDiscovery,
+          identity: open.identity,
           wakeBroadcasts: () => {},
           wake: async () => {},
         }),

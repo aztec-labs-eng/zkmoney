@@ -15,13 +15,14 @@ import {
   BalanceStorage,
   ContactStorage,
   TokenStorage,
+  readIdentity,
   type SipaDeposit,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
-import { loadWalletIdentity, saveWalletIdentity } from "../session/account"
+import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
@@ -29,7 +30,7 @@ import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebSt
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
-import { followSavedSession, session, signedInAccount } from "../session/session"
+import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -98,7 +99,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
       webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
     },
   })
-  await saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
 }
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
@@ -160,7 +161,8 @@ async function seedContactsAndRequests(
  * leaves only the breadcrumb, and the passkey behind it is still a real account key.
  */
 async function foreignWalletState(page: Page, rpId: string): Promise<string | null> {
-  const identity = loadWalletIdentity()
+  await page.device.load()
+  const identity = await readIdentity(page.database.scoped(activeNamespace(page.device).prefix))
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }

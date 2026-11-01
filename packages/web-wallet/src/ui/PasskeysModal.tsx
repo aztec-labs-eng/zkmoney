@@ -65,7 +65,6 @@ import {
 } from "../features/backupPasskey/backupRotationStore"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
-import { loadWalletIdentity } from "../session/account"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -111,9 +110,9 @@ async function readAccountKeys(
   device: ReadonlyStore<DeviceState>,
   wallet: ObsidionWallet,
   contractService: ContractService,
+  address: string | undefined,
 ): Promise<AccountKeys | "unverified"> {
   const keys = await auth.sessionKeys()
-  const address = loadWalletIdentity()?.address
   if (!keys || !address) throw new Error("wallet locked")
   const config = getConfig()
   const generations = await loadOxideGenerations(wallet, contractService, config)
@@ -510,7 +509,7 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, device } = useSession()
+  const { auth, device, identity } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const [names, setNames] = useState(readPasskeyNames)
@@ -535,7 +534,13 @@ export function PasskeysModal({
       return
     }
     let cancelled = false
-    readAccountKeys(auth, device, obsidionWallet, contractService).then(
+    readAccountKeys(
+      auth,
+      device,
+      obsidionWallet,
+      contractService,
+      identity.get().value?.address,
+    ).then(
       (read) => {
         if (!cancelled) setKeys(read)
       },
@@ -546,7 +551,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [auth, device, contractService, obsidionWallet, reads])
+  }, [auth, device, identity, contractService, obsidionWallet, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

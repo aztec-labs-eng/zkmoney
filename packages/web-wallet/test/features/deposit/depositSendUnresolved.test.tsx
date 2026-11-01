@@ -159,7 +159,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
@@ -279,7 +279,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       startTime: 1,
     })
     pool.next = [FIRST, SECOND]
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

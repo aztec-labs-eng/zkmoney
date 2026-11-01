@@ -6,7 +6,7 @@ import { closeSession, openedSession, session } from "../../../src/session/sessi
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
-import { saveWalletIdentity, loadWalletIdentity } from "../../../src/session/account"
+import { setIdentity, savedIdentity } from "../../support/identity"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testPage, committed } from "../../support/page"
@@ -36,11 +36,11 @@ describe("logout", () => {
   afterEach(() => unsubscribe())
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
-    saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
+    await setIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
     await logout(page, stopPxe)
-    expect(loadWalletIdentity()).toBeNull()
+    expect(await savedIdentity("aaa")).toBeNull()
     expect(committed().storageId).toBeNull()
     expect(committed().credentialId).toBeNull()
     expect(cachedMsk(committed())).toBeNull()

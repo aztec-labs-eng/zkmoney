@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import { setIdentity } from "../../support/identity"
 import type { OnNetwork, Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
@@ -8,7 +7,6 @@ const m = vi.hoisted(() => ({
   typeAhead: vi.fn(),
   commit: vi.fn(),
   addContact: vi.fn(),
-  ownHandle: "me" as string | undefined,
 }))
 
 vi.mock("@obsidion/front-core", async (original) => ({
@@ -33,13 +31,12 @@ const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact 
 )
 
 const ADDRESS = `0x${"2c".repeat(32)}`
+const OWN = "me"
 const resolved = (l2Address = ADDRESS) => ({ status: "resolved", l2Address })
 
 beforeEach(() => {
   vi.clearAllMocks()
   m.entries = []
-  m.ownHandle = "me"
-  void setIdentity(m.ownHandle ? { handle: m.ownHandle } : null)
   m.addContact.mockResolvedValue({ success: true })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 })
@@ -48,19 +45,19 @@ afterEach(closeSession)
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {
     m.typeAhead.mockResolvedValue(resolved())
-    expect(await lookUpUnsavedContact("Grace")).toEqual(unsavedContact("grace", ADDRESS))
+    expect(await lookUpUnsavedContact("Grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
     expect(m.typeAhead).toHaveBeenCalledWith("grace")
   })
 
   it("finds nothing for an unregistered tag, an invalid tag, or the user's own tag", async () => {
     m.typeAhead.mockResolvedValue({ status: "notFound" })
-    expect(await lookUpUnsavedContact("nobody")).toBeNull()
+    expect(await lookUpUnsavedContact("nobody", OWN)).toBeNull()
 
     m.typeAhead.mockRejectedValue(new TagValidationError("bad tag"))
-    expect(await lookUpUnsavedContact("bad-tag")).toBeNull()
+    expect(await lookUpUnsavedContact("bad-tag", OWN)).toBeNull()
 
     m.typeAhead.mockClear()
-    expect(await lookUpUnsavedContact("me")).toBeNull()
+    expect(await lookUpUnsavedContact("me", OWN)).toBeNull()
     expect(m.typeAhead).not.toHaveBeenCalled()
   })
 
@@ -73,15 +70,15 @@ describe("lookUpUnsavedContact", () => {
       timestamp: 1,
       networkId: "0xnet",
     } as OnNetwork<Transaction>)
-    expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ADDRESS))
+    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
 
     await session().activity.remove("row")
-    expect(await lookUpUnsavedContact("grace")).toEqual(unsavedContact("grace", ""))
+    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ""))
   })
 
   it("lets a network failure through so the page can say so", async () => {
     m.typeAhead.mockRejectedValue(new Error("rpc down"))
-    await expect(lookUpUnsavedContact("grace")).rejects.toThrow("rpc down")
+    await expect(lookUpUnsavedContact("grace", OWN)).rejects.toThrow("rpc down")
   })
 })
 

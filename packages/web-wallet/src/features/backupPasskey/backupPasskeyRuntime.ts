@@ -66,7 +66,7 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { loadWalletIdentity, saveWalletIdentity } from "../../session/account"
+import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
@@ -170,9 +170,9 @@ export async function buildBackupAddDeps(input: {
   owner: Address
   choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
-  const auth = openedStores().auth
+  const { auth, identity } = openedStores()
   const { keys } = await sessionRootKey(input.wallet)
-  const userName = backupUserName(loadWalletIdentity()?.handle, input.owner)
+  const userName = backupUserName(identity.get().value?.handle, input.owner)
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
@@ -246,7 +246,8 @@ export async function buildBackupFlowDeps(input: {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
-  const { auth, device } = openedStores()
+  const own = openedStores()
+  const { auth, device } = own
   const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
   const session = await sessionRootKey(wallet)
@@ -481,7 +482,7 @@ export async function buildBackupFlowDeps(input: {
     prepare: async (record) => {
       const envelopeHex = record.backup.envelopeHex
       if (!envelopeHex) throw new Error("the backup's envelope has left the record")
-      const identity = loadWalletIdentity()
+      const identity = own.identity.get().value
       if (!identity) throw new Error("no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
@@ -651,9 +652,9 @@ export async function buildBackupFlowDeps(input: {
                 },
               },
             })
-            const identity = loadWalletIdentity()
+            const identity = own.identity.get().value
             if (identity)
-              await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
+              await saveIdentity(own, { ...identity, address: account.getAddress().toString() })
             // New on this version: nothing older to upgrade.
             markCreatedHere(account.getAddress().toString())
           },

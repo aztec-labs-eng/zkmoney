@@ -12,6 +12,7 @@ import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
 import { openTestSession } from "../../support/session"
+import { savedIdentity, setIdentity } from "../../support/identity"
 import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
@@ -47,7 +48,7 @@ vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
+  getConfig: () => ({ l1ChainId: 11155111, oxideProfile: { portal: `0x${"0e".repeat(20)}` } }),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
@@ -392,5 +393,42 @@ describe("the stranded deposit's recovery", () => {
     await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
     await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
     expect(fakes.generations).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the re-root", () => {
+  it("points the identity at the two-key account, keeping its tag", async () => {
+    const source = storedRotation().builtOver.l2Address
+    await seedDeviceKeys({ storageId: "rotating", credentialId: "root-credential" })
+    openTestSession({ auth: fakeAuth() })
+    await setIdentity({ handle: "taga", address: source })
+    const root = storedRotation().expectedKeys[0]!.key
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: { getAddress: () => ({ toString: () => source }) },
+      authProvider: {},
+    }
+    fakes.store = new BackupRotationStore(new MemoryStorage())
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    Object.assign(h.auth, {
+      accountRecord: async () => undefined,
+      recordRecoveryMetadata: async () => {},
+      commitSecret: async () => 1,
+      sessionHeld: () => true,
+    })
+    const twoKey = { toString: () => PLAN.address }
+    const wallet = {
+      deriveAccountAddress: async () => twoKey,
+      createObsidionAccount: async () => ({
+        getAddress: () => twoKey,
+        getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
+      }),
+    } as unknown as ObsidionWallet
+    const deps = await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+
+    await deps.reroot(signedRecord(), async () => {})
+
+    expect(await savedIdentity()).toMatchObject({ handle: "taga", address: PLAN.address })
   })
 })

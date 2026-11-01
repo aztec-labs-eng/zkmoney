@@ -304,6 +304,8 @@ let liveSession: () => unknown = () => undefined
 /** Saves device keys through the page's database, so its device store hears them. */
 const seedDevice = async (values: Record<string, string | null>) =>
   (await import("../../support/page")).seedDeviceKeys(values)
+/** The account the mocked sign-in commits, which the identity it enters is saved under. */
+const committedSignIn = () => seedDevice({ storageId: "storage-a" })
 
 async function openPage() {
   // The page loads its device keys from what storage holds, as a boot does.
@@ -1420,7 +1422,7 @@ describe("the pinned sign-in", () => {
 
   it("a reservation the pinned entry's tag names is picked back up at once, never under the URL's", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/session/account")
+    const { savedIdentity } = await import("../../support/identity")
     await arrive("/enter?handle=alice")
     resolvedLookup("bob")
     await type("bob")
@@ -1430,12 +1432,13 @@ describe("the pinned sign-in", () => {
       namehash("alice.zk.money"),
       namehash("bob.zk.money"),
     ])
+    await committedSignIn()
     await click("sign-in-login")
     // The claim server replays the claim; the record with its terms and the pending identity are
     // written here, and the wallet opens on the deposit screen.
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(h.claimTag.mock.calls[0]![1]).toBe("bob")
-    expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
+    expect(await savedIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
     expect(navigatedTo("/claim/alice?resume=1")).toBe(false)
@@ -1446,6 +1449,7 @@ describe("the pinned sign-in", () => {
     await arrive()
     h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await committedSignIn()
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]![1]).toBe("carol")
@@ -1454,7 +1458,7 @@ describe("the pinned sign-in", () => {
 
   it("a reservation found for a session since replaced is neither replayed nor kept", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/session/account")
+    const { savedIdentity } = await import("../../support/identity")
     await arrive()
     h.enterWithPasskey.mockResolvedValueOnce({
       ...nameless(),
@@ -1464,14 +1468,14 @@ describe("the pinned sign-in", () => {
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
     await click("sign-in-show-passkeys")
     expect(h.claimTag).not.toHaveBeenCalled()
-    expect(loadWalletIdentity()).toBeNull()
+    expect(await savedIdentity()).toBeNull()
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
   })
 
   it("a claim replayed for a session replaced meanwhile is kept nowhere and enters nothing", async () => {
     const { namehash } = await import("viem/ens")
-    const { loadWalletIdentity } = await import("../../../src/session/account")
+    const { savedIdentity } = await import("../../support/identity")
     await arrive()
     let held = true
     h.enterWithPasskey.mockResolvedValueOnce({
@@ -1487,7 +1491,7 @@ describe("the pinned sign-in", () => {
     })
     await click("sign-in-show-passkeys")
     expect(h.claimTag).toHaveBeenCalledTimes(1)
-    expect(loadWalletIdentity()).toBeNull()
+    expect(await savedIdentity()).toBeNull()
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
   })
@@ -1500,6 +1504,7 @@ describe("the pinned sign-in", () => {
     await arrive("/enter?handle=alice")
     h.enterWithPasskey.mockResolvedValueOnce({ ...nameless(), userHandle: "carol" })
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
+    await committedSignIn()
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
     expect(h.claimTag.mock.calls[0]?.[1]).toBe("carol")

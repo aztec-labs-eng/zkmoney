@@ -53,7 +53,13 @@ function Probe({ query }: { query: string }) {
   )
 }
 
-beforeEach(() => setIdentity({ handle: "me" }))
+const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
+beforeEach(async () => {
+  openTestSession()
+  await setIdentity({ handle: "me" })
+})
+afterEach(closeSession)
 
 describe("shared inline contact verification", () => {
   let root: Root

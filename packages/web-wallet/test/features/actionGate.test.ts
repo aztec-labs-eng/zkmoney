@@ -1,9 +1,10 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeAll, describe, expect, it, vi, beforeEach } from "vitest"
+import { beforeAll, describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { setIdentity } from "../support/identity"
 
-vi.mock("../../src/features/registration/openRegistration", () => ({
+vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
@@ -46,7 +47,13 @@ const ACTIONS: Action[] = [
   "claim",
 ]
 
-beforeEach(() => setIdentity({ address: "0xabc", handle: "taga" }))
+const { openTestSession } = await import("../support/session")
+const { closeSession } = await import("../../src/session/session")
+beforeEach(async () => {
+  openTestSession()
+  await setIdentity({ address: "0xabc", handle: "taga" })
+})
+afterEach(closeSession)
 
 describe("whether an action may start", () => {
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {

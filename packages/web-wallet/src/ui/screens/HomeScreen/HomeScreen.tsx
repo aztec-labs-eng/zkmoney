@@ -69,7 +69,6 @@ import { useOldVersionHoldings } from "../../../features/migration/oldVersionBal
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../../features/migration/upgradeLock"
-import { loadWalletIdentity } from "../../../session/account"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
@@ -261,20 +260,25 @@ export function HomeScreen() {
 }
 
 function Home() {
-  const { auth, milestones, sipaDeposits, registrations } = useSession()
+  const { auth, milestones, sipaDeposits, registrations, identity } = useSession()
   const networkId = useResource(useSession().wallet)?.networkId
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
     if (!networkId) return
     const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
-    const own = { auth, sipaDeposits, registrations }
+    const own = { auth, sipaDeposits, registrations, identity }
     const heal = () => void healRegistrationDeposits(own, getConfig(), networkId).catch(warn)
     const timer = setTimeout(heal, 4_000) // slice-check-ignore: a one-shot delay Home owns until the heal is a task
-    void discoverRegistrationDeposits(getConfig(), networkId, milestones, auth, sipaDeposits).catch(
-      warn,
-    )
+    void discoverRegistrationDeposits(
+      getConfig(),
+      networkId,
+      milestones,
+      auth,
+      sipaDeposits,
+      identity.get().value,
+    ).catch(warn)
     return () => clearTimeout(timer)
-  }, [auth, milestones, networkId, sipaDeposits, registrations])
+  }, [auth, milestones, networkId, sipaDeposits, registrations, identity])
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -289,7 +293,7 @@ function Home() {
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
-  const address = loadWalletIdentity()?.address
+  const address = useStore(identity, (s) => s.value?.address)
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"

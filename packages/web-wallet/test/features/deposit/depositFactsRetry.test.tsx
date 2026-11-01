@@ -50,7 +50,7 @@ const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
   "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
 )
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const { tokenFigure } = await import("../../../src/ui/format")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -102,7 +102,7 @@ describe("DepositScreen — deposit quote", () => {
     vi.clearAllMocks()
     l1.account = null
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

@@ -12,7 +12,7 @@ import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/o
 import { hasDepositAdmission } from "../../../src/features/registration/admission"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
-import { saveWalletIdentity } from "../../../src/session/account"
+import { setIdentity } from "../../support/identity"
 import { closeSession, session, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
@@ -75,7 +75,7 @@ const pending = async (outcome: Promise<{ kind: string }>) =>
   expect(outcome).resolves.toMatchObject({ kind: "pending" })
 /** A sign-in on this account: its pending identity saved again. */
 const signInPending = (claimedAt: number) =>
-  saveWalletIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
+  setIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
 
 beforeEach(async () => {
   localStorage.clear()

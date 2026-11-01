@@ -17,7 +17,6 @@ import {
   createSipaAddresses,
   sipaPoolDeployment,
 } from "../../../../src/features/deposit/sipaAddresses"
-import { saveWalletIdentity } from "../../../../src/session/account"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
@@ -35,7 +34,6 @@ describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
     await seedBootConfig()
     primeOxideTuple(getConfig(), TUPLE)
-    saveWalletIdentity({ handle: "alice", address: ACCOUNT, claimedAt: 1 })
     const pooled: SipaDeposit = {
       sipaAddress: POOLED,
       recipientL2Address: ACCOUNT,
@@ -76,6 +74,11 @@ describe("sipaPool", () => {
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
       discovery: fixed("discovery", {} as never),
+      identity: memoryStore({
+        value: { handle: "alice", address: ACCOUNT, claimedAt: 1 },
+        loaded: true,
+        failed: false,
+      }).readonly,
       wakeBroadcasts: () => {},
       wake: (task) => runtime.wake(task),
     })

@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
+import { setIdentity } from "../../support/identity"
 import {
   activeNamespace,
   closeSession,
@@ -84,7 +84,7 @@ const seed = (over: Partial<PendingRegistrationRecord> = {}) =>
 describe("the identity's pending tag", () => {
   beforeEach(async () => {
     await open()
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
   })
 
   it.each([
@@ -108,7 +108,9 @@ describe("the identity's pending tag", () => {
     ],
   ])("follows %s", async (_, over, pending) => {
     if (over) await seed(over)
-    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(pending)
+    expect(isTagPresentationPending(session().registrations, session().identity.get().value)).toBe(
+      pending,
+    )
   })
 })
 
@@ -127,7 +129,7 @@ describe("a view over the registrations", () => {
     expect(pending).toBe(false)
     await act(async () => {
       await open()
-      await saveWalletIdentity(identity)
+      await setIdentity(identity)
       await seed()
     })
     expect(pending).toBe(true)
@@ -162,13 +164,15 @@ describe("a view of a registration's refund", () => {
 describe("records that cannot be read", () => {
   beforeEach(async () => {
     await open("{not json")
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
   })
 
   it("hold the tag pending, block the sign-out, report failed and keep custody held", () => {
     expect(session().registrations.view.get().failed).toBe(true)
-    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(true)
-    expect(isLogoutBlockedByRegistration(session().registrations)).toBe(true)
+    expect(isTagPresentationPending(session().registrations, session().identity.get().value)).toBe(
+      true,
+    )
+    expect(isLogoutBlockedByRegistration(session())).toBe(true)
     expect(openRegistration(session())).toEqual({ failed: true })
     const { registrations, sipaDeposits, withdrawals } = session()
     expect(registrationCustody(registrations.view, sipaDeposits.view, withdrawals.list).get()).toBe(
@@ -185,14 +189,14 @@ describe("records that cannot be read", () => {
 describe("the close", () => {
   beforeEach(async () => {
     await open()
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
     await seed()
   })
 
   it("of a lost race retracts the identity in the same write", async () => {
     await closeRegistration(session(), record, { type: "closed", outcome: "taken" })
     expect((await storedRegistration())?.phase).toBe("failed_taken")
-    expect(loadWalletIdentity()).toBeNull()
+    expect(session().identity.get().value).toBeNull()
     expect(lostRegistrationNotice(session().registrations)).toEqual({ kind: "taken", tag: "taga" })
   })
 
@@ -205,7 +209,7 @@ describe("the close", () => {
     ).rejects.toThrow()
     testWalletDbs().onApply = undefined
     expect((await storedRegistration())?.phase).toBe("awaiting_deposit")
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+    expect(session().identity.get().value).toMatchObject({ handle: "taga" })
   })
 
   it.each([
@@ -214,13 +218,15 @@ describe("the close", () => {
   ])("of %s keeps the record and retracts the identity", async (_, event, phase) => {
     await closeRegistration(session(), record, event)
     expect((await storedRegistration())?.phase).toBe(phase)
-    expect(loadWalletIdentity()).toBeNull()
+    expect(session().identity.get().value).toBeNull()
   })
 
   it("of a confirmation keeps the identity", async () => {
     await closeRegistration(session(), record, { type: "closed", outcome: "confirmed" })
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
-    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(false)
+    expect(session().identity.get().value).toMatchObject({ handle: "taga" })
+    expect(isTagPresentationPending(session().registrations, session().identity.get().value)).toBe(
+      false,
+    )
   })
 
   it("of another wallet's record leaves this identity alone", async () => {
@@ -231,7 +237,7 @@ describe("the close", () => {
     }
     await seedRegistration(other)
     await closeRegistration(session(), other, { type: "closed", outcome: "taken" })
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+    expect(session().identity.get().value).toMatchObject({ handle: "taga" })
   })
 })
 
@@ -289,14 +295,14 @@ describe("the lost-name notice", () => {
 describe("abandoning", () => {
   beforeEach(async () => {
     await open()
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
   })
 
   it("closes a record with no custody, retracts its identity and owes no notice", async () => {
     await seed()
     expect(await abandonPendingRegistration(session())).toBe(true)
     expect((await storedRegistration())?.phase).toBe("failed_terminal")
-    expect(loadWalletIdentity()).toBeNull()
+    expect(session().identity.get().value).toBeNull()
     expect(lostRegistrationNotice(session().registrations)).toBeNull()
   })
 
@@ -307,14 +313,14 @@ describe("abandoning", () => {
     await seed(over)
     expect(await abandonPendingRegistration(session())).toBe(false)
     expect((await storedRegistration())?.phase).toBe("funded")
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
+    expect(session().identity.get().value).toMatchObject({ handle: "taga" })
   })
 })
 
 describe("the logout gate", () => {
   beforeEach(async () => {
     await open()
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
   })
 
   it.each([
@@ -324,7 +330,7 @@ describe("the logout gate", () => {
     ["another wallet's", { l2Address: `0x${"33".repeat(32)}` as const }, false],
   ])("for %s", async (_, over: Partial<PendingRegistrationRecord>, blocked) => {
     await seed(over)
-    expect(isLogoutBlockedByRegistration(session().registrations)).toBe(blocked)
+    expect(isLogoutBlockedByRegistration(session())).toBe(blocked)
   })
 })
 
@@ -354,9 +360,9 @@ describe("openRegistration and custody", () => {
   it("speaks only for the tag the active wallet still presents as pending", async () => {
     await seed()
     expect(openRegistration(session())).toBeNull()
-    await saveWalletIdentity({ ...identity, address: `0x${"33".repeat(32)}` })
+    await setIdentity({ ...identity, address: `0x${"33".repeat(32)}` })
     expect(openRegistration(session())).toBeNull()
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
     expect(openRegistration(session())?.stage).toBe("reserved")
   })
 
@@ -373,7 +379,7 @@ describe("openRegistration and custody", () => {
   })
 
   it("asks for the check on an admitting deposit only once its record is funded", async () => {
-    await saveWalletIdentity(identity)
+    await setIdentity(identity)
     await seed({ route: "random" })
     await holdAtSipa(SIPA, 10n ** 21n)
     let owed: ReturnType<typeof useOwedRegistration> = null

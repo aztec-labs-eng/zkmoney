@@ -1,16 +1,18 @@
-import { seedDeviceKeys } from "./page"
-import {
-  clearWalletIdentity,
-  saveWalletIdentity,
-  type WalletIdentity,
-} from "../../src/session/account"
+import { readIdentity, stageIdentity, type WalletIdentity } from "@obsidion/front-core"
+import { activeNamespace, namespaceOf, openedSession } from "../../src/session/session"
+import { seedDeviceKeys, testCore } from "./page"
 
 const ADDRESS = `0x${"1d".repeat(32)}`
 
-/** The device's entered account as onboarding saves it, or none. */
+/**
+ * The committed namespace's entered account as onboarding saves it, or none. Resolves once the open
+ * session's identity reads it.
+ */
 export async function setIdentity(identity?: Partial<WalletIdentity> | null) {
-  if (!identity) return clearWalletIdentity()
-  await saveWalletIdentity({ address: ADDRESS, claimedAt: 1, ...identity })
+  const { database, device } = testCore()
+  const saved = identity ? { address: ADDRESS, claimedAt: 1, ...identity } : null
+  await database.write(async (w) => stageIdentity(w, activeNamespace(device).prefix, saved))
+  await openedSession.get()?.identity.ready
 }
 
 /** The entered account and the passkey record that opened it under `rpId`. */
@@ -20,4 +22,9 @@ export async function seedOnboarded(identity: Partial<WalletIdentity>, rpId: str
   await seedDeviceKeys({
     passkeyMap: JSON.stringify({ version: 1, entries: { cred: entry } }),
   })
+}
+
+/** The identity saved in `storageId`'s namespace, the committed one's by default. */
+export function savedIdentity(storageId = testCore().device.get().storageId) {
+  return readIdentity(testCore().database.scoped(namespaceOf(storageId).prefix))
 }

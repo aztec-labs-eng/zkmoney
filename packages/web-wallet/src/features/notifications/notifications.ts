@@ -18,12 +18,12 @@ import {
   type PendingRegistrationRecord,
   type RecordSet,
   type Sourced,
+  type WalletIdentity,
   type Transaction,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
 import type { FeedBase } from "../../ui/activity/feedSources"
-import type { WalletIdentity } from "../../session/account"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 import { endedOperations, runningOperations } from "../operations/operations"

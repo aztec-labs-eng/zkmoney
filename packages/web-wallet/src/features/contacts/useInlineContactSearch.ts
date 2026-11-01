@@ -3,10 +3,11 @@ import {
   ContactStorage,
   normalizeTag,
   useInlineAddContact,
+  useStore,
   type ContactRow,
   type InlineAddedContact,
 } from "@obsidion/front-core"
-import { loadWalletIdentity } from "../../session/account"
+import { useSession } from "../../session/session"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
 import { probeNameAvailability } from "../registration/nameAvailability"
@@ -58,7 +59,7 @@ export function useInlineContactSearch(
   }, [])
   useEffect(() => setVerificationError(""), [query])
 
-  const ownTag = loadWalletIdentity()?.handle
+  const ownTag = useStore(useSession().identity, (s) => s.value?.handle)
   const inline = useInlineAddContact({
     addContact,
     getContacts,

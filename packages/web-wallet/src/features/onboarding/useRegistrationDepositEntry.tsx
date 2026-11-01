@@ -18,7 +18,6 @@ import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
-import { loadWalletIdentity } from "../../session/account"
 import { useDepositAdmission } from "../registration/admission"
 import {
   quotedRegistrationKind,
@@ -42,7 +41,7 @@ import { useRegistrationStage } from "../registration/openRegistration"
 export { DETECTING_AMOUNT }
 
 /** What the feed's registration reads: the session's records and deposits. */
-type FeedReads = Pick<Session, "registrations" | "sipaDeposits">
+type FeedReads = Pick<Session, "registrations" | "sipaDeposits" | "identity">
 
 const depositOf = (own: FeedReads, sipa: string) =>
   selectSipaDeposit(own.sipaDeposits.view.get(), sipa)
@@ -58,7 +57,7 @@ export function registrationTagForSipa(own: FeedReads, sipaAddress: string): str
   // Discovered from the note on another device: no registration record, but the rail's record
   // carries the intent, and the name a registration SIPA registered is this wallet's own.
   const record = depositOf(own, sipaAddress)
-  return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
+  return record?.intent === "registration" ? own.identity.get().value?.handle : undefined
 }
 
 /** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
@@ -89,7 +88,7 @@ function refundedAwaitingPayment(own: FeedReads, record: PendingRegistrationReco
  * A registration whose deposit was recovered speaks again while it waits for payment.
  */
 export function registrationForFeed(own: FeedReads): PendingRegistrationRecord | null {
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
     r.l2Address.toLowerCase() === identity.address.toLowerCase()
@@ -127,6 +126,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const own = useSession()
   useStore(own.registrations.view)
   useStore(own.sipaDeposits.view)
+  useStore(own.identity)
   const record = registrationForFeed(own)
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)

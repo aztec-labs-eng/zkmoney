@@ -48,6 +48,8 @@ let status: string
 async function mount(path: string, { hold = false } = {}) {
   history.replaceState(null, "", path)
   await resetModulesAsActiveTab()
+  const { openTestSession } = await import("../../support/session")
+  await openTestSession().identity.ready
   const { BootDemand, PxeBootProvider, usePxeBoot } = await import("../../../src/ui/PxeBoot")
   const { BootHold } = await import("../../../src/App")
   const { startPageWallet } = await import("../../../src/platform/wallet")
@@ -75,9 +77,9 @@ async function mount(path: string, { hold = false } = {}) {
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
-beforeEach(() => {
+beforeEach(async () => {
   h.createWallet.mockReset().mockResolvedValue({ node: {} })
-  void setIdentity(null)
+  await setIdentity(null)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -99,7 +101,7 @@ describe("PXE boot on a pay page", () => {
     ["/claim", false, true],
     ["/pay/river/extra", false, true],
   ])("at %s, wallet stored: %s, boots at once: %s", async (path, wallet, boots) => {
-    void setIdentity(wallet ? { address: "0x1" } : null)
+    await setIdentity(wallet ? { address: "0x1" } : null)
     await mount(path)
     expect(h.createWallet).toHaveBeenCalledTimes(boots ? 1 : 0)
     expect(status).toBe(boots ? "ready" : "idle")

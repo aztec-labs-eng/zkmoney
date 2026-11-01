@@ -12,7 +12,8 @@ import { showErrorModal } from "../errors/errorModal"
 import { balanceMovingCopy } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotationStore"
 import { useUpgradeLock } from "./migration/upgradeLock"
-import { loadWalletIdentity } from "../session/account"
+import { useStore } from "@obsidion/front-core"
+import { useSession } from "../session/session"
 import {
   openMigrationDialog,
   useUpgradeStatus,
@@ -135,7 +136,7 @@ export function upgradeVerdict({
 }
 
 export function useActionState(): ActionState {
-  const identity = loadWalletIdentity()
+  const identity = useStore(useSession().identity).value
   const lock = useUpgradeLock(identity?.address)
   return {
     named: !identity || !!identity.handle,

@@ -105,11 +105,19 @@ export function hasOpeningBreadcrumb(map: string | null, rpId: string): boolean 
   return Object.values(entriesOf(map)).some((e) => e?.rpId === rpId && opensWallet(e))
 }
 
-/** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
-export function hasRecordFor(map: string | null, rpId: string, credentialId: string): boolean {
+/** The address of this device's record for `credentialId` under `rpId`, if it holds one. */
+export function recordAddress(
+  map: string | null,
+  rpId: string,
+  credentialId: string,
+): string | undefined {
   const entry = entriesOf(map)[credentialId]
-  return entry?.rpId === rpId && Boolean(entry.l2Address)
+  return (entry?.rpId === rpId && entry.l2Address) || undefined
 }
+
+/** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
+export const hasRecordFor = (map: string | null, rpId: string, credentialId: string): boolean =>
+  recordAddress(map, rpId, credentialId) !== undefined
 
 /** What the payment screen's passkey advice reads from a record. */
 export type AnswerRecord = Pick<

@@ -10,7 +10,6 @@ import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
 import { session } from "../../../session/session"
-import { loadWalletIdentity } from "../../../session/account"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -77,7 +76,7 @@ export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDepo
             deposits: sipaDeposits,
             auth,
             own,
-            handle: loadWalletIdentity()?.handle,
+            handle: own.identity.get().value?.handle,
             contractService: await readyValue(contractService),
             toTokenService: await readyValue(token),
             historic: tuple,

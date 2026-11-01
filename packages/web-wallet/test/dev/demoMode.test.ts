@@ -180,6 +180,29 @@ describe("explorer links", () => {
   })
 })
 
+/** The open session's entered identity, as the wallet-route gate reads it. */
+async function entered() {
+  const { enteredIdentity } = await import("../../src/session/account")
+  const { session } = await import("../../src/session/session")
+  const { identity, device } = session()
+  await identity.ready
+  return enteredIdentity(identity.get(), device.get().passkeyMap)
+}
+
+/** An entered identity in the open wallet database, as a real wallet saves it, and its reader. */
+async function saveAlice() {
+  const { openDatabase, readIdentity, stageIdentity } = await import("@obsidion/front-core")
+  const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
+  const { namespaceOf } = await import("../../src/session/session")
+  const db = openDatabase(opfsBackend)
+  const { prefix } = namespaceOf("alice-storage")
+  await db.write(async (w) => {
+    w.put("webwallet.storageId", "alice-storage")
+    stageIdentity(w, prefix, { handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
+  })
+  return () => readIdentity(db.scoped(prefix))
+}
+
 describe("seeded session", () => {
   it("keeps onboarding identity-free without replacing the provider", async () => {
     const provider = { request: vi.fn() }
@@ -190,12 +213,12 @@ describe("seeded session", () => {
       globalThis.fetch = fetchBefore
       window.history.replaceState({}, "", "/?demo=onboarding")
       await seed("onboarding")
-      const { loadWalletIdentity } = await import("../../src/session/account")
+      const { session } = await import("../../src/session/session")
       const { getOxideTuple } = await import("../../src/config/oxideTuple")
       const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
       const { getConfig } = await import("../../src/config/env")
       const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
-      expect(loadWalletIdentity()).toBeNull()
+      expect(session().identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
       expect(await getOxideTuple(getConfig())).toEqual(DEMO_OXIDE_TUPLE)
       // Only the L1 endpoint is answered locally, so the token lists read the table.
@@ -218,9 +241,8 @@ describe("seeded session", () => {
     "opens the wallet route gate for the %s scenario",
     async (scenario) => {
       await seed(scenario)
-      const { loadOnboardedIdentity } = await import("../../src/session/account")
+      expect((await entered())?.handle).toBe("demo")
       const { session } = await import("../../src/session/session")
-      expect(loadOnboardedIdentity()?.handle).toBe("demo")
       expect(session().auth.isUnlocked()).toBe(true)
     },
   )
@@ -283,14 +305,13 @@ describe("existing wallet guard", () => {
 
     setActiveRollup(DEMO_ROLLUP)
     await openWalletStore(DEMO_ROLLUP, { persistent: false })
-    const { saveWalletIdentity, loadWalletIdentity } = await import("../../src/session/account")
-    saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
+    const alice = await saveAlice()
     localStorage.setItem("obsidion.marker", "untouched")
 
     expect(await seed("recovery")).toBe(false)
 
     expect(error).toHaveBeenCalledWith(expect.stringContaining("refusing to seed"))
-    expect(loadWalletIdentity()?.handle).toBe("alice")
+    expect((await alice())?.handle).toBe("alice")
     expect(localStorage.getItem("obsidion.marker")).toBe("untouched")
     expect(isDemoMode()).toBe(false)
     expect(sessionStorage.getItem("webwallet.demo")).toBe(null)
@@ -301,17 +322,18 @@ describe("existing wallet guard", () => {
     const rollup = sandboxProfile().shared.rollupVersion
     await closeWalletStore()
     await openWalletStore(rollup, { persistent: true })
-    const { saveWalletIdentity } = await import("../../src/session/account")
-    saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
+    await saveAlice()
     await walletStorage.flush()
-    const real = testWalletDbs().db(rollup).state.get("webwallet.identity")
-    expect(real).toBeDefined()
+    const saved = () =>
+      [...testWalletDbs().db(rollup).state].filter(([k]) => k.includes("identity"))
+    const real = saved()
+    expect(real).toHaveLength(2)
 
     expect(await seed("recovery")).toBe(true)
 
-    expect(testWalletDbs().db(rollup).state.get("webwallet.identity")).toBe(real)
-    const { loadWalletIdentity } = await import("../../src/session/account")
-    expect(loadWalletIdentity()?.handle).not.toBe("alice")
+    expect(saved()).toEqual(real)
+    const { session } = await import("../../src/session/session")
+    expect(session().identity.get().value?.handle).not.toBe("alice")
   })
 
   it("refuses on a passkey from an onboarding that never claimed a handle", async () => {
@@ -345,8 +367,7 @@ describe("existing wallet guard", () => {
     expect(await seed("fresh")).toBe(true)
     vi.resetModules()
     await seed("recovery")
-    const { loadOnboardedIdentity } = await import("../../src/session/account")
-    expect(loadOnboardedIdentity()?.handle).toBe("demo")
+    expect((await entered())?.handle).toBe("demo")
     expect(error).not.toHaveBeenCalled()
   })
 })

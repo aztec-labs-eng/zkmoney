@@ -177,10 +177,6 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => h.identity.current,
-}))
-
 vi.mock("../../../src/session/session", () => ({
   session: () => ({
     namespace: { id: "acct" },

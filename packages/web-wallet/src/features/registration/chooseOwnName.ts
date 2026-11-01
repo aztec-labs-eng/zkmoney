@@ -7,12 +7,7 @@ import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import {
-  collectOnboardingKeys,
-  loadWalletIdentity,
-  saveWalletIdentity,
-  type OnboardingKeys,
-} from "../../session/account"
+import { collectOnboardingKeys, saveIdentity, type OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
 import {
   openRegistration,
@@ -38,7 +33,7 @@ export type ChosenNameClaim = (
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
-  own: RegistrationReads & Pick<Session, "database" | "device">,
+  own: RegistrationReads & Pick<Session, "database" | "device" | "identity">,
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,
@@ -46,7 +41,7 @@ export async function chooseOwnName(
   // Read once the withdrawals load: a ticket's burn may already fund this address.
   const burns = await own.withdrawals.all()
   const open = openRegistration(own, burns)
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   if (
     !open?.stage ||
     !identity ||
@@ -61,7 +56,7 @@ export async function chooseOwnName(
   }
   const keys = await collectOnboardingKeys(account)
   await claim(tag, keys, open.record)
-  await saveWalletIdentity({ ...identity, handle: tag, pending: true })
+  await saveIdentity(own, { ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)
   const { credentialId, passkeyMap } = own.device.get()
   if (!credentialId) {

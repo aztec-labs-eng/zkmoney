@@ -18,7 +18,6 @@ import { session } from "../../../session/session"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import type { SourceRollupWallet } from "../../../platform/sourceRollupWallet"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
-import { loadWalletIdentity } from "../../../session/account"
 import { sourceChain } from "../../migration/historicTokenContext"
 import { readSourceHistory } from "../../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../../migration/sourceSipaSources"
@@ -27,7 +26,7 @@ import copy from "./sipaRecovery.copy"
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
 export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
-  const { sipaDeposits, wallet, account, auth } = session()
+  const { sipaDeposits, wallet, account, auth, identity } = session()
   if (!account) throw new Error(copy.signInToLookUp)
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
@@ -35,6 +34,7 @@ export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
       sipa,
       { wallet: await readyValue(wallet), account: await readyValue(account) },
       auth,
+      identity.get().value?.handle,
     ))
   if (record) await sipaDeposits.adopt(record)
 }
@@ -43,6 +43,7 @@ async function fromSourceGeneration(
   sipa: Address,
   active: SourceRollupWallet,
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
+  handle: string | undefined,
 ): Promise<SipaDepositFields | null> {
   const config = getConfig()
   const masterSecret = await auth.getSecretKey()
@@ -53,7 +54,6 @@ async function fromSourceGeneration(
     getOtherManifestSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
-  const handle = loadWalletIdentity()?.handle
   for (const tuple of sources) {
     // Only a source the refund also reads, so a found address can be refunded.
     if (!isRetiredRollupSource(tuple, current)) continue

@@ -81,7 +81,13 @@ export function createIdentity({ db, legacy, opened }: IdentityDeps): Identity {
     loaded,
     failed,
   }))
-  return { ...view, ready: store.ready.then(async () => void (await loadRecords(store.view))) }
+  return {
+    ...view,
+    // Made per read, so a load nothing waits for fails only as the view's `failed`.
+    get ready() {
+      return store.ready.then(async () => void (await loadRecords(store.view)))
+    },
+  }
 }
 
 /** The legacy record as older builds read it: one that does not parse is none. */

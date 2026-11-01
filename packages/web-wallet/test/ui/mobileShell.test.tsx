@@ -1,5 +1,5 @@
 import { act, StrictMode, type ReactNode } from "react"
-import { testPage, testCore } from "../support/page"
+import { seedDeviceKeys, testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -62,11 +62,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
-vi.mock("../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/session/account")>()),
-  loadWalletIdentity: () => ({ handle: state.handle, address: "0x123" }),
-  loadOnboardedIdentity: () => (state.onboarded ? { handle: state.handle, address: "0x123" } : null),
-}))
 const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
@@ -122,6 +117,16 @@ import { activeNamespace, closeSession, switchSession } from "../../src/session/
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
+import { seedOnboarded, setIdentity } from "../support/identity"
+import { seedBootConfig } from "../support/seedBootConfig"
+
+/** The session's identity, and the passkey record that entered it while `state.onboarded`. */
+async function seedIdentityState() {
+  const identity = { handle: state.handle, address: "0x123" }
+  if (state.onboarded) return seedOnboarded(identity, "localhost")
+  await setIdentity(identity)
+  await seedDeviceKeys({ passkeyMap: null })
+}
 
 const deviceDb = testPage().database
 
@@ -221,6 +226,8 @@ beforeEach(async () => {
   milestones.mark("historyAtHead")
   vi.spyOn(notifications, "markRead").mockImplementation(state.markAllRead)
   await vi.waitFor(() => expect(bell.get().sources.loaded).toBe(true))
+  await seedBootConfig()
+  await seedIdentityState()
   vi.stubGlobal("matchMedia", () => ({
     get matches() {
       return state.phone
@@ -617,6 +624,7 @@ describe("phone scanner entry guards", () => {
       else if (gate === "pending")
         await seedRegistration(pendingRecord({ tag: "alice", l2Address: "0x123" }))
       else state[gate] = false
+      await seedIdentityState()
       render("/", [], false, true)
       if (state.phone) click("Open menu")
       expect(button("Scan QR code")).toBeUndefined()

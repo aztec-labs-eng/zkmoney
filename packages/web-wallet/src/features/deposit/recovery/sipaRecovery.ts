@@ -58,7 +58,6 @@ import {
   type RegistrationSeedStores,
 } from "../../registration/registrationDepositSeed"
 import { seedRederivedRegistrations } from "../../registration/registrationRederive"
-import { loadWalletIdentity } from "../../../session/account"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
@@ -512,7 +511,7 @@ async function rederiveRegistrationDeposit(
   networkId: string,
   sipa: Address,
 ) {
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   const secret = await own.auth.getSecretKey()
   if (!identity?.handle || !secret) return
   const target = sipa.toLowerCase()

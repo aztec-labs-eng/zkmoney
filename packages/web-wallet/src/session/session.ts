@@ -10,6 +10,7 @@ import {
   bestEffort,
   accountResource,
   createAccountRecord,
+  createIdentity,
   type AccountRecord,
   createActivity,
   createBalances,
@@ -60,7 +61,9 @@ import type {
   TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import type { SessionLock } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
@@ -186,6 +189,15 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     committed: deps.registrationCommitted,
   })
   const nameClaims = createNameClaims({ db })
+  const identity = createIdentity({
+    db,
+    legacy: deps.database,
+    opened: () => {
+      const { storageId, passkeyMap, credentialId } = deps.device.get()
+      if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+      return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+    },
+  })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
@@ -212,6 +224,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     sipaDeposits,
     registrations,
     nameClaims,
+    identity,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -269,6 +282,8 @@ export function openSession(deps: SessionDeps) {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
+    /** The account this namespace entered; the first render reads it loaded. */
+    identity: core.identity,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
@@ -307,9 +322,6 @@ export function openSession(deps: SessionDeps) {
     },
     get requests() {
       return features.views().requests
-    },
-    get identity() {
-      return features.views().identity
     },
     /** What every activity feed reads beside its rows. */
     get feedBase() {
@@ -415,10 +427,14 @@ export function closeSession(): void {
   current.set(null)
 }
 
+/** Resolves once the stores the first render reads have loaded or failed. */
+export const sessionLoaded = (open: Session) =>
+  bestEffort("unknown", Promise.all([open.registrations.ready, open.identity.ready]))
+
 /**
  * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A
- * session it opens becomes current once its registrations have loaded, so no reader sees them
- * unloaded; the replaced session's work stops at once.
+ * session it opens becomes current once its registrations and identity have loaded, so no reader
+ * sees them unloaded; the replaced session's work stops at once.
  */
 export async function followSavedSession(
   device: ReadonlyStore<DeviceState>,
@@ -431,7 +447,7 @@ export async function followSavedSession(
       ? { next: openSession(page(namespace)), replaces: open }
       : nextSession(namespace, page)
   replaces?.close()
-  await bestEffort("unknown", next.registrations.ready)
+  await sessionLoaded(next)
   if (replaces === undefined) return
   // A switch that landed while this one loaded stands.
   if (current.get() !== replaces) return next.close()

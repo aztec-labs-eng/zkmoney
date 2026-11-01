@@ -6,7 +6,7 @@ import { useRegistrationDepositOwed } from "../../features/registration/openRegi
 import { useActionGuard, type WalletAction } from "../../features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/tagPick"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
-import { loadOnboardedIdentity, loadWalletIdentity } from "../../session/account"
+import { enteredIdentity } from "../../session/account"
 import { logout } from "../../features/identity/logout"
 import {
   isLogoutBlockedByRegistration,
@@ -158,7 +158,10 @@ export function SidebarLayout({
 }) {
   const navigate = useNavigate()
   const location = useLocation()
-  const identity = loadWalletIdentity()
+  const session = useSession()
+  const identityView = useStore(session.identity)
+  const identity = identityView.value
+  const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending()
   const awaitingActivation = useRegistrationDepositOwed()
   const guard = useActionGuard()
@@ -172,7 +175,6 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const session = useSession()
   const obsidionWallet = useResource(session.wallet)
   const finishLogout = useCallback(
     () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
@@ -189,7 +191,7 @@ export function SidebarLayout({
     unlocked &&
     !!identity?.handle &&
     !tagPending &&
-    !!loadOnboardedIdentity() &&
+    !!enteredIdentity(identityView, passkeyMap) &&
     getDesktopL1Bridge() === null
   const scanShare = useScanShare({
     routeKey: location.key,
@@ -201,7 +203,10 @@ export function SidebarLayout({
       return target
     },
     resolve: async (payload) => {
-      const currentIdentity = loadOnboardedIdentity()
+      const currentIdentity = enteredIdentity(
+        session.identity.get(),
+        session.device.get().passkeyMap,
+      )
       if (
         !currentIdentity?.handle ||
         isTagPresentationPending(session.registrations, currentIdentity) ||
@@ -391,9 +396,7 @@ export function SidebarLayout({
           setOpen(false)
           setNotificationsOpen(false)
           setLogoutPrompt(
-            unlocked && isLogoutBlockedByRegistration(session.registrations)
-              ? "blocked"
-              : "confirm",
+            unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm",
           )
         }}
       >

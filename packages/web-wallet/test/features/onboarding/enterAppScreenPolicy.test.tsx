@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
   claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
-  saveWalletIdentity: vi.fn(),
+  saveIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
   nameGrantToken: vi.fn(),
@@ -93,8 +93,7 @@ vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  saveWalletIdentity: h.saveWalletIdentity,
-  loadWalletIdentity: () => null,
+  saveIdentity: h.saveIdentity,
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
 vi.mock("../../../src/features/paylink/linkIdentity", () => ({
@@ -367,7 +366,7 @@ beforeEach(() => {
   h.diagnoseMiss.mockReset()
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
-  h.saveWalletIdentity.mockClear()
+  h.saveIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
   h.nameGrantToken.mockReset().mockReturnValue(undefined)
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
@@ -526,16 +525,16 @@ describe("EnterAppScreen refusals", () => {
       held: () => true,
     })
     let release!: () => void
-    h.saveWalletIdentity.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+    h.saveIdentity.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
     await render()
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(h.saveIdentity).toHaveBeenCalledTimes(1)
     expect(h.navigate).not.toHaveBeenCalled()
 
     await act(async () => byTestId("spinner-cancel")!.click())
     await flush()
     expect(leftForSignInStart()).toBe(true)
     // The save asks this before writing the passkey hint under the map lock.
-    const owns = h.saveWalletIdentity.mock.calls[0][1] as () => boolean
+    const owns = h.saveIdentity.mock.calls[0][2] as () => boolean
     expect(owns()).toBe(false)
 
     await act(async () => release())
@@ -548,7 +547,7 @@ describe("EnterAppScreen refusals", () => {
     await render()
     expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(leftForSignInStart()).toBe(false)
 
     await act(async () => byTestId("enter-continue")!.click())
@@ -962,7 +961,7 @@ describe("EnterAppScreen reservation", () => {
     expect(h.navigate).not.toHaveBeenCalled()
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 
   it("the reserved card's Back returns to the screen and forgets the reservation", async () => {
@@ -1184,7 +1183,8 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
     expect(h.confirmTag).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).toHaveBeenCalledWith(
+    expect(h.saveIdentity).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({ handle: "alice", address: L2 }),
       expect.any(Function),
     )
@@ -1216,7 +1216,7 @@ describe("EnterAppScreen reservation", () => {
     await flush()
     expect(h.confirmTag).not.toHaveBeenCalled()
     await click("enter-continue")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 })
@@ -1285,7 +1285,7 @@ describe("EnterAppScreen account switch", () => {
     commits("storage-a", named)
     await render()
     expect(assign).not.toHaveBeenCalled()
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(h.saveIdentity).toHaveBeenCalledTimes(1)
   })
 
   it("replaces the document before the reservation lookup when a different account is committed", async () => {
@@ -1394,7 +1394,7 @@ describe("EnterAppScreen account switch", () => {
       commits("storage-b", named, true)
       await render()
       expect(assign).toHaveBeenCalledWith("/enter")
-      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+      expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
     it("replaces the document before asking which tag to confirm", async () => {
@@ -1428,14 +1428,14 @@ describe("EnterAppScreen account switch", () => {
       await act(async () => land())
       await flush()
       expect(assign).toHaveBeenCalledWith("/enter")
-      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+      expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
     it("continues in place on a browser that never held the account", async () => {
       commits("storage-b", named)
       await render()
       expect(assign).not.toHaveBeenCalled()
-      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.saveIdentity).toHaveBeenCalledTimes(1)
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     })
 
@@ -1454,7 +1454,7 @@ describe("EnterAppScreen account switch", () => {
       })
       await render()
       expect(assign).not.toHaveBeenCalled()
-      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.saveIdentity).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1464,7 +1464,7 @@ describe("EnterAppScreen account switch", () => {
     commits("storage-b", named, true)
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 })
 

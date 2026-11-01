@@ -106,7 +106,7 @@ const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
   "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
 )
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -185,7 +185,7 @@ describe("DepositScreen limits in the address sheet", () => {
       )
     })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     capacity.availableAtomic = 40_000n * 10n ** 18n
     capacity.readFails = false
@@ -201,7 +201,7 @@ describe("DepositScreen limits in the address sheet", () => {
     capacity.rowTokens = []
     localStorage.clear()
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

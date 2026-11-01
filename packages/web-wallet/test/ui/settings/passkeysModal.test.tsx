@@ -114,9 +114,9 @@ const labels = () => rows().map((el) => el.querySelector("[data-label]")?.textCo
 const signsHere = () =>
   rows().map((el) => el.querySelector("[data-pill]")?.textContent === "Signed in with")
 
-beforeEach(() => {
+beforeEach(async () => {
   openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
-  void setIdentity({ address: L2_ADDRESS })
+  await setIdentity({ address: L2_ADDRESS })
   h.sessionKeys.mockResolvedValue(sessionWith())
   h.generationAddresses.mockReturnValue(h.addressesFor)
   h.addressesFor.mockReturnValue(RETIRED_ADDRESSES)

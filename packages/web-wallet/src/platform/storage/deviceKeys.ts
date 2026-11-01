@@ -1,6 +1,6 @@
 /**
- * This browser's device keys: the session tuple, the identity, the passkey identity map, the local
- * settings and the e2e build's create request. They sit beside the accounts' namespaces in the
+ * This browser's device keys: the session tuple, the passkey identity map, the local settings and
+ * the e2e build's create request. They sit beside the accounts' namespaces in the
  * rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
  * `Database`, so a failed write rejects and changes nothing.
  */
@@ -18,7 +18,6 @@ export const DEVICE_KEYS = {
   storageId: "webwallet.storageId",
   credentialId: "webwallet.credentialId",
   msk: "webwallet.msk",
-  identity: "webwallet.identity",
   passkeyMap: WEB_STORAGE_PREFIX + PASSKEY_IDENTITY_MAP_KEY,
   analyticsConsent: setting("analyticsConsent"),
   allowNonContactRequests: setting("allowNonContactRequests"),
@@ -46,12 +45,11 @@ export const saveSetting = <K extends keyof LocalConfig>(
   value: LocalConfig[K],
 ) => writeDeviceKeys(db, { [key]: JSON.stringify(value) })
 
-/** The keys `Page.device` holds, as saved; null for an absent key. */
-type Held = Exclude<DeviceKey, "identity">
-type Saved = Record<Held, string | null>
+/** The device keys as saved; null for an absent key. */
+type Saved = Record<DeviceKey, string | null>
 
-const HELD = (Object.keys(DEVICE_KEYS) as DeviceKey[]).filter((k): k is Held => k !== "identity")
-const HELD_BY_KEY: ReadonlyMap<string, Held> = new Map(HELD.map((k) => [DEVICE_KEYS[k], k]))
+const HELD = Object.keys(DEVICE_KEYS) as DeviceKey[]
+const HELD_BY_KEY: ReadonlyMap<string, DeviceKey> = new Map(HELD.map((k) => [DEVICE_KEYS[k], k]))
 const NOTHING_SAVED = Object.fromEntries(HELD.map((k) => [k, null])) as Saved
 
 /** The device keys as saved, with the settings decoded. */
