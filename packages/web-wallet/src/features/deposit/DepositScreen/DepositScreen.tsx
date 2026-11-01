@@ -1067,7 +1067,16 @@ function DepositScreenBody({
         <DepositDetailModal record={discovered} onClose={() => setDiscovered(undefined)} />
       )}
 
-      {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+      {sentRecord && (
+        <DepositDetailModal
+          record={sentRecord}
+          onClose={() => {
+            setSent(undefined)
+            // A registration's deposit is in flight: asking for it again risks a second payment.
+            if (target) onClose ? onClose() : navigate("/")
+          }}
+        />
+      )}
 
       {aboutLimits && (
         <WalletAboutLimitsSheet

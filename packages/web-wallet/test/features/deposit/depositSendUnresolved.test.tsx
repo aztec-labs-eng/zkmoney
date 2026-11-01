@@ -6,7 +6,7 @@
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import type { Hex } from "viem"
@@ -534,6 +534,59 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
     await click("sent")
     expect(sentFacts.at(-1)).toMatchObject({ sweepFeeAtomic: fee })
+  })
+
+  /** The screen on /deposit, with Home a route away. */
+  const renderRouted = async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/deposit"]}>
+          <Routes>
+            <Route
+              path="/deposit"
+              element={
+                <ScreeningProvider screener={passThroughScreener}>
+                  <DepositScreen claimName={noClaim} />
+                </ScreeningProvider>
+              }
+            />
+            <Route path="/" element={<i data-testid="home" />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    for (let i = 0; i < 3; i++) await act(async () => {})
+  }
+
+  it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
+    const fee = 5n * 10n ** 17n
+    targeted.target = {
+      kind: "registration",
+      address: { address: SECOND as Hex, name: "alice" },
+      fee,
+      floor: fee + 1n,
+      ask: 10n ** 18n,
+      onFunded: () => {},
+      onShown: () => {},
+    }
+    await renderRouted()
+    await act(async () => buttonContaining("deposit from your browser")!.click())
+    await click("sent")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
+    )
+    expect(byTestId("home")).not.toBeNull()
+  })
+
+  it("keeps the screen when a plain deposit's sent detail closes", async () => {
+    await renderRouted()
+    await openSheet()
+    await click("approve")
+    await click("sent")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-label='close detail']")!.click(),
+    )
+    expect(byTestId("home")).toBeNull()
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {
