@@ -120,3 +120,6 @@ ds-bundle/
 .noir-store/
 .pw-browsers/
 .nargo-home/
+
+# scripts/test-all.sh run output
+/.test-all/

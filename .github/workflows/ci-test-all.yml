@@ -1,0 +1,85 @@
+name: Test All
+
+# Every test in the repository on one machine: scripts/test-all.sh lists each test file as a command and runs them
+# all at once, one process each, every test against its own in-process chain, services and databases.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-all-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AZTEC_VERSION: 6.0.0
+  PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+
+jobs:
+  test-all:
+    name: Test All
+    # 128 vCPUs for about 1,000 test processes at once. On-Demand: a reclaim mid-run loses the whole run.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-128cpu-ondemand]
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .noir-store
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v2-
+
+      - name: Restore compiled contracts
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
+      - parallel:
+          - name: Install the workspace
+            uses: ./.github/actions/setup-pnpm
+            with:
+              install-args: --prod=false
+          - name: Install GNU parallel
+            run: sudo apt-get install -y --no-install-recommends parallel unzip
+          - name: Cache Playwright browsers
+            uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+            with:
+              path: .pw-browsers
+              key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          - name: Seed nargo dependencies
+            if: steps.noir.outputs.all-hit != 'true'
+            uses: ./.github/actions/setup-nargo-deps
+            with:
+              aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Build contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      - name: Save compiled contracts
+        run: node .github/scripts/noir-cache.mjs save
+
+      - name: Build
+        run: pnpm build:sdk && pnpm build:web-deps
+
+      - name: Run every test
+        run: scripts/test-all.sh
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-all
+          path: .test-all/
+          retention-days: 7

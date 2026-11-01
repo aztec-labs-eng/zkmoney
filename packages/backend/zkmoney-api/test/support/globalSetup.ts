@@ -21,6 +21,13 @@ const HOST_PORT = Number(process.env.ZKMONEY_API_TEST_DB_PORT ?? 5436)
 const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "zkmoney_api_test"
+/**
+ * TEST_DB_HOST_NETWORK=1 runs Postgres on the host's network, on HOST_PORT at loopback: a container on Docker's bridge
+ * adds a network interface, and every browser on the host drops its in-flight requests when one appears or goes
+ * (scripts/test-all.sh runs this beside the E2E tests). Clients then connect from 127.0.0.1, which the image trusts
+ * without a password, and these tests check that a wrong one is refused: initdb sets loopback to scram-sha-256.
+ */
+const HOST_NETWORK = process.env.TEST_DB_HOST_NETWORK === "1"
 const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@127.0.0.1:${HOST_PORT}/${DB_NAME}`
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -41,9 +48,12 @@ export async function setup() {
         `-e POSTGRES_USER=${DB_USER}`,
         `-e POSTGRES_PASSWORD=${DB_PASS}`,
         `-e POSTGRES_DB=${DB_NAME}`,
-        `-p 127.0.0.1:${HOST_PORT}:5432`,
+        HOST_NETWORK
+          ? `--network host -e PGPORT=${HOST_PORT} -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256`
+          : `-p 127.0.0.1:${HOST_PORT}:5432`,
         "--tmpfs /var/lib/postgresql/data",
         "postgres:16-alpine",
+        HOST_NETWORK ? "postgres -c listen_addresses=127.0.0.1" : "",
       ].join(" "),
       { stdio: "pipe" },
     )

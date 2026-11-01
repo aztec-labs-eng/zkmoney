@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { BrowserRouter, useNavigate, type NavigateFunction } from "react-router-dom"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 import { resetModulesAsActiveTab } from "../../support/activeTab"
 
@@ -76,6 +76,12 @@ async function mount(path: string, { hold = false } = {}) {
 }
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+
+// Every test re-imports the app over fresh modules (`mount`); the first import also transforms it, which in a full
+// parallel run takes longer than a test's timeout. Transformed once here, each test measures only the boot.
+beforeAll(async () => {
+  await import("../../../src/App")
+}, 120_000)
 
 beforeEach(async () => {
   h.createWallet.mockReset().mockResolvedValue({ node: {} })
