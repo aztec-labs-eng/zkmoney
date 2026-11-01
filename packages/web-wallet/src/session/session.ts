@@ -7,7 +7,6 @@
  */
 import {
   WalletError,
-  bestEffort,
   accountResource,
   createAccountRecord,
   createIdentity,
@@ -427,9 +426,9 @@ export function closeSession(): void {
   current.set(null)
 }
 
-/** Resolves once the stores the first render reads have loaded or failed. */
-export const sessionLoaded = (open: Session) =>
-  bestEffort("unknown", Promise.all([open.registrations.ready, open.identity.ready]))
+/** Resolves once each store the first render reads has loaded or failed. */
+export const sessionLoaded = async (open: Session): Promise<void> =>
+  void (await Promise.allSettled([open.registrations.ready, open.identity.ready]))
 
 /**
  * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A

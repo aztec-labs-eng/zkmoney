@@ -40,14 +40,14 @@ export async function saveIdentity(
  * missing one means onboarding died before completion. An identity without the breadcrumb is a
  * stale record (the account key is gone), so not onboarded. A passkey deleted at the AUTHENTICATOR
  * leaves both intact and is locally undetectable: it surfaces as an assertion failure on /enter.
- * Undefined while the identity cannot be read: unknown, never onboarding.
+ * Undefined while the identity is unloaded or cannot be read: unknown, never onboarding.
  */
 export function enteredIdentity(
   identity: IdentityView,
   passkeyMap: string | null,
 ): WalletIdentity | null | undefined {
   if (!hasOpeningBreadcrumb(passkeyMap, getConfig().rpId)) return null
-  return identity.failed ? undefined : identity.value
+  return identity.loaded && !identity.failed ? identity.value : undefined
 }
 
 /**

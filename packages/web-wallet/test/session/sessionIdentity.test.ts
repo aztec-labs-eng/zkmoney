@@ -72,6 +72,26 @@ describe("the session's identity", () => {
     expect(openedSession.get()?.identity.get()).toMatchObject({ value: null, loaded: true })
   })
 
+  it("waits for a slow identity when the registrations fail to open, and reads it unloaded as unknown", async () => {
+    switchSession(namespaceOf(null), pageSessionDeps(testPage()))
+    await signedIn()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    testWalletDbs().onApply = async (_version, ops) => {
+      if (ops.some(([key]) => key.includes("acct/meta/registrations"))) throw new Error("disk")
+      if (ops.some(([key]) => key.includes("acct/meta/identity"))) await held
+    }
+    const following = follow()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(openedSession.get()?.namespace.id).toBeNull()
+    const unloaded = { value: null, loaded: false, failed: false }
+    expect(enteredIdentity(unloaded, passkeyFor(ADDRESS))).toBeUndefined()
+    release()
+    await following
+    const { identity, device } = openedSession.get()!
+    expect(enteredIdentity(identity.get(), device.get().passkeyMap)).toEqual(LEGACY)
+  })
+
   it("reads a failed load as unknown, never as onboarding", async () => {
     switchSession(namespaceOf(null), pageSessionDeps(testPage()))
     await signedIn()
