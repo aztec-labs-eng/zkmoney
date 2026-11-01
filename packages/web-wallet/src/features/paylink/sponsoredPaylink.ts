@@ -151,6 +151,13 @@ import { getPendingStore } from "../onboarding/webRegistration"
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
+type E2eWindow = { __zkmE2e?: { paylinkGraceSeconds?: number } }
+/** E2e-only: the grace a spec set on the page for the links it creates next, ahead of the build's. */
+function e2eGraceSeconds(): bigint | undefined {
+  if (import.meta.env.VITE_E2E_WALLET_HOOK !== "true") return undefined
+  const seconds = (window as unknown as E2eWindow).__zkmE2e?.paylinkGraceSeconds
+  return seconds === undefined ? undefined : BigInt(seconds)
+}
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
@@ -705,9 +712,9 @@ async function createSponsoredLinkFlow(
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
-  const graceSeconds = GRACE_PERIOD_OVERRIDE
-    ? BigInt(GRACE_PERIOD_OVERRIDE)
-    : PAYLINK_GRACE_PERIOD_SECONDS
+  const graceSeconds =
+    e2eGraceSeconds() ??
+    (GRACE_PERIOD_OVERRIDE ? BigInt(GRACE_PERIOD_OVERRIDE) : PAYLINK_GRACE_PERIOD_SECONDS)
   if (windowSeconds <= graceSeconds) {
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,

@@ -198,3 +198,11 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   )
   return sipa
 }
+
+/** Sets the grace, in chain seconds, of the paylinks this page creates next. */
+export async function setPaylinkGrace(page: Page, seconds: number): Promise<void> {
+  await page.evaluate((grace) => {
+    const w = window as unknown as { __zkmE2e?: { paylinkGraceSeconds?: number } }
+    w.__zkmE2e = { ...w.__zkmE2e, paylinkGraceSeconds: grace }
+  }, seconds)
+}
