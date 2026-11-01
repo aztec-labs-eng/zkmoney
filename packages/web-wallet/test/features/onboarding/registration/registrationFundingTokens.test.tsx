@@ -1,11 +1,16 @@
+// @vitest-environment node
 /**
  * A mainnet registration SIPA may be funded in USDC or USDT, which the sweep swaps into DAI. The
  * Activity row keeps the token that funded it and normalizes the whole deposit into fee-token
  * units for the credit maths.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
-import { registrationFunding } from "../../../../src/features/registration/registrationFunding"
+import {
+  fundingTransferRead,
+  registrationFunding,
+} from "../../../../src/features/registration/registrationFunding"
+import { fakeClock, flush } from "../../../../../front-core/test/engine/taskTable"
 
 const dai = { address: `0x${"d4".repeat(20)}` as Address, symbol: "DAI", decimals: 18 }
 const usdc = { address: `0x${"a0".repeat(20)}` as Address, symbol: "USDC", decimals: 6 }
@@ -44,5 +49,33 @@ describe("registrationFunding", () => {
       normalized: 15n * 10n ** 18n,
     })
     expect(registrationFunding([dai, usdc], [[], []])).toBeNull()
+  })
+})
+
+describe("fundingTransferRead", () => {
+  fakeClock()
+
+  it("retries a failed read five times, 24 s apart, then waits for retry", async () => {
+    const read = vi.fn(async (): Promise<null> => {
+      throw new Error("rpc down")
+    })
+    const r = fundingTransferRead(read)
+    await flush()
+    expect(read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(23_999)
+    expect(read).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(read).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(4 * 24_000)
+    expect(read).toHaveBeenCalledTimes(6)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(read).toHaveBeenCalledTimes(6)
+    expect(r.get().status).toBe("failed")
+    read.mockResolvedValueOnce(null)
+    r.retry()
+    await flush()
+    expect(read).toHaveBeenCalledTimes(7)
+    expect(r.get()).toEqual({ status: "ready", value: null })
+    r.close()
   })
 })

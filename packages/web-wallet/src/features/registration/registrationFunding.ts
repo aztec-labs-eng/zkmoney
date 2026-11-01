@@ -3,14 +3,15 @@ import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   inRowUnits,
-  useStore,
+  resource,
+  useResource,
   type PendingRegistrationRecord,
+  type Resource,
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { wallClock } from "../../lib/clock"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 
 export interface RegistrationFunding {
@@ -54,47 +55,51 @@ export function registrationFunding(
   }
 }
 
+/** Five retries, 24 s apart so a struggling RPC rests, then the read waits for `retry()`. */
+const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 24_000, retries: 5 }
+
+/** One address's funding read, retried on `FUNDING_BACKOFF`; its owner closes it. */
+export function fundingTransferRead(
+  read: () => Promise<RegistrationFunding | null>,
+): Resource<RegistrationFunding | null> {
+  return resource("fundingTransfer", { from: [], backoff: FUNDING_BACKOFF }, read)
+}
+
+async function readFunding(token: Address, sipa: Address): Promise<RegistrationFunding | null> {
+  const config = getConfig()
+  const client = l1PublicClient(config)
+  const tokens = await sipaFundingTokens(
+    config,
+    {
+      address: token,
+      symbol: WALLET_TOKEN_SYMBOL,
+      decimals: tokenDecimalsForNetwork(config.network),
+    },
+    "registration",
+  )
+  const perToken = await Promise.all(
+    tokens.map((t) => readFundingTransfers(client, t.address, sipa)),
+  )
+  return registrationFunding(tokens, perToken)
+}
+
 /**
  * Who funded the SIPA, with which token and tx and how much, read from the accepted tokens'
  * Transfer logs: the record only stamps the hash, and only once a tick has seen the deposit.
  *
  * Undefined while the read is out or has failed, so a gross priced off it waits rather than
- * reading as nothing funded; null once the read lands on an address nothing has reached. A failed
- * read runs again on the wall clock's next tick.
+ * reading as nothing funded; null once the read lands on an address nothing has reached. The read
+ * closes with its user.
  */
 export function useFundingTransfer(record: PendingRegistrationRecord | null) {
-  // The answer is held with the address it was read for, so a record swap reads afresh.
-  const [read, setRead] = useState<{ sipa: string; funding: RegistrationFunding | null }>()
-  const token = record?.depositToken
-  const sipa = record?.sipaAddress
-  const funding = read !== undefined && read.sipa === sipa ? read.funding : undefined
-  const unread = !!token && !!sipa && funding === undefined
-  const tick = useStore(wallClock, (now) => (unread ? now : 0))
+  const token = record?.depositToken as Address | undefined
+  const sipa = record?.sipaAddress as Address | undefined
+  const [read, setRead] = useState<Resource<RegistrationFunding | null>>()
   useEffect(() => {
-    // An answer already read is not read again; null is an answer too.
-    if (!token || !sipa || funding !== undefined) return
-    let live = true
-    const config = getConfig()
-    const client = l1PublicClient(config)
-    sipaFundingTokens(
-      config,
-      {
-        address: token as Address,
-        symbol: WALLET_TOKEN_SYMBOL,
-        decimals: tokenDecimalsForNetwork(config.network),
-      },
-      "registration",
-    )
-      .then(async (tokens) => {
-        const perToken = await Promise.all(
-          tokens.map((t) => readFundingTransfers(client, t.address, sipa as Address)),
-        )
-        if (live) setRead({ sipa, funding: registrationFunding(tokens, perToken) })
-      })
-      .catch((err) => console.warn("funding transfer read failed", err))
-    return () => {
-      live = false
-    }
-  }, [token, sipa, tick, funding])
-  return funding
+    if (!token || !sipa) return
+    const r = fundingTransferRead(() => readFunding(token, sipa))
+    setRead(r)
+    return () => r.close()
+  }, [token, sipa])
+  return useResource(read)
 }
