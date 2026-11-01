@@ -101,13 +101,15 @@ export interface AccountRecord {
 }
 
 const CURRENT = "current"
+const KEY = `acct/account/${CURRENT}`
 /** One per address, written by older builds on the wallet's first entry. */
 const ENTERED_PREFIX = "onboarding.walletEntered:"
 
 /**
  * Version 1 carries the legacy blob, minus the `name` it no longer reads, and an older build's
  * entry mark. A blob that is not an account fails the open and keeps its bytes: an empty store
- * would send its user to onboarding.
+ * would send its user to onboarding. A sign-in's save writes a replacement, which the next open
+ * keeps.
  */
 export function createAccountRecord({ db }: { db: Database }): AccountRecord {
   const store = persistentStore<AccountState>(db, {
@@ -118,11 +120,11 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
     async migrate(from, w) {
       if (from !== undefined) throw new WalletError("invariant", `account: unknown version ${from}`)
       const raw = await w.get(ACCOUNT_STORAGE_KEY)
-      if (raw === undefined) return
+      if (raw === undefined || (await w.get(KEY)) !== undefined) return
       const legacy = parseAccountState(raw)
       if (!legacy) throw new WalletError("unknown", "account: the saved account is not one")
       const entered = (await db.range(ENTERED_PREFIX, { limit: 1 })).length > 0
-      w.put(`acct/account/${CURRENT}`, encodeRecord(entered ? { ...legacy, enteredAt: 0 } : legacy))
+      w.put(KEY, encodeRecord(entered ? { ...legacy, enteredAt: 0 } : legacy))
     },
   })
   return {
@@ -133,8 +135,20 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
     })),
     get: (w) => store.get(CURRENT, w),
     // One namespace holds one account, so a save keeps its entry mark.
-    save: async (state, w) =>
-      void (await store.apply(CURRENT, (saved) => ({ enteredAt: saved?.enteredAt, ...state }), w)),
+    save: async (state, w) => {
+      const failed = await store.ready.then(
+        () => undefined,
+        (error: unknown) => ({ error }),
+      )
+      if (!failed)
+        return void (await store.apply(CURRENT, (s) => ({ enteredAt: s?.enteredAt, ...state }), w))
+      // Only an unreadable blob leaves no record; a newer build's record stays.
+      const replace = async (w: Write) => {
+        if ((await w.get(KEY)) !== undefined) throw failed.error
+        w.put(KEY, encodeRecord(state))
+      }
+      await (w ? replace(w) : db.write(replace))
+    },
     firstEntry: async () => {
       await store.ready
       return db.write(async (w) => {

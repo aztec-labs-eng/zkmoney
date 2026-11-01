@@ -168,6 +168,25 @@ describe("createAccountRecord", () => {
     },
   )
 
+  it("lets a sign-in replace an unreadable blob, which the next open keeps", async () => {
+    const blob = "not json"
+    const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
+    const saved = { completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig } as AccountState
+    await createAccountRecord({ db: openDatabase(backend) }).save(saved)
+    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toEqual(saved)
+    expect(backend.entries.get("obsidion_accounts")).toBe(blob)
+  })
+
+  it("never replaces a newer build's account it cannot open", async () => {
+    const entries = new Map([
+      ["acct/meta/account", "2"],
+      ["acct/account/current", "{}"],
+    ])
+    const record = createAccountRecord({ db: openDatabase(memoryBackend(entries)) })
+    await expect(record.save({ completeAddress: "0xv5" } as AccountState)).rejects.toThrow()
+    expect(entries.get("acct/account/current")).toBe("{}")
+  })
+
   it("keeps the entry mark when a recovery saves the account again", async () => {
     const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })
     expect(await record.firstEntry()).toBe(true)
