@@ -25,7 +25,7 @@ import {
 import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
-import { discoverRegistrationDeposits } from "./registrationRederive"
+import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import { sponsoredRailPending, type RailPending } from "./sponsoredRailReadiness"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
@@ -78,11 +78,14 @@ async function unlocked(own: RegistrationSeedStores, signal: AbortSignal) {
   return { handle: identity.handle, address: identity.address as Hex, secret }
 }
 
-/** Seeds the registration addresses a fresh device has no record of, once its deposits replayed. */
+/**
+ * Seeds every registration address this wallet's name can have, once its deposits replayed, so the
+ * deposit sync watches the ones a fresh device has no record of.
+ */
 export function registrationRederive(
   needs: { wallet: Resource<ObsidionWallet> },
   own: RegistrationSeedStores,
-  discover?: typeof discoverRegistrationDeposits,
+  candidates?: typeof registrationCandidates,
 ): Task {
   return task("registrationRederive", {
     ...SEEDING,
@@ -90,15 +93,15 @@ export function registrationRederive(
     after: { firstBalance: true, depositsReplayed: true, movesReplayed: true },
     async run({ wallet, signal }) {
       const { handle, address, secret } = await unlocked(own, signal)
-      const found = (discover ?? discoverRegistrationDeposits)(
+      const seeded = (candidates ?? registrationCandidates)(
         getConfig(),
         wallet.networkId,
-        own.sipaDeposits,
         secret,
         handle,
         address,
-      )
-      await within(found, "registrationRederive", { signal })
+        own.sipaDeposits,
+      ).then((c) => seedRegistrationCandidates(c))
+      await within(seeded, "registrationRederive", { signal })
     },
   })
 }

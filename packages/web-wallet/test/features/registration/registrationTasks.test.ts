@@ -3,7 +3,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  createSipaDeposits,
   fixed,
+  loadRecords,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -18,7 +20,9 @@ import type {
   ObsidionWallet,
   waitForRegistrationMessage,
 } from "@obsidion/sdk"
+import type { Hex } from "viem"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
+import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
 import {
   sponsoredRailPending,
   type RailPending,
@@ -174,7 +178,8 @@ describe("the seeding tasks", () => {
     const identity = memoryStore<IdentityView>({ ...ALICE, failed: false })
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
     const own = { identity, auth: { getSecretKey: secret } } as never
-    const work = vi.fn(async () => 0)
+    // No candidates for the rederive to seed; the heal's count is unread.
+    const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
     h.tasks.push(factory({ wallet: wallet.resource }, own, work))
     return { h, ready: () => wallet.ready(WALLET), identity, secret, work }
   }
@@ -213,6 +218,77 @@ describe("the seeding tasks", () => {
     s.identity.set({ ...ALICE, failed: false })
     await vi.advanceTimersByTimeAsync(120_000)
     expect(s.work).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("registrationRederive", () => {
+  const ALICE = { value: { handle: "alice", address: "0xa1", claimedAt: 1 }, loaded: true }
+  const sipaAt = (fee: bigint, salt?: Hex) =>
+    `0x${salt ? "1" : "0"}${fee.toString(16).padStart(39, "0")}` as Hex
+
+  it("seeds every fee under both salts, reading nothing but the derivations", async () => {
+    const h = harness()
+    const wallet = later<ObsidionWallet>("wallet")
+    const deposits = createSipaDeposits({
+      db: openDatabase(memoryBackend()).scoped("a."),
+      account: true,
+    })
+    const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
+    // A tracked address keeps its progress.
+    const tracked = sipaAt(5n)
+    await makeRegistrationDepositSeeder(
+      deposits,
+      ENV,
+    )({
+      sipaAddress: tracked,
+      messageSecret: "0x02",
+      recipientHash: "0x03",
+      origin: { protocol: "account" } as never,
+      recipientL2Address: "0xa1",
+      registrationFee: 5n,
+    })
+    await deposits.apply(tracked, { type: "observed", fields: { phase: "claimed", amount: "5" } })
+    const before = await deposits.get(tracked)
+    const derive = vi.fn(
+      async ({ fee, sharedSecretSalt }: { fee: bigint; sharedSecretSalt?: Hex }) => ({
+        sipaAddress: sipaAt(fee, sharedSecretSalt),
+        sharedSecretSalt: sharedSecretSalt ?? "0x01",
+        recipientCommitment: "0x03",
+        origin: { protocol: "account" },
+      }),
+    )
+    // Only what the derivations and the seeder take: any other read has nothing to read with.
+    const candidates = {
+      deps: {
+        masterSecret: Fr.ONE,
+        l2Address: "0xa1",
+        beneficiary: "0xbe",
+        deriveRegistrationSipa: derive,
+        seedSipaDeposit: makeRegistrationDepositSeeder(deposits, ENV),
+      },
+      owner: "0xc3",
+      nameHash: "0x0d",
+      fees: [0n, 5n],
+      salts: [undefined, "0x5a"],
+    }
+    const own = {
+      identity: memoryStore<IdentityView>({ ...ALICE, failed: false }),
+      auth: { getSecretKey: async () => Fr.ONE },
+      sipaDeposits: deposits,
+    } as never
+    h.tasks.push(
+      registrationRederive({ wallet: wallet.resource }, own, async () => candidates as never),
+    )
+    wallet.ready({ networkId: "0xnet" } as ObsidionWallet)
+    h.start()
+    await flush()
+    expect(derive).toHaveBeenCalledTimes(4)
+    const seeded = await loadRecords(deposits.view)
+    expect(seeded.map((r) => r.sipaAddress).sort()).toEqual(
+      [sipaAt(0n), tracked, sipaAt(0n, "0x5a"), sipaAt(5n, "0x5a")].sort(),
+    )
+    expect(seeded.every((r) => r.intent === "registration")).toBe(true)
+    expect(await deposits.get(tracked)).toEqual(before)
   })
 })
 

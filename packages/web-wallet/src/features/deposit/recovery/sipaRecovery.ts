@@ -57,7 +57,10 @@ import {
   healRegistrationDeposits,
   type RegistrationSeedStores,
 } from "../../registration/registrationDepositSeed"
-import { seedRederivedRegistrations } from "../../registration/registrationRederive"
+import {
+  registrationCandidates,
+  seedRegistrationCandidates,
+} from "../../registration/registrationRederive"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
@@ -502,8 +505,8 @@ export async function readStrandedToken(
 }
 
 /**
- * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
- * record. A claim's fee is the last try; a refused claim means this name's address is not found.
+ * Seeds this wallet's registration addresses, as on a device with no registration record. A claim's
+ * fee is the last try for `sipa`; a refused claim means this name's address is not found.
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
@@ -514,21 +517,24 @@ async function rederiveRegistrationDeposit(
   const identity = own.identity.get().value
   const secret = await own.auth.getSecretKey()
   if (!identity?.handle || !secret) return
-  const target = sipa.toLowerCase()
   const l2Address = identity.address as Hex
-  await seedRederivedRegistrations(config, networkId, secret, identity.handle, l2Address, {
-    deposits: own.sipaDeposits,
-    keep: async (found) =>
-      found.filter((f) => f.derivation.sipaAddress.toLowerCase() === target).slice(0, 1),
-    quotedFee: async (deps, owner, nameHash) => {
-      const claim = await deps.accountService
-        .signDomain({ nameHash, userAddress: owner })
-        .catch((err: unknown) => {
-          if (isNameReserved(err) || isNameBlocked(err)) return undefined
-          if (claimRefusalReason(err) === "name_registered") return undefined
-          throw err
-        })
-      return claim?.terms ? BigInt(claim.terms.fee) : undefined
-    },
-  })
+  const c = await registrationCandidates(
+    config,
+    networkId,
+    secret,
+    identity.handle,
+    l2Address,
+    own.sipaDeposits,
+  )
+  const seeded = await seedRegistrationCandidates(c)
+  if (seeded.some((a) => a.toLowerCase() === sipa.toLowerCase())) return
+  const claim = await c.deps.accountService
+    .signDomain({ nameHash: c.nameHash, userAddress: c.owner })
+    .catch((err: unknown) => {
+      if (isNameReserved(err) || isNameBlocked(err)) return undefined
+      if (claimRefusalReason(err) === "name_registered") return undefined
+      throw err
+    })
+  const fee = claim?.terms ? BigInt(claim.terms.fee) : undefined
+  if (fee !== undefined && !c.fees.includes(fee)) await seedRegistrationCandidates(c, [fee])
 }
