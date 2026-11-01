@@ -774,4 +774,4 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671, in PR9. |
 | Tasks and flows read the module-level `session()`, not their own session | ZKM-1687, by slice. |
-| The pending step owes its registration's broadcast from the effect that shows the address (§11 shape A): the step has no single entry action | One entry action for the pending step. |
+| The pending step owes its registration's broadcast from the effect that shows the address (§11 shape A): the step has no single entry action | ZKM-1631 PR8: the `enterPendingRegistration` task, over the sweep fee and the schedule as session resources. |
