@@ -30,8 +30,6 @@ import { useNameClaimPending } from "../../../features/registration/openRegistra
 import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
 import { useSession } from "../../../session/session"
-import { healRegistrationDeposits } from "../../../features/registration/registrationDepositSeed"
-import { discoverRegistrationDeposits } from "../../../features/registration/registrationRederive"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import {
   takeClaimPromptRequest,
@@ -260,26 +258,8 @@ export function HomeScreen() {
 }
 
 function Home() {
-  const { auth, milestones, sipaDeposits, registrations, identity } = useSession()
+  const { identity } = useSession()
   const networkId = useResource(useSession().wallet)?.networkId
-  // Track registration deposits once their claim inputs are available.
-  useEffect(() => {
-    if (!networkId) return
-    const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
-    const own = { auth, sipaDeposits, registrations, identity }
-    const heal = () => void healRegistrationDeposits(own, getConfig(), networkId).catch(warn)
-    const timer = setTimeout(heal, 4_000) // slice-check-ignore: a one-shot delay Home owns until the heal is a task
-    void discoverRegistrationDeposits(
-      getConfig(),
-      networkId,
-      milestones,
-      auth,
-      sipaDeposits,
-      identity.get().value,
-    ).catch(warn)
-    return () => clearTimeout(timer)
-  }, [auth, milestones, networkId, sipaDeposits, registrations, identity])
-
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)

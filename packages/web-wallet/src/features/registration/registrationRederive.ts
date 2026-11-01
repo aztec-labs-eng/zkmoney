@@ -11,19 +11,15 @@ import {
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
-  type After,
-  type Milestones,
+  WalletError,
   type SipaDeposits,
-  type WalletIdentity,
 } from "@obsidion/front-core"
 import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
 import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
-import { walletStorage } from "../../platform/storage/walletStorage"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import { registrationAddressDeps } from "./registrationDeps"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
 
@@ -81,60 +77,19 @@ export async function seedRederivedRegistrations(
   return quoted === undefined || fees.includes(quoted) ? 0 : seedKept([quoted])
 }
 
-const DISCOVERED_KEY = "webwallet.registration.rederived"
-/** A fresh device's search for registration addresses it has no record of waits for the settled balance. */
-const DISCOVERY_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
-
-/** This page load's run per wallet and name: Home remounts share it, and a failed one waits for a reload. */
-const runs = new Map<string, Promise<number>>()
-
 /**
  * Seeds every registration address of this wallet and name that holds funds or was swept, so the
  * deposit sync and recovery track it. A broadcast note covers an address that was published; this
- * covers one that never was. No claim is asked for: that would reserve the name. Runs after the
- * boot's deposit replay, once per page load until it finds an address: one handed out but not yet
- * paid is found when the payment lands.
+ * covers one that never was. No claim is asked for: that would reserve the name.
  */
 export async function discoverRegistrationDeposits(
   config: WebWalletConfig,
   networkId: string,
-  milestones: Pick<Milestones, "after">,
-  auth: Pick<WebAlphaAuthService, "getSecretKey">,
-  deposits: Pick<SipaDeposits, "apply">,
-  identity: WalletIdentity | null,
-): Promise<number> {
-  const secret = await auth.getSecretKey()
-  if (!identity?.handle || !secret) return 0
-  const key = `${DISCOVERED_KEY}.${identity.address.toLowerCase()}.${identity.handle}`
-  if (walletStorage.getItem(key)) return 0
-  let run = runs.get(key)
-  if (!run) {
-    run = discover(
-      config,
-      networkId,
-      milestones,
-      deposits,
-      secret,
-      identity.handle,
-      identity.address as Hex,
-      key,
-    )
-    runs.set(key, run)
-  }
-  return run
-}
-
-async function discover(
-  config: WebWalletConfig,
-  networkId: string,
-  milestones: Pick<Milestones, "after">,
   deposits: Pick<SipaDeposits, "apply">,
   secret: Fr,
   handle: string,
   l2Address: Hex,
-  key: string,
 ): Promise<number> {
-  if (!(await milestones.after(DISCOVERY_AFTER))) return 0
   const { env, publicClient } = await oxideEnvFor(config)
   const tokens = (await sipaFundingTokens(config, env.feeToken as Address, "registration")).map(
     (t) => t.address,
@@ -153,16 +108,13 @@ async function discover(
         const held = balances.get(sipa)
         // A failed read is missing from the map; it must not pass for an empty address.
         if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
-          throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
+          throw new WalletError("balance.unread", f.derivation.sipaAddress)
         }
         // A swept address holds nothing, but its bridged funds wait for a claim only its seed can make.
         return deployed.has(sipa) || tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
       })
     },
   })
-  if (seeded > 0) {
-    console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
-    walletStorage.setItem(key, "1")
-  }
+  if (seeded > 0) console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
   return seeded
 }

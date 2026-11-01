@@ -11,6 +11,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  resource,
   reorg,
   savingsLookup,
   sipaBroadcasts,
@@ -61,6 +62,15 @@ import {
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
+import {
+  registrationDetection,
+  registrationHeal,
+  registrationRederive,
+  registrationRefunds,
+  sponsoredRail,
+} from "../features/registration/registrationTasks"
+import type { RailPending } from "../features/registration/sponsoredRailReadiness"
+import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -262,6 +272,7 @@ export function sessionTasks(core: SessionCore) {
           },
         })
       : null
+  const railPending = memoryStore<RailPending>(undefined)
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -270,18 +281,32 @@ export function sessionTasks(core: SessionCore) {
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: core.identity,
+      railPending: railPending.readonly,
       wakeBroadcasts,
       wake,
     })
   const { onIdle, ...broadcasting } = deps.broadcasts
   const registrationPayloads: RegistrationPayloads = new Map()
   const registrationBroadcasts = {
-    payloads: registrationPayloads,
+    registrationPayloads,
     sipaDeposits,
     nameClaims: core.nameClaims,
     registrations: core.registrations,
     accountRecord: core.accountRecord,
+    namespace,
+    database: deps.database,
+    device: deps.device,
+    identity: core.identity,
   }
+  const registrationReads = resource(
+    "registrationReads",
+    { from: [], lazy: true, backoff: "manual" },
+    () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
+  )
+  const detection = registrationDetection(core.registrations, registrationReads)
+  const seeding = { ...registrationBroadcasts, auth: deps.auth }
+  const recovery = registrationRecovery(seeding)
+  const refunds = registrationRefunds({ ...seeding, recovery })
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
@@ -298,6 +323,15 @@ export function sessionTasks(core: SessionCore) {
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
+    detection,
+    refunds,
+    ...(account
+      ? [
+          registrationRederive({ wallet }, seeding),
+          registrationHeal({ wallet }, seeding),
+          sponsoredRail({ wallet, account, contractService }, railPending),
+        ]
+      : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
@@ -327,6 +361,8 @@ export function sessionTasks(core: SessionCore) {
       sipaCheck: pipeline?.check ?? null,
       sipaScan: pipeline?.scan ?? null,
       sipaClaim: pipeline?.claim ?? null,
+      registrationDetection: detection,
+      registrationRefunds: refunds,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -348,7 +384,7 @@ export function sessionTasks(core: SessionCore) {
        */
       oweRegistrationBroadcast: (async (record, owed) => {
         if (!claimPublishesAddress(record))
-          return oweRegistrationBroadcast(registrationPayloads, record, owed)
+          return oweRegistrationBroadcast(registrationBroadcasts, wakeBroadcasts, record, owed)
         if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
       }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
       registrationPayloads,
@@ -357,12 +393,9 @@ export function sessionTasks(core: SessionCore) {
         await core.registrations.confirmTag(record.sipaAddress)
         wakeBroadcasts()
       },
-      registrationRecovery: registrationRecovery({
-        registrations: core.registrations,
-        sipaDeposits,
-        identity: core.identity,
-        auth: deps.auth,
-      }),
+      registrationRecovery: recovery,
+      /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
+      railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built on first demand. */
@@ -394,6 +427,7 @@ export function sessionTasks(core: SessionCore) {
       work?.scan.dispose()
       work?.savings.close()
       sipaKeys?.close()
+      registrationReads.close()
       sipaDiscovery.close()
       resolverDeployments?.close()
     },

@@ -1790,7 +1790,7 @@ export function OnboardingScreen({
    */
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
-    const deps = await buildWebDetectionDeps(config, {
+    const deps = await buildWebDetectionDeps(config, rendered, {
       getSignDeps: async () => {
         if (!keysRef.current || !obsidionWallet) return null
         const signDeps = await buildRetrySignDeps(
@@ -2020,7 +2020,7 @@ export function OnboardingScreen({
     if (!rec) return
     return run(
       async () => {
-        const tick = buildWebDetectionDeps(config).then(async (deps) => {
+        const tick = buildWebDetectionDeps(config, rendered).then(async (deps) => {
           const resume = await runDetectionTick(deps, {
             force: true,
             expectedRecord: { account: rec.account, nameHash: rec.nameHash },
@@ -2047,7 +2047,7 @@ export function OnboardingScreen({
     )
   }
 
-  // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
+  // Background closes (the detection task or a concurrent tick) land here; our own tick routes
   // first, and the step change clears the settle timer. `confirmed` covers needs_recovery too, so
   // without wizard keys the branch discriminates on identity presence — never a fabricated one.
   // Instant access (E4, registration-fee.md Campaign): `funded` enters exactly like `confirmed` — a

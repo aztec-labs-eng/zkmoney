@@ -1,16 +1,14 @@
 /**
- * Web glue for the optimistic-registration machine: the durable pending store over wallet
- * storage, the credential-free boot detection tick, the foreground poll loop that keeps
- * ticking while a record is open, the presentation gate that keeps an unconfirmed tag rendering as
- * claiming-in-progress until a confirmation write settles the identity, and the one-shot notice a
- * lost name owes the user. Detection needs no PXE, no unlock, and no credential — a read-only
- * account-service client plus public RPC.
+ * Web glue for the optimistic-registration machine: the detection tick over a session's stores,
+ * the presentation gate that keeps an unconfirmed tag rendering as claiming-in-progress until a
+ * confirmation write settles the identity, and the one-shot notice a lost name owes the user.
+ * Detection needs no PXE, no unlock, and no credential — a read-only account-service client plus
+ * public RPC.
  */
 import {
   currentRegistration,
   latestFailedRegistration,
   latestRegistration,
-  loadRecords,
   matchWireNameHash,
   createOxideL1Reader,
   createRegistrationDepositReader,
@@ -45,7 +43,7 @@ import {
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { session, useSession, type Session } from "../../session/session"
+import { useSession, type Session, type SessionCore, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { clearNameGrant } from "./nameGrant"
 import { wallClock } from "../../lib/clock"
@@ -141,12 +139,23 @@ export interface WebDetectionDeps extends OxideResumeDeps {
 /** Where a confirmed claim's on-chain artifact is cached. */
 type NameClaimCache = Pick<Session["nameClaims"], "put">
 
+/** The session stores a detection tick reads and writes; a forced tick also owes broadcasts. */
+export type DetectionStores = Pick<
+  SessionCore,
+  "registrations" | "sipaDeposits" | "nameClaims" | "identity"
+> &
+  Pick<SessionDeps, "namespace" | "database" | "device"> & {
+    oweRegistrationBroadcast?: OxideResumeDeps["oweBroadcast"]
+  }
+
 export async function buildWebDetectionDeps(
   config: WebWalletConfig,
+  own: DetectionStores,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const deps: WebDetectionDeps = {
+  const { registrations, sipaDeposits, identity } = own
+  return {
     env,
     l1: createOxideL1Reader(publicClient),
     publicClient,
@@ -157,46 +166,30 @@ export async function buildWebDetectionDeps(
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
-      store: { get: (sipa) => session().sipaDeposits.get(sipa) },
+      store: sipaDeposits,
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
-        const record = latestRegistration(loadedRegistrations(session().registrations), account)
+        const record = latestRegistration(loadedRegistrations(registrations), account)
         const amounts = signedSchedule(record?.terms)
         return record && amounts && amounts.fee === BigInt(record.fee)
           ? { fee: amounts.fee, minDeposit: amounts.min }
           : undefined
       },
     }),
-    // The open session's, read at each use: a signup replaces the visitor's session in place.
-    registrations: {
-      get view() {
-        return session().registrations.view
-      },
-      get: (sipa, w) => session().registrations.get(sipa, w),
-      apply: (sipa, event, w) => session().registrations.apply(sipa, event, w),
-      start: (event) => session().registrations.start(event),
-    },
-    close: (record, event) => closeRegistration(session(), record, event),
-    nameClaims: { put: (record) => session().nameClaims.put(record) },
-    get database() {
-      return session().database
-    },
-    get device() {
-      return session().device
-    },
-    get identity() {
-      return session().identity
-    },
-    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, deps.identity.get().value),
+    registrations,
+    close: (record, event) => closeRegistration(own, record, event),
+    nameClaims: own.nameClaims,
+    database: own.database,
+    device: own.device,
+    identity,
+    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, identity.get().value),
     sweepSent: async (sipa, txHash) =>
-      void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
-    oweBroadcast: (record, owed) => session().oweRegistrationBroadcast(record, owed),
-    // The boot tick passes no extras and stays unlock-free; the wallet-bound loop and the pending
-    // step's forced retry supply the sign deps a spent-rail renewal needs.
+      void (await sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
+    oweBroadcast: own.oweRegistrationBroadcast,
+    // Only the pending step's forced retry supplies the sign deps a spent-rail renewal needs.
     ...extras,
   }
-  return deps
 }
 
 /**
@@ -327,118 +320,6 @@ function settleConfirmedTag(
     )
   }
   clearNameGrant(record.tag)
-}
-
-/** The non-deferrable boot tick — mounted on app load, before and independent of unlock. */
-export async function runBootDetection(
-  registrations: Registrations,
-  config: WebWalletConfig,
-): Promise<OxideResume> {
-  // No record → nothing to detect, and no RPC deps to build.
-  const records = await loadRecords(registrations.view)
-  if (!currentRegistration(records)) return { outcome: "idle", nextMs: 0 }
-  return runDetectionTick(await buildWebDetectionDeps(config))
-}
-
-// ── Foreground detection loop ───
-
-const FAST_POLL_MS = 5_000
-const SLOW_POLL_MS = 45_000
-const POLL_JITTER_MS = 10_000
-const GRACE_MS = FAST_POLL_MS
-
-/**
- * Foreground poll while a record is open. The band follows the record's STATE, not its age: a
- * record with custody (or a seen receipt) is what the user is actively waiting on — confirmation
- * is the deposit-address gate — so it stays fast until the machine itself asks for room (the
- * `nextAttemptAt` floor carries every backoff, e.g. web's no-re-sign 30s) or escalates. Slow is
- * for records the fast cadence cannot help: escalated, another chain's, or never-submitted ones
- * whose only path forward is a user action. Idles when no record is open and re-arms via the
- * store listener when one appears — that listener also fires the first tick, so custody →
- * confirmed is observed within the fast cadence rather than one interval late. A hidden tab arms
- * nothing; returning to visible ticks and restarts the cadence. Sign deps come only through
- * `buildDeps`; each tick is single-flight. The boot tick stays separate. A record younger than the
- * grace window is left alone: its own foreground session is still settling the bundle POST.
- */
-export function startDetectionLoop(
-  config: WebWalletConfig,
-  registrations: Pick<RegistrationStore, "view">,
-  overrides: {
-    buildDeps?: () => Promise<WebDetectionDeps>
-    tick?: (deps: WebDetectionDeps) => Promise<OxideResume>
-  } = {},
-): () => void {
-  const buildDeps = overrides.buildDeps ?? (() => buildWebDetectionDeps(config))
-  const tickOnce = overrides.tick ?? ((deps: WebDetectionDeps) => runDetectionTick(deps))
-  let disposed = false
-  let inFlight = false
-  let visible = document.visibilityState !== "hidden"
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let deps: Promise<WebDetectionDeps> | null = null
-  /** The last tick's floor: the earliest time another tick may help, ms epoch. */
-  let notBefore = 0
-
-  const tick = async () => {
-    if (disposed) return
-    // A write or a return to the tab must not cut short the last tick's floor.
-    if (inFlight || Date.now() < notBefore) {
-      schedule()
-      return
-    }
-    // No record: nothing to detect (the load-time list emit lands here too) — the listener
-    // re-arms on the next change. Too fresh: the foreground session is still settling the POST.
-    const record = currentRegistration(registrations.view.get().records)
-    if (!record || Date.now() - record.startTime < GRACE_MS) {
-      schedule()
-      return
-    }
-    inFlight = true
-    try {
-      deps ??= buildDeps()
-      notBefore = Date.now() + (await tickOnce(await deps)).nextMs
-    } catch (err) {
-      deps = null
-      console.warn("[webRegistration] detection tick failed:", err)
-    } finally {
-      inFlight = false
-    }
-    schedule()
-  }
-
-  const schedule = () => {
-    if (disposed) return
-    if (timer) clearTimeout(timer)
-    // Hidden tabs poll nothing: a tick that finished after the tab went away would otherwise re-arm
-    // behind the visibility handler that just disarmed it. Returning visible ticks and re-arms.
-    if (!visible) return
-    const record = currentRegistration(registrations.view.get().records)
-    if (!record) return // the store listener re-arms when a record appears
-    const slow = isRegistrationEscalated(record) || !hasCustody(record)
-    const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
-    // The record's own backoff is a floor: a tick that failed against a struggling dependency
-    // asks for more room than the state-keyed cadence would give it.
-    const requested = Math.max(base, notBefore - Date.now())
-    timer = setTimeout(() => void tick(), requested + Math.random() * POLL_JITTER_MS)
-  }
-
-  // Ticking (not merely scheduling) on a list change is what makes custody → confirmed prompt:
-  // the promotion write fires the listener, and the tick's own grace/single-flight guards absorb
-  // the too-fresh and already-running cases.
-  const unsubscribe = registrations.view.subscribe(() => void tick())
-  const onVisibility = () => {
-    visible = document.visibilityState !== "hidden"
-    if (visible) void tick()
-    else if (timer) clearTimeout(timer)
-  }
-  document.addEventListener("visibilitychange", onVisibility)
-  schedule()
-
-  return () => {
-    disposed = true
-    if (timer) clearTimeout(timer)
-    unsubscribe()
-    document.removeEventListener("visibilitychange", onVisibility)
-  }
 }
 
 // ── Live-record discovery ──────────────────────────────────────────────────────

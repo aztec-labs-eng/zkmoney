@@ -708,7 +708,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       return { kind: "custody", confirmed: true, oxideAccount: result.oxideAccount }
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
-    // shows the address + claim, and the detection loop confirms once the relayer sweeps.
+    // shows the address + claim, and the detection task confirms once the relayer sweeps.
     case "awaiting_deposit": {
       // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
       if (prior) {

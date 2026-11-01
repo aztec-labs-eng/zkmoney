@@ -79,6 +79,7 @@ describe("sipaPool", () => {
         loaded: true,
         failed: false,
       }).readonly,
+      railPending: memoryStore(undefined).readonly,
       wakeBroadcasts: () => {},
       wake: (task) => runtime.wake(task),
     })

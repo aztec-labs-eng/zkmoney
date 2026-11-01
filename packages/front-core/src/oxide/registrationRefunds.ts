@@ -8,7 +8,7 @@ import {
   type TransactionReceipt,
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
-import { WalletError } from "../engine/errors"
+import { WalletError, bestEffort } from "../engine/errors"
 import { loadRecords } from "../engine/persistentStore"
 import type { PendingRegistrationRecord, RegistrationTerms } from "../engine/registrationRecord"
 import { latestRegistration, registrationAt, type RegistrationStore } from "../engine/registrations"
@@ -422,9 +422,7 @@ function reconcileRegistrationRefund(
           txHash: hash,
           confirmed: true,
         })
-    })()
-      .catch(() => undefined)
-      .finally(() => c.reconciling.delete(key))
+    })().finally(() => c.reconciling.delete(key))
     c.reconciling.set(key, inflight)
   }
   return inflight
@@ -500,7 +498,8 @@ async function assertRegistrationRefunded(
 ): Promise<RegistrationRefund> {
   assertCurrent(c, record)
   await loadRecords(c.sipaDeposits.view)
-  await reconcileRegistrationRefund(c, record)
+  // The receipts are read again below.
+  await bestEffort("refund.unchecked", reconcileRegistrationRefund(c, record))
   const refunded = registrationRefunded(c, record)
   // The refund the rail's record shows is part of the evidence before it is read.
   const shown = railRecord(c, record)
