@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/core/services/registration"
+import { ACCOUNT_STORAGE_KEY } from "../../src/core/storages/constants"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { loadRecords } from "../../src/engine/persistentStore"
@@ -88,6 +89,21 @@ describe("createRegistrations migration", () => {
     expect(await db.get(`acct/registrations/${OPEN.toLowerCase()}`)).toBeDefined()
     // The blob stays for a rollback, and nothing writes it again.
     expect(backend.entries.has(NS + PENDING_REGISTRATION_STORAGE_KEY)).toBe(true)
+  })
+
+  it("carries an archive with no live record when it registers the namespace's own account", async () => {
+    const backend = memoryBackend()
+    const own = legacyRecord({ sipaAddress: ARCHIVED, phase: "failed_terminal", endTime: 60 })
+    const other = legacyRecord({ sipaAddress: FOREIGN, l2Address: `0x${"33".repeat(32)}` })
+    seed(backend, [], { replaced: [own, other] })
+    backend.entries.set(
+      NS + ACCOUNT_STORAGE_KEY,
+      JSON.stringify({ completeAddress: `${own.l2Address}${"ab".repeat(256)}` }),
+    )
+    const { byAddress } = open(backend)
+
+    expect(await byAddress(ARCHIVED)).toMatchObject({ phase: "failed_terminal" })
+    expect(await byAddress(FOREIGN)).toBeUndefined()
   })
 
   it.each([

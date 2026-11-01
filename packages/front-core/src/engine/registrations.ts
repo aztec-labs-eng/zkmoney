@@ -26,6 +26,7 @@ import {
   type RegistrationTerms,
 } from "./registrationTransition"
 import type { SipaDeposits } from "./sipaDeposits"
+import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 export * from "./registrationTransition"
@@ -77,6 +78,14 @@ function carried(value: unknown): RegistrationRecord {
   const { nextAttemptAt, ...record } = value
   void nextAttemptAt
   return record as unknown as RegistrationRecord
+}
+
+/** The L2 address of the namespace's saved account: a CompleteAddress serializes it first. */
+function ownAddress(raw: string | undefined): string | undefined {
+  const saved = sideValue(raw)
+  const complete = isObject(saved) ? saved.completeAddress : undefined
+  if (typeof complete !== "string") return undefined
+  return `0x${complete.replace(/^0x/i, "").slice(0, 64)}`.toLowerCase()
 }
 
 function parsed(raw: string, what: string): unknown {
@@ -169,7 +178,12 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         records.set(registrationId(record.sipaAddress), record)
       }
     }
+    // The archive is device-wide: a record is this namespace's when a live one names its account,
+    // or when it registers the namespace's own address.
     const accounts = new Set([...records.values()].map((r) => r.account.toLowerCase()))
+    const address = ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
+    const ours = (r: RegistrationRecord) =>
+      accounts.has(r.account.toLowerCase()) || r.l2Address.toLowerCase() === address
 
     const keys = Object.values(SIDE)
     const side = Object.fromEntries(
@@ -183,7 +197,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       for (const value of list) {
         const record = carried(value)
         const id = registrationId(record.sipaAddress)
-        if (accounts.has(record.account.toLowerCase()) && !records.has(id)) records.set(id, record)
+        if (ours(record) && !records.has(id)) records.set(id, record)
       }
     }
     if (records.size === 0) return
