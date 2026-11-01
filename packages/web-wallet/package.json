@@ -76,6 +76,7 @@
     "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
+    "@obsidion/sandbox-env": "workspace:*",
     "@obsidion/zkmoney-api": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@playwright/test": "^1.61.1",
