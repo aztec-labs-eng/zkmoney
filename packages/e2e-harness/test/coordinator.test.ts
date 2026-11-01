@@ -217,7 +217,7 @@ test("run modes partition the complete shared suite without changing the canary"
     shared.sort(),
   )
   assert.ok(ordinary.every((suite) => suite.phase === "ordinary"))
-  assert.ok(expiry.length > 0 && expiry.every((suite) => suite.phase === "expiry"))
+  assert.ok(expiry.every((suite) => suite.phase === "expiry"))
   assert.ok(canary.length > 0 && canary.length < shared.length)
   assert.ok(canary.every((id) => shared.includes(id)))
   assert.ok(canary.every((id) => findSuite(id)!.canary))

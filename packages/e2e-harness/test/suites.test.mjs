@@ -34,14 +34,9 @@ test("every browser spec and SDK relayer suite is scheduled exactly once", () =>
   )
 })
 
-test("migration and warp scenarios cannot enter the ordinary pool", () => {
-  for (const id of ["migration", "payments-paylink"])
-    assert.throws(() =>
-      validateSuites(suites.map((s) => (s.id === id ? { ...s, phase: "ordinary" } : s))),
-    )
-  assert.throws(
-    () => validateSuites(suites.map((s) => (s.phase === "expiry" ? { ...s, order: 2 } : s))),
-    /Expiry orders/,
+test("migration cannot enter the ordinary pool", () => {
+  assert.throws(() =>
+    validateSuites(suites.map((s) => (s.id === "migration" ? { ...s, phase: "ordinary" } : s))),
   )
 })
 

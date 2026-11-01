@@ -6,7 +6,7 @@ import { suites, validateSuites } from "./suites.mjs"
 export function ciMatrix(mode = "shared") {
   if (!["canary", "shared"].includes(mode)) throw new Error(`Unknown E2E mode: ${mode}`)
   validateSuites()
-  // The expiry phase's only suite, payments-paylink, is skipped, so CI starts no expiry stack.
+  // No suite is in the expiry phase, so CI starts no expiry stack.
   const groups =
     mode === "shared"
       ? [{ name: "ordinary", mode: "ordinary", specs: "" }]

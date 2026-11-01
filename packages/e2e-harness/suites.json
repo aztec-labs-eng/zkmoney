@@ -158,11 +158,16 @@
     "phase": "ordinary"
   },
   {
+    "id": "payments-paylink-cancel",
+    "runner": "playwright",
+    "path": "payments/paylink-cancel.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",
-    "phase": "expiry",
-    "order": 1
+    "phase": "ordinary"
   },
   {
     "id": "paylink-swap-claim",

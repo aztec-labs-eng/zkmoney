@@ -4,7 +4,7 @@ title: Shared E2E infrastructure
 
 # Shared E2E infrastructure
 
-CI runs compatible browser and SDK relayer suites as one pool on one sandbox. Clock-warping expiry suites need a sandbox of their own; the phase's only suite, `payments-paylink`, is skipped, so CI starts no expiry stack. Migration remains a separate matrix entry because it replaces deployments.
+CI runs compatible browser and SDK relayer suites as one pool on one sandbox. Clock-warping expiry suites would need a sandbox of their own; none remain, because time-limited checks size their own windows and mine past them, so CI starts no expiry stack. Migration remains a separate matrix entry because it replaces deployments.
 
 ## Execution model
 
