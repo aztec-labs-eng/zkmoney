@@ -74,7 +74,10 @@ import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { DepositLimitRows, type DepositTerms } from "../steps/DepositTermsRows"
+import {
+  DepositLimitRows,
+  type DepositTerms,
+} from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../limits/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"

@@ -19,7 +19,11 @@ import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import { InfoButton } from "../limits/InfoButton"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
-import { DepositTermsRows, formatDepositAmount, fundingAssetsLabel } from "./steps/DepositTermsRows"
+import {
+  DepositTermsRows,
+  formatDepositAmount,
+  fundingAssetsLabel,
+} from "../deposit/DepositTermsRows/DepositTermsRows"
 import { formatDepositDue, formatDepositSeen } from "../registration/depositAmounts"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { useDepositTokens } from "../sipa/loadDepositFacts"

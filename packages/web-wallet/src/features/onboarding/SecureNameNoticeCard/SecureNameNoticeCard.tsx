@@ -54,7 +54,7 @@ import {
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
-import { formatTokenAmount } from "../steps/DepositTermsRows"
+import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { session, useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"

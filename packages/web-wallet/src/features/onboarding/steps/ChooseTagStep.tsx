@@ -17,7 +17,10 @@ import {
   ticketIntroShows,
 } from "./GoldenTicketHead"
 import { SignupStepper } from "./SignupStepper"
-import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
+import {
+  TagAvailabilityNotes,
+  type InviteNotice,
+} from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
 /**
  * Step one of a paylink-funded signup (mockup frame 6): the golden ticket, what the link pays, and

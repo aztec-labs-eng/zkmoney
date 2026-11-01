@@ -33,7 +33,7 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "../registration/registrationTerms"
-import { formatTokenAmount } from "./steps/DepositTermsRows"
+import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"

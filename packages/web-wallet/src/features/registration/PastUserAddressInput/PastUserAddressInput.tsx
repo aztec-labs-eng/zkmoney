@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
-import { L1AddressText } from "../../ui/L1AddressText"
+import { L1AddressText } from "../../../ui/L1AddressText"
 
 export type LookupState =
   | { kind: "idle" }

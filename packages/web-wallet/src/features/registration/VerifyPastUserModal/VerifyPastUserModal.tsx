@@ -14,9 +14,13 @@ import { fireOnboardingEvent } from "../../../lib/analytics"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { useL1Wallet } from "../../../session/l1Wallet"
-import { chooseOwnName } from "../../registration/chooseOwnName"
-import { claimChosenName } from "../oxideOnboarding"
-import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "../PastUserAddressInput"
+import { chooseOwnName } from "../chooseOwnName"
+import { claimChosenName } from "../../onboarding/oxideOnboarding"
+import {
+  ADDRESS_RE,
+  PastUserAddressInput,
+  type LookupState,
+} from "../PastUserAddressInput/PastUserAddressInput"
 import { lookupPastUser } from "../pastUserProver"
 import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
 import { useSession } from "../../../session/session"

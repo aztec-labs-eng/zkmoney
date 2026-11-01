@@ -155,14 +155,14 @@ import {
   setDrawnOfferTag,
   stashDrawnGrant,
 } from "../../registration/nameGrant"
-import { grantPastUser, PastUserAlreadyUsedError } from "../pastUserClaim"
+import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import {
   pastUserClaimedAtGrant,
   setVerifyOpen,
   usePastUserVerified,
   useVerifyOpen,
-} from "../usePastUserCheck"
-import { loadPastUserVerified, savePastUserVerified } from "../pastUserCheck"
+} from "../../registration/usePastUserCheck"
+import { loadPastUserVerified, savePastUserVerified } from "../../registration/pastUserCheck"
 import { drawTag, routeGrantIsCurrent } from "../../registration/nameAvailability"
 import {
   abandonPendingRegistration,
@@ -190,7 +190,7 @@ import {
   REGISTRATIONS_PAUSED_NOTICE,
 } from "../onboardingErrorCopy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
-import { formatTokenAmount, swapAssetsLabel } from "../steps/DepositTermsRows"
+import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { runUserFlow } from "../../provingGate"
 import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"

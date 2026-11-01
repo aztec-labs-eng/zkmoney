@@ -15,10 +15,10 @@ vi.mock("../../../../src/session/account", async (importOriginal) => ({
 vi.mock("../../../../src/features/registration/registrationDeps", () => ({
   accountServiceFor: () => ({ claimPastUser: h.claim }),
 }))
-vi.mock("../../../../src/features/onboarding/pastUserProver", () => ({ provePastUser: h.prove }))
+vi.mock("../../../../src/features/registration/pastUserProver", () => ({ provePastUser: h.prove }))
 
 const { claimPastUser, PastUserAlreadyUsedError } = await import(
-  "../../../../src/features/onboarding/pastUserClaim"
+  "../../../../src/features/registration/pastUserClaim"
 )
 
 describe("claimPastUser", () => {

@@ -84,7 +84,7 @@ vi.mock("../../../../src/features/limits/AboutLimitsSheet", () => ({
 
 const { RegistrationSheet } = await import("../../../../src/features/onboarding/RegistrationSheet")
 const { DEPOSIT_TERMS_PENDING, formatDepositAmount, swapAssetsLabel } = await import(
-  "../../../../src/features/onboarding/steps/DepositTermsRows"
+  "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 )
 const { formatDepositDue, formatDepositSeen } = await import(
   "../../../../src/features/registration/depositAmounts"

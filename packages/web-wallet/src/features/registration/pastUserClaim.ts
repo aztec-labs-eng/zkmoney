@@ -9,7 +9,7 @@ import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { collectOnboardingKeys } from "../../session/account"
-import { accountServiceFor } from "../registration/registrationDeps"
+import { accountServiceFor } from "./registrationDeps"
 import { provePastUser } from "./pastUserProver"
 
 export class PastUserAlreadyUsedError extends Error {}

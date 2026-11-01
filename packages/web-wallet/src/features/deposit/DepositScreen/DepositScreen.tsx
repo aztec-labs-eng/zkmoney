@@ -42,7 +42,7 @@ import {
   useRegistrationAsk,
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "../../registration/depositAmounts"
-import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet/ChooseNameSheet"
+import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
 import {
   confirmRegistrationTag,
   useOpenRegistration,

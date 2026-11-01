@@ -1,6 +1,6 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
-import { nameIsUnavailable, type NameAvailability } from "../../registration/nameAvailability"
+import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
