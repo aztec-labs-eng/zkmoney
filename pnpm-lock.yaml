@@ -736,6 +736,9 @@ importers:
       '@obsidion/generation-v5':
         specifier: workspace:*
         version: link:../generation-v5
+      '@obsidion/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config

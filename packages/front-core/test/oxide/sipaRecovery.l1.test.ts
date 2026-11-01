@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
-import { startAnvil } from "@aztec-labs/ethereum/test"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -43,6 +42,7 @@ import {
 } from "@oxide/l1-contracts"
 import { predictLegacySIPA } from "@oxide/l1-contracts/legacy_sipa.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { startL1Sim } from "@obsidion/l1-sim"
 import { buildDepositIntent, deriveRecoveryAddress } from "@obsidion/sdk"
 import {
   runSipaRecovery,
@@ -96,12 +96,20 @@ let implementation: Address
 let forwardingTable: Address
 
 beforeAll(async () => {
-  const anvil = await startAnvil({ port: 0, hardfork: "osaka" })
-  stop = anvil.stop
-  client = createPublicClient({ chain: foundry, transport: http(anvil.rpcUrl) })
-  wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(anvil.rpcUrl) })
+  const l1 = await startL1Sim({ hardfork: "osaka" })
+  stop = l1.stop
+  // The L1 sim mines each transaction as it arrives: viem's default for a chain with no block time
+  // polls a receipt every 4s.
+  const pollingInterval = 50
+  client = createPublicClient({ chain: foundry, pollingInterval, transport: http(l1.rpcUrl) })
+  wallet = createWalletClient({
+    account: deployer,
+    chain: foundry,
+    pollingInterval,
+    transport: http(l1.rpcUrl),
+  })
   await deployMulticall3(
-    createExtendedL1Client([anvil.rpcUrl], deployer, foundry),
+    createExtendedL1Client([l1.rpcUrl], deployer, foundry),
     createLogger("wallet-recovery"),
   )
   token = await deployContract(wallet, client, MintableTokenAbi, MintableTokenBytecode, [

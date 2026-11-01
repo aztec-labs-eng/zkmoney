@@ -553,10 +553,10 @@ jobs:
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
 
-  # front-core's L1 recovery suite starts its own anvil; no Aztec sandbox is involved. It sits in
-  # this workflow because it needs the same submodule, Foundry and dist chain as the suites above.
+  # front-core's L1 suites run on an in-process L1 sim; no Aztec sandbox or Foundry is involved. They
+  # sit in this workflow because they need the same submodule and dist chain as the suites above.
   front-core-anvil:
-    name: front-core (anvil)
+    name: front-core (L1 sim)
     needs: [build-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -575,9 +575,6 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
-
       - name: Download contract artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -594,8 +591,8 @@ jobs:
           oxide-sha: ${{ env.OXIDE_SHA }}
           aztec-version: ${{ env.AZTEC_VERSION }}
 
-      - name: Run front-core anvil tests
-        run: pnpm --filter @obsidion/front-core test:anvil
+      - name: Run front-core L1 tests
+        run: pnpm --filter @obsidion/front-core test:l1
 
   # Seconds-long gate that validates the harness's suite manifest with bare node and emits ordinary,
   # expiry and migration jobs. Missing or duplicate suites fail before provisioning. Its own job

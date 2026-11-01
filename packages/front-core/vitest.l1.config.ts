@@ -1,8 +1,8 @@
 import path from "path"
 import { defineConfig } from "vitest/config"
 
-// L1 tests that start their own anvil. Foundry must be installed; the jsdom unit config excludes
-// these so the canonical package test stays environment-free.
+// L1 tests, each on a chain of its own in this process (@obsidion/l1-sim). They run in node, not
+// the unit config's jsdom with its browser polyfills, which is why the unit config excludes them.
 export default defineConfig({
   resolve: {
     conditions: ["source"],
@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    include: ["test/**/*.anvil.test.ts"],
+    include: ["test/**/*.l1.test.ts"],
     hookTimeout: 300_000,
     testTimeout: 300_000,
     fileParallelism: false,
