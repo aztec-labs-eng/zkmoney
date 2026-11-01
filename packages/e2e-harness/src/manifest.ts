@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
  * matrix step loads it with plain node before any install; every TypeScript reader goes through
  * here so the shape is declared once.
  */
-export type SuitePhase = "ordinary" | "expiry" | "isolated" | "preflight"
+export type SuitePhase = "ordinary" | "isolated" | "preflight"
 
 export type Suite = {
   id: string
@@ -13,10 +13,11 @@ export type Suite = {
   path: string
   phase: SuitePhase
   canary?: boolean
-  order?: number
+  /** Moves the chain clock once, at the shared jump. */
+  jump?: boolean
 }
 
-export type RunMode = "shared" | "ordinary" | "expiry" | "canary"
+export type RunMode = "shared" | "ordinary" | "canary"
 
 export const manifest: Suite[] = JSON.parse(
   readFileSync(new URL("../suites.json", import.meta.url), "utf8"),
@@ -31,8 +32,7 @@ export const suiteSeconds: Record<string, number> = JSON.parse(
 export function expectedSuites(mode: RunMode): Suite[] {
   return manifest.filter((suite) => {
     if (mode === "canary") return suite.phase === "ordinary" && suite.canary
-    if (mode === "ordinary" || mode === "expiry") return suite.phase === mode
-    return suite.phase === "ordinary" || suite.phase === "expiry"
+    return suite.phase === "ordinary"
   })
 }
 

@@ -1,3 +1,4 @@
+import { E2E_PAYLINK_GRACE_SECONDS } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -44,7 +45,7 @@ test("visitor with no account withdraws a direct paylink as USDC through the rel
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")
   await mineBlocks(2)
-  await warpChainBy(605)
+  await warpChainBy(E2E_PAYLINK_GRACE_SECONDS + 5)
 
   const visitorContext = await browser.newContext()
   try {

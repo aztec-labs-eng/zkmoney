@@ -136,24 +136,6 @@ export class SuiteRunner {
     return !failed
   }
 
-  async runExpiry() {
-    const suites = expectedSuites(this.config.mode)
-      .filter((suite) => suite.phase === "expiry")
-      .sort((a, b) => a.order! - b.order!)
-    if (suites.length === 0) {
-      console.log(`SKIP expiry phase (${this.config.mode} mode)`)
-      return true
-    }
-    console.log(`START expiry phase (${suites.length} ordered suites)`)
-    let failed = false
-    for (const suite of suites) {
-      if ((await this.run(suite)).status === "failed") failed = true
-    }
-    this.signal.throwIfAborted()
-    console.log(`${failed ? "FAIL" : "PASS"} expiry phase`)
-    return !failed
-  }
-
   failedSuites() {
     return this.results.filter((result) => result.status === "failed").map((result) => result.id)
   }

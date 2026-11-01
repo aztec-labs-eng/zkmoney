@@ -1,3 +1,4 @@
+import { E2E_PAYLINK_GRACE_SECONDS } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test, type Page } from "@playwright/test"
 import { mineBlocks, warpChainBy } from "../support/chain"
@@ -22,9 +23,6 @@ import { hasCachedNameClaim, onboard } from "../support/onboarding"
 // Requires the mock enclave
 // registered (--with-enclave). Reaching "Claimed" proves both sponsored TEE txs mined and the
 // escrow paid.
-// Mirror VITE_E2E_PAYLINK_GRACE_SECONDS in @obsidion/e2e-harness/build-env — the grace the e2e
-// build bakes in so the creator's cancel is reachable inside a test.
-const GRACE_SECONDS = 600
 // The wallet holds Accept back this long past the grace so a PXE trailing the tip cannot prove early.
 const CLAIM_MARGIN_SECONDS = 30
 // The browser PXE reads a note only once the chain tip is this many blocks past the block that
@@ -133,7 +131,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(recipientModal.getByRole("button", { name: "Accept" })).toHaveCount(0)
 
   // Warp the chain past the grace window; the 1s chain-time poll flips the modal without a reload.
-  await warpChainBy(GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
+  await warpChainBy(E2E_PAYLINK_GRACE_SECONDS + CLAIM_MARGIN_SECONDS + 5)
   // Claim: sponsored, payout to the recipient's account. The sheet hands off to the notifications
   // panel at the passkey ceremony, so success is the row settling there.
   await recipientModal.getByRole("button", { name: "Accept" }).click({ timeout: 60_000 })

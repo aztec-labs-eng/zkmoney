@@ -36,7 +36,7 @@ export const healthFailuresBeforeAbort = 3
 
 export const requiredPorts = [8080, 8081, 8083, 8545, 5001, 5060, 5070, 5071, 5090, 5097, 5499]
 
-const usage = "Usage: run.mts [shared|ordinary|expiry|canary] [--lanes <1-32>]"
+const usage = "Usage: run.mts [shared|ordinary|canary] [--lanes <1-32>]"
 
 function readLanes(args: string[], env: NodeJS.ProcessEnv) {
   const option = args.find((value) => value.startsWith("--lanes="))
@@ -57,7 +57,7 @@ export function loadRunConfig(args: string[], env: NodeJS.ProcessEnv): RunConfig
   if (positional.length > 1) throw new Error(usage)
 
   const mode = (positional[0] ?? env.E2E_MODE ?? "shared") as RunMode
-  if (!["shared", "ordinary", "expiry", "canary"].includes(mode)) throw new Error(usage)
+  if (!["shared", "ordinary", "canary"].includes(mode)) throw new Error(usage)
 
   const root = resolve(fileURLToPath(new URL("../../../..", import.meta.url)))
   const runKey = env.E2E_RUN_KEY ?? `local-${randomUUID()}`

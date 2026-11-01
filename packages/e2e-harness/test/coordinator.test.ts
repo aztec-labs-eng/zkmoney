@@ -24,8 +24,8 @@ test("overlapping requests observe the same progress instead of adding blocks", 
     },
     0,
   )
-  chain.activate("a", "ordinary")
-  chain.activate("b", "ordinary")
+  chain.activate("a")
+  chain.activate("b")
   const results = await Promise.all([chain.progress("a", 10, 2), chain.progress("b", 10, 2)])
   assert.equal(mines, 2)
   assert.deepEqual(results, [{ block: 12 }, { block: 12 }])
@@ -45,8 +45,8 @@ test("a target sampled from the tip means count blocks beyond it, shared across 
     },
     0,
   )
-  chain.activate("a", "ordinary")
-  chain.activate("b", "ordinary")
+  chain.activate("a")
+  chain.activate("b")
   // What the coordinator does for a request that carries no `after`: read the tip, then target
   // tip + count. Two lanes sampling the same tip must cost one block, not two.
   const target = async (id: string, count: number) => chain.progress(id, await chain.block(), count)
@@ -65,39 +65,39 @@ test("a real transaction's progress satisfies a pending mining request", async (
     { block: async () => 15, mine: async () => void mines++, warp: async () => {} },
     0,
   )
-  chain.activate("a", "ordinary")
+  chain.activate("a")
   assert.deepEqual(await chain.progress("a", 10, 2), { block: 15 })
   assert.equal(mines, 0)
 })
 
-test("expiry exclusivity covers the entire active scenario and ordinary suites cannot warp", async () => {
-  let seconds = 0
+test("a jump suite that leaves releases the suites waiting at the shared jump", async () => {
+  const warps: number[] = []
   const chain = new ChainCoordinator(
-    {
-      block: async () => 10,
-      mine: async () => {},
-      warp: async (by) => {
-        seconds += by
-      },
-    },
+    { block: async () => 10, mine: async () => {}, warp: async (by) => void warps.push(by) },
     0,
   )
-  chain.activate("ordinary", "ordinary")
-  assert.throws(() => chain.activate("expiry", "expiry"), /while another suite is active/)
-  await assert.rejects(chain.warp("ordinary", 605), /exclusive expiry suite/)
-  chain.deactivate("ordinary")
-  chain.activate("expiry", "expiry")
-  assert.throws(() => chain.activate("next", "ordinary"), /while an expiry suite is active/)
-  assert.throws(() => chain.activate("second-expiry", "expiry"), /while another suite is active/)
-  await chain.warp("expiry", 605)
-  assert.equal(seconds, 605)
-  await assert.rejects(chain.warp("expiry", -1), /Invalid/)
-  chain.deactivate("expiry")
-  chain.deactivate("expiry")
-  assert.throws(() => chain.progress("expiry", 10, 1), /Inactive/)
+  chain.activate("a", true)
+  chain.activate("b", true)
+  chain.activate("ordinary")
+  const jump = chain.jump("a", 3605)
+  await new Promise(setImmediate)
+  assert.deepEqual(warps, [])
+  chain.beginDeactivate("b")
+  assert.deepEqual(await jump, { block: 10 })
+  assert.deepEqual(warps, [3605])
 })
 
-test("deactivation cancels pending progress before releasing chain exclusivity", async () => {
+test("a suite moves the clock once", async () => {
+  const chain = new ChainCoordinator(
+    { block: async () => 10, mine: async () => {}, warp: async () => {} },
+    0,
+  )
+  chain.activate("a", true)
+  await chain.jump("a", 3605)
+  await assert.rejects(chain.jump("a", 3605), /once/)
+})
+
+test("deactivation cancels pending progress", async () => {
   let releaseMine!: () => void
   let mineStarted!: () => void
   const mining = new Promise<void>((resolve) => (releaseMine = resolve))
@@ -114,23 +114,16 @@ test("deactivation cancels pending progress before releasing chain exclusivity",
     0,
   )
   const lifecycle = new SuiteLifecycle(chain)
-  lifecycle.activate("ordinary", "ordinary")
+  lifecycle.activate("ordinary")
   const progress = lifecycle.run("ordinary", () => chain.progress("ordinary", 10, 1))
   await started
 
   const progressFailure = assert.rejects(progress, /Inactive suite ordinary/)
   const deactivation = lifecycle.deactivate("ordinary")
-  assert.throws(
-    () => lifecycle.activate("expiry", "expiry"),
-    /Expiry suite cannot start while another suite is active/,
-  )
   releaseMine()
 
   await progressFailure
   await deactivation
-  lifecycle.activate("expiry", "expiry")
-  await chain.warp("expiry", 1)
-  await lifecycle.deactivate("expiry")
 })
 
 test("duplicate funding requests return one confirmed result and reject conflicting IDs", async () => {
@@ -207,23 +200,16 @@ test("a handle is a registrable tag", () => {
   }
 })
 
-test("run modes partition the complete shared suite without changing the canary", () => {
+test("the canary is a strict subset of the shared suite", () => {
   const shared = expectedSuites("shared").map((suite) => suite.id)
-  const ordinary = expectedSuites("ordinary")
-  const expiry = expectedSuites("expiry")
   const canary = expectedSuites("canary").map((suite) => suite.id)
   assert.deepEqual(
-    [...ordinary, ...expiry].map((suite) => suite.id).sort(),
-    shared.sort(),
+    shared,
+    manifest.filter((suite) => suite.phase === "ordinary").map((suite) => suite.id),
   )
-  assert.ok(ordinary.every((suite) => suite.phase === "ordinary"))
-  assert.ok(expiry.length > 0 && expiry.every((suite) => suite.phase === "expiry"))
   assert.ok(canary.length > 0 && canary.length < shared.length)
   assert.ok(canary.every((id) => shared.includes(id)))
   assert.ok(canary.every((id) => findSuite(id)!.canary))
-  // Canary is a probe of the shared stack, so it must not book the ordered expiry phase.
-  assert.ok(!expectedSuites("canary").some((suite) => suite.phase === "expiry"))
-  assert.equal(expiry.length, manifest.filter((suite) => suite.phase === "expiry").length)
 })
 
 test("only a chain running ahead of wall time is unsafe drift", () => {

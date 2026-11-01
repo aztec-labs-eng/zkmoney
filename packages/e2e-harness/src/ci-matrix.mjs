@@ -2,16 +2,13 @@
 import { fileURLToPath } from "node:url"
 import { suites, validateSuites } from "./suites.mjs"
 
-/** The web-wallet-e2e matrix: clock-safe groups get independent stacks; migration replaces them. */
+/** The web-wallet-e2e matrix: the shared pool gets one stack; migration replaces its deployments. */
 export function ciMatrix(mode = "shared") {
   if (!["canary", "shared"].includes(mode)) throw new Error(`Unknown E2E mode: ${mode}`)
   validateSuites()
   const groups =
     mode === "shared"
-      ? [
-          { name: "ordinary", mode: "ordinary", specs: "" },
-          { name: "expiry", mode: "expiry", specs: "" },
-        ]
+      ? [{ name: "ordinary", mode: "ordinary", specs: "" }]
       : [{ name: "canary", mode: "canary", specs: "" }]
   return [
     ...groups,

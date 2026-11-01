@@ -161,29 +161,29 @@
     "id": "payments-paylink",
     "runner": "playwright",
     "path": "payments/paylink.spec.ts",
-    "phase": "expiry",
-    "order": 1
+    "phase": "ordinary",
+    "jump": true
   },
   {
     "id": "paylink-swap-claim",
     "runner": "playwright",
     "path": "paylink-swap/claim.spec.ts",
-    "phase": "expiry",
-    "order": 2
+    "phase": "ordinary",
+    "jump": true
   },
   {
     "id": "paylink-swap-visitor",
     "runner": "playwright",
     "path": "paylink-swap/visitor-claim.spec.ts",
-    "phase": "expiry",
-    "order": 3
+    "phase": "ordinary",
+    "jump": true
   },
   {
     "id": "paylink-swap-ticket",
     "runner": "playwright",
     "path": "paylink-swap/ticket-signup.spec.ts",
-    "phase": "expiry",
-    "order": 4
+    "phase": "ordinary",
+    "jump": true
   },
   {
     "id": "migration",

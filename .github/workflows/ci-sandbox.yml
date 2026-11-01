@@ -589,8 +589,8 @@ jobs:
       - name: Run front-core anvil tests
         run: pnpm --filter @obsidion/front-core test:anvil
 
-  # Seconds-long gate that validates the harness's suite manifest with bare node and emits ordinary,
-  # expiry and migration jobs. Missing or duplicate suites fail before provisioning. Its own job
+  # Seconds-long gate that validates the harness's suite manifest with bare node and emits the
+  # ordinary and migration jobs. Missing or duplicate suites fail before provisioning. Its own job
   # because a matrix cannot be computed from a step inside the job it configures.
   e2e-suites:
     name: E2E Suite Map
@@ -623,9 +623,8 @@ jobs:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
     #
-    # Ordinary suites share one stack; clock-warping expiry suites share another so their ordered,
-    # exclusive tail runs beside the ordinary pool. Migration retains its own stack because it
-    # replaces deployments.
+    # Ordinary suites share one stack, the clock-moving ones meeting at one shared jump. Migration
+    # retains its own stack because it replaces deployments.
     strategy:
       fail-fast: false
       matrix:
@@ -840,8 +839,8 @@ jobs:
         if: matrix.shard.mode
         run: pnpm --filter @obsidion/sdk typecheck:shared-e2e
 
-      # The same command owns setup, services, the configurable worker pool, ordered expiry suites,
-      # health, cleanup and reporting locally or in any CI. GitHub only launches it and publishes
+      # The same command owns setup, services, the configurable worker pool, health, cleanup and
+      # reporting locally or in any CI. GitHub only launches it and publishes
       # the files it writes.
       - name: Run suites on one shared stack
         if: matrix.shard.mode

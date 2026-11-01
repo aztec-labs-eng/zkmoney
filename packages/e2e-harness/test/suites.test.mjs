@@ -3,18 +3,16 @@ import { test } from "node:test"
 import { suites, validateSuites } from "../src/suites.mjs"
 import { ciMatrix } from "../src/ci-matrix.mjs"
 
-test("CI gives ordinary, expiry and migration suites independent stacks", () => {
+test("CI gives ordinary and migration suites independent stacks", () => {
   const matrix = ciMatrix()
   assert.deepEqual(
     matrix.map((job) => job.name),
-    ["ordinary", "expiry", "migration"],
+    ["ordinary", "migration"],
   )
   assert.equal(matrix[0].mode, "ordinary")
   assert.equal(matrix[0].specs, "")
-  assert.equal(matrix[1].mode, "expiry")
-  assert.equal(matrix[1].specs, "")
-  assert.equal(matrix[2].mode, "")
-  assert.deepEqual(matrix[2].specs.split(" "), ["migration/detection.spec.ts"])
+  assert.equal(matrix[1].mode, "")
+  assert.deepEqual(matrix[1].specs.split(" "), ["migration/detection.spec.ts"])
   assert.deepEqual(
     ciMatrix("canary").map((job) => job.name),
     ["canary", "migration"],
@@ -36,15 +34,15 @@ test("every browser spec and SDK relayer suite is scheduled exactly once", () =>
   )
 })
 
-test("migration and warp scenarios cannot enter the ordinary pool", () => {
-  for (const id of ["migration", "payments-paylink", "paylink-swap-claim", "paylink-swap-visitor"])
-    assert.throws(() =>
-      validateSuites(suites.map((s) => (s.id === id ? { ...s, phase: "ordinary" } : s))),
-    )
-  assert.throws(
-    () => validateSuites(suites.map((s) => (s.phase === "expiry" ? { ...s, order: 1 } : s))),
-    /Expiry orders/,
+test("migration cannot enter the ordinary pool, and only clock-moving suites jump", () => {
+  assert.throws(() =>
+    validateSuites(suites.map((s) => (s.id === "migration" ? { ...s, phase: "ordinary" } : s))),
   )
+  for (const id of ["payments-paylink", "onboarding-smoke"])
+    assert.throws(
+      () => validateSuites(suites.map((s) => (s.id === id ? { ...s, jump: !s.jump } : s))),
+      /jump/,
+    )
 })
 
 test("a canary run is a strict, non-empty subset of the shared group", () => {
