@@ -8,6 +8,7 @@ import {
 } from "../../../../src/features/migration/upgradeCopy"
 import { asOperation } from "../../../support/handOff"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
+import { later } from "../../../../../front-core/test/engine/taskTable"
 
 vi.mock("../../../../src/features/operations/operations", async () =>
   (await import("../../../support/fakeOperations")).fakeOperationsModule(),
@@ -94,7 +95,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
 const aztec = {
   /** The session's wallet; undefined leaves the session's own, not yet up. */
   set obsidionWallet(wallet: unknown) {
-    openTestSession({ wallet })
+    openTestSession({ wallet, sweepFee: fee.resource })
   },
 }
 const contracts: { contractService?: unknown } = {}
@@ -148,8 +149,14 @@ vi.mock("../../../../src/features/paylink/usePaylinkDeps", () => ({
   // The link's voucher read, which a registration it funds needs for the claim batch.
   useLinkVoucher: (link: unknown) => ({ uses: voucherPending.value ? undefined : link ? 1 : 0 }),
 }))
-/** The live sweep fee; undefined while it is read. */
-const skim: { value: bigint | undefined } = { value: 5n }
+/** The session's sweep fee; undefined while it is read. */
+const fee = later<bigint>("sweepFee")
+const skim = {
+  set value(value: bigint | undefined) {
+    if (value === undefined) fee.lose()
+    else fee.ready(value)
+  },
+}
 /** This browser's registrations, as Home loads them. */
 const registrationsLoad: { value: Promise<void> } = { value: Promise.resolve() }
 /** The voucher read has not answered. */
@@ -208,7 +215,6 @@ const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
 const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint): Promise<void> | void => {})
 vi.mock("../../../../src/features/registration/registrationTerms", () => ({
-  useDepositSkim: () => skim.value,
   commitRegistrationProverTip: (
     _registrations: unknown,
     record: { account: string; tag: string },
@@ -922,7 +928,7 @@ describe("useClaimLinkFlow", () => {
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+      openTestSession({ sweepFee: fee.resource })
       await render()
       await settle()
       expect(ticketSignupContinuation).not.toHaveBeenCalled()

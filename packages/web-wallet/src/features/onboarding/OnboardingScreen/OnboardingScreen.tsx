@@ -1,5 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -224,11 +224,9 @@ import {
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { bestEffort } from "@obsidion/core/errors"
 import { handOffAccount, useSession, signedInAccount, type Session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -2008,14 +2006,9 @@ export function OnboardingScreen({
     pending.phase === "funded" &&
     (hasDepositAdmission(sipaDeposits, pending) || pending.replaced?.refunded === true)
 
-  // The Check status pill and the auto-tick are also the way back to a chain read that gave up.
-  // `chainReadPending` is a ref so each press reads the current value, not the one at build time.
-  const [readAttempt, setReadAttempt] = useState(0)
-  const chainReadPending = useRef(false)
-  const retryReads = useCallback(() => setReadAttempt((attempt) => attempt + 1), [])
-
   const checkPendingStatus = (quiet = false) => {
-    if (chainReadPending.current) setReadAttempt((attempt) => attempt + 1)
+    // The Check status pill and the auto-tick also read a failed price again.
+    pricing.retry()
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
     const rec = currentRegistration()
@@ -2138,9 +2131,12 @@ export function OnboardingScreen({
     void bestEffort("unknown", oxideEnvFor(config))
   }, [fromPaylink, ticketFragment, obsidionWallet, mock, step, config])
   const readChain = (step === "terms" || step === "pending") && !mock
+  // The chain read is only worth making where the controller's immutables would price this
+  // registration; elsewhere the prompt quotes the ask alone.
+  const readChainSchedule = readChain && signedWithoutSchedule(terms)
   // A ticket's tag step prices the split, so its fee is read before the terms.
-  const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
-  const relayerFee = mock ? mock.fee : readRelayerFee
+  const pricing = useRegistrationPricing(readChain || paylinkStashed, readChainSchedule)
+  const relayerFee = mock ? mock.fee : pricing.sweepFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
@@ -2226,15 +2222,7 @@ export function OnboardingScreen({
   const feeWaived = !termsUnpriced(signedTerms) && (signedWaiver ?? expectedEarned)
   // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
   const claimDeadline = freshClaim ? claimTerms(freshClaim).deadline : terms?.deadline || undefined
-  // The chain read is only worth making where the controller's immutables would price this
-  // registration; elsewhere the prompt quotes the ask alone.
-  const readChainSchedule = readChain && signedWithoutSchedule(terms)
-  const chainAmounts = useRegistrationSchedule(
-    config,
-    readChainSchedule,
-    readAttempt,
-    readRelayerFee,
-  )
+  const chainAmounts = pricing.schedule
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedSchedule(freshClaim.terms)
   const committedFee = record?.fee !== undefined ? BigInt(record.fee) : undefined
@@ -2251,14 +2239,6 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // Only a genuinely unread figure is pending: a deployment that priced nothing has answered.
-  const chainReadPendingNow =
-    (readChainSchedule && chainAmounts === undefined) || relayerFee === undefined
-  useEffect(() => {
-    chainReadPending.current = chainReadPendingNow
-  }, [chainReadPendingNow])
-  // The terms step has no Check pill, so the cadence is its only way back to a read that gave up.
-  const chainReads = useChainReadRetry(chainReadPendingNow, retryReads)
   // The ticket signup's split: the signed schedule, else the one the service advertised before
   // the ticket was spent. `covers` is the real check once the witness read the note.
   const ticketSchedule = ticketStash
@@ -2718,17 +2698,13 @@ export function OnboardingScreen({
         {linkShort && !ticketUncovered && (
           <p className="ww-reg-sheet__note">{copy.ticket.nameUncovered}</p>
         )}
-        {ticketFeeUnread && chainReads.retrying && (
+        {ticketFeeUnread && !pricing.failed && (
           <p className="ww-invite__checking">{copy.ticket.feeChecking}</p>
         )}
-        {ticketFeeUnread && chainReads.exhausted && (
+        {ticketFeeUnread && pricing.failed && (
           <p className="ww-invite-modal-error" role="alert">
             {copy.ticket.feeUnread}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={chainReads.retryNow}
-            >
+            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={pricing.retry}>
               {copy.ticket.tryAgain}
             </button>
           </p>

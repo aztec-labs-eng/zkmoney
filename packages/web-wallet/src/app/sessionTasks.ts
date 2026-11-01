@@ -61,6 +61,7 @@ import {
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -307,6 +308,8 @@ export function sessionTasks(core: SessionCore) {
   const seeding = { ...registrationBroadcasts, auth: deps.auth }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
+  // A visitor's claim prices its link's split too.
+  const pricing = registrationPricing(chainPricing(getConfig))
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
@@ -394,6 +397,7 @@ export function sessionTasks(core: SessionCore) {
         wakeBroadcasts()
       },
       registrationRecovery: recovery,
+      ...pricing,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
@@ -428,6 +432,8 @@ export function sessionTasks(core: SessionCore) {
       work?.savings.close()
       sipaKeys?.close()
       registrationReads.close()
+      pricing.sweepFee.close()
+      pricing.registrationSchedule.close()
       sipaDiscovery.close()
       resolverDeployments?.close()
     },

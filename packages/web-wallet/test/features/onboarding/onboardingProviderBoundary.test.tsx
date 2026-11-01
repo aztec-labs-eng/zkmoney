@@ -39,12 +39,6 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     },
   }),
 }))
-vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/features/registration/registrationTerms")
-  >()),
-  useDepositSkim: () => 0n,
-}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   getOxideTuple: vi.fn(async () => ({ registry: "0x00000000000000000000000000000000000000e4" })),
@@ -160,7 +154,7 @@ const { openTestSession } = await import("../../support/session")
 let started: ReturnType<typeof vi.fn>
 beforeEach(async () => {
   // The page's wallet is up; the token and co-signer start only when a host asks.
-  const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" } })
+  const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
   started = vi.fn()
   session.teeSigner.demand = started
   await session.registrations.ready
@@ -219,6 +213,7 @@ describe("the signup wizard with the token started", () => {
       wallet: { wallet: true, networkId: "0xrollup" },
       token: { token: true },
       teeSigner: { tee: true },
+      sweepFee: 0n,
     }).registrations.ready
     await render(
       "/link",

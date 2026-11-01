@@ -3,12 +3,14 @@ import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   inRowUnits,
+  useStore,
   type PendingRegistrationRecord,
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { wallClock } from "../../lib/clock"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 
 export interface RegistrationFunding {
@@ -57,17 +59,19 @@ export function registrationFunding(
  * Transfer logs: the record only stamps the hash, and only once a tick has seen the deposit.
  *
  * Undefined while the read is out or has failed, so a gross priced off it waits rather than
- * reading as nothing funded; null once the read lands on an address nothing has reached.
- * `refreshKey` is the caller's way back to a read that failed: bump it and the read runs again.
+ * reading as nothing funded; null once the read lands on an address nothing has reached. A failed
+ * read runs again on the wall clock's next tick.
  */
-export function useFundingTransfer(record: PendingRegistrationRecord | null, refreshKey = 0) {
+export function useFundingTransfer(record: PendingRegistrationRecord | null) {
   // The answer is held with the address it was read for, so a record swap reads afresh.
   const [read, setRead] = useState<{ sipa: string; funding: RegistrationFunding | null }>()
   const token = record?.depositToken
   const sipa = record?.sipaAddress
   const funding = read !== undefined && read.sipa === sipa ? read.funding : undefined
+  const unread = !!token && !!sipa && funding === undefined
+  const tick = useStore(wallClock, (now) => (unread ? now : 0))
   useEffect(() => {
-    // An answer already read is not read again on a retry bump; null is an answer too.
+    // An answer already read is not read again; null is an answer too.
     if (!token || !sipa || funding !== undefined) return
     let live = true
     const config = getConfig()
@@ -91,6 +95,6 @@ export function useFundingTransfer(record: PendingRegistrationRecord | null, ref
     return () => {
       live = false
     }
-  }, [token, sipa, refreshKey, funding])
+  }, [token, sipa, tick, funding])
   return funding
 }

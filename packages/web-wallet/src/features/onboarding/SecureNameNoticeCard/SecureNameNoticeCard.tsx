@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   formatDateLabel,
@@ -47,11 +47,9 @@ import {
   reservedUntil,
   signedWithoutSchedule,
   termsUnpriced,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
@@ -180,18 +178,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const linkFunding = useLinkFunding()
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
-  const [readAttempt, setReadAttempt] = useState(0)
-  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
-  const sweepFee = useDepositSkim(config, record !== null, readAttempt)
-  const chainAmounts = useRegistrationSchedule(
-    config,
-    record !== null && unsignedFallback,
-    readAttempt,
-    sweepFee,
-  )
-  useChainReadRetry(
-    record !== null && ((unsignedFallback && chainAmounts === undefined) || sweepFee === undefined),
-    retryReads,
+  const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+    record !== null,
+    unsignedFallback,
   )
   useEffect(() => {
     if (!record) return

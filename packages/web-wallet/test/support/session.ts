@@ -19,6 +19,8 @@ export interface SessionValues {
   sipaDiscovery?: unknown
   sipaPipeline?: unknown
   accountRecord?: unknown
+  sweepFee?: unknown
+  registrationSchedule?: unknown
 }
 
 /** Values the session holds as they are, not as resources. */
@@ -32,9 +34,12 @@ const PLAIN = new Set([
   "accountRecord",
 ])
 
+const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value
+
 /**
  * Makes the committed namespace's real session current, with each given value in place of its
- * resource, ready from the start. A value left out keeps the session's own resource.
+ * resource, ready from the start; a resource given stands as it is. A value left out keeps the
+ * session's own resource.
  */
 export function openTestSession(values: SessionValues = {}): Session {
   const session = switchSession(
@@ -45,7 +50,7 @@ export function openTestSession(values: SessionValues = {}): Session {
     if (value === undefined) continue
     Object.defineProperty(session, name, {
       configurable: true,
-      value: PLAIN.has(name) ? value : fixed(name, value),
+      value: PLAIN.has(name) || isResource(value) ? value : fixed(name, value),
     })
   }
   return session
