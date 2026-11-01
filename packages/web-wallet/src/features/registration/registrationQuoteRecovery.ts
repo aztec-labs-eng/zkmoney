@@ -29,7 +29,11 @@ import { session, useSession } from "../../session/session"
 import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
 import { healRegistrationDeposits } from "./registrationDepositSeed"
 import type { RegistrationTerms } from "@obsidion/front-core"
-import { loadedRegistrations, registrationRecordForSipa } from "./webRegistration"
+import {
+  knownRegistrations,
+  loadedRegistrations,
+  registrationRecordForSipa,
+} from "./webRegistration"
 
 /**
  * A deposit whose committed fee cannot use the earned quote needs a refund first, then a restart.
@@ -98,7 +102,7 @@ export function registrationRecoveryNeeded(
 }
 
 function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfig): void {
-  const current = latestRegistration(loadedRegistrations(), record.account)
+  const current = latestRegistration(knownRegistrations(), record.account)
   if (config.l1ChainId !== record.l1ChainId)
     throw new Error("Switch to the registration network first.")
   if (
@@ -242,7 +246,7 @@ async function settleRefundedRegistration(
   txHash: Hash,
   amount: bigint,
 ): Promise<void> {
-  const live = latestRegistration(loadedRegistrations(), record.account)
+  const live = latestRegistration(knownRegistrations(), record.account)
   if (
     live?.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase() ||
     live.sweptAt !== undefined ||
@@ -541,7 +545,7 @@ export async function assertRegistrationRefunded(
   // Refunds pooled on the record while it was funded outrank any one receipt, on the evidence read
   // here alone: every refund the pool counted must still read as a successful transfer, and the
   // pool credits no more than those receipts return now.
-  const pooled = latestRegistration(loadedRegistrations(), record.account)?.refundedEntry
+  const pooled = latestRegistration(knownRegistrations(), record.account)?.refundedEntry
   const sizeOf = (hash: string) => sizes[hashes.indexOf(hash as Hash)] ?? 0n
   const counted = Object.keys(sizedRefunds(record))
   if (pooled && sizeOf(pooled.recoveryTxHash) > 0n && counted.every((hash) => sizeOf(hash) > 0n)) {

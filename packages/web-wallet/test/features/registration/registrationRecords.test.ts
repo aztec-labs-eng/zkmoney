@@ -6,7 +6,7 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { pageDatabase, writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 import {
@@ -24,6 +24,7 @@ import {
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
   lostRegistrationNotice,
+  registrationRecordForSipa,
   registrationScheduleForSipa,
   useTagPresentationPending,
 } from "../../../src/features/registration/webRegistration"
@@ -145,6 +146,11 @@ describe("records that cannot be read", () => {
     expect(registrationCustody(registrations.view, sipaDeposits.view, withdrawals.list).get()).toBe(
       true,
     )
+  })
+  it("are unknown, never none, to the paths that route funds", () => {
+    // A plain-deposit answer would send a registration address down the sweep that fails parity.
+    expect(() => registrationScheduleForSipa(SIPA)).toThrow(WalletError)
+    expect(() => registrationRecordForSipa(SIPA)).toThrow(WalletError)
   })
 })
 

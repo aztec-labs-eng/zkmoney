@@ -68,13 +68,23 @@ export function loadedRegistrations(): readonly PendingRegistrationRecord[] {
 }
 
 /**
+ * The registrations a funds path routes on: records that cannot be read are unknown, never none,
+ * so the path holds.
+ */
+export function knownRegistrations(): readonly PendingRegistrationRecord[] {
+  if (session().registrations.view.get().failed)
+    throw new WalletError("wallet.notReady", "registrations could not be read")
+  return loadedRegistrations()
+}
+
+/**
  * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
  * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
  * intent (registration implementation, non-resweepable), so only the registration sweep can ever
  * move it — the plain deposit sweep fails its address parity check by construction.
  */
 export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
-  return registrationAt(loadedRegistrations(), sipaAddress)
+  return registrationAt(knownRegistrations(), sipaAddress)
 }
 
 /**

@@ -19,7 +19,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
-import { buildWebDetectionDeps, loadedRegistrations } from "../registration/webRegistration"
+import { buildWebDetectionDeps, knownRegistrations } from "../registration/webRegistration"
 import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
 import { session } from "../../session/session"
 
@@ -119,7 +119,7 @@ export function registrationExecutor(
   config: WebWalletConfig,
 ): BroadcastExecutor<BroadcastJobOf<"registration">> {
   const recordOf = (job: BroadcastJobOf<"registration">) =>
-    registrationAt(loadedRegistrations(), job.address)
+    registrationAt(knownRegistrations(), job.address)
 
   return {
     landed: async (job) => {

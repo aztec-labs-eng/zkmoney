@@ -8,6 +8,7 @@ import {
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
+  registrationAt,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
@@ -32,7 +33,6 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "../registration/registrationTerms"
-import { registrationRecordForSipa } from "../registration/registrationSweep"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { loadedRegistrations } from "../registration/webRegistration"
@@ -49,7 +49,7 @@ const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.vie
  * anonymous deposit once they take over.
  */
 export function registrationTagForSipa(sipaAddress: string): string | undefined {
-  const pending = registrationRecordForSipa(sipaAddress)
+  const pending = registrationAt(loadedRegistrations(), sipaAddress)
   if (pending) return pending.tag
   // Discovered from the note on another device: no registration record, but the rail's record
   // carries the intent, and the name a registration SIPA registered is this wallet's own.
@@ -59,7 +59,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
 
 /** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
 export function registrationTagForDeposit(sipaAddress: string): string | undefined {
-  const pending = registrationRecordForSipa(sipaAddress)
+  const pending = registrationAt(loadedRegistrations(), sipaAddress)
   return pending && refundedAwaitingPayment(pending)
     ? undefined
     : registrationTagForSipa(sipaAddress)
