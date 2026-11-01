@@ -191,7 +191,8 @@ export async function isIdentitySettled(page: Page): Promise<boolean> {
     (r) =>
       r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
   )
-  if (!record) return true
+  // A tag with no record is unknown, never settled.
+  if (!record) return !identity.handle
   const recoveryOwed = record.notice?.recovery === true && record.notice.acknowledged !== true
   return record.phase === "confirmed" && !recoveryOwed
 }
