@@ -116,10 +116,12 @@ export async function tryDeploySandboxTeePortalStack(
   const nodeInfo = await node.getNodeInfo()
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
+  // Anvil mines each tx as it arrives, but viem's foundry chain has no block time, so its
+  // receipt waits would poll every 4s.
   const publicClient = createPublicClient({
     chain: foundry,
     transport: http(httpUrl),
-    pollingInterval: 100,
+    pollingInterval: 50,
   })
   const relayerPrivateKey =
     options.relayerPrivateKey ??
