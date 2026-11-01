@@ -2,7 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { normalizeTag, useResource } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
@@ -20,6 +20,7 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
+import { confirmsAtPick, nameChoice, nameClaimable } from "./nameChoice"
 import { errorMessage } from "../../../errors/catalog"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
@@ -77,10 +78,9 @@ export function ChooseNameSheet({
   const verified = usePastUserCheck().state.step === "confirmed"
   const verifying = useVerifyOpen()
   const invite = useInvite()
-  const name = normalizeTag(typed)
-  const fresh = name !== null && name !== tag
+  const { name, fresh } = nameChoice(typed, tag)
   const { status, checking } = useNameAvailability(typed, fresh)
-  const available = fresh && !checking && status === "available"
+  const available = nameClaimable(fresh, { status, checking })
   useEffect(() => {
     fireOnboardingEvent("name_sheet_opened", {
       screen: pathname === "/deposit" ? "deposit" : "settings",
@@ -103,8 +103,7 @@ export function ChooseNameSheet({
       await chooseOwnName(session, name, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       const open = openRegistration(session)?.record
-      // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
-      if (route === "pay" && open && pathname === "/deposit")
+      if (open && confirmsAtPick(route, pathname))
         void bestEffort("unknown", session.confirmTag(open))
       onClose()
       if (pathname !== "/deposit") navigate("/")
