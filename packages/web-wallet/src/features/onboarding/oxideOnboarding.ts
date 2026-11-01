@@ -44,6 +44,7 @@ import {
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import { WalletError } from "@obsidion/core/errors"
 import {
   claimTerms,
   wireTermsFundLink,
@@ -413,7 +414,7 @@ export async function redeemLinkedGoldenTicket(
   onProving?: () => void,
 ): Promise<TicketRedemption> {
   if (!ticket) return "none"
-  if (!wallet) throw new Error("wallet is still starting, try again in a moment")
+  if (!wallet) throw new WalletError("wallet.notReady")
   const outcome = await redeemGoldenTicketForLink({
     wallet,
     accountService: accountServiceFor(config, keys),
@@ -428,9 +429,9 @@ export async function redeemLinkedGoldenTicket(
     case "unavailable":
       return "unavailable"
     case "below_threshold":
-      throw new Error("this payment is below the amount that waives the tag price")
+      throw new WalletError("registration.ticketBelowThreshold")
     case "cannot_cover":
-      throw new Error("this payment cannot cover the account deposit")
+      throw new WalletError("registration.ticketCannotCover")
   }
   return "redeemed"
 }
@@ -608,7 +609,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       handle !== refundedRecord.tag ||
       keys.account.getAddress().toString() !== refundedRecord.l2Address
     ) {
-      throw new Error("Use the original wallet to restart this registration.")
+      throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
     entry = refundedEntry(refundedRecord, refund)
@@ -643,7 +644,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
         args.owner.toLowerCase() !== refundedRecord.account.toLowerCase() ||
         (reentry && (refundedRecord.fee === undefined || args.fee !== BigInt(refundedRecord.fee)))
       ) {
-        throw new Error("The earned quote did not produce a new address for this wallet.")
+        throw new WalletError("registration.earnedSameAddress")
       }
       if (reentry) {
         // The refund emptied the address; entry stays on the record.
@@ -699,11 +700,9 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
     case "taken":
       throw new NameTakenError(result.reason, handle)
     case "already_registered":
-      throw new Error(
-        result.name
-          ? `this passkey already claimed ${result.name} — use Enter instead`
-          : "this passkey already claimed another tag — use Enter to recover it",
-      )
+      throw result.name
+        ? new WalletError("onboarding.alreadyClaimed", undefined, { data: { name: result.name } })
+        : new WalletError("onboarding.alreadyClaimedOther")
     case "registered":
       return { kind: "custody", confirmed: true, oxideAccount: result.oxideAccount }
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
@@ -965,7 +964,7 @@ export function confirmTag(
   handle: string,
 ): { handle: string; address: string } {
   const matched = tagMatches(entered, handle)
-  if (!matched) throw new Error(`@${handle} is not the tag this passkey claimed`)
+  if (!matched) throw new WalletError("onboarding.tagMismatch", undefined, { data: { handle } })
   // The matched form is what re-hashes to the claim on every later detection tick.
   return { handle: matched, address: entered.address }
 }

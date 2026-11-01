@@ -34,16 +34,16 @@ describe("assertScreened", () => {
     await assertScreened(async () => ({ compliant: true }), ADDR)
   })
 
-  it("throws Predicate's message on a blocked verdict", async () => {
+  it("throws Predicate's reason on a blocked verdict", async () => {
     await expect(
       assertScreened(
         async () => ({ compliant: false, reason: { code: "blocked", message: "Address blocked" } }),
         ADDR,
       ),
-    ).rejects.toThrow("Address blocked")
-    await expect(assertScreened(async () => ({ compliant: false }), ADDR)).rejects.toThrow(
-      "This address can't be used here",
-    )
+    ).rejects.toMatchObject({ code: "sweep.addressRefused", data: { reason: "Address blocked" } })
+    await expect(assertScreened(async () => ({ compliant: false }), ADDR)).rejects.toMatchObject({
+      code: "sweep.addressBlocked",
+    })
   })
 })
 

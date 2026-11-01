@@ -38,13 +38,13 @@ import {
   type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
+import { WalletError } from "@obsidion/core/errors"
 import { getConfig, l1Transport } from "../../config/env"
 import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
-  AlreadySweptError,
   assertSweepCapacity,
   readSipaDeployed,
-  revertedSweepMessage,
+  revertedSweepError,
   submitSweep,
   sweepManifestFrom,
 } from "../sipa/sipaSweep"
@@ -63,18 +63,18 @@ import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
 
-/** A blocked verdict throws Predicate's own message, stopping the sweep before signing. */
+/** A blocked verdict throws Predicate's own reason, stopping the sweep before signing. */
 export async function assertScreened(
   screen: AddressScreener["screen"] | undefined,
   address: Address,
 ): Promise<void> {
   if (!screen) return
   const verdict = await screen(address)
-  if (!verdict.compliant) {
-    throw new Error(
-      verdict.reason?.message ?? "This address can't be used here. Use a different one.",
-    )
-  }
+  if (verdict.compliant) return
+  const reason = verdict.reason?.message
+  throw reason
+    ? new WalletError("sweep.addressRefused", reason, { data: { reason } })
+    : new WalletError("sweep.addressBlocked")
 }
 
 export interface ManualRegistrationSweepOptions {
@@ -91,14 +91,6 @@ export interface ManualRegistrationSweepOptions {
   /** Progress the sweep makes before it reaches a channel stage, such as waiting out a name-claim refusal. */
   onNotice?: (message: string) => void
 }
-
-/** This address holds the earlier price for good: only a recovery frees the funds to re-register. */
-export const SWEEP_PRICE_COMMITTED =
-  "This address is registered at a different price. Recover the deposit, then register again at the current price."
-
-/** No claim priced this address, and the deployment's own schedule does not either. A re-signed claim may. */
-export const SWEEP_QUOTE_UNUSABLE =
-  "This quote cannot register this address yet. Try the sweep again in a moment."
 
 type OwnedArgs<F> = F extends (own: never, ...rest: infer A) => unknown ? A : never
 
@@ -187,9 +179,7 @@ export async function runRegistrationSweep(
     seededRegistrationSalt(deps.sipaDeposits),
   )
   if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
-    throw new Error(
-      "This claim's details point to a different deposit address, so the sweep was stopped before signing.",
-    )
+    throw new WalletError("registration.sweepAddressMismatch")
   }
 
   // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
@@ -224,19 +214,20 @@ export async function runRegistrationSweep(
     accepted: floor === undefined ? undefined : covers,
     decided: floor !== undefined && cap !== undefined,
   })
-  if (status.balance === 0n) throw new AlreadySweptError()
+  if (status.balance === 0n) throw new WalletError("deposit.alreadySwept")
   if (!priced) {
-    // A signed schedule naming another fee is the price this address is shut out of; a claim that
-    // carried none fell back to the deployment's own figures and a re-signed one may yet price it.
-    throw new Error(claim.terms ? SWEEP_PRICE_COMMITTED : SWEEP_QUOTE_UNUSABLE)
-  }
-  if (cap === undefined) {
-    throw new Error(
-      "This registration's deposit limit is not available yet. Try again in a moment.",
+    // A signed schedule naming another fee is the price this address is shut out of for good: only
+    // a recovery frees the funds. A claim that carried none fell back to the deployment's own
+    // figures, and a re-signed one may yet price it.
+    throw new WalletError(
+      claim.terms ? "registration.priceCommitted" : "registration.quoteUnusable",
     )
   }
+  if (cap === undefined) {
+    throw new WalletError("registration.capUnread")
+  }
   if (!covers(status.scaledBalance, token)) {
-    throw new Error("The deposit does not yet cover this registration's fee and opening balance.")
+    throw new WalletError("registration.depositShort")
   }
   // The rail can lag this balance or lack the record; the re-derived address pins its origin. The
   // amount is in the token the SIPA holds, which may not be the fee token.
@@ -281,7 +272,10 @@ export async function runRegistrationSweep(
     : EMPTY_SIGNED_TERMS
 
   if (!record.r1Key || !record.credentialId) {
-    throw new Error("pending registration record lacks the passkey to install — cannot sweep")
+    throw new WalletError(
+      "invariant",
+      "pending registration record lacks the passkey to install — cannot sweep",
+    )
   }
   const r1Install = await buildRegistrationR1Install(
     opts.keys.secretKey,
@@ -324,13 +318,10 @@ export async function runRegistrationSweep(
   const hash = await submitSweep(channel, call.to, call.data)
   if (!(await channel.waitForReceipt(hash))) {
     const state = await checkCapacity().catch(() => undefined)
-    throw new Error(
-      revertedSweepMessage(
-        hash,
-        state,
-        "A relayer may have swept this deposit first, or the deposit is below the registration total.",
-      ),
-    )
+    throw revertedSweepError(hash, state, [
+      "registration.sweepReverted",
+      "registration.sweepRevertedCapacity",
+    ])
   }
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
@@ -355,7 +346,7 @@ async function registrationSweepChannel(
     return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
   if (!opts.destination) {
-    throw new Error("Enter the Ethereum address that should receive the network tip.")
+    throw new WalletError("sweep.tipDestinationMissing")
   }
   return desktopBridgeChannel({
     destination: opts.destination,

@@ -1357,7 +1357,8 @@ export function EnterAppScreen() {
     } catch (e) {
       setError(
         fmt(copy.tagUnmatched, {
-          detail: e instanceof Error ? fmt(copy.tagUnmatchedDetail, { message: e.message }) : "",
+          detail:
+            e instanceof Error ? fmt(copy.tagUnmatchedDetail, { message: errorMessage(e) }) : "",
         }),
       )
       return

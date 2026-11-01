@@ -562,6 +562,7 @@ const WALLET_FAILURE_CODES: Record<string, FailureCode> = {
 /** The coded failures the funnel names, by their `WalletError` codes. */
 const ERROR_CODE_FAILURES: Partial<Record<ErrorCode, FailureCode>> = {
   "account.locked": "wallet_locked",
+  "onboarding.tagMismatch": "tag_mismatch",
 }
 
 /** The passkey policy's refusals, by their stable error names. */
@@ -585,7 +586,6 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
 
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/is already taken/, "tag_taken"],
-  [/is not the tag this passkey claimed/, "tag_mismatch"],
   [/sign-in was cancelled/, "signin_cancelled"],
   [/sign-in timed out/, "signin_timeout"],
   [/popup was blocked/, "popup_blocked"],

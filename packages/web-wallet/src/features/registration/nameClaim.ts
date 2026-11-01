@@ -15,6 +15,7 @@ import {
   type RegistrationStore,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig } from "../../config/env"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor } from "./registrationDeps"
@@ -24,16 +25,16 @@ import { rememberReissuedClaim } from "./registrationTerms"
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
 
 /**
- * Copy for a refusal the wait ran out on. Each names a hold that ends by itself, on a name nobody
- * else can claim, so none of them may read as the name being taken.
+ * A refusal the wait ran out on. Each names a hold that ends by itself, on a name nobody else can
+ * claim, so none of them may read as the name being taken.
  */
-function selfClearingMessage(reason: string | undefined): string | undefined {
+function selfClearingCode(reason: string | undefined): ErrorCode | undefined {
   switch (reason) {
     case "claim_conflict":
-      return "This name is still reserved to another address on this device. That reservation clears by itself, so try the sweep again in a few minutes."
+      return "registration.claimConflict"
     case "claim_inflight":
     case "claim_superseded":
-      return "A name claim for this device is still going through. Try the sweep again in a moment."
+      return "registration.claimInflight"
     default:
       return undefined
   }
@@ -87,14 +88,10 @@ export async function requireNameClaim(
       { onWait: () => opts.onNotice?.(CLAIM_WAIT_NOTICE) },
     )
   } catch (err) {
-    const waitedOut = selfClearingMessage(claimRefusalReason(err))
-    if (waitedOut) throw new Error(waitedOut, { cause: err })
-    throw new Error(
-      `Couldn't refresh the reservation for this name${
-        err instanceof Error ? `: ${err.message}` : ""
-      }`,
-      { cause: err },
-    )
+    const waitedOut = selfClearingCode(claimRefusalReason(err))
+    if (waitedOut) throw new WalletError(waitedOut, undefined, { cause: err })
+    const reason = err instanceof Error ? err.message : String(err)
+    throw new WalletError("registration.claimUnrefreshed", reason, { cause: err, data: { reason } })
   }
   const claim: NameClaimRecord = {
     address: record.l2Address,

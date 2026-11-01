@@ -12,11 +12,9 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   runRegistrationSweep,
-  SWEEP_PRICE_COMMITTED,
-  SWEEP_QUOTE_UNUSABLE,
   type RegistrationSweepDeps,
 } from "../../../src/features/registration/registrationSweep"
-import { AlreadySweptError, SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
+import { SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
 import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
@@ -244,7 +242,7 @@ describe("runRegistrationSweep", () => {
     derive.mockImplementation(async ({ sharedSecretSalt }: { sharedSecretSalt?: Hex }) =>
       sharedSecretSalt === SALT ? DERIVATION : { ...DERIVATION, sipaAddress: OWNER },
     )
-    await expect(sweep()).rejects.toThrow()
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.sweepAddressMismatch" })
     signedNothing()
     await seedRail({ phase: "resolved", amount: "5", messageSecret: SALT })
     await expect(sweep()).resolves.toBe(TX)
@@ -252,7 +250,7 @@ describe("runRegistrationSweep", () => {
 
   it("refuses an address that holds nothing", async () => {
     hold(TOKEN, 0n)
-    await expect(sweep()).rejects.toBeInstanceOf(AlreadySweptError)
+    await expect(sweep()).rejects.toMatchObject({ code: "deposit.alreadySwept" })
     signedNothing()
   })
 
@@ -260,14 +258,14 @@ describe("runRegistrationSweep", () => {
     claim.mockResolvedValue(
       claimOn(earnedTerms({ fee: String(PAID.fee), minDeposit: String(PAID.min) })),
     )
-    await expect(sweep()).rejects.toThrow(SWEEP_PRICE_COMMITTED)
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.priceCommitted" })
     signedNothing()
   })
 
   it("asks again for a claim that signed no schedule, priced by one schedule read", async () => {
     claim.mockResolvedValue(claimOn())
     schedule.mockResolvedValue({ fee: PAID.fee, min: PAID.min })
-    await expect(sweep()).rejects.toThrow(SWEEP_QUOTE_UNUSABLE)
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.quoteUnusable" })
     expect(schedule).toHaveBeenCalledTimes(1)
     signedNothing()
     // The deployment's own schedule prices a terms-less claim when it names the committed fee.
@@ -277,7 +275,7 @@ describe("runRegistrationSweep", () => {
 
   it("signs nothing while the portal's cap is unread", async () => {
     cap.mockRejectedValue(new Error("rpc down"))
-    await expect(sweep()).rejects.toThrow()
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.capUnread" })
     signedNothing()
   })
 
@@ -285,7 +283,7 @@ describe("runRegistrationSweep", () => {
     tokens = STABLES
     hold(TOKEN, 0n)
     hold(USDC, USDC_FLOOR)
-    await expect(sweep()).rejects.toThrow()
+    await expect(sweep()).rejects.toMatchObject({ code: "registration.depositShort" })
     signedNothing()
     hold(USDC, USDC_CLEARS)
     await expect(sweep()).resolves.toBe(TX)
@@ -337,7 +335,10 @@ describe("the capacity gate", () => {
   it("stamps nothing for a sweep whose receipt reverted", async () => {
     wait.mockResolvedValueOnce(false)
     const sweeping = sweep()
-    await expect(sweeping).rejects.toThrow()
+    await expect(sweeping).rejects.toMatchObject({
+      code: "registration.sweepReverted",
+      data: { hash: TX },
+    })
     await expect(sweeping).rejects.not.toBeInstanceOf(SweepRefusedError)
     expect((await storedRegistration(SIPA))?.sweepTxHash).toBeUndefined()
   })

@@ -95,13 +95,13 @@ describe("chooseOwnName", () => {
 
   it("refuses once the tag is confirmed and its address broadcast", async () => {
     await seed({ broadcast: true })
-    await expect(choose()).rejects.toThrow()
+    await expect(choose()).rejects.toMatchObject({ code: "registration.nameConfirmed" })
     await keptDrawn()
   })
 
   it("refuses once the first deposit has reached the address", async () => {
     await seed({ fundedAt: Date.now() })
-    await expect(choose()).rejects.toThrow()
+    await expect(choose()).rejects.toMatchObject({ code: "registration.nameLocked" })
     await keptDrawn()
   })
 
@@ -123,7 +123,7 @@ describe("chooseOwnName", () => {
     own = openTestSession()
     expect(own.withdrawals.list.get().hydrated).toBe(false)
     await own.registrations.ready
-    await expect(choose()).rejects.toThrow()
+    await expect(choose()).rejects.toMatchObject({ code: "registration.nameLocked" })
     await keptDrawn()
   })
 })

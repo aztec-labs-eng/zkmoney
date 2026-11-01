@@ -27,6 +27,7 @@ import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
 import { mockOnboarding } from "../../../dev/mockOnboarding"
 import { showReportableError } from "../../../errors/errorModal"
+import { errorMessage } from "../../../errors/catalog"
 import {
   failureCode,
   fireEvent,
@@ -872,7 +873,9 @@ export function OnboardingScreen({
         kind: "error",
         message: fmt(copy.handleUnverified, {
           detail:
-            err instanceof Error ? fmt(copy.handleUnverifiedDetail, { message: err.message }) : "",
+            err instanceof Error
+              ? fmt(copy.handleUnverifiedDetail, { message: errorMessage(err) })
+              : "",
         }),
       })
     } finally {

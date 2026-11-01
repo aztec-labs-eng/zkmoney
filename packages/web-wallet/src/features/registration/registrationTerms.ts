@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
@@ -284,9 +284,7 @@ export async function resolveBeneficiary(
     const newest = (await read("beneficiaries", [next - 1n])) as Address
     if (newest && newest !== zeroAddress) return newest
   }
-  throw new Error(
-    "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
-  )
+  throw new WalletError("registration.noBeneficiary")
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */

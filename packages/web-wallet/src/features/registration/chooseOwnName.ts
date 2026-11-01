@@ -4,6 +4,7 @@ import {
   type RegistrationRoute,
 } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -49,10 +50,10 @@ export async function chooseOwnName(
     !depositOwed(open.stage) ||
     hasCustody(open.record)
   ) {
-    throw new Error("Your first deposit has reached your address, so your name cannot change here.")
+    throw new WalletError("registration.nameLocked")
   }
   if (registrationTagConfirmed(own, open.record, burns)) {
-    throw new Error("Your name is confirmed and cannot change during registration.")
+    throw new WalletError("registration.nameConfirmed")
   }
   const keys = await collectOnboardingKeys(account)
   await claim(tag, keys, open.record)

@@ -500,9 +500,7 @@ export function ManualSweepAction({
         setRefusal({ name: err.name, message: err.message })
         return
       }
-      setError(
-        errorCopy(err) ?? (err instanceof Error ? err.message.split("\n")[0] : copy.sweepFailed), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
-      )
+      setError(errorCopy(err) ?? copy.sweepFailed)
     } finally {
       prompt.settle(request)
     }
