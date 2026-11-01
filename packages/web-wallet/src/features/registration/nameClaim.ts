@@ -10,14 +10,15 @@ import {
   claimRefusalReason,
   withClaimRetry,
   type NameClaimRecord,
+  type NameClaims,
   type PendingRegistrationRecord,
+  type RegistrationStore,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor } from "./registrationDeps"
 import { rememberReissuedClaim } from "./registrationTerms"
-import { session } from "../../session/session"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -40,6 +41,10 @@ function selfClearingMessage(reason: string | undefined): string | undefined {
 
 /** The record's claim, from cache or re-requested; a refreshed claim is re-cached for the subscribe leg. */
 export async function requireNameClaim(
+  own: {
+    nameClaims: Pick<NameClaims, "get" | "put">
+    registrations: Pick<RegistrationStore, "apply">
+  },
   record: Pick<
     PendingRegistrationRecord,
     "account" | "tag" | "nameHash" | "l2Address" | "fee" | "sipaAddress" | "terms"
@@ -51,7 +56,7 @@ export async function requireNameClaim(
     controllerFee?: bigint
   } = {},
 ): Promise<NameClaimRecord> {
-  const store = session().nameClaims
+  const store = own.nameClaims
   const cached = await store.get(record.l2Address)
   const usable =
     cached &&
@@ -101,6 +106,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
-  rememberReissuedClaim(record, fresh)
+  rememberReissuedClaim(own.registrations, record, fresh)
   return claim
 }

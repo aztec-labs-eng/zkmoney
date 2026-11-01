@@ -403,6 +403,7 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const own = useSession()
+  const { auth } = own
   const obsidionWallet = useResource(own.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
@@ -476,6 +477,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(
           obsidionWallet,
+          auth,
           signedInAccount,
           record.l2Address,
           undefined,

@@ -31,7 +31,6 @@ import { formatDepositDue, formatDepositSeen } from "../../registration/depositA
 import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
-  confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
@@ -404,7 +403,7 @@ export function ActivationHome() {
                   className="zkm-btn-reset ww-activation__cta"
                   data-testid="activation-deposit"
                   onClick={() => {
-                    if (!confirmed) void bestEffort("unknown", confirmRegistrationTag(record))
+                    if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
                     setDepositing(true)
                   }}
                 >

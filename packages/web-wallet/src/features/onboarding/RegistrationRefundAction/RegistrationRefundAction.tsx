@@ -64,6 +64,7 @@ export function RegistrationRefundAction({
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
       const keys = await reusePasskeyAccount(
         obsidionWallet,
+        own.auth,
         signedInAccount,
         record.l2Address,
         undefined,

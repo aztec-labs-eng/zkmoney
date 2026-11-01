@@ -28,7 +28,7 @@ export function cutoverAccount(): CutoverAccount | undefined {
     ? {
         tag,
         logout: {
-          blocked: () => isLogoutBlockedByRegistration(),
+          blocked: () => isLogoutBlockedByRegistration(session().registrations),
           run: () => logout(session(), () => stopPxe()),
         },
       }

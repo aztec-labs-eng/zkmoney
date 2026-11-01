@@ -10,7 +10,7 @@ import { useInvite } from "../../invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
 import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
-import { confirmRegistrationTag, openRegistration } from "../../registration/openRegistration"
+import { openRegistration } from "../../registration/openRegistration"
 import { useNameAvailability, type NameAvailability } from "../../registration/nameAvailability"
 import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
@@ -102,10 +102,10 @@ export function ChooseNameSheet({
       const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
       await chooseOwnName(session, name, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
-      const open = openRegistration()?.record
+      const open = openRegistration(session)?.record
       // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
       if (route === "pay" && open && pathname === "/deposit")
-        void bestEffort("unknown", confirmRegistrationTag(open))
+        void bestEffort("unknown", session.confirmTag(open))
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {

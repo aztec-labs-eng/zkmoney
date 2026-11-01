@@ -77,7 +77,7 @@ import {
   type InstalledKey,
 } from "../identity/passkeyAccount"
 import type { OnboardingKeys } from "../../session/account"
-import { session, type Session } from "../../session/session"
+import type { Session } from "../../session/session"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
@@ -86,6 +86,7 @@ import {
   type MismatchVerdict,
   type Observation,
   type UnsettledRecovery,
+  type WebAlphaAuthService,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -117,6 +118,8 @@ export type EnterResult =
       reason: "unclaimed"
       account: ObsidionAccount
       held: () => boolean
+      /** The session the sign-in's commit made current. */
+      own: Session
       bootstrap: PrivateKeyAccount
       /** The wire domain a claimed tag hashes under, to name a reservation the caller finds. */
       ensDomain: string
@@ -318,6 +321,7 @@ function signInRequest(options: {
  * keeps its class.
  */
 async function enterKeyMaterial(options: {
+  auth: WebAlphaAuthService
   gate: CeremonyGate
   chooser?: boolean
   phone?: boolean
@@ -329,12 +333,18 @@ async function enterKeyMaterial(options: {
 }): Promise<{ recovered: BeginRecoveryResult; attempt?: AbortSignal } | undefined> {
   const request = signInRequest(options)
   try {
-    const source = await resolveKeySource(request, { restore: options.restoreCache })
+    const source = await resolveKeySource(options.auth, request, { restore: options.restoreCache })
     if (source.kind !== "ceremony-required") {
       return { recovered: source.result, attempt: options.signal }
     }
     if (options.cacheOnly) return undefined
-    return await ceremonyPath(source.request, options.gate, options.signal, options.own)
+    return await ceremonyPath(
+      options.auth,
+      source.request,
+      options.gate,
+      options.signal,
+      options.own,
+    )
   } catch (err) {
     if (err instanceof HintedKeyMismatchError) throw new PasskeyMismatchError()
     throw err
@@ -497,7 +507,12 @@ export async function linkCoversDeposit(
 /** The session a claim registers in. */
 export type ClaimSession = Pick<
   Session,
-  "registrations" | "sipaDeposits" | "nameClaims" | "registrationRecovery" | "registrationPayloads"
+  | "registrations"
+  | "sipaDeposits"
+  | "nameClaims"
+  | "registrationRecovery"
+  | "registrationPayloads"
+  | "accountRecord"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -746,6 +761,7 @@ export async function enterWithPasskey(
   config: WebWalletConfig,
   handle: string | undefined,
   options: {
+    auth: WebAlphaAuthService
     contractService: ContractService
     accounts: AccountsOf
     tiers?: AnchorTier[]
@@ -806,7 +822,7 @@ export async function enterWithPasskey(
     ? deriveAddressWith(wallet, recovered.staleSet)
     : deriver.derive
   const { observed } = recovered
-  const auth = session().auth
+  const { auth } = options
   let resolved: ResolvedMsk
   let storedAddressMismatch = false
   let verdict: MismatchVerdict | undefined
@@ -878,6 +894,7 @@ export async function enterWithPasskey(
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
+      auth,
       options.accounts,
       recovered,
       msk,

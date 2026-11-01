@@ -100,6 +100,8 @@ export const SWEEP_PRICE_COMMITTED =
 export const SWEEP_QUOTE_UNUSABLE =
   "This quote cannot register this address yet. Try the sweep again in a moment."
 
+type OwnedArgs<F> = F extends (own: never, ...rest: infer A) => unknown ? A : never
+
 /** What a sweep reads and writes beside the record and the keys. */
 export interface RegistrationSweepDeps {
   env: OxideRegistrationEnv
@@ -107,7 +109,7 @@ export interface RegistrationSweepDeps {
   client: PublicClient
   reader: OxideL1Reader
   derive: RegistrationSipaDeriver
-  claim: typeof requireNameClaim
+  claim(...args: OwnedArgs<typeof requireNameClaim>): ReturnType<typeof requireNameClaim>
   /** The controller's own schedule. */
   schedule(): Promise<RegistrationSchedule>
   /** The fee token portal's per-transaction cap. */
@@ -123,7 +125,7 @@ export interface RegistrationSweepDeps {
 
 /** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  own: Pick<Session, "registrations" | "sipaDeposits" | "sipaProcessingObserver">,
+  own: Pick<Session, "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver">,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
@@ -136,7 +138,7 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
-      claim: requireNameClaim,
+      claim: (...args) => requireNameClaim(own, ...args),
       schedule: () => readRegistrationSchedule(config),
       cap: () =>
         getFeeTokenBridgeTuple(config).then((fee) =>

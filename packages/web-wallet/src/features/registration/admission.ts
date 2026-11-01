@@ -9,9 +9,10 @@ import {
   type RecordSet,
   type SIPASweep,
   type SipaDeposit,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import { formatUnits, parseUnits, type Hex } from "viem"
-import { session, useSession } from "../../session/session"
+import { useSession } from "../../session/session"
 import { askedTotal, signedSchedule } from "./registrationAsk"
 
 /**
@@ -81,8 +82,10 @@ function admittedIn(
 export const useDepositAdmission = (record: PendingRegistrationRecord | null): boolean =>
   useStore(useSession().sipaDeposits.view, (view) => admittedIn(view, record))
 
-export const hasDepositAdmission = (record: PendingRegistrationRecord): boolean =>
-  admittedIn(session().sipaDeposits.view.get(), record)
+export const hasDepositAdmission = (
+  deposits: Pick<SipaDeposits, "view">,
+  record: PendingRegistrationRecord,
+): boolean => admittedIn(deposits.view.get(), record)
 
 /**
  * The entry a verified refund carries onto the replacement record, where it outlives sign-outs.

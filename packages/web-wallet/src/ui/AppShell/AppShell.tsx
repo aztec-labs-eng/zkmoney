@@ -204,7 +204,7 @@ export function SidebarLayout({
       const currentIdentity = loadOnboardedIdentity()
       if (
         !currentIdentity?.handle ||
-        isTagPresentationPending(currentIdentity) ||
+        isTagPresentationPending(session.registrations, currentIdentity) ||
         currentIdentity.address !== identity?.address ||
         currentIdentity.handle !== identity.handle ||
         !(await session.auth.getSecretKey())
@@ -390,7 +390,11 @@ export function SidebarLayout({
         onClick={() => {
           setOpen(false)
           setNotificationsOpen(false)
-          setLogoutPrompt(unlocked && isLogoutBlockedByRegistration() ? "blocked" : "confirm")
+          setLogoutPrompt(
+            unlocked && isLogoutBlockedByRegistration(session.registrations)
+              ? "blocked"
+              : "confirm",
+          )
         }}
       >
         {phone ? <PhoneIcon name="logout" /> : <Icon name="logout" size={24} />}

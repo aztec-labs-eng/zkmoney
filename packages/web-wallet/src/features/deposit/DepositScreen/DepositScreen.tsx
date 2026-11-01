@@ -45,7 +45,6 @@ import {
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
 import {
-  confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
@@ -214,9 +213,10 @@ function DepositScreenBody({
       else navigate("/", { replace: true })
     }
   }, [owed, navigate, onClose])
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const { contractService } = useContractServiceContext()
-  const { sipaAddresses } = useSession()
+  const { sipaAddresses } = session
   const config = getConfig()
   const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
@@ -262,7 +262,7 @@ function DepositScreenBody({
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  const { records } = useStore(useSession().sipaDeposits.view)
+  const { records } = useStore(session.sipaDeposits.view)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -1165,7 +1165,7 @@ function DepositScreenBody({
                   <p>{fmt(depositCopy.keepOrChoose, { tag: handle ?? "" })}</p>
                   <PrimaryGradientButton
                     title={fmt(depositCopy.keep, { tag: String(handle) })}
-                    onClick={() => confirmRegistrationTag(registration)}
+                    onClick={() => session.confirmTag(registration)}
                   />
                 </div>
               )}

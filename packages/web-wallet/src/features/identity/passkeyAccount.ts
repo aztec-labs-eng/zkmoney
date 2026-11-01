@@ -21,13 +21,14 @@ import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import {
   type AccountPasskeys,
   type BeginRecoveryResult,
+  type WebAlphaAuthService,
   type WebRecoverResult,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
 import { withSessionLock } from "../../platform/storage/activeStorage"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { session } from "../../session/session"
+import { commitSecret, type Session } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "save">
@@ -76,6 +77,7 @@ async function persistAccount(
  */
 export async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
+  auth: WebAlphaAuthService,
   accounts: AccountsOf,
   recovered: WebRecoverResult,
   msk: Fr,
@@ -84,8 +86,7 @@ export async function adoptRecoveredAccount(
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
-): Promise<{ account: ObsidionAccount; held: () => boolean }> {
-  const auth = session().auth
+): Promise<{ account: ObsidionAccount; held: () => boolean; own: Session }> {
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
@@ -115,8 +116,9 @@ export async function adoptRecoveredAccount(
   // The address the page's stores were loaded for, read while that session is still the one.
   const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
-  const generation = await auth.commitSecret(input, owns)
-  if (generation === false) throw new GateCancelledError()
+  const committed = await commitSecret(auth, input, owns)
+  if (committed === false) throw new GateCancelledError()
+  const { generation, own } = committed
   if (recovered.backupFacts) {
     const { backupEligible, aaguid } = recovered.backupFacts
     reportBackupPasskeySignIn("succeeded", backupSignInFacts({ backupEligible }, { aaguid }))
@@ -142,7 +144,7 @@ export async function adoptRecoveredAccount(
       // reaches no caller.
       if (!held()) throw new SessionChangedError()
     })
-    return { account, held }
+    return { account, held, own }
   } catch (err) {
     throw markCommitted(err)
   }
@@ -235,6 +237,7 @@ export type KeySource =
  * the cache proof on the way to the prompt.
  */
 export async function resolveKeySource(
+  auth: WebAlphaAuthService,
   hints?: CeremonyRequest,
   options?: { restore?: boolean },
 ): Promise<KeySource> {
@@ -244,8 +247,7 @@ export async function resolveKeySource(
   if (request.chooser || request.phone || request.account) {
     return { kind: "ceremony-required", request }
   }
-  const service = session().auth
-  const cached = await service.recoverFromCache(
+  const cached = await auth.recoverFromCache(
     options?.restore === false ? { restore: false } : undefined,
   )
   if (cached && heldKeyAnswers(cached, request)) return { kind: "cache", result: cached }
@@ -262,6 +264,7 @@ function heldKeyAnswers(cached: WebRecoverResult, request: CeremonyRequest): boo
  * `signal`, when the gate handed one out, ends the prompt on the attempt's cancel.
  */
 async function ceremonyFor(
+  auth: WebAlphaAuthService,
   request: CeremonyRequest,
   signal: AbortSignal | undefined,
   own?: PasskeyRequestScope,
@@ -271,10 +274,10 @@ async function ceremonyFor(
     ...(own ? { own } : {}),
     ...(request.phone ? { phone: true } : {}),
   }
-  if (request.discover) return session().auth.beginRecovery({ discover: true, ...cancel })
+  if (request.discover) return auth.beginRecovery({ discover: true, ...cancel })
   return request.account
-    ? await session().auth.adoptAccountPasskey({ ...request.account, ...cancel })
-    : await session().auth.beginRecovery({
+    ? await auth.adoptAccountPasskey({ ...request.account, ...cancel })
+    : await auth.beginRecovery({
         credentialId: request.credentialId,
         ...(request.chosen ? { chosen: true } : {}),
         ...cancel,
@@ -293,6 +296,7 @@ export const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
  * prompt asks the caller's cancel as well, through the ownership predicate each flow builds.
  */
 export async function ceremonyPath(
+  auth: WebAlphaAuthService,
   request: CeremonyRequest,
   gate: CeremonyGate,
   cancel?: AbortSignal,
@@ -303,7 +307,7 @@ export async function ceremonyPath(
   if (cancel?.aborted) throw new GateCancelledError()
   const attempt = attemptFrom(signal)
   try {
-    return { recovered: await ceremonyFor(request, signal, own), attempt }
+    return { recovered: await ceremonyFor(auth, request, signal, own), attempt }
   } catch (err) {
     // A cancel mid-prompt comes back as the browser's abort; it is reported as the cancel.
     throwIfCancelled(attempt)
@@ -317,14 +321,15 @@ export async function ceremonyPath(
  * its adoption the way it ends a prompt's.
  */
 async function keyMaterial(
+  auth: WebAlphaAuthService,
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
   cancel?: AbortSignal,
   own?: PasskeyRequestScope,
 ): Promise<{ recovered: BeginRecoveryResult; attempt?: AbortSignal }> {
-  const source = await resolveKeySource(hints)
+  const source = await resolveKeySource(auth, hints)
   if (source.kind !== "ceremony-required") return { recovered: source.result, attempt: cancel }
-  return ceremonyPath(source.request, gate, cancel, own)
+  return ceremonyPath(auth, source.request, gate, cancel, own)
 }
 
 const throwIfCancelled = (attempt: AbortSignal) => {
@@ -413,6 +418,7 @@ async function candidateDeriving(
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
+  auth: WebAlphaAuthService,
   accounts: AccountsOf,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,
@@ -420,7 +426,7 @@ export async function reusePasskeyAccount(
   signal?: AbortSignal,
   own?: PasskeyRequestScope,
 ): Promise<OnboardingKeys> {
-  const { recovered, attempt } = await keyMaterial(hints, gate, signal, own)
+  const { recovered, attempt } = await keyMaterial(auth, hints, gate, signal, own)
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
@@ -430,6 +436,7 @@ export async function reusePasskeyAccount(
   if (!picked) throw new PasskeyMismatchError()
   const { account, held } = await adoptRecoveredAccount(
     wallet,
+    auth,
     accounts,
     settled,
     picked.msk,

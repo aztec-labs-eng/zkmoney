@@ -41,6 +41,7 @@ function start() {
   const custody = memoryStore(false)
   const pipeline = sipaPipeline({
     store,
+    registrations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     db,
     wallet: fixed("wallet", { networkId: "0xnet" } as never),
     keys: fixed("keys", {} as never),

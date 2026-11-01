@@ -264,8 +264,9 @@ export function useClaimLinkFlow(
   }, [])
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // The signup moves under Home: its address publishes, or its burn goes out from another surface.
-  useStore(useSession().registrations.view)
-  useStore(useSession().withdrawals.list)
+  const { registrations, withdrawals } = useSession()
+  useStore(registrations.view)
+  useStore(withdrawals.list)
   // A claim of this link at work, from this mount or an earlier one.
   const running = useClaimRunning(fragment)
   const failure = useClaimFailure(fragment)
@@ -699,7 +700,8 @@ export function useClaimLinkFlow(
     schedule: reviewSchedule,
     withdrawalFee: reviewWithdrawalFee,
     initialSpeed: reviewTerms?.speed,
-    onCommit: (tip, speed) => reviewRecord && commitRegistrationProverTip(reviewRecord, tip, speed),
+    onCommit: (tip, speed) =>
+      reviewRecord && commitRegistrationProverTip(registrations, reviewRecord, tip, speed),
     commitKey: reviewRecord && `${reviewRecord.account}:${reviewRecord.tag}`,
   })
   // The registration this link may fund: its split, shown before the claim, with the speed choice

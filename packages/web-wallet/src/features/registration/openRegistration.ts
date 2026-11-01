@@ -18,7 +18,7 @@ import {
   type RegistrationStage,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { session, useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import { loadWalletIdentity } from "../../session/account"
 import {
   isTagPresentationPending,
@@ -26,26 +26,35 @@ import {
   registrationAddressPublished,
 } from "./webRegistration"
 
+/** What a stage reads: the session's deposits and withdrawals. */
+type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">
+
+/** What the open registration reads. */
+export type RegistrationReads = StageReads & Pick<Session, "registrations">
+
 /**
  * Undefined until the session's deposits load, and while its withdrawals load and the stage would
  * read `reserved`: a funding burn may be among them. A caller passing `burns` passes loaded ones,
  * and reads the deposits as they are.
  */
 export function readRegistrationStage(
+  own: StageReads,
   record: PendingRegistrationRecord,
 ): RegistrationStage | undefined
 export function readRegistrationStage(
+  own: StageReads,
   record: PendingRegistrationRecord,
   burns: readonly FundingBurn[],
 ): RegistrationStage
 export function readRegistrationStage(
+  own: StageReads,
   record: PendingRegistrationRecord,
   burns?: readonly FundingBurn[],
 ): RegistrationStage | undefined {
-  const deposits = session().sipaDeposits.view.get()
+  const deposits = own.sipaDeposits.view.get()
   if (burns) return stageOf(record, deposits, { records: burns, hydrated: true })
   if (!deposits.loaded || deposits.failed) return undefined
-  return stageOf(record, deposits, session().withdrawals.list.get())
+  return stageOf(record, deposits, own.withdrawals.list.get())
 }
 
 function stageOf(
@@ -72,38 +81,40 @@ export type OpenRegistration =
   | { failed: true; record?: undefined; stage?: undefined }
 
 /** The registration behind the tag the active wallet still presents as pending. */
-export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistration | null {
+export function openRegistration(
+  own: RegistrationReads,
+  burns?: readonly FundingBurn[],
+): OpenRegistration | null {
   const identity = loadWalletIdentity()
-  if (identity && session().registrations.view.get().failed) return { failed: true }
-  const record = currentRegistration(loadedRegistrations())
-  if (!identity || !isTagPresentationPending(identity) || !record) return null
+  if (identity && own.registrations.view.get().failed) return { failed: true }
+  const record = currentRegistration(loadedRegistrations(own.registrations))
+  if (!identity || !isTagPresentationPending(own.registrations, identity) || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
   return {
     record,
-    stage: burns ? readRegistrationStage(record, burns) : readRegistrationStage(record),
+    stage: burns ? readRegistrationStage(own, record, burns) : readRegistrationStage(own, record),
   }
 }
 
-/** Re-renders on every store a stage reads, over the session the view runs in. */
-function useStageReads(): void {
-  const { registrations, sipaDeposits, withdrawals } = useSession()
-  useStore(registrations.view)
-  useStore(sipaDeposits.view)
-  useStore(withdrawals.list)
+/** Re-renders on every store a stage reads, over the session the view runs in, and returns it. */
+function useStageReads(): RegistrationReads {
+  const session = useSession()
+  useStore(session.registrations.view)
+  useStore(session.sipaDeposits.view)
+  useStore(session.withdrawals.list)
+  return session
 }
 
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
 export function useRegistrationDepositOwed(): boolean {
-  useStageReads()
-  const open = openRegistration()
+  const open = openRegistration(useStageReads())
   return open?.stage !== undefined && depositOwed(open.stage)
 }
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function useNameClaimPending(): boolean {
-  useStageReads()
-  const open = openRegistration()
+  const open = openRegistration(useStageReads())
   return (
     open !== null &&
     open.stage !== "crediting" &&
@@ -134,8 +145,7 @@ export function registrationCustody(
 
 /** Whether the active wallet's pending tag is already claimed on L1, so it can no longer be lost. */
 export function useNameClaimedOnL1(): boolean {
-  useStageReads()
-  const open = openRegistration()
+  const open = openRegistration(useStageReads())
   return open !== null && (open.stage === "crediting" || open.stage === "registered")
 }
 
@@ -149,14 +159,13 @@ export function useRegistrationStage(
 export function useRegistrationStage(
   record: PendingRegistrationRecord | null,
 ): RegistrationStage | undefined | null {
-  useStageReads()
-  return record ? readRegistrationStage(record) : null
+  const own = useStageReads()
+  return record ? readRegistrationStage(own, record) : null
 }
 
 /** `openRegistration`, kept current. */
 export function useOpenRegistration(): OpenRegistration | null {
-  useStageReads()
-  return openRegistration()
+  return openRegistration(useStageReads())
 }
 
 // ── Tag confirmation ────────────────────────────────────────────────────────────
@@ -167,34 +176,32 @@ export function useOpenRegistration(): OpenRegistration | null {
  * then on the tag cannot change.
  */
 export function registrationTagConfirmed(
+  own: StageReads,
   record: PendingRegistrationRecord,
   burns?: readonly FundingBurn[],
 ): boolean {
   if (registrationAddressPublished(record)) return true
-  const stage = burns ? readRegistrationStage(record, burns) : readRegistrationStage(record)
+  const stage = burns
+    ? readRegistrationStage(own, record, burns)
+    : readRegistrationStage(own, record)
   if (stage !== undefined && !depositOwed(stage)) return true
   // Random and paid tags wait on the user: keep or swap, and register or verify as a past user.
   return record.tagConfirmed === true || routeConfirmsTag(record.route)
 }
 
-/** The user keeps the tag: the write that confirms it owes the address's broadcast. */
-export async function confirmRegistrationTag(record: PendingRegistrationRecord): Promise<void> {
-  const { registrations, tasks, wake } = session()
-  await registrations.confirmTag(record.sipaAddress)
-  void wake(tasks.sipaBroadcasts)
-}
-
 /** `registrationTagConfirmed`, kept current. True without a record: nothing is left to choose. */
 export function useRegistrationTagConfirmed(record: PendingRegistrationRecord | null): boolean {
-  useStageReads()
-  return record ? registrationTagConfirmed(record) : true
+  const own = useStageReads()
+  return record ? registrationTagConfirmed(own, record) : true
 }
 
 /** Whether the active wallet may still change its tag: the deposit is owed and the tag not final. */
 export function useRegistrationTagChangeable(): boolean {
-  useStageReads()
-  const open = openRegistration()
+  const own = useStageReads()
+  const open = openRegistration(own)
   return (
-    open?.stage !== undefined && depositOwed(open.stage) && !registrationTagConfirmed(open.record)
+    open?.stage !== undefined &&
+    depositOwed(open.stage) &&
+    !registrationTagConfirmed(own, open.record)
   )
 }

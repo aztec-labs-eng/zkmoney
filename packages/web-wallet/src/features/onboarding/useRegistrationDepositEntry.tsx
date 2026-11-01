@@ -15,7 +15,7 @@ import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
-import { session, useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../../session/account"
@@ -41,36 +41,40 @@ import { useRegistrationStage } from "../registration/openRegistration"
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
 
-const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
+/** What the feed's registration reads: the session's records and deposits. */
+type FeedReads = Pick<Session, "registrations" | "sipaDeposits">
+
+const depositOf = (own: FeedReads, sipa: string) =>
+  selectSipaDeposit(own.sipaDeposits.view.get(), sipa)
 
 /**
  * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
  * the rail's own row and detail then keep the registration identity instead of morphing into an
  * anonymous deposit once they take over.
  */
-export function registrationTagForSipa(sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(), sipaAddress)
+export function registrationTagForSipa(own: FeedReads, sipaAddress: string): string | undefined {
+  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
   if (pending) return pending.tag
   // Discovered from the note on another device: no registration record, but the rail's record
   // carries the intent, and the name a registration SIPA registered is this wallet's own.
-  const record = depositOf(sipaAddress)
+  const record = depositOf(own, sipaAddress)
   return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
 /** The tag a deposit row wears: none once the deposit went back and left the name unpaid. */
-export function registrationTagForDeposit(sipaAddress: string): string | undefined {
-  const pending = registrationAt(loadedRegistrations(), sipaAddress)
-  return pending && refundedAwaitingPayment(pending)
+export function registrationTagForDeposit(own: FeedReads, sipaAddress: string): string | undefined {
+  const pending = registrationAt(loadedRegistrations(own.registrations), sipaAddress)
+  return pending && refundedAwaitingPayment(own, pending)
     ? undefined
-    : registrationTagForSipa(sipaAddress)
+    : registrationTagForSipa(own, sipaAddress)
 }
 
 /**
  * The deposit was recovered and the registration is waiting for payment again, so the feed shows
  * the returned funds and the registration as two rows.
  */
-function refundedAwaitingPayment(record: PendingRegistrationRecord): boolean {
-  const deposit = depositOf(record.sipaAddress)
+function refundedAwaitingPayment(own: FeedReads, record: PendingRegistrationRecord): boolean {
+  const deposit = depositOf(own, record.sipaAddress)
   return (
     deposit?.phase === "recovered" &&
     record.phase === "awaiting_deposit" &&
@@ -84,12 +88,12 @@ function refundedAwaitingPayment(record: PendingRegistrationRecord): boolean {
  * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
  * A registration whose deposit was recovered speaks again while it waits for payment.
  */
-export function registrationForFeed(): PendingRegistrationRecord | null {
+export function registrationForFeed(own: FeedReads): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
     r.l2Address.toLowerCase() === identity.address.toLowerCase()
-  const records = loadedRegistrations()
+  const records = loadedRegistrations(own.registrations)
   const speaking =
     currentRegistration(records, identity.address) ??
     [...records]
@@ -97,8 +101,8 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
       .find((r) => r.phase === "confirmed" && mine(r)) ??
     null
   if (!speaking) return null
-  const deposit = depositOf(speaking.sipaAddress)
-  return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(speaking)
+  const deposit = depositOf(own, speaking.sipaAddress)
+  return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(own, speaking)
     ? speaking
     : null
 }
@@ -120,10 +124,10 @@ export interface RegistrationDepositEntry {
  */
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const config = getConfig()
-  const { registrations, sipaDeposits } = useSession()
-  useStore(registrations.view)
-  useStore(sipaDeposits.view)
-  const record = registrationForFeed()
+  const own = useSession()
+  useStore(own.registrations.view)
+  useStore(own.sipaDeposits.view)
+  const record = registrationForFeed(own)
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
@@ -147,8 +151,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Stamp the live gross; the sweep empties the address.
   useEffect(() => {
     if (!record || live <= 0n) return
-    recordRegistrationDeposit(record, live)
-  }, [record, live])
+    recordRegistrationDeposit(own.registrations, record, live)
+  }, [own, record, live])
   const funding = useFundingTransfer(record, readAttempt)
   useChainReadRetry(
     record !== null &&
@@ -165,7 +169,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     funding === undefined ? undefined : funding?.normalized ?? 0n,
     terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
   )
-  const returned = refundedAwaitingPayment(record)
+  const returned = refundedAwaitingPayment(own, record)
   const seen =
     returned || depositAdmitted || stage === "registered" || fundsIn(stage) || (gross ?? 0n) > 0n
   if (!seen) return null

@@ -1,7 +1,6 @@
 /** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
-import { signedInAccount } from "../../session/session"
 import { toBytes, toHex, type Hex, type PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
@@ -12,6 +11,7 @@ import {
   deriveBootstrapKey,
   metadataMigrationBinding,
   pubkeyToR1KeyArg,
+  type AccountRecord,
   type BootstrapKeyProvider,
   type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
@@ -67,10 +67,10 @@ export function accountServiceFor(
   })
 }
 
-/** The current account's passkey credential id, or a loud failure — registration installs the r1 key
+/** The account's passkey credential id, or a loud failure — registration installs the r1 key
  *  through the sweep and cannot without it. */
-async function requireCredentialId(): Promise<string> {
-  const credentialId = (await signedInAccount().get())?.signKeyConfig.webauthnData.credentialId
+async function requireCredentialId(account: AccountOf): Promise<string> {
+  const credentialId = (await account?.get())?.signKeyConfig.webauthnData.credentialId
   if (!credentialId) {
     throw new WalletError(
       "account.noPasskeyCredential",
@@ -79,6 +79,9 @@ async function requireCredentialId(): Promise<string> {
   }
   return credentialId
 }
+
+/** The session's account record; a visitor's session has none. */
+type AccountOf = Pick<AccountRecord, "get"> | null
 
 /** What deriving this wallet's registration address needs; the session and recovery share it. */
 export async function registrationAddressDeps(
@@ -122,7 +125,11 @@ export async function registrationSessionDeps(
   keys: OnboardingKeys,
   config: WebWalletConfig,
   networkId: string,
-  own: { registrations: RegistrationStore; sipaDeposits: Pick<SipaDeposits, "apply"> },
+  own: {
+    registrations: RegistrationStore
+    sipaDeposits: Pick<SipaDeposits, "apply">
+    accountRecord: AccountOf
+  },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
@@ -137,7 +144,7 @@ export async function registrationSessionDeps(
     )),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
+    credentialId: await requireCredentialId(own.accountRecord),
     registrations: own.registrations,
     onStage,
   }
@@ -154,6 +161,7 @@ export async function buildRetrySignDeps(
   config: WebWalletConfig,
   networkId: string,
   deposits: Pick<SipaDeposits, "get" | "apply">,
+  account: AccountOf,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -161,7 +169,7 @@ export async function buildRetrySignDeps(
     accountService: accountServiceFor(config, keys, handle),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
-    credentialId: await requireCredentialId(),
+    credentialId: await requireCredentialId(account),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,

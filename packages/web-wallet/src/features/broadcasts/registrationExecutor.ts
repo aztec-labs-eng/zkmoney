@@ -9,11 +9,13 @@ import {
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
   registrationAt,
+  type AccountRecord,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
+  type RegistrationStore,
   type SipaDeposits,
 } from "@obsidion/front-core"
 import { ContractService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
@@ -40,6 +42,8 @@ export interface RegistrationBroadcastStores {
   payloads: RegistrationPayloads
   sipaDeposits: SipaDeposits
   nameClaims: Pick<NameClaims, "put">
+  registrations: Pick<RegistrationStore, "view" | "apply">
+  accountRecord: Pick<AccountRecord, "get"> | null
 }
 
 /**
@@ -68,9 +72,16 @@ async function rebuild(
   networkId: string,
   record: PendingRegistrationRecord,
   keys: NonNullable<Awaited<ReturnType<typeof unlockedSessionKeys>>>,
-  deposits: SipaDeposits,
+  own: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload> {
-  const signDeps = await buildRetrySignDeps(record.tag, keys, config, networkId, deposits)
+  const signDeps = await buildRetrySignDeps(
+    record.tag,
+    keys,
+    config,
+    networkId,
+    own.sipaDeposits,
+    own.accountRecord,
+  )
   const { accountService } = signDeps
   const result = await rebuildRegistrationBroadcast(await buildWebDetectionDeps(config), record, {
     ...signDeps,
@@ -78,7 +89,7 @@ async function rebuild(
       // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        rememberReissuedClaim(record, claim)
+        rememberReissuedClaim(own.registrations, record, claim)
         return claim
       },
     },
@@ -98,7 +109,7 @@ export async function registrationBroadcastPayload(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   record: PendingRegistrationRecord,
-  own: Pick<RegistrationBroadcastStores, "payloads" | "sipaDeposits">,
+  own: RegistrationBroadcastStores,
 ): Promise<{ payload: RegistrationBroadcastPayload; account: ObsidionAccount }> {
   if (isTerminalRegistrationPhase(record.phase))
     throw new WalletError("deposit.addressRetired", "registration ended")
@@ -113,7 +124,7 @@ export async function registrationBroadcastPayload(
   const fresh =
     cached && payloadDeadlineMs(cached) > Date.now() + BROADCAST_WAIT_MS ? cached : undefined
   return {
-    payload: fresh ?? (await rebuild(config, wallet.networkId, record, keys, own.sipaDeposits)),
+    payload: fresh ?? (await rebuild(config, wallet.networkId, record, keys, own)),
     account: keys.account,
   }
 }
@@ -124,7 +135,7 @@ export function registrationExecutor(
   own: RegistrationBroadcastStores,
 ): BroadcastExecutor<BroadcastJobOf<"registration">> {
   const recordOf = (job: BroadcastJobOf<"registration">) =>
-    registrationAt(knownRegistrations(), job.address)
+    registrationAt(knownRegistrations(own.registrations), job.address)
 
   return {
     landed: async (job) => {

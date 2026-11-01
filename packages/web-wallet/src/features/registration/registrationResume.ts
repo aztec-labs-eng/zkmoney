@@ -8,6 +8,7 @@ import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import {
   type OxideResumeDeps,
   type PendingRegistrationRecord,
+  type AccountRecord,
   type SipaDeposits,
 } from "@obsidion/front-core"
 
@@ -63,6 +64,7 @@ export function walletResumeExtras(
   config: WebWalletConfig,
   wallet: ObsidionWallet,
   deposits: SipaDeposits,
+  account: Pick<AccountRecord, "get"> | null,
 ): Pick<OxideResumeDeps, "getSignDeps"> {
   return {
     getSignDeps: async (record) => {
@@ -70,7 +72,9 @@ export function walletResumeExtras(
       if (!keys) return null
       const owned =
         keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-      return owned ? buildRetrySignDeps(record.tag, keys, config, wallet.networkId, deposits) : null
+      return owned
+        ? buildRetrySignDeps(record.tag, keys, config, wallet.networkId, deposits, account)
+        : null
     },
   }
 }

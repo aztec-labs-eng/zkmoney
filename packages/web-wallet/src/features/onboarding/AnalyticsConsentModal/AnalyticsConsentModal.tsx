@@ -7,19 +7,19 @@ import { saveSetting } from "../../../platform/storage/deviceKeys"
 import { walletStorage } from "../../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../../../session/account"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending } from "../../registration/webRegistration"
+import { isTagPresentationPending, type Registrations } from "../../registration/webRegistration"
 import copy from "./AnalyticsConsentModal.copy"
 
-const onboardingEnded = () => {
+const onboardingEnded = (registrations: Registrations) => {
   const identity = loadWalletIdentity()
-  return !!identity && !isTagPresentationPending(identity)
+  return !!identity && !isTagPresentationPending(registrations, identity)
 }
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */
 export function AnalyticsConsentPrompt() {
-  const { database, device } = useSession()
+  const { database, device, registrations } = useSession()
   const asked = useStore(device, (s) => s.consentAsked)
-  const ended = useSyncExternalStore(walletStorage.onCommit, onboardingEnded)
+  const ended = useSyncExternalStore(walletStorage.onCommit, () => onboardingEnded(registrations))
   if (asked || !ended || isDemoMode()) return null
   return (
     <AnalyticsConsentModal

@@ -85,7 +85,7 @@ export function claimPublishesAddress(record: Pick<PendingRegistrationRecord, "t
 
 /** The open reservation on this browser is one a payment link funds: its pending step claims that link. */
 export function pendingTicketRegistration(): boolean {
-  const record = currentRegistration(loadedRegistrations())
+  const record = currentRegistration(loadedRegistrations(session().registrations))
   if (!record) return false
   return registrationOffer(record.terms).funding === "paylink"
 }
@@ -98,7 +98,7 @@ export function ticketSignupRegistration(
   const paylinkId = identityOf(fragment)
   if (!paylinkId) return null
   return (
-    [...loadedRegistrations()]
+    [...loadedRegistrations(session().registrations)]
       .sort((a, b) => b.startTime - a.startTime)
       .find(
         (record) =>
@@ -129,9 +129,9 @@ export function unfundedRegistration(
   withdrawals: readonly { recipient: string; phase: string }[],
   nowMs: number = Date.now(),
 ): { record: PendingRegistrationRecord; schedule: RegistrationSchedule } | null {
-  const record = currentRegistration(loadedRegistrations(), l2Address)
+  const record = currentRegistration(loadedRegistrations(session().registrations), l2Address)
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) return null
-  if (readRegistrationStage(record, withdrawals) !== "reserved" || unpublishable(record))
+  if (readRegistrationStage(session(), record, withdrawals) !== "reserved" || unpublishable(record))
     return null
   const terms = record.terms ?? null
   const schedule = signedSchedule(terms)
@@ -149,7 +149,7 @@ export function bindLinkDeposit(
   speed: "standard" | "faster",
 ): Promise<void> | undefined {
   if (!record.terms) return undefined
-  return updateRegistrationTerms(record, {
+  return updateRegistrationTerms(session().registrations, record, {
     paylinkFunded: true,
     paylinkDeposit: true,
     paylinkId: linkIdentity(link.fragment),
@@ -233,7 +233,7 @@ function ticketState(
 ): TicketActivation | null {
   const offer = registrationOffer(terms)
   if (offer.funding !== "paylink") return null
-  const stage = readRegistrationStage(record, withdrawals)
+  const stage = readRegistrationStage(session(), record, withdrawals)
   if (stage === "funding" || fundsIn(stage)) return { state: "submitted" }
   if (offer.blocked) return { state: "blocked", stash }
   const schedule = signedSchedule(terms)
@@ -273,7 +273,7 @@ export function ticketSignupContinuation(
   nowMs: number = Date.now(),
 ): TicketSignupContinuation | null {
   if (l2Address === undefined) return null
-  const record = currentRegistration(loadedRegistrations(), l2Address)
+  const record = currentRegistration(loadedRegistrations(session().registrations), l2Address)
   if (!record) return null
   // A registration this account's own burn funds keeps its continuation, submitted, until the
   // name confirms: the review is where the claim and the registration report. One funded or swept
@@ -282,7 +282,7 @@ export function ticketSignupContinuation(
   const burnFunded = withdrawals.some(
     (w) => w.recipient.toLowerCase() === sipa && w.phase !== "failed",
   )
-  if (fundsIn(readRegistrationStage(record, withdrawals)) && !burnFunded) return null
+  if (fundsIn(readRegistrationStage(session(), record, withdrawals)) && !burnFunded) return null
   const terms = record.terms ?? null
   const stash = terms && markerFor(terms, fragment)
   if (!stash) return null

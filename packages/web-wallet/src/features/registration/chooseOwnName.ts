@@ -15,7 +15,11 @@ import {
   type OnboardingKeys,
 } from "../../session/account"
 import type { Session } from "../../session/session"
-import { openRegistration, registrationTagConfirmed } from "./openRegistration"
+import {
+  openRegistration,
+  registrationTagConfirmed,
+  type RegistrationReads,
+} from "./openRegistration"
 import { hasCustody } from "./webRegistration"
 
 /** Claims `tag` over `replaced`, at a new address. */
@@ -35,14 +39,14 @@ export type ChosenNameClaim = (
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
-  own: Pick<Session, "withdrawals" | "database">,
+  own: RegistrationReads & Pick<Session, "database">,
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,
 ): Promise<void> {
   // Read once the withdrawals load: a ticket's burn may already fund this address.
   const burns = await own.withdrawals.all()
-  const open = openRegistration(burns)
+  const open = openRegistration(own, burns)
   const identity = loadWalletIdentity()
   if (
     !open?.stage ||
@@ -53,7 +57,7 @@ export async function chooseOwnName(
   ) {
     throw new Error("Your first deposit has reached your address, so your name cannot change here.")
   }
-  if (registrationTagConfirmed(open.record, burns)) {
+  if (registrationTagConfirmed(own, open.record, burns)) {
     throw new Error("Your name is confirmed and cannot change during registration.")
   }
   const keys = await collectOnboardingKeys(account)

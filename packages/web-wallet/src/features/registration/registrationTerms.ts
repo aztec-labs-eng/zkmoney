@@ -11,9 +11,13 @@ import {
   latestRegistration,
   useStore,
   type PendingRegistrationRecord,
+  type RegistrationStore,
   type RegistrationTerms,
 } from "@obsidion/front-core"
-import { session, useSession } from "../../session/session"
+import { useSession } from "../../session/session"
+
+/** Where a record's terms change. */
+type TermsWriter = Pick<RegistrationStore, "apply">
 
 export {
   askedTotal,
@@ -95,18 +99,20 @@ function claimRecord(
  * naming only the account gets its newest record's.
  */
 export function loadRegistrationTerms(
+  registrations: Pick<RegistrationStore, "view">,
   account: string | undefined,
   tag?: string,
 ): RegistrationTerms | null {
-  return claimRecord(session().registrations.view.get().records, account, tag)?.terms ?? null
+  return claimRecord(registrations.view.get().records, account, tag)?.terms ?? null
 }
 
 /** Changes the record's terms; resolves once saved. */
 export async function updateRegistrationTerms(
+  registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress">,
   terms: Partial<RegistrationTerms>,
 ): Promise<void> {
-  await session().registrations.apply(record.sipaAddress, { type: "termsUpdated", terms })
+  await registrations.apply(record.sipaAddress, { type: "termsUpdated", terms })
 }
 
 /**
@@ -120,6 +126,7 @@ export async function updateRegistrationTerms(
  * carry no schedule leave it as it was.
  */
 export function rememberReissuedClaim(
+  registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "fee" | "terms">,
   claim: Pick<NameClaimResponse, "hold" | "terms">,
 ): { ticketRefused: boolean } {
@@ -132,13 +139,16 @@ export function rememberReissuedClaim(
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.
     if (funded && stored && !stored.paylinkBlocked)
-      void bestEffort("unknown", updateRegistrationTerms(record, { paylinkBlocked: true }))
+      void bestEffort(
+        "unknown",
+        updateRegistrationTerms(registrations, record, { paylinkBlocked: true }),
+      )
     return { ticketRefused: funded }
   }
   // A claim carrying no schedule refreshes the deadline and leaves the stored schedule standing.
   void bestEffort(
     "unknown",
-    updateRegistrationTerms(record, {
+    updateRegistrationTerms(registrations, record, {
       ...claimTerms(claim),
       ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
     }),
@@ -153,22 +163,27 @@ export function committedProverTip(terms: RegistrationTerms | null | undefined):
 
 /** Commits the speed and prover tip a review showed to the registration's stored terms. */
 export async function commitRegistrationProverTip(
+  registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   tip: bigint,
   speed: "standard" | "faster",
 ): Promise<void> {
   const { terms } = record
   if (!terms || (terms.proverTip === tip.toString() && terms.speed === speed)) return
-  await updateRegistrationTerms(record, { proverTip: tip.toString(), speed })
+  await updateRegistrationTerms(registrations, record, { proverTip: tip.toString(), speed })
 }
 
 /** Stamp the deposit the L1 watcher saw onto the record's terms. */
 export function recordRegistrationDeposit(
+  registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   amount: bigint,
 ): void {
   if (record.terms?.depositAmount === amount.toString()) return
-  void bestEffort("unknown", updateRegistrationTerms(record, { depositAmount: amount.toString() }))
+  void bestEffort(
+    "unknown",
+    updateRegistrationTerms(registrations, record, { depositAmount: amount.toString() }),
+  )
 }
 
 export function useRegistrationTerms(

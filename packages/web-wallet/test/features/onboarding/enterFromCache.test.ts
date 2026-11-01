@@ -9,6 +9,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
+import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -146,6 +147,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     const result = await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -179,6 +181,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     const result = await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -202,7 +205,7 @@ describe("enterWithPasskey from the session's key", () => {
       return { toString: () => ADDR }
     })
     await expect(
-      reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate, op.signal),
+      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate, op.signal),
     ).rejects.toSatisfy(isGateCancelled)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
@@ -217,7 +220,7 @@ describe("enterWithPasskey from the session's key", () => {
       return { toString: () => ADDR }
     })
     await expect(
-      reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate, op.signal),
+      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate, op.signal),
     ).rejects.toSatisfy(isGateCancelled)
     expect(gate).not.toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
@@ -231,6 +234,7 @@ describe("enterWithPasskey from the session's key", () => {
     await expect(
       enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -246,6 +250,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -264,6 +269,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -283,6 +289,7 @@ describe("enterWithPasskey from the session's key", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -311,6 +318,7 @@ describe("enterWithPasskey as the arrival probe", () => {
       h.recoverFromCache.mockResolvedValue(undefined)
       const result = await enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -330,6 +338,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.readNameOf.mockResolvedValue(nameless)
     const result = await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -346,6 +355,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.readNameOf.mockResolvedValue(nameless)
     await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -360,6 +370,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     h.readNameOf.mockResolvedValue(nameless)
     await enterWithPasskey(wallet, config, undefined, {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -375,6 +386,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     await expect(
       enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -388,6 +400,7 @@ describe("enterWithPasskey as the arrival probe", () => {
     await expect(
       enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -411,6 +424,7 @@ describe("an account the previous factory holds, after the factory roll", () => 
 
     const result = await enterWithPasskey(wallet, config, "alice", {
       accounts: accounts,
+      auth: session().auth,
       contractService: {} as never,
       gate,
       tiers: [],
@@ -427,6 +441,7 @@ describe("an account the previous factory holds, after the factory roll", () => 
     await expect(
       enterWithPasskey(wallet, config, "alice", {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -443,6 +458,7 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     await expect(
       enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [],
@@ -459,6 +475,7 @@ describe("evidence the wallet cannot read is never read as a new user", () => {
     await expect(
       enterWithPasskey(wallet, config, undefined, {
         accounts: accounts,
+        auth: session().auth,
         contractService: {} as never,
         gate,
         tiers: [{ name: "registry", probes: [async () => "anchored" as const] }],
