@@ -196,6 +196,35 @@ const ignoreLostSlot = (error: Error) => {
   if (!WARP_SLOT_TAKEN.test(error.message)) throw error
 }
 
+/** Longer than any warp; a lock this old was left by a killed process. */
+const WARP_LOCK_STALE_MS = 60_000
+
+/**
+ * Warps from parallel test processes take turns, so a waiter that a block from another process
+ * already served does not warp again. Node-only: the browser never warps.
+ */
+async function withWarpLock<T>(work: () => Promise<T>): Promise<T> {
+  const { mkdir, rm, stat } = await import("node:fs/promises")
+  const { tmpdir } = await import("node:os")
+  const lock = `${tmpdir()}/obsidion-sandbox-warp.lock`
+  for (;;) {
+    try {
+      await mkdir(lock)
+      break
+    } catch {
+      const held = await stat(lock).catch(() => undefined)
+      if (held && Date.now() - held.mtimeMs > WARP_LOCK_STALE_MS)
+        await rm(lock, { recursive: true, force: true })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+  try {
+    return await work()
+  } finally {
+    await rm(lock, { recursive: true, force: true })
+  }
+}
+
 async function warpSandboxUntil(
   ready: () => Promise<boolean>,
   description: string,
@@ -205,7 +234,9 @@ async function warpSandboxUntil(
   await retryUntil(
     async () => {
       if (await ready()) return true
-      await debug.warpL2TimeAtLeastBy(1).catch(ignoreLostSlot)
+      await withWarpLock(async () => {
+        if (!(await ready())) await debug.warpL2TimeAtLeastBy(1).catch(ignoreLostSlot)
+      })
       return undefined
     },
     description,
@@ -237,9 +268,11 @@ export async function warpSandboxTimeTo(
   timestamp: number,
   options?: SandboxWarpOptions,
 ): Promise<void> {
-  await createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
-    .warpL2TimeAtLeastTo(timestamp)
-    .catch(ignoreLostSlot)
+  await withWarpLock(() =>
+    createAztecNodeDebugClient(options?.nodeUrl ?? AZTEC_NODE_URL)
+      .warpL2TimeAtLeastTo(timestamp)
+      .catch(ignoreLostSlot),
+  )
   await warpSandboxUntil(
     async () => {
       const latest = (await node.getBlockData("latest"))?.header.globalVariables.timestamp
