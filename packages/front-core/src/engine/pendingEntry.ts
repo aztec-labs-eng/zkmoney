@@ -1,15 +1,15 @@
-import {
-  depositOwed,
-  fundsIn,
-  registrationNeedsRefund,
-  type PendingRegistrationRecord,
-  type RegistrationStage,
-  type RegistrationTerms,
-} from "@obsidion/front-core"
+/** Where an open registration stands while its deposit is owed, and whether its tag settles there. */
+import { registrationFloor } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { floorExceedsAsk, registrationOffer } from "../../registration/registrationAsk"
+import { depositOwed, fundsIn, type RegistrationStage } from "../core/services/registration"
+import { registrationNeedsRefund } from "../oxide/registrationRefunds"
+import {
+  isTicketSignup,
+  type PendingRegistrationRecord,
+  type RegistrationTerms,
+} from "./registrationRecord"
 
-/** Where the open record stands on the pending step, before its address is watched. */
+/** Where the open record stands, before its address is watched. */
 export function pendingRecordState(
   record: PendingRegistrationRecord | null,
   stage: RegistrationStage | null | undefined,
@@ -26,11 +26,11 @@ export function pendingRecordState(
     awaitingDeposit: openPending && !fundsIn(stage),
     // The link's burn is on its way to this registration, so no deposit is asked for it, whether
     // or not its link is on this tab.
-    linkBurnOut: stage === "funding" && registrationOffer(terms).funding === "paylink",
+    linkBurnOut: stage === "funding" && isTicketSignup(terms ?? undefined),
   }
 }
 
-export interface PendingAddressFacts {
+export interface PendingEntryFacts {
   record: PendingRegistrationRecord | null
   terms: RegistrationTerms | null
   stage: RegistrationStage | null | undefined
@@ -47,11 +47,13 @@ export interface PendingAddressFacts {
   /** The claim's chain-time deadline, in seconds. */
   claimDeadline: number | undefined
   registrationsPaused: boolean
+  /** What an earned tag is asked to deposit. */
+  earnedAsk: bigint
   nowMs: number
 }
 
-/** What the pending step makes of the record's address, and whether its tag settles there. */
-export function pendingAddressState(f: PendingAddressFacts) {
+/** What the record's address is for, and whether its tag settles there. */
+export function selectPendingEntry(f: PendingEntryFacts) {
   const { record } = f
   const state = pendingRecordState(record, f.stage, f.terms)
   // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
@@ -80,7 +82,7 @@ export function pendingAddressState(f: PendingAddressFacts) {
   const earnedQuoteDiffers =
     f.expectedEarned &&
     f.signedQuote !== undefined &&
-    (!f.feeWaived || floorExceedsAsk(f.signedQuote, "earned_tag"))
+    (!f.feeWaived || registrationFloor(f.signedQuote) > f.earnedAsk)
   const quoteMismatch = earnedQuoteDiffers && !quoteExpired
   // An old-price address nothing ever reached has no deposit to watch or refund: the earned quote
   // replaces the address outright.

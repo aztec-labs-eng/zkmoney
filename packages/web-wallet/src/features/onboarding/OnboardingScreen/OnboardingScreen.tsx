@@ -7,6 +7,8 @@ import {
   isRegistrationEscalated,
   latestRegistration,
   normalizeTag,
+  pendingRecordState,
+  selectPendingEntry,
   TxInFlightError,
   createAccount,
   useContractServiceContext,
@@ -204,7 +206,6 @@ import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
-import { pendingAddressState, pendingRecordState } from "./pendingStep"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -2328,7 +2329,7 @@ export function OnboardingScreen({
     replaceUnfunded,
     paylinkPending,
     settles,
-  } = pendingAddressState({
+  } = selectPendingEntry({
     record,
     terms,
     stage,
@@ -2342,6 +2343,7 @@ export function OnboardingScreen({
     signedQuote: claimQuote ?? signedSchedule(terms),
     claimDeadline,
     registrationsPaused,
+    earnedAsk: askedTotal("earned_tag"),
     nowMs,
   })
   // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
