@@ -1,17 +1,28 @@
 import {
   createPublicClient,
   defineChain,
+  erc20Abi,
   http,
+  isAddressEqual,
   TransactionNotFoundError,
   TransactionReceiptNotFoundError,
   type Address,
   type Chain,
   type PublicClient,
 } from "viem"
-import { createBridgeIn, type BridgeInProvider, type OriginChain } from "@obsidion/front-core"
+import {
+  acrossFillIn,
+  AcrossBridgeIn,
+  createBridgeIn,
+  type BridgeInDepositLookup,
+  type BridgeInProvider,
+  type FillReader,
+  type OriginChain,
+} from "@obsidion/front-core"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import { foundry, mainnet, sepolia } from "viem/chains"
 import { getConfig, l1ChainFor } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
 import type { DepositTokenOption } from "./loadDepositFacts"
 
@@ -132,6 +143,14 @@ export function originChainReader(chains: () => readonly ConfigBridgeChain[]): O
       )
       return tx && { hash: tx.hash, to: tx.to, input: tx.input }
     },
+    async token(chainId, address) {
+      const read = { address, abi: erc20Abi } as const
+      const [symbol, decimals] = await Promise.all([
+        on(chainId).readContract({ ...read, functionName: "symbol" }),
+        on(chainId).readContract({ ...read, functionName: "decimals" }),
+      ])
+      return { symbol, decimals }
+    },
   }
 }
 
@@ -143,6 +162,39 @@ export const bridgeOriginChain: OriginChain = {
     import.meta.env.DEV && isDemoMode()
       ? Promise.resolve(undefined)
       : profileOrigin.receipt(chainId, hash),
+}
+
+let deposits: AcrossBridgeIn | undefined
+/** The profile's Across deposits by id; none in the dev demo. */
+export function bridgeInDeposits(): BridgeInDepositLookup | undefined {
+  const bridge = profileBridge()
+  if (bridge?.provider !== "across" || (import.meta.env.DEV && isDemoMode())) return undefined
+  deposits ??= new AcrossBridgeIn(bridge.apiUrl)
+  return deposits
+}
+
+/** The symbol the profile lists for `token` on bridge chain `chainId`. */
+export function listedBridgeSymbol(chainId: number, token: Address): string | undefined {
+  const chain = profileBridge()?.chains.find((c) => c.chainId === chainId)
+  return chain?.in.find((t) => {
+    const address = tokenAddress(t)
+    return address !== undefined && isAddressEqual(address, token)
+  })?.symbol
+}
+
+/** Reads bridge fills from funding receipts on `client`'s L1. */
+export function fillReader(client: Pick<PublicClient, "getTransactionReceipt">): FillReader {
+  return {
+    fill: async (hash, recipient) =>
+      acrossFillIn((await client.getTransactionReceipt({ hash })).logs, recipient),
+  }
+}
+
+let l1Fills: FillReader | undefined
+/** Bridge fills on the profile's L1. */
+export const bridgeFills: FillReader = {
+  fill: (hash, recipient) =>
+    (l1Fills ??= fillReader(l1PublicClient(getConfig()))).fill(hash, recipient),
 }
 
 const DEMO_FILL = `0x${"d".repeat(64)}` as const

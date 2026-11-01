@@ -6,7 +6,11 @@ export { AcrossBridgeIn } from "./acrossBridgeIn"
 export { FakeBridgeIn } from "./fakeBridgeIn"
 export type { FakeFill } from "./fakeBridgeIn"
 export { BRIDGE_IN_TERMINAL } from "./types"
+export { acrossFillIn, FILLED_RELAY } from "./acrossFill"
+export type { AcrossFill, ReceiptLog } from "./acrossFill"
 export type {
+  BridgeInDeposit,
+  BridgeInDepositLookup,
   BridgeInProvider,
   BridgeInQuote,
   BridgeInQuoteRequest,

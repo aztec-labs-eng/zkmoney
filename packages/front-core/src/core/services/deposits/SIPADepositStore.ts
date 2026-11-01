@@ -210,6 +210,11 @@ export interface SIPADepositRecord {
    */
   fundingTokenSymbol?: string
   /**
+   * What the funding transaction was: a plain token transfer, or an Across fill that delivered a
+   * bridge-in. Set once, from its receipt.
+   */
+  funding?: "transfer" | "bridge"
+  /**
    * Sender-wallet display identity: the connected wallet on self-initiated
    * deposits, backfilled from `fundingFromAddress` on third-party ones once
    * the funding transfer is observed.

@@ -202,7 +202,8 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
 /** One entry per bridge-in's ending: filled, refunded, expired or failed. */
 function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
-    if (isBridgeInPending(record) || record.endTime === undefined) return []
+    // A rebuilt one ended on another device, which reported it.
+    if (isBridgeInPending(record) || record.endTime === undefined || record.replayed) return []
     const filled = record.status === "filled"
     return [
       {

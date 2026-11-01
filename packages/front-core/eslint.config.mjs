@@ -11,6 +11,7 @@ export default migrated({
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
     "src/core/services/bridge/withdrawalPhases.ts",
+    "src/core/services/crossChain/acrossFill.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -33,5 +34,6 @@ export default migrated({
     "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
+    "test/services/crossChain/acrossFill.test.ts",
   ],
 })

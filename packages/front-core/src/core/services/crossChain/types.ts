@@ -50,6 +50,19 @@ export interface BridgeInProvider {
   status(originChainId: number, originTxHash: Hex): Promise<BridgeInStatus | undefined>
 }
 
+/** A bridge-in the provider knows by its deposit id: the origin call's hash, and its status. */
+export interface BridgeInDeposit {
+  originTxHash: Hex
+  status: BridgeInStatus
+}
+
+export interface BridgeInDepositLookup {
+  /** `undefined` until the provider sees the deposit. */
+  statusById(originChainId: number, depositId: string): Promise<BridgeInDeposit | undefined>
+  /** A token the provider lists on `chainId`; undefined when it lists none there. */
+  token(chainId: number, address: Address): Promise<{ symbol: string; decimals: number } | undefined>
+}
+
 /**
  * A bridge-in this front sent. `originTxHash` is the store's key: the bridge call's hash, or its
  * sped-up resend's once one replaced it.
@@ -84,6 +97,8 @@ export interface BridgeInRecord {
   nonceHint?: number
   /** ms; the quote's expiry, after which the bridge call reverts on the origin chain. */
   quoteExpiresAt?: number
+  /** Rebuilt from the chain on this device: another device sent it. */
+  replayed?: true
 }
 
 export const BRIDGE_IN_TERMINAL: readonly BridgeInStatus["status"][] = [

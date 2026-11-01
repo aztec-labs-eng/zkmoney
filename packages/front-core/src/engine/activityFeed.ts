@@ -10,7 +10,7 @@ import {
 } from "../core/services/bridge/BridgeActivityFeed"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { BridgeInRecord } from "../core/services/crossChain/types"
-import { bridgeInDelivers, bridgeInPaying } from "./bridgeIns"
+import { bridgeInDelivers, bridgeInPaying, mayBeBridgedIn } from "./bridgeIns"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -558,6 +558,14 @@ function depositItems(
   const { record, processing, credit } = item
   const address = lower(record.sipaAddress)
   if (hide.upgradeArrivals.has(address)) return []
+  const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
+  // Another device may have bridged it in: it waits for its bridge-in.
+  if (
+    mayBeBridgedIn(record) &&
+    !bridgeIn &&
+    !(record.fundingTxHash && record.funding === "transfer")
+  )
+    return []
   const burn = sources.withdrawals.records.find(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
@@ -582,7 +590,6 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  const bridgeIn = bridgeInPaying(sources.bridgeIns.records, record.sipaAddress)
   // The tag's price came out of the deposit before it reached L2; its own row says where it went.
   const price = tagPriceOf(record)
   const purchase: FeedItem[] =

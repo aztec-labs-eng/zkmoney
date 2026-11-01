@@ -572,6 +572,56 @@ describe("selectFeed", () => {
     })
   })
 
+  describe("a deposit replayed onto this device", () => {
+    const FUNDING = `0x${"f1".repeat(32)}` as Hex
+    const replayed = (over: Partial<SIPADepositRecord> = {}) =>
+      deposit({ replayed: true, fundingTxHash: FUNDING, ...over })
+    const rebuilt: BridgeInRecord = {
+      originTxHash: `0x${"b1".repeat(32)}`,
+      originChainId: 56,
+      depositor: addr("a1"),
+      recipient: addr("d1"),
+      symbol: "USDT",
+      inputAmount: "20000000",
+      outputAmount: (20n * E18).toString(),
+      fee: "0",
+      status: "filled",
+      startTime: NOW - 4 * HOUR,
+      replayed: true,
+    }
+    const row = [`deposit:${addr("d1")}`]
+
+    it("waits for its funding transaction, and for what it was", () => {
+      const unfunded = replayed({ fundingTxHash: undefined, funding: "transfer" })
+      expect(feedOf({ deposits: [unfunded] }).items).toEqual([])
+      expect(feedOf({ deposits: [replayed()] }).items).toEqual([])
+    })
+
+    it("lists once a transfer is known to have funded it", () => {
+      expect(kinds(feedOf({ deposits: [replayed({ funding: "transfer" })] }).items)).toEqual(row)
+    })
+
+    it("waits for a bridge fill's bridge-in, then lists with it", () => {
+      const bridged = replayed({ funding: "bridge" })
+      expect(feedOf({ deposits: [bridged] }).items).toEqual([])
+      const { items } = feedOf({ deposits: [bridged], bridgeIns: [rebuilt] })
+      expect(kinds(items)).toEqual(row)
+      expect(items[0]).toMatchObject({ bridgeIn: rebuilt })
+    })
+
+    it("still counts as arriving while it waits", () => {
+      const swept = replayed({ phase: "pendingClaim", fundingTxHash: undefined })
+      expect(feedOf({ deposits: [swept] }).arriving.main).toBe(20n * E18)
+    })
+
+    it("never waits when this device sent it, or it is not a plain deposit", () => {
+      expect(kinds(feedOf({ deposits: [deposit({ fundingTxHash: FUNDING })] }).items)).toEqual(row)
+      expect(kinds(feedOf({ deposits: [deposit()] }).items)).toEqual(row)
+      const moved = replayed({ intent: "user-op" })
+      expect(kinds(feedOf({ deposits: [moved] }).items)).toEqual(row)
+    })
+  })
+
   it("leaves a deposit to a rotated wallet's previous account out of what Home counts as arriving", () => {
     const previous = `0x${"0d".repeat(32)}`
     const swept = deposit({ phase: "pendingClaim", recipientL2Address: previous })

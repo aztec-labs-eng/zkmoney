@@ -239,6 +239,24 @@ describe("bridge entries", () => {
       ).toMatchObject([{ id: `bridge-in:${hash.toLowerCase()}:${status}`, severity: "info" }])
   })
 
+  it("reports nothing for a bridge-in rebuilt from the chain: another device reported it", () => {
+    const rebuilt: BridgeInRecord = {
+      originTxHash: `0x${"b1".repeat(32)}`,
+      originChainId: 56,
+      depositor: addr("a1"),
+      recipient: addr("d1"),
+      symbol: "USDT",
+      inputAmount: "20000000",
+      outputAmount: (20n * E18).toString(),
+      fee: "0",
+      status: "filled",
+      startTime: NOW - HOUR,
+      endTime: NOW - 5,
+      replayed: true,
+    }
+    expect(ids(sources({ bridgeIns: loaded([rebuilt]) }))).toEqual([])
+  })
+
   it("reports a sped-up bridge-in's ending once, under its resend's hash", async () => {
     const store = createBridgeIns({ db: openDatabase(memoryBackend()) })
     const hash = `0x${"b1".repeat(32)}` as const

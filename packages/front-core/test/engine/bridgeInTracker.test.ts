@@ -70,6 +70,7 @@ function fakeChain() {
       const tx = blocks[Number(block)]?.find((t) => t.from === from && t.nonce === nonce)
       return tx && { hash: tx.hash, to: tx.to, input: tx.input }
     }),
+    token: read(() => ({ symbol: "USDC", decimals: 6 })),
   } satisfies OriginChain
   return {
     origin,

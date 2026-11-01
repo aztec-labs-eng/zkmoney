@@ -32,6 +32,8 @@ export interface OriginChain {
     from: Address,
     nonce: number,
   ): Promise<OriginTx | undefined>
+  /** An ERC-20's symbol and decimals. */
+  token(chainId: number, address: Address): Promise<{ symbol: string; decimals: number }>
 }
 
 export interface BridgeInReadDeps {

@@ -3,6 +3,7 @@ import {
   type BridgeInRecord,
   type BridgeInStatus,
 } from "../core/services/crossChain/types"
+import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
 import { encodeRecord, loadRecords, persistentStore } from "./persistentStore"
@@ -79,6 +80,10 @@ export const bridgeInDelivers = (record: Pick<BridgeInRecord, "status">) =>
 /** The bridge-in bridging to, or that paid, `address`, a deposit address. */
 export const bridgeInPaying = (records: readonly BridgeInRecord[], address: string) =>
   records.find((r) => bridgeInDelivers(r) && key(r.recipient) === key(address))
+
+/** A deposit replayed onto this device, which another device may have bridged in. */
+export const mayBeBridgedIn = (record: Pick<SIPADepositRecord, "replayed" | "intent" | "direct">) =>
+  record.replayed === true && !record.intent && !record.direct
 
 /** `status` over `record`, stamped `endTime` once it ends; undefined when nothing changes. */
 export function bridgeInReported(

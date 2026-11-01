@@ -1,5 +1,13 @@
 import { decodeFunctionData, encodeFunctionData, erc20Abi, type Address, type Hex } from "viem"
-import type { BridgeInProvider, BridgeInQuote, BridgeInQuoteRequest, BridgeInStatus, BridgeTx } from "./types"
+import type {
+  BridgeInDeposit,
+  BridgeInDepositLookup,
+  BridgeInProvider,
+  BridgeInQuote,
+  BridgeInQuoteRequest,
+  BridgeInStatus,
+  BridgeTx,
+} from "./types"
 
 const TIMEOUT_MS = 10_000
 
@@ -23,8 +31,16 @@ interface AcrossSwapApproval {
   swapTx: AcrossTx
 }
 
+interface AcrossToken {
+  chainId: number
+  address: string
+  symbol: string
+  decimals: number
+}
+
 interface AcrossDepositStatus {
   status: "pending" | "slowFillRequested" | "filled" | "expired" | "refunded"
+  depositTxHash?: Hex | null
   fillTx?: Hex | null
   depositRefundTxHash?: Hex | null
 }
@@ -35,6 +51,20 @@ const tx = ({ chainId, to, data, value }: AcrossTx): BridgeTx => ({
   data,
   ...(value && value !== "0" ? { value: BigInt(value) } : {}),
 })
+
+function statusOf(body: AcrossDepositStatus): BridgeInStatus {
+  switch (body.status) {
+    case "filled":
+      if (!body.fillTx) throw new Error("Across reports a fill with no transaction")
+      return { status: "filled", fillTxHash: body.fillTx }
+    case "refunded":
+      return { status: "refunded", ...(body.depositRefundTxHash ? { refundTxHash: body.depositRefundTxHash } : {}) }
+    case "expired":
+      return { status: "expired" }
+    default:
+      return { status: "pending" }
+  }
+}
 
 /** Across asks for an unlimited allowance; this grants only what the bridge call may pull. */
 function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
@@ -47,7 +77,9 @@ function exactApproval(approval: AcrossTx, amount: bigint): AcrossTx {
 }
 
 /** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
-export class AcrossBridgeIn implements BridgeInProvider {
+export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
+  private tokens?: Promise<AcrossToken[]>
+
   constructor(
     private readonly apiUrl: string,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
@@ -87,18 +119,26 @@ export class AcrossBridgeIn implements BridgeInProvider {
   async status(originChainId: number, originTxHash: Hex): Promise<BridgeInStatus | undefined> {
     const params = new URLSearchParams({ originChainId: String(originChainId), depositTxHash: originTxHash })
     const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as AcrossDepositStatus | undefined
+    return body && statusOf(body)
+  }
+
+  async statusById(originChainId: number, depositId: string): Promise<BridgeInDeposit | undefined> {
+    const params = new URLSearchParams({ originChainId: String(originChainId), depositId })
+    const body = (await this.get(`/deposit/status?${params}`, "deposit status")) as AcrossDepositStatus | undefined
     if (!body) return undefined
-    switch (body.status) {
-      case "filled":
-        if (!body.fillTx) throw new Error("Across reports a fill with no transaction")
-        return { status: "filled", fillTxHash: body.fillTx }
-      case "refunded":
-        return { status: "refunded", ...(body.depositRefundTxHash ? { refundTxHash: body.depositRefundTxHash } : {}) }
-      case "expired":
-        return { status: "expired" }
-      default:
-        return { status: "pending" }
-    }
+    if (!body.depositTxHash) throw new Error("Across reports a deposit with no origin transaction")
+    return { originTxHash: body.depositTxHash, status: statusOf(body) }
+  }
+
+  async token(chainId: number, address: Address): Promise<{ symbol: string; decimals: number } | undefined> {
+    this.tokens ??= (this.get("/token-list", "token list") as Promise<AcrossToken[]>).catch((e: unknown) => {
+      this.tokens = undefined
+      throw e
+    })
+    const found = (await this.tokens).find(
+      (t) => t.chainId === chainId && t.address.toLowerCase() === address.toLowerCase(),
+    )
+    return found && { symbol: found.symbol, decimals: found.decimals }
   }
 
   /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */

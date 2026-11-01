@@ -11,6 +11,7 @@ import {
   accountResource,
   balanceScope,
   bestEffort,
+  bridgeInRebuild,
   bridgeInTracker,
   createActivity,
   createBalances,
@@ -33,6 +34,7 @@ import {
   watchNotifications,
   watchPayerApprovals,
   withdrawalTracker,
+  SIPADepositStore,
   type AccountResource,
   type AccountStorage,
   type Activity,
@@ -67,7 +69,13 @@ import {
 } from "@obsidion/sdk"
 import { useEffect } from "react"
 import { broadcastState } from "../features/broadcasts/broadcastState"
-import { bridgeInProvider, bridgeOriginChain } from "../features/deposit/bridgeChains"
+import {
+  bridgeFills,
+  bridgeInDeposits,
+  bridgeInProvider,
+  bridgeOriginChain,
+  listedBridgeSymbol,
+} from "../features/deposit/bridgeChains"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
@@ -96,6 +104,7 @@ import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
 import { depositRecords, legacyUnlisted } from "./storage/requests"
 import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
+import { webStorage } from "./storage/WebStorageAdapter"
 import { createContactsByL2 } from "./xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -326,6 +335,15 @@ export function openSession(deps: SessionDeps) {
       provider: bridgeInProvider,
       origin: bridgeOriginChain,
     }),
+    bridgeInRebuild: bridgeInRebuild({
+      deposits: depositRecords(),
+      depositStore: SIPADepositStore.get(webStorage),
+      bridgeIns,
+      fills: bridgeFills,
+      provider: bridgeInDeposits,
+      origin: bridgeOriginChain,
+      listedSymbol: listedBridgeSymbol,
+    }),
     transferScan: work?.scan.task ?? null,
   }
   const { operations } = deps
@@ -334,6 +352,7 @@ export function openSession(deps: SessionDeps) {
     [
       tasks.withdrawalTracker,
       tasks.bridgeInTracker,
+      tasks.bridgeInRebuild,
       reorg({
         wallet,
         activity,
