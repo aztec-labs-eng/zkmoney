@@ -30,6 +30,12 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
+      # Node in a directory of its own, where Corepack can link pnpm: the image's is under /usr.
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
       - name: Compute Noir package store key
         id: store-key
         run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
