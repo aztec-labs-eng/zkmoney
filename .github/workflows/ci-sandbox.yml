@@ -623,8 +623,8 @@ jobs:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
     #
-    # Ordinary suites share one stack, the clock-moving ones meeting at one shared jump. Migration
-    # retains its own stack because it replaces deployments.
+    # Ordinary suites share one stack. Migration retains its own stack because it replaces
+    # deployments.
     strategy:
       fail-fast: false
       matrix:
@@ -839,8 +839,8 @@ jobs:
         if: matrix.shard.mode
         run: pnpm --filter @obsidion/sdk typecheck:shared-e2e
 
-      # The same command owns setup, services, the configurable worker pool, health, cleanup and
-      # reporting locally or in any CI. GitHub only launches it and publishes
+      # The same command owns setup, services, the configurable worker pool, ordered expiry suites,
+      # health, cleanup and reporting locally or in any CI. GitHub only launches it and publishes
       # the files it writes.
       - name: Run suites on one shared stack
         if: matrix.shard.mode

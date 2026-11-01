@@ -23,27 +23,34 @@ export function validateSuites(entries = suites) {
       throw new Error(`Invalid/duplicate suite ID ${suite.id}`)
     if (!files.includes(key) || seen.has(key))
       throw new Error(`Unknown/duplicate suite path ${key}`)
-    if (!["ordinary", "isolated", "preflight"].includes(suite.phase))
+    if (!["ordinary", "expiry", "isolated", "preflight"].includes(suite.phase))
       throw new Error(`Invalid phase ${suite.phase}`)
     const expected = suite.path.startsWith("migration/")
       ? "isolated"
       : suite.path.startsWith("preflight/")
       ? "preflight"
       : null
-    if (expected ? suite.phase !== expected : suite.phase !== "ordinary")
+    if (expected ? suite.phase !== expected : !["ordinary", "expiry"].includes(suite.phase))
       throw new Error(`Wrong phase for ${key}`)
-    const movesClock =
+    if (
       suite.runner === "playwright" &&
       /warpChain(By|To)/.test(
         readFileSync(resolve(root, "packages/web-wallet/e2e", suite.path), "utf8"),
-      )
-    if (movesClock !== (suite.jump === true))
-      throw new Error(`A suite is marked jump exactly when it moves the clock: ${key}`)
+      ) &&
+      suite.phase !== "expiry"
+    )
+      throw new Error(`Clock-mutating suite must be exclusive: ${key}`)
     ids.add(suite.id)
     seen.add(key)
   }
   const missing = files.filter((key) => !seen.has(key))
   if (missing.length) throw new Error(`Unscheduled suites: ${missing.join(", ")}`)
+  const orders = entries
+    .filter((s) => s.phase === "expiry")
+    .map((s) => s.order)
+    .sort((a, b) => a - b)
+  if (orders.some((order, i) => order !== i + 1))
+    throw new Error("Expiry orders must be consecutive, starting at 1")
   return entries
 }
 

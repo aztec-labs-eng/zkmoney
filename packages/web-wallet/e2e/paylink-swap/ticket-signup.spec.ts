@@ -1,7 +1,6 @@
-import { E2E_PAYLINK_GRACE_SECONDS } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "@playwright/test"
-import { CHAIN_POLL, mineBlocks, warpChainBy } from "../support/chain"
+import { CHAIN_POLL, mineBlocks, mineChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
   continuePastPhoneSteps,
@@ -49,7 +48,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain("/link#")
   await mineBlocks(2)
-  await warpChainBy(E2E_PAYLINK_GRACE_SECONDS + 5)
+  await mineChainBy(605)
 
   const handle = suiteHandle("gtv")
   const visitorContext = await browser.newContext()

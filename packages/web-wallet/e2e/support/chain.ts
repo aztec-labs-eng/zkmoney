@@ -110,6 +110,16 @@ export async function mineBlocks(count = 1): Promise<void> {
 }
 
 /**
+ * Advances chain time by at least `seconds`, one mined block at a time. On a shared chain this
+ * moves no faster than the other lanes' own mining, so their in-flight transactions keep inside
+ * their expiry; a warp would age them all at once.
+ */
+export async function mineChainBy(seconds: number): Promise<void> {
+  for (let left = Math.ceil(seconds / CHAIN_SECONDS_PER_BLOCK); left > 0; left -= 10)
+    await mineBlocks(Math.min(left, 10))
+}
+
+/**
  * Advances L1 and L2 time by at least `seconds` and mines the block carrying it — for driving a
  * deadline (a paylink claim window) past expiry without depending on how much clock a mined block
  * happens to move.

@@ -86,15 +86,11 @@ async function debug(method: string, params: unknown[] = []) {
   }
 }
 
-const chain = new ChainCoordinator(
-  {
-    block: () => node.getBlockNumber(),
-    mine: () => debug("mineBlock"),
-    warp: (seconds) => debug("warpL2TimeAtLeastBy", [seconds]),
-  },
-  undefined,
-  Number(process.env.E2E_JUMP_DEADLINE_MS ?? 180_000),
-)
+const chain = new ChainCoordinator({
+  block: () => node.getBlockNumber(),
+  mine: () => debug("mineBlock"),
+  warp: (seconds) => debug("warpL2TimeAtLeastBy", [seconds]),
+})
 const lifecycle = new SuiteLifecycle(chain)
 
 async function health() {
@@ -165,8 +161,9 @@ async function fundTreasury() {
 
 async function activate(suite: string) {
   const entry = findSuite(suite)
-  if (entry?.phase !== "ordinary") throw new Error("Suite is not eligible for the shared stack")
-  lifecycle.activate(suite, entry.jump === true)
+  if (!entry || !["ordinary", "expiry"].includes(entry.phase))
+    throw new Error("Suite is not eligible for the shared stack")
+  lifecycle.activate(suite, entry.phase)
   const context = {
     privateKey: generatePrivateKey(),
     recipient: privateKeyToAccount(generatePrivateKey()).address,
@@ -274,7 +271,7 @@ const server = createServer(async (request, response) => {
         })
       }
       log({ suite, operation, request: id })
-      if (operation === "warp") return lifecycle.run(suite, () => chain.jump(suite, body.seconds))
+      if (operation === "warp") return lifecycle.run(suite, () => chain.warp(suite, body.seconds))
       if (operation === "sipa" || operation === "deposit")
         return lifecycle.run(suite, () => fund(suite, operation, body))
       throw new Error("Unknown fixture operation")

@@ -106,6 +106,7 @@ export async function runSharedE2E(config: RunConfig) {
     }, 15_000)
 
     await suites.runOrdinary()
+    await suites.runExpiry()
     await runStage(state, "health", async () => {
       state.lastHealth = await verifySharedServices(coordinator)
     })

@@ -34,15 +34,15 @@ test("every browser spec and SDK relayer suite is scheduled exactly once", () =>
   )
 })
 
-test("migration cannot enter the ordinary pool, and only clock-moving suites jump", () => {
-  assert.throws(() =>
-    validateSuites(suites.map((s) => (s.id === "migration" ? { ...s, phase: "ordinary" } : s))),
-  )
-  for (const id of ["payments-paylink", "onboarding-smoke"])
-    assert.throws(
-      () => validateSuites(suites.map((s) => (s.id === id ? { ...s, jump: !s.jump } : s))),
-      /jump/,
+test("migration and warp scenarios cannot enter the ordinary pool", () => {
+  for (const id of ["migration", "payments-paylink"])
+    assert.throws(() =>
+      validateSuites(suites.map((s) => (s.id === id ? { ...s, phase: "ordinary" } : s))),
     )
+  assert.throws(
+    () => validateSuites(suites.map((s) => (s.phase === "expiry" ? { ...s, order: 2 } : s))),
+    /Expiry orders/,
+  )
 })
 
 test("a canary run is a strict, non-empty subset of the shared group", () => {

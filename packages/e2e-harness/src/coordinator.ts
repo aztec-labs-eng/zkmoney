@@ -58,22 +58,10 @@ export class SuiteActivity {
 const EXPIRED_SLOT = /Checkpoint or block for slot \d+ is expired/
 const SLOT_REFUSALS = 2
 
-type Round = {
-  promise: Promise<{ block: number }>
-  resolve: (value: { block: number }) => void
-  reject: (error: unknown) => void
-  timer: ReturnType<typeof setTimeout>
-}
-
 export class ChainCoordinator {
   private queue = new SerialQueue()
-  private active = new Map<string, { jumps: boolean; closing: boolean }>()
+  private active = new Map<string, { phase: string; closing: boolean }>()
   private lastMine = 0
-  /** Jump suites held at the shared jump, with the seconds each asked for. */
-  private waiting = new Map<string, number>()
-  private jumped = new Set<string>()
-  private missed = new Set<string>()
-  private round?: Round
 
   constructor(
     private chain: {
@@ -82,20 +70,20 @@ export class ChainCoordinator {
       warp(seconds: number): Promise<void>
     },
     private intervalMs = 2000,
-    /** How long the first suite at the shared jump waits for the others. */
-    private jumpDeadlineMs = 180_000,
   ) {}
 
-  activate(id: string, jumps = false) {
+  activate(id: string, phase: string) {
     if (this.active.has(id)) throw new Error("Suite already active")
-    this.active.set(id, { jumps, closing: false })
+    const expiryActive = [...this.active.values()].some((state) => state.phase === "expiry")
+    if (phase === "expiry" && this.active.size > 0)
+      throw new Error("Expiry suite cannot start while another suite is active")
+    if (phase !== "expiry" && expiryActive)
+      throw new Error("Ordinary suite cannot start while an expiry suite is active")
+    this.active.set(id, { phase, closing: false })
   }
   beginDeactivate(id: string) {
     const state = this.active.get(id)
-    if (!state) return
-    state.closing = true
-    this.waiting.delete(id)
-    this.releaseIfAllWaiting()
+    if (state) state.closing = true
   }
   deactivate(id: string) {
     this.active.delete(id)
@@ -145,77 +133,27 @@ export class ChainCoordinator {
     })
   }
 
-  /**
-   * Holds a jump suite until every active jump suite is waiting here, or until the deadline after
-   * the first arrival. Then the chain moves once, by the most any waiting suite asked for: at least
-   * that many seconds past each request. A suite still short of its jump at the deadline missed it.
-   */
-  async jump(id: string, seconds: number) {
-    const state = this.active.get(id)
-    if (!state?.jumps || state.closing) throw new Error("Only an active jump suite may move time")
-    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 7200)
-      throw new Error("Invalid time advance")
-    if (this.missed.has(id)) throw new Error(`${id} missed the shared jump`)
-    if (this.jumped.has(id) || this.waiting.has(id)) throw new Error(`${id} moves time once`)
-    this.waiting.set(id, seconds)
-    this.round ??= this.openRound()
-    const { promise } = this.round
-    this.releaseIfAllWaiting()
-    return promise
-  }
-
-  private openRound(): Round {
-    let resolve!: Round["resolve"]
-    let reject!: Round["reject"]
-    const promise = new Promise<{ block: number }>((res, rej) => {
-      resolve = res
-      reject = rej
+  warp(id: string, seconds: number) {
+    return this.queue.run(async () => {
+      const state = this.active.get(id)
+      if (this.active.size !== 1 || state?.phase !== "expiry" || state.closing)
+        throw new Error("Only the exclusive expiry suite may warp time")
+      if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 7200)
+        throw new Error("Invalid time advance")
+      await this.chain.warp(seconds)
+      return { block: await this.chain.block() }
     })
-    promise.catch(() => {})
-    const timer = setTimeout(() => void this.releaseRound(), this.jumpDeadlineMs)
-    timer.unref()
-    return { promise, resolve, reject, timer }
-  }
-
-  private holding() {
-    return [...this.active].filter(([id, s]) => s.jumps && !s.closing && !this.waiting.has(id))
-  }
-
-  private releaseIfAllWaiting() {
-    if (this.round && this.holding().length === 0) void this.releaseRound()
-  }
-
-  private async releaseRound() {
-    const round = this.round
-    if (!round) return
-    this.round = undefined
-    clearTimeout(round.timer)
-    const seconds = Math.max(0, ...this.waiting.values())
-    // With no waiter left there is no jump, so nobody missed one.
-    if (seconds > 0) for (const [id] of this.holding()) this.missed.add(id)
-    for (const id of this.waiting.keys()) this.jumped.add(id)
-    this.waiting.clear()
-    try {
-      round.resolve(
-        await this.queue.run(async () => {
-          if (seconds > 0) await this.chain.warp(seconds)
-          return { block: await this.chain.block() }
-        }),
-      )
-    } catch (error) {
-      round.reject(error)
-    }
   }
 }
 
-/** Keeps fixture admission and chain registration on one lifecycle with safe teardown ordering. */
+/** Keeps fixture admission and chain exclusivity on one lifecycle with safe teardown ordering. */
 export class SuiteLifecycle {
   private activity = new SuiteActivity()
 
   constructor(private chain: ChainCoordinator) {}
 
-  activate(id: string, jumps = false) {
-    this.chain.activate(id, jumps)
+  activate(id: string, phase: string) {
+    this.chain.activate(id, phase)
     try {
       this.activity.activate(id)
     } catch (error) {
@@ -229,8 +167,9 @@ export class SuiteLifecycle {
   }
 
   async deactivate(id: string) {
-    // Stop pending progress at its next active check and stop holding the shared jump; the suite
-    // stays registered until every in-flight operation drains.
+    // Stop pending progress at its next active check, but retain the suite's chain reservation
+    // until every in-flight operation drains. Releasing it earlier could let an expiry suite warp
+    // while an old deposit or funding request is still mutating the chain.
     this.chain.beginDeactivate(id)
     try {
       await this.activity.deactivate(id)
