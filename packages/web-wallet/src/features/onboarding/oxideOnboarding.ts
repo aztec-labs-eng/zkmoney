@@ -894,8 +894,7 @@ export async function enterWithPasskey(
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
-      auth,
-      options.accounts,
+      { auth, accounts: options.accounts },
       recovered,
       msk,
       slot,

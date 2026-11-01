@@ -210,7 +210,7 @@ describe("enterWithPasskey from the session's key", () => {
       return { toString: () => ADDR }
     })
     await expect(
-      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate, op.signal),
+      reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate, op.signal),
     ).rejects.toSatisfy(isGateCancelled)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()
@@ -225,7 +225,7 @@ describe("enterWithPasskey from the session's key", () => {
       return { toString: () => ADDR }
     })
     await expect(
-      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate, op.signal),
+      reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate, op.signal),
     ).rejects.toSatisfy(isGateCancelled)
     expect(gate).not.toHaveBeenCalled()
     expect(h.recordRecoveryMetadata).not.toHaveBeenCalled()

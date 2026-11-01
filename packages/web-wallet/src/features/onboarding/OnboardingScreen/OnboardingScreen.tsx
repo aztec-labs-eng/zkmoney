@@ -1227,8 +1227,7 @@ export function OnboardingScreen({
           const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
             reusePasskeyAccount(
               obsidionWallet,
-              auth,
-              signedInAccount,
+              { auth, accounts: signedInAccount },
               prior.l2Address,
               { credentialId: prior.credentialId },
               gate,
@@ -1253,8 +1252,7 @@ export function OnboardingScreen({
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
           reusePasskeyAccount(
             obsidionWallet,
-            auth,
-            signedInAccount,
+            { auth, accounts: signedInAccount },
             expectedAddress,
             { credentialId: cached.credentialId },
             gate,
@@ -1287,8 +1285,7 @@ export function OnboardingScreen({
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
           reusePasskeyAccount(
             obsidionWallet,
-            auth,
-            signedInAccount,
+            { auth, accounts: signedInAccount },
             namelessAddress,
             hints,
             gate,
@@ -1857,8 +1854,7 @@ export function OnboardingScreen({
               keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
                 reusePasskeyAccount(
                   obsidionWallet,
-                  auth,
-                  signedInAccount,
+                  { auth, accounts: signedInAccount },
                   rec.l2Address,
                   fromPaylink && resumingTicket
                     ? { credentialId: ticketAttempt.credentialId }
@@ -1937,8 +1933,7 @@ export function OnboardingScreen({
             const keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
               reusePasskeyAccount(
                 obsidionWallet,
-                auth,
-                signedInAccount,
+                { auth, accounts: signedInAccount },
                 rec.l2Address,
                 fromPaylink && resumingTicket
                   ? { credentialId: ticketAttempt.credentialId }

@@ -468,8 +468,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(
           obsidionWallet,
-          auth,
-          signedInAccount,
+          { auth, accounts: signedInAccount },
           record.l2Address,
           undefined,
           gate,

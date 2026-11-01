@@ -33,6 +33,12 @@ import { commitSecret, type Session } from "../../session/session"
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "save">
 
+/** What a sign-in takes from the page: its auth service and where it saves the account. */
+export interface SignInDeps {
+  auth: WebAlphaAuthService
+  accounts: AccountsOf
+}
+
 /** Persist the account so a reload's session can unlock it. */
 async function persistAccount(
   accounts: AccountsOf,
@@ -77,8 +83,7 @@ async function persistAccount(
  */
 export async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
-  auth: WebAlphaAuthService,
-  accounts: AccountsOf,
+  { auth, accounts }: SignInDeps,
   recovered: WebRecoverResult,
   msk: Fr,
   slot: PrfSlot,
@@ -418,15 +423,14 @@ async function candidateDeriving(
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
-  auth: WebAlphaAuthService,
-  accounts: AccountsOf,
+  signIn: SignInDeps,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
   signal?: AbortSignal,
   own?: PasskeyRequestScope,
 ): Promise<OnboardingKeys> {
-  const { recovered, attempt } = await keyMaterial(auth, hints, gate, signal, own)
+  const { recovered, attempt } = await keyMaterial(signIn.auth, hints, gate, signal, own)
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
@@ -436,8 +440,7 @@ export async function reusePasskeyAccount(
   if (!picked) throw new PasskeyMismatchError()
   const { account, held } = await adoptRecoveredAccount(
     wallet,
-    auth,
-    accounts,
+    signIn,
     settled,
     picked.msk,
     picked.slot,

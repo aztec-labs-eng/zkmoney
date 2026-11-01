@@ -869,7 +869,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     const { gate, controller } = gateFor()
-    const keys = await reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate)
+    const keys = await reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)
     expect(gate).toHaveBeenCalledTimes(2)
     expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
     expect(keysDerivedUnder()).toEqual(new Set([REAL]))
@@ -883,7 +883,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     h.beginRecovery.mockResolvedValue(begun)
     const { gate } = gateFor()
     await expect(
-      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate),
+      reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(keysDerivedUnder()).toEqual(new Set([WRONG]))
     expectNothingAdopted()
@@ -900,9 +900,9 @@ describe("reusePasskeyAccount settles before the address match", () => {
     }
     begun.settle.mockResolvedValue(result)
     h.beginRecovery.mockResolvedValue(begun)
-    await expect(
-      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate),
-    ).rejects.toSatisfy(isGateCancelled)
+    await expect(reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)).rejects.toSatisfy(
+      isGateCancelled,
+    )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 
@@ -914,9 +914,9 @@ describe("reusePasskeyAccount settles before the address match", () => {
       controller.abort()
       return 1
     })
-    await expect(
-      reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate),
-    ).rejects.toSatisfy(isGateCancelled)
+    await expect(reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)).rejects.toSatisfy(
+      isGateCancelled,
+    )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
   })
 })
@@ -963,7 +963,7 @@ describe("adoption builds the account only after the commit", () => {
       return account
     })
     const { gate } = gateFor()
-    await reusePasskeyAccount(wallet, session().auth, accounts, ADDR, undefined, gate)
+    await reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)
     expect(order).toEqual(["commit", "account"])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -265,8 +265,7 @@ export function DepositExitModal({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(
           obsidionWallet,
-          auth,
-          signedInAccount,
+          { auth, accounts: signedInAccount },
           reg.l2Address,
           undefined,
           gate,
