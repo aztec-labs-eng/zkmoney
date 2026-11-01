@@ -200,6 +200,7 @@ packages/
     zkmoney-api/      — Receives analytics events and user-submitted error reports
   tooling/           — Operator and developer tooling (see "Where the tooling packages sit" below)
     ci-planner/      — @obsidion/ci-planner: package graph validation, CI planning and task execution
+    l1-sim/          — @obsidion/l1-sim: an in-process Ethereum L1 for tests, behind an EIP-1193 provider or a local JSON-RPC URL
     l2-contracts-deployer/ — @obsidion/l2-contracts-deployer: deploys, seeds and funds the Obsidion L2 contract graph on every network, plus the FPC deploy helpers
     sandbox-env/      — @obsidion/sandbox-env: local sandbox bring-up, funding, generated manifest and .env.sandbox files
       mock-oxide-tee/   — Mock Oxide TEE and proxy
@@ -343,6 +344,7 @@ persists state, talks to an HTTP backend, or transforms
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
+runs an L1 inside a test's own process                     → tooling/l1-sim
 ```
 
 If two rules match, prefer the deepest one — the shallower layers can import from the deeper ones,
