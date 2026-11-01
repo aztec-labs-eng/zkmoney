@@ -21,9 +21,11 @@ import {
   existsSync,
   mkdirSync,
   renameSync,
+  cpSync,
   rmSync,
   statSync,
 } from "fs"
+import { createHash } from "crypto"
 import { tmpdir } from "os"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -38,18 +40,17 @@ import type { ZkJwtFixture } from "./zkJwtFixtureHelpers.js"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SDK_ROOT = resolve(__dirname, "../../..")
 const CIRCUIT_DIR = resolve(SDK_ROOT, "../contracts/circuits/zkJWT")
-const PROVER_TOML = resolve(CIRCUIT_DIR, "Prover.toml")
-const TARGET_PROOF_DIR = resolve(CIRCUIT_DIR, "target/proof")
-const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
 const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
 const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
-/** Proving writes fixed paths under CIRCUIT_DIR, so files running side by side take turns. */
+/** One prove of a given caller and iat at a time; other proofs run side by side in their own circuit copies. */
 const PROVE_LOCK = resolve(tmpdir(), "obsidion-zkjwt-prove.lock")
 /** Longer than any prove; a lock this old was left by a killed run. */
 const PROVE_LOCK_STALE_MS = 15 * 60_000
 
-async function withProveLock<T>(work: () => Promise<T>): Promise<T> {
+async function withProveLock<T>(work: () => Promise<T>, lock = PROVE_LOCK): Promise<T> {
+  const PROVE_LOCK = lock
+  mkdirSync(dirname(PROVE_LOCK), { recursive: true })
   for (;;) {
     try {
       mkdirSync(PROVE_LOCK)
@@ -73,12 +74,26 @@ function normalizeCaller(callerHex: string): string {
   return Fr.fromHexString(callerHex).toString()
 }
 
-async function buildJwtInputForCaller(
-  callerHex: string,
-  iatSeconds: number = Math.floor(Date.now() / 1000),
-): Promise<JwtInput> {
+/** The default `iat`: the start of today (UTC), well inside PaylinkEmail's freshness gate, so a day's proofs repeat. */
+const todaysIat = () => Math.floor(Date.now() / 86_400_000) * 86_400
+
+/** Every proof by its inputs, so another file or a later run asking for the same proof reuses it. */
+const proofKey = (callerHex: string, iat: number) =>
+  createHash("sha256")
+    .update(`zkjwt:${normalizeCaller(callerHex)}:${iat}`)
+    .digest()
+const proofCachePath = (callerHex: string, iat: number) =>
+  resolve(
+    tmpdir(),
+    "obsidion-zkjwt",
+    "proofs",
+    `${proofKey(callerHex, iat).toString("hex").slice(0, 32)}.json`,
+  )
+
+async function buildJwtInputForCaller(callerHex: string, iatSeconds: number): Promise<JwtInput> {
   const callerBigInt = BigInt(callerHex)
-  const preimage = Fr.random().toBigInt()
+  // Derived from the inputs rather than random, so the same caller and iat give the same proof.
+  const preimage = BigInt(`0x${proofKey(callerHex, iatSeconds).toString("hex")}`) % Fr.MODULUS
   const nonce = computeNonce(preimage, callerBigInt)
 
   const payload = createJwtPayload(undefined, nonce, {
@@ -110,46 +125,76 @@ export async function generateZkJwtFixtureForCaller(
   callerHex: string,
   opts: { iatSeconds?: number; persist?: boolean } = {},
 ): Promise<ZkJwtFixture> {
-  return withProveLock(() => proveForCaller(callerHex, opts))
+  return proveForCaller(callerHex, opts)
+}
+
+/** A private copy of the circuit beside the original, so proofs run side by side without sharing its target/. */
+function circuitCopy(): string {
+  const dir = `${CIRCUIT_DIR}-run-${process.pid}-${Math.random().toString(16).slice(2, 10)}`
+  mkdirSync(resolve(dir, "target"), { recursive: true })
+  cpSync(resolve(CIRCUIT_DIR, "Nargo.toml"), resolve(dir, "Nargo.toml"))
+  cpSync(resolve(CIRCUIT_DIR, "src"), resolve(dir, "src"), {
+    recursive: true,
+    preserveTimestamps: true,
+  })
+  const compiled = resolve(CIRCUIT_DIR, "target/zkJWT.json")
+  if (existsSync(compiled))
+    cpSync(compiled, resolve(dir, "target/zkJWT.json"), { preserveTimestamps: true })
+  return dir
 }
 
 async function proveForCaller(
   callerHex: string,
   { iatSeconds, persist = true }: { iatSeconds?: number; persist?: boolean },
 ): Promise<ZkJwtFixture> {
-  const input = await buildJwtInputForCaller(callerHex, iatSeconds)
-  writeZkJwtProverToml(PROVER_TOML, input, callerHex)
-
-  // Use `aztec-nargo` (matches the project's contract-compile toolchain at
-  // `noir_version: 1.0.0-beta.21`). Plain `nargo` from ~/.nargo/bin/ may be a
-  // mismatched version (e.g. beta.12) and crashes with a Rust stack overflow
-  // on the zkJWT circuit.
-  execSync(`node ${JSON.stringify(PROVE_SCRIPT)} --prove`, {
-    cwd: SDK_ROOT,
-    stdio: "inherit",
-    timeout: 600_000,
-    env: { ...process.env, NARGO: process.env.NARGO ?? "aztec-nargo" },
-  })
-
-  const proofJson = JSON.parse(readFileSync(resolve(TARGET_PROOF_DIR, "proof.json"), "utf-8")) as {
-    proof: string[]
-  }
-  const publicInputsJson = JSON.parse(
-    readFileSync(resolve(TARGET_PROOF_DIR, "public_inputs.json"), "utf-8"),
-  ) as { public_inputs: string[] }
-  const vkBytes = readFileSync(resolve(TARGET_VK_DIR, "vk"))
-
-  const fixture: ZkJwtFixture = {
-    proof: proofJson.proof,
-    public_inputs: publicInputsJson.public_inputs,
-    vk_base64: vkBytes.toString("base64"),
-  }
-  if (persist) {
-    // Renamed into place: a reader never sees a half-written fixture.
-    writeFileSync(`${FIXTURE_PATH}.${process.pid}`, JSON.stringify(fixture, null, 2))
-    renameSync(`${FIXTURE_PATH}.${process.pid}`, FIXTURE_PATH)
-  }
+  const iat = iatSeconds ?? todaysIat()
+  const cached = proofCachePath(callerHex, iat)
+  const fixture = await withProveLock(async () => {
+    if (existsSync(cached)) return JSON.parse(readFileSync(cached, "utf-8")) as ZkJwtFixture
+    const input = await buildJwtInputForCaller(callerHex, iat)
+    const dir = circuitCopy()
+    try {
+      writeZkJwtProverToml(resolve(dir, "Prover.toml"), input, callerHex)
+      // Use `aztec-nargo` (matches the project's contract-compile toolchain at
+      // `noir_version: 1.0.0-beta.21`). Plain `nargo` from ~/.nargo/bin/ may be a
+      // mismatched version (e.g. beta.12) and crashes with a Rust stack overflow
+      // on the zkJWT circuit.
+      execSync(`node ${JSON.stringify(PROVE_SCRIPT)} --prove`, {
+        cwd: SDK_ROOT,
+        stdio: "inherit",
+        timeout: 600_000,
+        env: { ...process.env, NARGO: process.env.NARGO ?? "aztec-nargo", ZKJWT_CIRCUIT_DIR: dir },
+      })
+      const proofJson = JSON.parse(
+        readFileSync(resolve(dir, "target/proof/proof.json"), "utf-8"),
+      ) as {
+        proof: string[]
+      }
+      const publicInputsJson = JSON.parse(
+        readFileSync(resolve(dir, "target/proof/public_inputs.json"), "utf-8"),
+      ) as { public_inputs: string[] }
+      const proved: ZkJwtFixture = {
+        proof: proofJson.proof,
+        public_inputs: publicInputsJson.public_inputs,
+        vk_base64: readFileSync(resolve(dir, "target/vk/vk")).toString("base64"),
+      }
+      writeAtomically(cached, proved)
+      return proved
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, `${cached}.lock`)
+  // The shared fixture.json and the caller's own copy: what ensureZkJwtFixtureForCaller reads back.
+  if (persist)
+    for (const path of [FIXTURE_PATH, cachedFixturePath(callerHex)]) writeAtomically(path, fixture)
   return fixture
+}
+
+/** Renamed into place: a reader never sees a half-written fixture. */
+function writeAtomically(path: string, fixture: ZkJwtFixture) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(`${path}.${process.pid}`, JSON.stringify(fixture, null, 2))
+  renameSync(`${path}.${process.pid}`, path)
 }
 
 /** Regenerate `test/fixtures/zkjwt/fixture.json` bound to `callerHex`. */
@@ -171,13 +216,19 @@ const FIXTURE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
  * otherwise returns the on-disk fixture as-is.
  */
 export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
-  return withProveLock(() => ensureUnlocked(callerHex))
+  return ensureUnlocked(callerHex)
 }
+
+/** Each caller's last proof, so files proving for different callers do not overwrite each other's. */
+const cachedFixturePath = (callerHex: string) =>
+  resolve(tmpdir(), "obsidion-zkjwt", `${normalizeCaller(callerHex)}.json`)
 
 async function ensureUnlocked(callerHex: string): Promise<ZkJwtFixture> {
   const want = normalizeCaller(callerHex)
-  if (existsSync(FIXTURE_PATH)) {
-    const existing = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as ZkJwtFixture
+  const cached = cachedFixturePath(callerHex)
+  const path = existsSync(cached) ? cached : FIXTURE_PATH
+  if (existsSync(path)) {
+    const existing = JSON.parse(readFileSync(path, "utf-8")) as ZkJwtFixture
     if (existing.public_inputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
       console.log(
         `[zkJWT fixture] public input layout changed (have=${existing.public_inputs.length}, want=${ZKJWT_PUBLIC_INPUT_COUNT}); regenerating`,

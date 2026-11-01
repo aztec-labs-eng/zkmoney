@@ -27,7 +27,8 @@ import { execSync } from "child_process"
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const CIRCUIT_DIR = join(__dirname, "../../../contracts/circuits/zkJWT")
+// ZKJWT_CIRCUIT_DIR: a private copy of the circuit (a sibling, so its relative deps resolve), for proofs side by side.
+const CIRCUIT_DIR = process.env.ZKJWT_CIRCUIT_DIR ?? join(__dirname, "../../../contracts/circuits/zkJWT")
 const PACKAGE_NAME = "zkJWT"
 
 const NARGO = process.env.NARGO ?? "nargo"

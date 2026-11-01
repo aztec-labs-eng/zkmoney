@@ -70,19 +70,27 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
+/** The in-process light node test/lightnode/setup.ts starts for this file, when LIGHT_NODE is set. */
+const lightNode = (globalThis as { __lightNode?: AztecNode }).__lightNode
+/** Each file's light node is a new chain, so its PXE stores must not be reused across files. */
+const pxeRun = lightNode ? `-${Math.random().toString(16).slice(2, 10)}` : ""
+export const getTestNode = (): AztecNode => lightNode ?? createAztecNodeClient(SANDBOX_URL)
+/** Where this file's `setupTest` PXE keeps its store. */
+export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
+  `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
+    process.env.VITEST_POOL_ID ?? "0"
+  }${pxeRun}`
+
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
   // The local network mines a tx in well under a second, but aztec.js polls for its receipt
   // every 1s by default.
   DefaultWaitOpts.interval = 0.05
-  const node = createAztecNodeClient(SANDBOX_URL)
+  const node = await getTestNode()
   // One store per vitest worker: files that run side by side must not open the same PXE.
-  const rollup = (await node.getL1ContractAddresses()).rollupAddress
   const wallet = await ObsidionWalletTest.create(
     node,
     {
-      dataDirectory: sharedStack()
-        ? process.env.E2E_PXE_DIRECTORY!
-        : `pxe-${rollup}-${process.env.VITEST_POOL_ID ?? "0"}`,
+      dataDirectory: sharedStack() ? process.env.E2E_PXE_DIRECTORY! : await testPxeDirectory(node),
     },
     pxeOptions,
   )
