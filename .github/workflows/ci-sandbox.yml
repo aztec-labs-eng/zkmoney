@@ -365,32 +365,14 @@ jobs:
           if-no-files-found: ignore
 
   fpc-helpers:
-    name: FPC (${{ matrix.group.name }})
+    name: FPC
     needs: [build-contracts]
-    # Proving is the most core-sensitive work in the repo — the two zkJWT paylink tests were 104s
-    # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
-    # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
-    # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
+    # Every FPC file runs side by side against one bare `aztec start`, each with its own PXE, so
+    # the job lasts about as long as its longest file and proving gets a core per file.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-32cpu-ondemand]
+    # This is a workflow budget, not a Gantry runner lease.
     timeout-minutes: 14
     if: inputs.run_fpc
-    strategy:
-      fail-fast: false
-      matrix:
-        # Independent SDK files run side by side against one sandbox, each with its own PXE.
-        # The benchmark runs alone: concurrent activity coincided with it losing its anchor block
-        # during token deployment. SIPA and deployer helpers run together afterwards.
-        group:
-          - name: claim
-            sdk: "fpc/claimFpc/"
-            deployer: ""
-          - name: tee + refuel
-            sdk: "fpc/claimFpcOxideTee fpc/claimFpcRefuel fpc/claimFpcOneTxFirstSend fpc/transferBench"
-            deployer: ""
-          - name: helpers + bench
-            benchmark: "fpc/claimFpcBench"
-            sdk: "fpc/claimFpcSipaBroadcast"
-            deployer: "test:fpc"
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -435,45 +417,33 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # The deployer's FPC helper task imports these leaves from dist; only its matrix group needs them.
+      # The deployer's FPC helper task imports these leaves from dist.
       - name: Build @obsidion/config-client
-        if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/config-client build
 
       - name: Build @obsidion/service-runtime
-        if: matrix.group.name == 'helpers + bench'
         run: pnpm --filter @obsidion/service-runtime build
 
-      # Here rather than in the sdk-tests job: same sandbox and sdk build. Keep the benchmark
-      # alone, then run the SIPA SDK file beside the deployer helpers on separate PXE stores.
+      # Here rather than in the sdk-tests job: same sandbox and sdk build. The deployer helpers run
+      # beside the SDK files on separate PXE stores. claimFpcL1Operations and claimFpcPaylinkExit
+      # are not run in CI.
       - name: Run FPC tests
         env:
           CI: true
-          BENCHMARK: ${{ matrix.group.benchmark }}
-          DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
-          # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
-          deadline=$((SECONDS + 540))
-          benchmark=0
-          if [ -n "$BENCHMARK" ]; then
-            (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
-          fi
-          if [ -n "$DEPLOYER_TASK" ]; then
-            (cd packages/tooling/l2-contracts-deployer && pnpm "$DEPLOYER_TASK") > /tmp/deployer-fpc.log 2>&1 &
-            deployer=$!
-          fi
+          (cd packages/tooling/l2-contracts-deployer && pnpm test:fpc) > /tmp/deployer-fpc.log 2>&1 &
+          deployer=$!
           sdk=0
-          left=$((deadline > SECONDS ? deadline - SECONDS : 1))
-          (cd packages/sdk && timeout -k 30s "$left" pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
-          if [ -n "$DEPLOYER_TASK" ]; then
-            status=0
-            wait "$deployer" || status=$?
-            echo "::group::deployer $DEPLOYER_TASK (exit $status)"
-            cat /tmp/deployer-fpc.log
-            echo "::endgroup::"
-            [ "$status" = 0 ] || exit "$status"
-          fi
-          [ "$benchmark" = 0 ] || exit "$benchmark"
+          # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
+          (cd packages/sdk && timeout -k 30s 540 pnpm test:sandbox:parallel --maxWorkers=16 test/fpc \
+            --exclude 'test/fpc/claimFpcL1Operations.sandbox.test.ts' \
+            --exclude 'test/fpc/claimFpcPaylinkExit.sandbox.test.ts') || sdk=$?
+          status=0
+          wait "$deployer" || status=$?
+          echo "::group::deployer test:fpc (exit $status)"
+          cat /tmp/deployer-fpc.log
+          echo "::endgroup::"
+          [ "$status" = 0 ] || exit "$status"
           exit "$sdk"
 
       - name: Print sandbox log on failure
@@ -484,12 +454,12 @@ jobs:
           echo "::endgroup::"
           tail -n 400 /tmp/aztec-sandbox.log || true
 
-      # claimFpcBench.sandbox.test.ts (in helpers + bench) writes gates + metered gas +
-      # mined fee per batch shape; render its table in the job summary and keep the raw
-      # results for diffing against the committed baseline.
+      # claimFpcBench.sandbox.test.ts writes gates + metered gas + mined fee per batch shape; render
+      # its table in the job summary and keep the raw results for diffing against the committed
+      # baseline.
       - name: Report ClaimFPC benchmark
         id: claim-fpc-bench
-        if: ${{ !cancelled() && matrix.group.name == 'helpers + bench' }}
+        if: ${{ !cancelled() }}
         run: |
           dir=packages/sdk/benchmark/claim-fpc-merkle
           # The report is committed, so its mere presence proves nothing — publish only what this
