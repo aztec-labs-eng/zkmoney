@@ -258,7 +258,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     // or when it registers the namespace's own address.
     const accounts = new Set([...records.values()].map((r) => r.account.toLowerCase()))
     const address = await ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
-    const ours = (r: RegistrationRecord) =>
+    const ours = (r: PendingRegistrationRecord) =>
       accounts.has(r.account.toLowerCase()) || r.l2Address.toLowerCase() === address
 
     const keys = Object.values(SIDE)

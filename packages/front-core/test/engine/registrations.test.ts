@@ -115,7 +115,7 @@ describe("createRegistrations migration", () => {
     )
     const { byAddress } = open(backend)
 
-    expect(await byAddress(ARCHIVED)).toMatchObject({ phase: "failed_terminal" })
+    expect(await byAddress(ARCHIVED)).toMatchObject({ phase: "replaced" })
     expect(await byAddress(FOREIGN)).toBeUndefined()
   })
 
