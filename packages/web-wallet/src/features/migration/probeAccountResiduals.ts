@@ -31,7 +31,8 @@ import {
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session as openSession, stillCommitted, type Session } from "../../session/session"
+import { session as openSession, type Session } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"

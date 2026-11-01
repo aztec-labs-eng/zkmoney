@@ -15,7 +15,8 @@ import {
   type Task,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session, stillCommitted, type SessionDeps } from "../../session/session"
+import { session, type SessionDeps } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()

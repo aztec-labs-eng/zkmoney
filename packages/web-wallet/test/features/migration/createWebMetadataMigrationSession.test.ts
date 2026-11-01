@@ -27,8 +27,7 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/session/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/session")>()),
+vi.mock("../../../src/session/session", () => ({
   session: () => ({ activity: { all: async () => [] } }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
@@ -54,7 +53,6 @@ vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
 const { createWebMetadataMigration } = await import(
   "../../../src/features/migration/createWebMetadataMigration"
 )
-const { namespaceOf } = await import("../../../src/session/session")
 const { seedDeviceKeys, testCore } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
@@ -83,7 +81,7 @@ async function compose(): Promise<Run> {
     account,
     deposits: { get: async () => undefined },
     auth: { signMetadataChallenge: h.sign } as never,
-    own: { namespace: namespaceOf("wallet-1"), device: testCore().device } as never,
+    own: { namespace: { id: "wallet-1" }, device: testCore().device } as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,

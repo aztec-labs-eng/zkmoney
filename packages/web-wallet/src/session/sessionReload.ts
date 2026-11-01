@@ -1,5 +1,6 @@
 import { reloadPage } from "../platform/storage/walletStorage"
-import { servesAnotherAccount, stillCommitted, type Session } from "./session"
+import { servesAnotherAccount, type Session } from "./session"
+import { stillCommitted } from "./stillCommitted"
 import { clearWalletIdentity, loadWalletIdentity } from "./account"
 
 /**

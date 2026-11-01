@@ -28,8 +28,6 @@ vi.mock("@obsidion/sdk", () => ({
   TokenService: { create: async () => ({}) },
 }))
 vi.mock("../../../../src/session/session", () => ({
-  stillCommitted: (own: { namespace: { id: string }; device: { get(): { storageId: string } } }) =>
-    own.device.get().storageId === own.namespace.id,
   session: () => ({
     activity: {
       all: async () => {

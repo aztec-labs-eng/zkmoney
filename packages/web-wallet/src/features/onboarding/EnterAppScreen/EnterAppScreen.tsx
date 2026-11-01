@@ -34,10 +34,10 @@ import {
 import {
   handOffAccount,
   servesAnotherAccount,
-  stillCommitted,
   useSession,
   signedInAccount,
 } from "../../../session/session"
+import { stillCommitted } from "../../../session/stillCommitted"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"

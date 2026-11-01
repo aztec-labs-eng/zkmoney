@@ -182,10 +182,9 @@ vi.mock("../../../src/session/account", () => ({
 }))
 
 vi.mock("../../../src/session/session", () => ({
-  // The probe's account stays committed throughout.
-  stillCommitted: () => true,
   session: () => ({
     namespace: { id: "acct" },
+    device: { get: () => ({ storageId: "acct" }) },
     activity: { all: async () => [] },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},

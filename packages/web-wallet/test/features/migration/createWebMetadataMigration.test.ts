@@ -50,8 +50,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideDeployment: () => h.deployment(),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-// The run's session stays committed throughout.
-vi.mock("../../../src/session/session", () => ({ stillCommitted: () => true }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
 vi.mock("../../../src/session/account", () => ({
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
@@ -89,7 +87,7 @@ const { ManifestUnavailableError } = await import("../../../src/features/migrati
 const account = { getAddress: () => "0xacct" } as never
 const own = {
   namespace: { id: "store", prefix: "" },
-  device: { get: () => ({ credentialId: "cred" }) },
+  device: { get: () => ({ storageId: "store", credentialId: "cred" }) },
 } as never
 const destinationDeployment = { features: [], bridges: [] }
 const route = { executor: "0xroute", subsidy: "0xsubsidy" }

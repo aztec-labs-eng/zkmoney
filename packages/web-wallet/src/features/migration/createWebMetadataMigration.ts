@@ -34,7 +34,8 @@ import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
-import { stillCommitted, type Session } from "../../session/session"
+import type { SessionDeps } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
@@ -77,7 +78,7 @@ export async function createWebMetadataMigration(params: {
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
   /** The session the run is for. */
-  own: Session
+  own: Pick<SessionDeps, "device" | "namespace">
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService

@@ -348,10 +348,6 @@ export function openSession(deps: SessionDeps) {
 
 export type Session = ReturnType<typeof openSession>
 
-/** Whether the device's committed account is still `own`'s, so work begun under it may write. */
-export const stillCommitted = (own: Pick<SessionDeps, "device" | "namespace">): boolean =>
-  own.device.get().storageId === own.namespace.id
-
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
 let pageAccount: string | undefined

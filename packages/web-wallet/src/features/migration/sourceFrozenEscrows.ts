@@ -26,7 +26,8 @@ import {
 import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session, stillCommitted, type Session } from "../../session/session"
+import { session, type Session, type SessionDeps } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 /** The escrows of the source's links, registered in the source chain's wallet. */
@@ -91,7 +92,7 @@ export async function sourceLinkRows(o: {
   tuple: OxideEnvTuple
   /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
-  own: Session
+  own: Pick<SessionDeps, "device" | "namespace">
   /** The rows to pick from; by default every database's. */
   rows?: () => Promise<Transaction[]>
 }): Promise<Transaction[]> {
