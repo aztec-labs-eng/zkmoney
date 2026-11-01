@@ -108,7 +108,7 @@ import {
 } from "@aztec-labs/aztec.js/contracts"
 import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
 import type { SendOptions } from "@aztec-labs/aztec.js/wallet"
-import { waitForTx } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import { displayDebugLogs } from "@aztec-labs/pxe/client/lazy"
 import { inspect } from "util"
 import {

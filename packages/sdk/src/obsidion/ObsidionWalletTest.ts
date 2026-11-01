@@ -27,7 +27,8 @@ import {
   type ObsidionWalletOptions,
 } from "./ObsidionWallet.js"
 import { proveTxWithProgress } from "./proving-progress-helpers.js"
-import { type AztecNode, waitForTx } from "@aztec-labs/aztec.js/node"
+import { type AztecNode } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import {
   NO_WAIT,
   type NoWait,

@@ -1,3 +1,4 @@
+import { pollMs } from "@obsidion/core/cadence"
 import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
@@ -847,7 +848,7 @@ async function resumeTickBody(
     // deposit at the floor, so a swept record is funded even when no tick saw the funds first.
     await registrations.apply(sipa, { type: "swept", txHash: sweeps[0].txHash })
     if (deps.sweepSent) await bestEffort("unknown", deps.sweepSent(sipa, sweeps[0].txHash))
-    return backoff(RESUME_DETECT_POLL_MS)
+    return backoff(pollMs(RESUME_DETECT_POLL_MS))
   }
   if (funded === true && record.fundedAt === undefined) {
     // An unread funding transfer leaves the record funded without its hash.
@@ -866,9 +867,9 @@ async function resumeTickBody(
   //    renews its claim. ──
   const spent = record.replaced?.broadcastSpent === true
   const sweptBefore = record.sweptAt !== undefined || record.sweepTxHash !== undefined
-  if (swept || sweptBefore || (spent && !opts.force)) return backoff(RESUME_DETECT_POLL_MS)
+  if (swept || sweptBefore || (spent && !opts.force)) return backoff(pollMs(RESUME_DETECT_POLL_MS))
   if (!opts.force || (!spent && record.broadcast))
-    return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : RESUME_DETECT_POLL_MS)
+    return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : pollMs(RESUME_DETECT_POLL_MS))
   const signDeps = deps.getSignDeps
     ? (await bestEffort("unknown", deps.getSignDeps(record))) ?? null
     : null
@@ -886,7 +887,7 @@ async function resumeTickBody(
         deps.oweBroadcast(record, { payload: rebuilt.payload, now: true }),
       )
   }
-  return backoff(rebuilt.kind === "wait" ? rebuilt.ms : RESUME_DETECT_POLL_MS)
+  return backoff(rebuilt.kind === "wait" ? rebuilt.ms : pollMs(RESUME_DETECT_POLL_MS))
 }
 
 // ── Rebuilding a broadcast ──────────────────────────────────────────────────────

@@ -3,6 +3,7 @@
  * the session's record, registers it, runs the check and the move Settings → Account history asks
  * for, and publishes one state for that sheet.
  */
+import { pollWait } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -503,7 +504,7 @@ async function moveDeps(
       named ??= namedOnL1(wallet, keys.secretKey, destination.toString())
       return named
     },
-    sleep: (ms) => sleep(ms, signal),
+    sleep: (ms) => pollWait(ms, signal),
     now: Date.now,
   }
 }
@@ -523,19 +524,6 @@ async function namedOnL1(
   return outcome.kind === "verified"
 }
 
-/** Waits `ms`, or until `signal` aborts. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    const done = () => {
-      clearTimeout(timer)
-      signal.removeEventListener("abort", done)
-      resolve()
-    }
-    const timer = setTimeout(done, ms)
-    signal.addEventListener("abort", done, { once: true })
-  })
-}
 
 let watcher: PreviousAccountWatcher | undefined
 

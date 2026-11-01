@@ -5,7 +5,8 @@ import {
   type TxHash,
   type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
-import { type AztecNode, waitForTx } from "@aztec-labs/aztec.js/node"
+import { type AztecNode } from "@aztec-labs/aztec.js/node"
+import { waitForTx } from "../utils/waitForTx.js"
 import { NO_WAIT, type NoWait, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
