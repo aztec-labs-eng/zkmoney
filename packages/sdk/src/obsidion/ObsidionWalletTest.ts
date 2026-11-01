@@ -5,7 +5,13 @@ import {
 } from "@aztec-labs/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec-labs/accounts/ecdsa"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
-import { AccountManager, type SendOptions } from "@aztec-labs/aztec.js/wallet"
+import {
+  AccountManager,
+  type ExecuteUtilityOptions,
+  type ProfileOptions,
+  type SendOptions,
+  type TxSimulationResultWithAppOffset,
+} from "@aztec-labs/aztec.js/wallet"
 import type { Account, AccountContract, Salt } from "@aztec-labs/aztec.js/account"
 import type { Fr, Fq } from "@aztec-labs/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
@@ -15,7 +21,9 @@ import {
   type ProvingStats,
   Tx,
   type TxHash,
+  type TxProfileResult,
   type TxReceipt,
+  type UtilityExecutionResult,
 } from "@aztec-labs/stdlib/tx"
 // import { NoteDao, NotesFilter } from "@aztec-labs/stdlib/note"
 import {
@@ -24,14 +32,18 @@ import {
   ObsidionWallet,
   readNetworkId,
   type CreateWalletOptions,
+  type ObsidionSendOptions,
   type ObsidionWalletOptions,
 } from "./ObsidionWallet.js"
 import { proveTxWithProgress } from "./proving-progress-helpers.js"
 import { type AztecNode, waitForTx } from "@aztec-labs/aztec.js/node"
 import {
   NO_WAIT,
+  type InteractionWaitOptions,
   type NoWait,
   type SendInteractionOptions,
+  type SendReturn,
+  type SimulateInteractionOptions,
   type WaitOpts,
 } from "@aztec-labs/aztec.js/contracts"
 import { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
@@ -49,10 +61,24 @@ import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec-labs/wallet-sdk/base-wallet"
 import { inspect } from "util"
 import { SimulationError } from "@aztec-labs/stdlib/errors"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractArtifact, FunctionCall } from "@aztec-labs/stdlib/abi"
 import { ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
+
+/** The sandbox can prune the block the PXE last synced to; a call started on it fails with this. */
+const PRUNED_ANCHOR = /Reference block \S+ not found in the node/
+
+/** Runs `call` once more after a prune, by which time the next sync has moved past it. */
+async function retryOnPrunedAnchor<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call()
+  } catch (err) {
+    if (!(err instanceof Error && PRUNED_ANCHOR.test(err.message))) throw err
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    return call()
+  }
+}
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -72,6 +98,34 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
   constructor(pxe: PXE, node: AztecNode, networkId: string, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, networkId, walletOpts)
+  }
+
+  override sendTx<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    opts: ObsidionSendOptions<W>,
+  ): Promise<SendReturn<W>> {
+    return retryOnPrunedAnchor(() => super.sendTx(executionPayload, opts))
+  }
+
+  override simulateTx(
+    executionPayload: ExecutionPayload,
+    opts: SimulateInteractionOptions,
+  ): Promise<TxSimulationResultWithAppOffset> {
+    return retryOnPrunedAnchor(() => super.simulateTx(executionPayload, opts))
+  }
+
+  override executeUtility(
+    call: FunctionCall,
+    opts: ExecuteUtilityOptions,
+  ): Promise<UtilityExecutionResult> {
+    return retryOnPrunedAnchor(() => super.executeUtility(call, opts))
+  }
+
+  override profileTx(
+    executionPayload: ExecutionPayload,
+    opts: ProfileOptions,
+  ): Promise<TxProfileResult> {
+    return retryOnPrunedAnchor(() => super.profileTx(executionPayload, opts))
   }
 
   protected override async getAccountArtifact(): Promise<ContractArtifact> {

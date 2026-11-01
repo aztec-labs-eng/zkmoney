@@ -184,6 +184,26 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
  */
 export type TxHashCallback = (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
 
+export type ObsidionSendOptions<W extends InteractionWaitOptions = undefined> = SendOptions<W> & {
+  operationId?: string
+  /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+  kind?: OriginalFlowKind
+  /**
+   * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+   * finalizer's payload is what gets proven and persisted. Gas limits become
+   * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+   * `buildTeeOperation`.
+   */
+  finalize?: PayloadFinalizer
+  /**
+   * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+   * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+   * blocks on it. Reject with an AbortError to abort before signing.
+   */
+  confirmGate?: Promise<unknown>
+  onTxHash?: TxHashCallback
+}
+
 /**
  * When a tx is dead for sure: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
  * from `now`. A missing or absurd kernel value is the cap alone.
@@ -741,25 +761,7 @@ export class ObsidionWallet extends BaseWallet {
    */
   override async sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
-    opts: SendOptions<W> & {
-      operationId?: string
-      /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-      kind?: OriginalFlowKind
-      /**
-       * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-       * finalizer's payload is what gets proven and persisted. Gas limits become
-       * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-       * `buildTeeOperation`.
-       */
-      finalize?: PayloadFinalizer
-      /**
-       * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-       * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-       * blocks on it. Reject with an AbortError to abort before signing.
-       */
-      confirmGate?: Promise<unknown>
-      onTxHash?: TxHashCallback
-    },
+    opts: ObsidionSendOptions<W>,
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
