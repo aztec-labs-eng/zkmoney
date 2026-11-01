@@ -67,7 +67,8 @@
     },
     "patchedDependencies": {
       "@aztec-labs/aztec@6.0.0": "patches/@aztec-labs__aztec@6.0.0.patch",
-      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch"
+      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch",
+      "@aztec-labs/sqlite3mc-wasm@6.0.0": "patches/@aztec-labs__sqlite3mc-wasm@6.0.0.patch"
     }
   },
   "devDependencies": {

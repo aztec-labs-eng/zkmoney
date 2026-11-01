@@ -20,6 +20,9 @@ patchedDependencies:
   '@aztec-labs/pxe@6.0.0':
     hash: afbmod2znp2hzmlqothqzdawne
     path: patches/@aztec-labs__pxe@6.0.0.patch
+  '@aztec-labs/sqlite3mc-wasm@6.0.0':
+    hash: j2fw5h63rb6yyccxmtiw6h352u
+    path: patches/@aztec-labs__sqlite3mc-wasm@6.0.0.patch
 
 importers:
 
@@ -1487,7 +1490,7 @@ importers:
     devDependencies:
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
-        version: 6.0.0
+        version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
@@ -12163,7 +12166,7 @@ snapshots:
     dependencies:
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/native': 6.0.0
-      '@aztec-labs/sqlite3mc-wasm': 6.0.0
+      '@aztec-labs/sqlite3mc-wasm': 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       buffer: 6.0.3
       idb: 8.0.3
@@ -12523,7 +12526,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/sqlite3mc-wasm@6.0.0': {}
+  '@aztec-labs/sqlite3mc-wasm@6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)': {}
 
   '@aztec-labs/standard-contracts@6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
