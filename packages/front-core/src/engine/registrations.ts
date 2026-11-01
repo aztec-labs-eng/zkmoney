@@ -26,7 +26,9 @@ import {
   type RegistrationTerms,
 } from "./registrationTransition"
 import type { SipaDeposits } from "./sipaDeposits"
+import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
+import { completeAddressWireFormat } from "../utils/completeAddressWireFormat"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 export * from "./registrationTransition"
@@ -80,12 +82,12 @@ function carried(value: unknown): RegistrationRecord {
   return record as unknown as RegistrationRecord
 }
 
-/** The L2 address of the namespace's saved account: a CompleteAddress serializes it first. */
-function ownAddress(raw: string | undefined): string | undefined {
+/** The L2 address of the namespace's saved account. Unlock rewrites any older layout to v5. */
+async function ownAddress(raw: string | undefined): Promise<string | undefined> {
   const saved = sideValue(raw)
   const complete = isObject(saved) ? saved.completeAddress : undefined
-  if (typeof complete !== "string") return undefined
-  return `0x${complete.replace(/^0x/i, "").slice(0, 64)}`.toLowerCase()
+  if (typeof complete !== "string" || completeAddressWireFormat(complete) !== "v5") return undefined
+  return (await CompleteAddress.fromString(complete)).address.toString().toLowerCase()
 }
 
 function parsed(raw: string, what: string): unknown {
@@ -181,7 +183,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     // The archive is device-wide: a record is this namespace's when a live one names its account,
     // or when it registers the namespace's own address.
     const accounts = new Set([...records.values()].map((r) => r.account.toLowerCase()))
-    const address = ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
+    const address = await ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
     const ours = (r: RegistrationRecord) =>
       accounts.has(r.account.toLowerCase()) || r.l2Address.toLowerCase() === address
 

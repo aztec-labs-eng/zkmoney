@@ -1,5 +1,7 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
+import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/core/services/registration"
 import { ACCOUNT_STORAGE_KEY } from "../../src/core/storages/constants"
 import { openDatabase } from "../../src/engine/database"
@@ -93,12 +95,18 @@ describe("createRegistrations migration", () => {
 
   it("carries an archive with no live record when it registers the namespace's own account", async () => {
     const backend = memoryBackend()
-    const own = legacyRecord({ sipaAddress: ARCHIVED, phase: "failed_terminal", endTime: 60 })
+    const complete = await CompleteAddress.random()
+    const own = legacyRecord({
+      sipaAddress: ARCHIVED,
+      l2Address: complete.address.toString(),
+      phase: "failed_terminal",
+      endTime: 60,
+    })
     const other = legacyRecord({ sipaAddress: FOREIGN, l2Address: `0x${"33".repeat(32)}` })
     seed(backend, [], { replaced: [own, other] })
     backend.entries.set(
       NS + ACCOUNT_STORAGE_KEY,
-      JSON.stringify({ completeAddress: `${own.l2Address}${"ab".repeat(256)}` }),
+      JSON.stringify({ completeAddress: complete.toString() }),
     )
     const { byAddress } = open(backend)
 
