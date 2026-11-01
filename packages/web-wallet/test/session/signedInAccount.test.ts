@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { testPage } from "../support/page"
+import { testPage, testCore } from "../support/page"
 import { createAccountRecord } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
@@ -27,7 +27,7 @@ afterEach(closeSession)
 describe("signedInAccount", () => {
   it("saves a sign-in that committed another account to that account, not the open one", async () => {
     await writeDeviceKeys(deviceDb, { storageId: "account-a" })
-    const open = switchSession(activeNamespace(), pageSessionDeps(testPage()))
+    const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     await open.accountRecord!.save(account("0xa"))
     // B commits; the page serves A until it switches.
     await writeDeviceKeys(deviceDb, { storageId: "account-b" })

@@ -7,13 +7,9 @@ import { closeSession, openedSession, session } from "../../../src/session/sessi
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
 import { saveWalletIdentity, loadWalletIdentity } from "../../../src/session/account"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-} from "../../../src/platform/storage/activeStorage"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage } from "../../support/page"
+import { testPage, committed } from "../../support/page"
 
 const page = testPage()
 const deviceDb = page.database
@@ -45,9 +41,9 @@ describe("logout", () => {
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
     await logout(page, stopPxe)
     expect(loadWalletIdentity()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
-    expect(readCachedMsk()).toBeNull()
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
     expect(walletStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("keep")
     expect(stopPxe).toHaveBeenCalledOnce()
     expect(assign).toHaveBeenCalledWith("/claim")

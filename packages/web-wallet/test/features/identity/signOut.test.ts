@@ -5,12 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { signOut } from "../../../src/features/identity/signOut"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-  withSessionLock,
-} from "../../../src/platform/storage/activeStorage"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { activeRollup } from "../../../src/platform/storage/rollupStorage"
 import {
@@ -19,11 +14,11 @@ import {
   walletStorage,
 } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testPage } from "../../support/page"
+import { testPage, committed, testCore } from "../../support/page"
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()
-const page = { auth: { lockOut }, database: deviceDb }
+const page = { auth: { lockOut }, database: deviceDb, sessionLock: testCore().sessionLock }
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
@@ -61,9 +56,9 @@ describe("signOut", () => {
     // The fence is synchronous: nothing reads the key back while the lock is pending.
     expect(lockOut).toHaveBeenCalledTimes(1)
     await pending
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
   })
 
   it("clears the tuple out of every other rollup's database, and nothing else", async () => {
@@ -76,9 +71,9 @@ describe("signOut", () => {
   it("keeping the pointers keeps them; the cache still goes, here and elsewhere", async () => {
     seedOtherSessions()
     await signOut(page, { keepPointers: true })
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBe("s")
-    expect(getActiveCredentialId()).toBe("c")
+    expect(cachedMsk(committed())).toBeNull()
+    expect(committed().storageId).toBe("s")
+    expect(committed().credentialId).toBe("c")
     expect(otherSessionsCleared()).toBe(true)
     expect(lockOut).toHaveBeenCalledTimes(1)
   })
@@ -86,7 +81,7 @@ describe("signOut", () => {
   it("clears under the session lock, so a commit landing while it waits goes too", async () => {
     seedOtherSessions()
     let release!: () => void
-    const held = withSessionLock(() => new Promise<void>((resolve) => (release = resolve)))
+    const held = testCore().sessionLock(() => new Promise<void>((resolve) => (release = resolve)))
     const pending = signOut(page)
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(lockOut).toHaveBeenCalledTimes(1)
@@ -99,17 +94,17 @@ describe("signOut", () => {
     release()
     await held
     await pending
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
     expect(otherSessionsCleared()).toBe(true)
   })
 
   it("a local-only sign-out leaves other rollups' databases alone", async () => {
     seedOtherSessions()
     await signOut(page, { keepPointers: true, localOnly: true })
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBe("s")
+    expect(cachedMsk(committed())).toBeNull()
+    expect(committed().storageId).toBe("s")
     expect(other().get("webwallet.msk")).toBe("theirs")
   })
 
@@ -123,13 +118,13 @@ describe("signOut", () => {
       }
     }
     await expect(signOut(page)).rejects.toThrow(/blocked/)
-    expect(readCachedMsk()).not.toBeNull()
-    expect(getActiveStorageId()).toBe("s")
-    expect(getActiveCredentialId()).toBe("c")
+    expect(cachedMsk(committed())).not.toBeNull()
+    expect(committed().storageId).toBe("s")
+    expect(committed().credentialId).toBe("c")
     await signOut(page)
-    expect(readCachedMsk()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
     expect(lockOut).toHaveBeenCalledTimes(2)
   })
 })

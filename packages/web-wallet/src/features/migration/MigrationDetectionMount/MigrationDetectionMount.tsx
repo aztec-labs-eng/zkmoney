@@ -205,7 +205,8 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { auth, balances, sipaDeposits, registrations } = useSession()
+  const own = useSession()
+  const { auth, balances, sipaDeposits, registrations } = own
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -507,6 +508,7 @@ export function MigrationDetectionMount() {
             account: obsidionAccount,
             deposits: sipaDeposits,
             auth,
+            own,
             handle: loadWalletIdentity()?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -732,6 +734,7 @@ export function MigrationDetectionMount() {
               account: obsidionAccount,
               deposits: sipaDeposits,
               auth,
+              own,
               handle: loadWalletIdentity()?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -770,6 +773,7 @@ export function MigrationDetectionMount() {
     }
   }, [
     auth,
+    own,
     sipaDeposits,
     residuals,
     historic,
@@ -841,6 +845,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
+                  own,
                   handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -862,6 +867,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
+                  own,
                   handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -982,6 +988,7 @@ export function MigrationDetectionMount() {
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
           auth,
+          own,
           handle: loadWalletIdentity()?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1010,7 +1017,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [auth, registrationAsk, sipaDeposits])
+  }, [auth, own, registrationAsk, sipaDeposits])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1428,6 +1435,7 @@ export function MigrationDetectionMount() {
         account: obsidionAccount!,
         deposits: sipaDeposits,
         auth,
+        own,
         handle: loadWalletIdentity()?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1599,6 +1607,7 @@ export function MigrationDetectionMount() {
           account: obsidionAccount,
           deposits: sipaDeposits,
           auth,
+          own,
           handle: loadWalletIdentity()?.handle,
           contractService,
           toTokenService: await destinationTokenService(

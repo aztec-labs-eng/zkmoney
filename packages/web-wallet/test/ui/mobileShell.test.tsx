@@ -1,5 +1,5 @@
 import { act, StrictMode, type ReactNode } from "react"
-import { testPage } from "../support/page"
+import { testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -212,7 +212,7 @@ beforeEach(async () => {
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
   const { bell, notifications, milestones } = switchSession(
-    activeNamespace(),
+    activeNamespace(testCore().device),
     pageSessionDeps(testPage(fakeAuth())),
   )
   // Booted to the bell's milestones: its list is complete, so new entries toast.

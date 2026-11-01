@@ -1,5 +1,5 @@
 import React, { act } from "react"
-import { testPage } from "../../../support/page"
+import { testPage, testCore } from "../../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
@@ -19,7 +19,10 @@ vi.mock("../../../../src/features/paylink/usePaylinkDeps", async (importOriginal
 vi.mock("../../../../src/features/withdraw/withdrawFunnel", () => ({
   reportWithdrawFunnel: vi.fn(),
 }))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
+vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({
+  webStorage: {},
+  adapterAccount: () => null,
+}))
 vi.mock("../../../../src/features/paylink/paylinkExit", () => ({
   cashOutLink: m.cashOut,
   linkWithdrawalIdentity: () => ({ id: "paylink-id" }),
@@ -150,7 +153,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  switchSession(activeNamespace(), pageSessionDeps(testPage()))
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>

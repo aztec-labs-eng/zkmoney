@@ -10,6 +10,7 @@ import {
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { seedDeviceKeys } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import {
@@ -76,10 +77,6 @@ vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOrig
   ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
 }))
-vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/platform/storage/activeStorage")>()),
-  getActiveCredentialId: () => "root-credential",
-}))
 vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => {
   const real = await importOriginal<
     typeof import("../../../src/features/registration/registrationResume")
@@ -119,7 +116,10 @@ const {
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+beforeEach(async () => {
+  await seedDeviceKeys({ credentialId: "root-credential" })
+  openTestSession({ auth: fakeAuth() })
+})
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal", async () => {

@@ -129,7 +129,6 @@ import { useRegistrationSpeed, type RegistrationSpeed } from "../../paylink/regi
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId, getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
   claimTag,
@@ -430,7 +429,7 @@ export function OnboardingScreen({
   const navigate = useNavigate()
   const config = getConfig()
   const rendered = useSession()
-  const { auth, registrationRecovery, sipaDeposits } = rendered
+  const { auth, registrationRecovery, sipaDeposits, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(rendered.account)
@@ -500,7 +499,9 @@ export function OnboardingScreen({
       !hasRouteGrant &&
       !loadWalletIdentity(),
   )
-  const [returning] = useState(() => freshStart && hasOpeningBreadcrumb(config.rpId))
+  const [returning] = useState(
+    () => freshStart && hasOpeningBreadcrumb(device.get().passkeyMap, config.rpId),
+  )
   // A tag settled on before a reload: a kept draw or a past user's pick is still the drawn offer.
   const [restored] = useState(() => {
     const chosen = draftTag ? loadChosenTag() : undefined
@@ -1015,7 +1016,7 @@ export function OnboardingScreen({
   }, [drawnReady])
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
-  const resumeTicketWithKeys = (keys: OnboardingKeys, previousStorageId = getActiveStorageId()) => {
+  const resumeTicketWithKeys = (keys: OnboardingKeys, before = rendered) => {
     if (!fromPaylink || !ticketFragment) return false
     const ticketId = linkIdentity(ticketFragment)
     const binding = loadTicketSignupAccount(config.rpId, ticketId)
@@ -1023,7 +1024,7 @@ export function OnboardingScreen({
     if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
       throw new WalletError("onboarding.signupUnsaved")
     setTicketAttempt(binding)
-    if (reloadIfSessionSwitched(previousStorageId, address)) {
+    if (reloadIfSessionSwitched(before, address)) {
       abandonOp()
       return true
     }
@@ -1061,7 +1062,7 @@ export function OnboardingScreen({
     }
     const gen = ++opGen.current
     const signal = startOp()
-    const previousStorageId = getActiveStorageId()
+    const before = rendered
     lastAttempt.current = undefined
     setCreateBusyPhase("passkey")
     // A pick the screen's own sheet took carries its warning in; every other run starts clean.
@@ -1090,8 +1091,8 @@ export function OnboardingScreen({
         mode: lastAttempt.current === CREATE_PASSKEY ? "create" : "enter",
         route,
       })
-      if (resumeTicketWithKeys(keys, previousStorageId)) return
-      if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
+      if (resumeTicketWithKeys(keys, before)) return
+      if (reloadIfSessionSwitched(before, addressRef.current)) return abandonOp()
       setCreateBusyPhase("claim")
       const { own, outcome } = await claimWithAnalytics(keys, route)
       await applyClaimOutcome(own, outcome)
@@ -1276,8 +1277,8 @@ export function OnboardingScreen({
         // opening records must not be pinned to the newest. A session with no passkey opens the
         // chooser; only a tab with no session falls back to the record that opened this account,
         // and to the open prompt when it holds none.
-        const credentialId = getActiveCredentialId()
-        const hints: PasskeyHints = getActiveStorageId()
+        const { credentialId, storageId } = device.get()
+        const hints: PasskeyHints = storageId
           ? credentialId
             ? { credentialId }
             : { discover: true, chooser: true }
@@ -1470,7 +1471,7 @@ export function OnboardingScreen({
   const depositIntentRef = useRef(true)
 
   // An app's built-in browser is told before the first prompt, and no passkey action starts there.
-  const inAppMode = walletInAppUpFront(config.rpId)
+  const inAppMode = walletInAppUpFront(device.get(), config.rpId)
   const inAppHold = inAppMode !== undefined
 
   /**
@@ -1848,7 +1849,7 @@ export function OnboardingScreen({
             if (!obsidionWallet) throw new WalletError("wallet.notReady", "wallet not ready")
             setBusyStage("passkey")
             let keys: OnboardingKeys
-            const previousStorageId = getActiveStorageId()
+            const before = rendered
             try {
               const signal = startOp()
               keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
@@ -1881,7 +1882,7 @@ export function OnboardingScreen({
               }
               throw err
             }
-            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(before, rec.l2Address)) return
             handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -1929,7 +1930,7 @@ export function OnboardingScreen({
           if (!keysRef.current && (!paylinkDepsRef.current || fromPaylink)) {
             if (!obsidionWallet) throw new WalletError("wallet.notReady")
             setBusyStage("passkey")
-            const previousStorageId = getActiveStorageId()
+            const before = rendered
             const keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
               reusePasskeyAccount(
                 obsidionWallet,
@@ -1943,7 +1944,7 @@ export function OnboardingScreen({
                 own,
               ),
             )
-            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(before, rec.l2Address)) return
             handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()

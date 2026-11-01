@@ -63,7 +63,6 @@ import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -247,8 +246,8 @@ export async function buildBackupFlowDeps(input: {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
-  const auth = openedStores().auth
-  const credentialId = getActiveCredentialId()
+  const { auth, device } = openedStores()
+  const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
@@ -633,7 +632,7 @@ export async function buildBackupFlowDeps(input: {
           commit: async (authProvider) => {
             const generation = await auth.commitSecret(
               { secretKey: keys.secretKey, authProvider },
-              () => getActiveCredentialId() === credentialId,
+              () => device.get().credentialId === credentialId,
             )
             if (generation === false) throw new SessionChangedError()
             return () => auth.sessionHeld(generation)

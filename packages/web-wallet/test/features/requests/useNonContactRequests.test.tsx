@@ -1,6 +1,6 @@
 /** The non-contact inbox lists a request, and so offers to pay it, only once its payments are read. */
 import { act } from "react"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
 import { ContactStorage, type StoredRequest } from "@obsidion/front-core"
@@ -32,19 +32,19 @@ function Inbox() {
 
 describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
-    switchSession(activeNamespace(), pageSessionDeps(testPage()))
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     await session().requests.add(pending)
     // A reload whose requests load before the activity rows that would pay them.
     closeSession()
     await walletStorage.batch(() =>
-      walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/activity`),
+      walletStorage.removeItem(`${activeNamespace(testCore().device).prefix}acct/meta/activity`),
     )
     let land!: () => void
     const landed = new Promise<void>((resolve) => (land = resolve))
     testWalletDbs().onApply = async (_version, ops) => {
       if (ops.some(([key]) => key.endsWith("acct/meta/activity"))) await landed
     }
-    switchSession(activeNamespace(), pageSessionDeps(testPage()))
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     ContactStorage.get(webStorage)
     const root = createRoot(document.createElement("div"))
     await act(async () => root.render(<Inbox />))

@@ -11,7 +11,6 @@ import { FrozenMetadataMigrationSource } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import type { FrozenExitRuntime } from "../withdraw/frozenExitRun"
 import type { createWebMetadataMigration } from "./createWebMetadataMigration"
 
@@ -28,9 +27,10 @@ export interface WithdrawableSource {
 
 const withdrawable = createExternalState<readonly WithdrawableSource[]>([])
 let published: readonly WithdrawableSource[] = []
-// Each account's portals whose funds no refund batch can take, such as a note above the portal's cap.
+// Portals whose funds no refund batch can take, such as a note above the portal's cap. A page serves
+// one account.
 const unrefundable = new Set<string>()
-const skipKey = (portal: string) => `${getActiveStorageId()}:${portal.toLowerCase()}`
+const skipKey = (portal: string) => portal.toLowerCase()
 
 /** Published by the migration check: frozen old versions with funds and no upgrade run. */
 export function setWithdrawableSources(next: readonly WithdrawableSource[]): void {

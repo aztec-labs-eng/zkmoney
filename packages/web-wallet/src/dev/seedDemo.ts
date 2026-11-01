@@ -215,9 +215,10 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   console.info(demoHelp())
 
   await resetWalletStorage()
+  await page.device.load()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  await followSavedSession(pageSessionDeps(page))
+  await followSavedSession(page.device, pageSessionDeps(page))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {

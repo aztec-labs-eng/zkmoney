@@ -217,7 +217,7 @@ export function sessionTasks(core: SessionCore) {
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
       }),
-      ...historicImports(wallet, signIn),
+      ...historicImports(wallet, signIn, deps),
     ]
     return { scan, savings, tasks }
   }

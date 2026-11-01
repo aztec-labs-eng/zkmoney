@@ -8,7 +8,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GPM_AAGUID } from "@obsidion/core/constants"
 import { selectRecoveredMsk } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { testPage } from "../../../support/page"
+import { testPage, pageOver } from "../../../support/page"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
 import type { DevicePosture } from "@obsidion/passkey-web"
 import {
@@ -26,7 +26,7 @@ const deriveAddress = async (msk: Fr) => msk.toString()
 
 function service(ceremony: FakePasskeyCeremony, posture: DevicePosture) {
   return new WebAlphaAuthService({
-    database: testPage().database,
+    ...pageOver(testPage().database),
     rpId: "localhost",
     ceremony,
     posture: () => posture,

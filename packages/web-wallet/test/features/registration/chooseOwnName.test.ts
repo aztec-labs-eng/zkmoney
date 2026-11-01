@@ -5,11 +5,10 @@ import { getConfig } from "../../../src/config/env"
 import { claimWith } from "../../../src/features/onboarding/oxideOnboarding"
 import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, committed } from "../../support/page"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { accountRecords, nameClaim } from "../../support/registrationFixtures"
 import { HASH, L2, NEW, OLD, OWNER, TOKEN, claimHarness } from "../../support/claimHarness"
@@ -74,14 +73,13 @@ describe("chooseOwnName", () => {
   it("renames the passkey under the handle it was created with and remembers the new name", async () => {
     await seed()
     const { rpId } = getConfig()
-    await seedDeviceKeys({ credentialId: "cred-1" })
-    walletStorage.setItem(
-      "obsidion.obsidion_web_passkey_identity_map",
-      JSON.stringify({
+    await seedDeviceKeys({
+      credentialId: "cred-1",
+      passkeyMap: JSON.stringify({
         version: 1,
         entries: { "cred-1": { credentialId: "cred-1", rpId, userHandle: "YQAB" } },
       }),
-    )
+    })
     const signalCurrentUserDetails = vi.fn(async () => {})
     vi.stubGlobal("PublicKeyCredential", { signalCurrentUserDetails })
     await choose()
@@ -92,7 +90,7 @@ describe("chooseOwnName", () => {
       name: "river",
       displayName: "river",
     })
-    expect(usertagFor(rpId, "cred-1")).toBe("river")
+    expect(usertagFor(committed().passkeyMap, rpId, "cred-1")).toBe("river")
   })
 
   it("refuses once the tag is confirmed and its address broadcast", async () => {

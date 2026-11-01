@@ -15,14 +15,15 @@ import { getOperationStore } from "../../src/features/operations/operations"
 import { WebAlphaAuthService } from "../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../src/platform/auth/WebPasskeyIdentityMap"
 import { deviceStorage } from "../../src/platform/storage/rollupStorage"
-import { walletStorage } from "../../src/platform/storage/walletStorage"
 import {
   LocalPasskeyHint,
+  liveHintReaders,
   localPasskeyHintApplies,
   localPasskeyHintCopy,
 } from "../../src/ui/LocalPasskeyHint"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
-import { testPage } from "../support/page"
+import { committed, pageOver, testPage } from "../support/page"
+import { openTestSession } from "../support/session"
 
 const deviceDb = testPage().database
 
@@ -111,7 +112,7 @@ describe("from a real signature to the line", () => {
       transports: ["hybrid", "internal"],
     })
     const service = new WebAlphaAuthService({
-      database: deviceDb,
+      ...pageOver(deviceDb),
       rpId: RP,
       ceremony,
       posture: () => "laptop",
@@ -128,14 +129,14 @@ describe("from a real signature to the line", () => {
       transports: created.transports,
     })
     await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
-    expect(localPasskeyHintApplies()).toBe(false)
+    expect(localPasskeyHintApplies(liveHintReaders(committed()))).toBe(false)
 
     if (!(created.authProvider instanceof WebAuthnAlphaAuthProvider)) {
       throw new Error("Expected a WebAuthn auth provider")
     }
     await created.authProvider.signChallenge(Fr.random().toBuffer())
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(localPasskeyHintApplies()).toBe(true)
+    expect(localPasskeyHintApplies(liveHintReaders(committed()))).toBe(true)
   })
 })
 
@@ -156,6 +157,7 @@ describe("LocalPasskeyHint", () => {
 
   beforeEach(() => {
     localStorage.clear()
+    openTestSession()
     container = document.createElement("div")
     document.body.append(container)
     root = createRoot(container)
@@ -237,17 +239,10 @@ describe("LocalPasskeyHint", () => {
 
   it("a store that cannot be read renders nothing", async () => {
     await session()
-    const read = vi.spyOn(walletStorage, "getCommitted").mockImplementation(() => {
-      throw new Error("wallet store closed")
-    })
-    await mount()
-    expect(container.textContent).toBe("")
-
-    read.mockRestore()
     vi.spyOn(deviceStorage, "getItem").mockImplementation(() => {
       throw new Error("SecurityError")
     })
-    await remount()
+    await mount()
     expect(container.textContent).toBe("")
   })
 
@@ -272,6 +267,7 @@ describe("the working beat", () => {
 
   beforeEach(() => {
     localStorage.clear()
+    openTestSession()
     container = document.createElement("div")
     root = createRoot(container)
     ids = []

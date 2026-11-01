@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { setIdentity } from "../../support/identity"
 import type { OnNetwork, Transaction } from "@obsidion/front-core"
 
@@ -41,7 +41,7 @@ beforeEach(() => {
   m.ownHandle = "me"
   void setIdentity(m.ownHandle ? { handle: m.ownHandle } : null)
   m.addContact.mockResolvedValue({ success: true })
-  switchSession(activeNamespace(), pageSessionDeps(testPage()))
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 })
 afterEach(closeSession)
 

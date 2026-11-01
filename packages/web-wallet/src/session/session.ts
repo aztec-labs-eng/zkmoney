@@ -62,7 +62,7 @@ import type {
 import { useEffect } from "react"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
-import { getActiveStorageId } from "../platform/storage/activeStorage"
+import type { SessionLock } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -74,7 +74,8 @@ export const namespaceOf = (id: string | null): Namespace => ({
 })
 
 /** The committed account's namespace, or the anonymous one when there is none. */
-export const activeNamespace = (): Namespace => namespaceOf(getActiveStorageId())
+export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
+  namespaceOf(device.get().storageId)
 
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
@@ -91,9 +92,10 @@ export interface SignInDeps {
 export interface SessionDeps {
   namespace: Namespace
   database: Database
-  /** The page's, as are `database`, `device` and `visible`. */
+  /** The page's, as are `database`, `device`, `sessionLock` and `visible`. */
   auth: WebAlphaAuthService
   device: ReadonlyStore<DeviceState>
+  sessionLock: SessionLock
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -252,6 +254,7 @@ export function openSession(deps: SessionDeps) {
     database: deps.database,
     auth: deps.auth,
     device: deps.device,
+    sessionLock: deps.sessionLock,
     get network() {
       return deps.network
     },
@@ -345,6 +348,10 @@ export function openSession(deps: SessionDeps) {
 
 export type Session = ReturnType<typeof openSession>
 
+/** Whether the device's committed account is still `own`'s, so work begun under it may write. */
+export const stillCommitted = (own: Pick<SessionDeps, "device" | "namespace">): boolean =>
+  own.device.get().storageId === own.namespace.id
+
 const current = memoryStore<Session | null>(null)
 /** The first account this page served: no other account's stores open before it reloads. */
 let pageAccount: string | undefined
@@ -353,8 +360,8 @@ let pageAccount: string | undefined
 export const openedSession: ReadonlyStore<Session | null> = current.readonly
 
 /** Whether the committed account is not the one this page served, so the page must reload. */
-export function servesAnotherAccount(): boolean {
-  const id = getActiveStorageId()
+export function servesAnotherAccount(device: ReadonlyStore<DeviceState>): boolean {
+  const id = device.get().storageId
   return id !== null && pageAccount !== undefined && id !== pageAccount
 }
 
@@ -398,7 +405,8 @@ export function switchSession(
 
 /** Gives the account a sign-in built to the committed account's session, which it returns. */
 export function handOffAccount(account: ObsidionAccount): Session {
-  return switchSession(activeNamespace(), session().page, account)
+  const open = session()
+  return switchSession(activeNamespace(open.device), open.page, account)
 }
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
@@ -416,8 +424,11 @@ export function closeSession(): void {
  * session it opens becomes current once its registrations have loaded, so no reader sees them
  * unloaded; the replaced session's work stops at once.
  */
-export async function followSavedSession(page: PageSessionDeps): Promise<void> {
-  const namespace = activeNamespace()
+export async function followSavedSession(
+  device: ReadonlyStore<DeviceState>,
+  page: PageSessionDeps,
+): Promise<void> {
+  const namespace = activeNamespace(device)
   const open = current.get()
   const { next, replaces } =
     namespace.id === null && open && open.namespace.id !== null
@@ -457,7 +468,7 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
  */
 export function signedInAccount(): AccountRecord {
   const open = session()
-  const committed = activeNamespace()
+  const committed = activeNamespace(open.device)
   const record =
     open.namespace.prefix === committed.prefix
       ? open.accountRecord

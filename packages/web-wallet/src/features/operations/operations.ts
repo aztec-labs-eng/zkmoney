@@ -10,8 +10,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
+import { adapterAccount, webStorage } from "../../platform/storage/WebStorageAdapter"
 import { DEVICE_KEYS } from "../../platform/storage/deviceKeys"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { createExternalState } from "../../lib/externalState"
@@ -73,7 +72,7 @@ export function runOperation<T>(
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
   const store = getOperationStore()
-  const begun = store.begin({ ...input, scope: getActiveStorageId() })
+  const begun = store.begin({ ...input, scope: adapterAccount() })
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
   begun.catch(() => {})
   return runUserFlow(async () => {
@@ -95,7 +94,7 @@ export async function runListedOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const store = getOperationStore()
-  await store.begin({ ...input, scope: getActiveStorageId() })
+  await store.begin({ ...input, scope: adapterAccount() })
   return operate(store, input.operationId, run)
 }
 
@@ -110,7 +109,7 @@ export function runBackgroundOperation<T>(
 ): Promise<T> {
   const store = getOperationStore()
   return trackBackgroundProve(async () => {
-    await store.begin({ ...input, scope: getActiveStorageId(), background: true })
+    await store.begin({ ...input, scope: adapterAccount(), background: true })
     return operate(store, input.operationId, run)
   })
 }
@@ -182,7 +181,7 @@ function watchOperations(): void {
   watching = true
   const store = getOperationStore()
   const refresh = () => {
-    const scope = getActiveStorageId()
+    const scope = adapterAccount()
     // Background operations are the wallet's own bookkeeping: no notification lists them.
     const scoped = store.list().filter((r) => r.scope === scope && !r.background)
     const next = scoped.filter((r) => r.state === "local" || r.state === "sent")

@@ -112,9 +112,10 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
-        await carryRetiredConfig()
+        await page.device.load()
+        await carryRetiredConfig(page.database)
         // A boot failure reports under the saved consent, which the wallet database holds.
-        bindSavedConsent()
+        bindSavedConsent(page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node, reads)
@@ -152,10 +153,15 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(page.database, config.rpId, stageIdentityCleared)
-      await findRetiredSession(config.rpId)
+      await discardIncompatiblePasskeyState(
+        page.database,
+        page.device,
+        config.rpId,
+        stageIdentityCleared,
+      )
+      await findRetiredSession(page.device, config.rpId)
       bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
-      const session = switchSession(activeNamespace(), pageSessionDeps(page))
+      const session = switchSession(activeNamespace(page.device), pageSessionDeps(page))
       // The tag's pending state derives from these records, and the first render reads them. A
       // failed open is the store's `failed` view.
       await bestEffort("unknown", session.registrations.ready)

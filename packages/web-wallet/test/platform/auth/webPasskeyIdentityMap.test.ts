@@ -17,7 +17,7 @@ import {
 } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testPage } from "../../support/page"
+import { testPage, committed } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -59,8 +59,8 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP)
     await map.upsert(entry("a"))
     await Promise.all([map.upsert(entry("b")), rememberUsertag(deviceDb, RP, "a", "alice")])
-    expect(usertagFor(RP, "a")).toBe("alice")
-    expect(hasRecordFor(RP, "b")).toBe(true)
+    expect(usertagFor(committed().passkeyMap, RP, "a")).toBe("alice")
+    expect(hasRecordFor(committed().passkeyMap, RP, "b")).toBe(true)
   })
 
   it("an inferred list lands only on an entry with no creation list and no inference", async () => {
@@ -148,8 +148,8 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
     ])
     owns = false
     await writes
-    expect(usertagFor(RP, "a")).toBeUndefined()
-    expect(hasRecordFor(RP, "b")).toBe(true)
+    expect(usertagFor(committed().passkeyMap, RP, "a")).toBeUndefined()
+    expect(hasRecordFor(committed().passkeyMap, RP, "b")).toBe(true)
   })
 
   it("a clear racing an upsert leaves the map empty or whole, never half", async () => {
@@ -186,7 +186,7 @@ describe("the remembered accounts a sign-in screen lists", () => {
     await upsertAt(map, 3000, entry("c"))
     await rememberUsertag(deviceDb, RP, "a", "alice")
     await rememberUsertag(deviceDb, RP, "c", "carol")
-    expect(listUsertagCandidates(RP)).toEqual([
+    expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([
       {
         credentialId: "c",
         usertag: "carol",
@@ -210,7 +210,7 @@ describe("the remembered accounts a sign-in screen lists", () => {
     await rememberUsertag(deviceDb, RP, "b", "bob")
     await upsertAt(map, 2000, { ...entry("r"), isMskRoot: false })
     await rememberUsertag(deviceDb, RP, "r", "rotated")
-    expect(listUsertagCandidates(RP)).toEqual([
+    expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([
       {
         credentialId: "b",
         usertag: "bob",
@@ -232,7 +232,9 @@ describe("the remembered accounts a sign-in screen lists", () => {
     await rememberUsertag(deviceDb, "auth.zk.money", "z", "zed")
     await map.upsert(entry("kept"))
     await rememberUsertag(deviceDb, RP, "kept", "keeper")
-    expect(listUsertagCandidates(RP).map((c) => c.usertag)).toEqual(["keeper"])
+    expect(listUsertagCandidates(committed().passkeyMap, RP).map((c) => c.usertag)).toEqual([
+      "keeper",
+    ])
   })
 })
 
@@ -262,8 +264,8 @@ describe("a remembered wallet's keys", () => {
         record: { credentialId: "spare", backup: true, aaguid: spare.prfAaguid },
       },
     ]
-    expect(walletKeysFor(RP, "root")).toEqual(keys)
-    expect(walletKeysFor(RP, "spare")).toEqual(keys)
+    expect(walletKeysFor(committed().passkeyMap, RP, "root")).toEqual(keys)
+    expect(walletKeysFor(committed().passkeyMap, RP, "spare")).toEqual(keys)
   })
 
   it("carries when each key last opened the wallet here, stamped only on an entry that exists", async () => {
@@ -277,18 +279,20 @@ describe("a remembered wallet's keys", () => {
     } finally {
       now.mockRestore()
     }
-    expect(walletKeysFor(RP, "root")?.map((k) => k.record?.usedAt)).toEqual([undefined, 4242])
+    expect(walletKeysFor(committed().passkeyMap, RP, "root")?.map((k) => k.record?.usedAt)).toEqual(
+      [undefined, 4242],
+    )
     expect(await map.get("missing")).toBeUndefined()
     // A later re-record keeps the stamp.
     await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
-    expect(walletKeysFor(RP, "root")?.[1]?.record?.usedAt).toBe(4242)
+    expect(walletKeysFor(committed().passkeyMap, RP, "root")?.[1]?.record?.usedAt).toBe(4242)
   })
 
   it("leaves a key without a record here bare, and a record for another wallet does not count", async () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP)
     await map.upsert({ ...root, passkeySet: [ROOT, SPARE] })
     await map.upsert({ ...spare, l2Address: "0xelsewhere" })
-    expect(walletKeysFor(RP, "root")).toEqual([
+    expect(walletKeysFor(committed().passkeyMap, RP, "root")).toEqual([
       { pubkeyHex: ROOT, record: { credentialId: "root", backup: false } },
       { pubkeyHex: SPARE },
     ])
@@ -298,10 +302,10 @@ describe("a remembered wallet's keys", () => {
     const map = new WebPasskeyIdentityMap(deviceDb, RP)
     await map.upsert(root)
     await map.upsert({ ...entry("signer"), isMskRoot: false })
-    expect(walletKeysFor(RP, "root")).toHaveLength(1)
-    expect(walletKeysFor(RP, "signer")).toBeUndefined()
-    expect(walletKeysFor(RP, "missing")).toBeUndefined()
-    expect(walletKeysFor("other.rp", "root")).toBeUndefined()
+    expect(walletKeysFor(committed().passkeyMap, RP, "root")).toHaveLength(1)
+    expect(walletKeysFor(committed().passkeyMap, RP, "signer")).toBeUndefined()
+    expect(walletKeysFor(committed().passkeyMap, RP, "missing")).toBeUndefined()
+    expect(walletKeysFor(committed().passkeyMap, "other.rp", "root")).toBeUndefined()
   })
 })
 
@@ -313,11 +317,11 @@ describe("records that open the wallet", () => {
     await map.upsert({ ...entry("rotated"), isMskRoot: false })
     expect(await map.getOpeningRecord()).toBeUndefined()
     expect(await map.getOpeningRecord(entry("rotated").l2Address)).toBeUndefined()
-    expect(hasOpeningBreadcrumb(RP)).toBe(false)
+    expect(hasOpeningBreadcrumb(committed().passkeyMap, RP)).toBe(false)
     await map.upsert({ ...entry("backup"), isMskRoot: false, backup: BACKUP })
     expect((await map.getOpeningRecord())?.credentialId).toBe("backup")
     expect((await map.getOpeningRecord(entry("backup").l2Address))?.credentialId).toBe("backup")
-    expect(hasOpeningBreadcrumb(RP)).toBe(true)
+    expect(hasOpeningBreadcrumb(committed().passkeyMap, RP)).toBe(true)
   })
 
   it("a write without an envelope drops a stored one, root or not; the record then opens nothing", async () => {
@@ -426,6 +430,6 @@ describe("remembered accounts on earlier rollups", () => {
         backup: false,
       },
     ])
-    expect(listUsertagCandidates(RP)).toEqual([])
+    expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([])
   })
 })

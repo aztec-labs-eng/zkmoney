@@ -117,7 +117,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 }))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
-  authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
+  authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({

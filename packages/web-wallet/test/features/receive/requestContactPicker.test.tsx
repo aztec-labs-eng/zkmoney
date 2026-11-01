@@ -1,6 +1,6 @@
 /** New request → A contact: who the request can go to. */
 import { act } from "react"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage } from "@obsidion/front-core"
@@ -35,7 +35,7 @@ describe("RequestContactPicker", () => {
       addressKind: "ethereum-l1",
     })
     await saveWalletIdentity({ handle: "river", address: `0x${"2c".repeat(32)}`, claimedAt: 0 })
-    switchSession(activeNamespace(), pageSessionDeps(testPage()))
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)

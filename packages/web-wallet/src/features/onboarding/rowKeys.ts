@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { installedCredentials } from "@obsidion/front-core"
+import { installedCredentials, type ReadonlyStore } from "@obsidion/front-core"
 import { type AccountKey, type SignInKeyChoice, signInKeyChoices } from "@obsidion/passkey-web"
 import type { AccountPasskeys } from "../../platform/auth/WebAlphaAuthService"
 import {
@@ -8,6 +8,7 @@ import {
   authenticatorFor,
   walletKeysFor,
 } from "../../platform/auth/WebPasskeyIdentityMap"
+import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { lookupPasskeyByTag } from "./findPasskeyByTag"
 import type { SignInHints } from "./oxideOnboarding"
@@ -42,13 +43,14 @@ const recordTarget = (
  * holds an opening record for is pinned by that record instead.
  */
 export function keyOptions(
+  map: string | null,
   found: AccountFound,
   recorded?: readonly AccountKey[],
 ): KeyOption[] | undefined {
   const installed = installedCredentials(found.hints.keys)
   const choices = signInKeyChoices(
     installed.map(({ credentialId, backup, key }) => {
-      const known = authenticatorFor(key.pubkeyHex)
+      const known = authenticatorFor(map, key.pubkeyHex)
       return { credentialId, backup, aaguid: known?.prfAaguid, usedAt: known?.usedAt }
     }),
   )
@@ -92,7 +94,7 @@ type RowChoice = Omit<RowKeys, "credentialId" | "choices"> & {
  * at once; a key it holds none for is found by reading the row's tag, so its option pins the tag's
  * account. Only the latest read lands.
  */
-export function useRowKeys(rpId: string) {
+export function useRowKeys(rpId: string, device: ReadonlyStore<DeviceState>) {
   const [choice, setChoice] = useState<RowChoice>()
   const gen = useRef(0)
 
@@ -114,6 +116,7 @@ export function useRowKeys(rpId: string) {
       if (mine !== gen.current) return
       if (read.kind !== "resolved") return failed()
       const options = keyOptions(
+        device.get().passkeyMap,
         {
           ...row,
           l2Address: read.l2Address,
@@ -134,7 +137,7 @@ export function useRowKeys(rpId: string) {
 
   const again = () => {
     if (!choice) return
-    const keys = walletKeysFor(rpId, choice.account.credentialId)
+    const keys = walletKeysFor(device.get().passkeyMap, rpId, choice.account.credentialId)
     if (keys && keys.length > 1) open(choice.account, keys)
   }
 

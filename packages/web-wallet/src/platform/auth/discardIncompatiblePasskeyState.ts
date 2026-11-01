@@ -1,12 +1,6 @@
-import type { Database, Write } from "@obsidion/front-core"
-import {
-  NO_SESSION,
-  clearCachedMsk,
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-} from "../storage/activeStorage"
-import { stageDeviceKeys } from "../storage/deviceKeys"
+import type { Database, ReadonlyStore, Write } from "@obsidion/front-core"
+import { NO_SESSION, cachedMsk, clearCachedMsk } from "../storage/activeStorage"
+import { stageDeviceKeys, type DeviceState } from "../storage/deviceKeys"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /**
@@ -15,22 +9,23 @@ import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
  */
 export async function discardIncompatiblePasskeyState(
   db: Database,
+  device: ReadonlyStore<DeviceState>,
   rpId: string,
   clearIdentity: (w: Write) => void,
 ): Promise<void> {
   const identities = new WebPasskeyIdentityMap(db, rpId)
-  const credentialId = getActiveCredentialId()
+  const { credentialId } = device.get()
   const record = credentialId ? await identities.get(credentialId) : undefined
-  if (!record || !getActiveStorageId()) {
+  if (!record || !device.get().storageId) {
     await db.write(async (w) => {
       stageDeviceKeys(w, NO_SESSION)
       clearIdentity(w)
     })
   } else {
-    const cache = readCachedMsk()
+    const cache = cachedMsk(device.get())
     if (
       cache &&
-      (cache.credentialId !== credentialId || cache.storageId !== getActiveStorageId())
+      (cache.credentialId !== credentialId || cache.storageId !== device.get().storageId)
     ) {
       await clearCachedMsk(db)
     }

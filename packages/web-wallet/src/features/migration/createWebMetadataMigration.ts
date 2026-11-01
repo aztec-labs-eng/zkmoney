@@ -31,10 +31,10 @@ import {
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { withSourceSigner } from "../../platform/sourceGeneration"
-import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
+import { stillCommitted, type Session } from "../../session/session"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
@@ -76,6 +76,8 @@ export async function createWebMetadataMigration(params: {
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
+  /** The session the run is for. */
+  own: Session
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -94,12 +96,13 @@ export async function createWebMetadataMigration(params: {
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
   const keys = await collectOnboardingKeys(params.account)
-  const storageId = getActiveStorageId()
-  const credentialId = getActiveCredentialId()
-  if (!storageId) throw new SessionChangedError()
+  const { own } = params
+  const storageId = own.namespace.id
+  const { credentialId } = own.device.get()
+  if (!storageId || !stillCommitted(own)) throw new SessionChangedError()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
-    if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId) {
+    if (!stillCommitted(own) || own.device.get().credentialId !== credentialId) {
       throw new SessionChangedError()
     }
   }
@@ -161,8 +164,7 @@ export async function createWebMetadataMigration(params: {
       return { deployment: undefined, route: undefined }
     }
   }
-  const paylinkRows = () =>
-    sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
+  const paylinkRows = () => sourceLinkRows({ tuple: params.historic, current: params.current, own })
   const lockName = `${storageId}/${key}`
   const lock = <T>(fn: () => Promise<T>) =>
     navigator.locks.request(lockName, async () => {

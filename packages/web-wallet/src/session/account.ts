@@ -4,11 +4,10 @@ import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
 import { WalletError } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
-import { getActiveCredentialId } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { session } from "./session"
+import { openedSession, session } from "./session"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -72,11 +71,12 @@ export function saveWalletIdentity(
   stillOwns?: () => boolean,
 ): Promise<void> {
   const saved = walletStorage.commitItem(STORAGE_KEY, JSON.stringify(identity))
-  const credentialId = getActiveCredentialId()
+  const open = openedSession.get()
+  const credentialId = open?.device.get().credentialId
   const handle = identity.handle
-  if (identity.pending || !handle || !credentialId) return saved
+  if (identity.pending || !handle || !open || !credentialId) return saved
   return saved.then(() =>
-    rememberUsertag(session().database, getConfig().rpId, credentialId, handle, stillOwns).catch(
+    rememberUsertag(open.database, getConfig().rpId, credentialId, handle, stillOwns).catch(
       () => {},
     ),
   )
@@ -103,7 +103,8 @@ export function clearWalletIdentity(): void {
  */
 /** `saved` reads only a record already persisted, for a caller about to enter on it. */
 export function loadOnboardedIdentity({ saved = false } = {}): WalletIdentity | null {
-  if (!hasOpeningBreadcrumb(getConfig().rpId)) return null
+  const map = openedSession.get()?.device.get().passkeyMap ?? null
+  if (!hasOpeningBreadcrumb(map, getConfig().rpId)) return null
   return loadWalletIdentity({ saved })
 }
 

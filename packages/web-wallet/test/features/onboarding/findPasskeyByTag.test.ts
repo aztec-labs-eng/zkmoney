@@ -9,7 +9,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { session } from "../../../src/session/session"
 import { AUTH_TYPE } from "@obsidion/sdk"
@@ -20,11 +20,7 @@ import {
   WebPasskeyIdentityMap,
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-} from "../../../src/platform/storage/activeStorage"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
@@ -175,7 +171,7 @@ function phone() {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
   const storage = testPage().database
   const service = new WebAlphaAuthService({
-    database: storage,
+    ...pageOver(storage),
     rpId: "localhost",
     ceremony,
     posture: () => "phone",
@@ -198,7 +194,7 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
   })
   const storage = testPage().database
   const service = new WebAlphaAuthService({
-    database: storage,
+    ...pageOver(storage),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
@@ -313,7 +309,7 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(ceremony.asserts).toEqual([[a.credentialId]])
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toBeDefined()
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
-    expect(getActiveCredentialId()).toBe(a.credentialId)
+    expect(testCore().device.get().credentialId).toBe(a.credentialId)
     expect(service.recordsStale()).toBe(false)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
       completeAddress: `${ADDR}:complete`,
@@ -397,7 +393,7 @@ describe("enterWithPasskey under a credential hint", () => {
     // The sheet is held to the root's raw id and the backup's appended id.
     expect(ceremony.asserts).toEqual([[a.credentialId, b.credentialId]])
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
-    expect(getActiveCredentialId()).toBe(b.credentialId)
+    expect(testCore().device.get().credentialId).toBe(b.credentialId)
     expect(await map.get(b.credentialId)).toMatchObject({
       pubkey: b.pubkey,
       isMskRoot: false,
@@ -651,7 +647,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ).rejects.toSatisfy(isGateCancelled)
     expect(await map.get(a.credentialId)).toMatchObject({ l2Address: ELSEWHERE })
     expect((await map.get(a.credentialId))?.passkeySet).toBeUndefined()
-    expect(getActiveCredentialId()).toBe(a.credentialId)
+    expect(testCore().device.get().credentialId).toBe(a.credentialId)
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     nothingAdopted(wallet)
   })
@@ -701,7 +697,7 @@ describe("enterWithPasskey under a credential hint", () => {
         webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
       },
     })
-    expect(getActiveCredentialId()).toBe(b.credentialId)
+    expect(testCore().device.get().credentialId).toBe(b.credentialId)
     expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
   })
 
@@ -734,7 +730,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const apply = opfsBackend.apply.bind(opfsBackend)
     const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
       apply(ops).then(async () => {
-        if (released || getActiveCredentialId() !== b.credentialId) return
+        if (released || testCore().device.get().credentialId !== b.credentialId) return
         released = true
         building.resolve(account)
         await tick()
@@ -763,7 +759,7 @@ describe("enterWithPasskey under a credential hint", () => {
         webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
       },
     })
-    expect(getActiveCredentialId()).toBe(b.credentialId)
+    expect(testCore().device.get().credentialId).toBe(b.credentialId)
   })
 
   it("a newer commit of the same key under a larger set fences the build that preceded it", async () => {
@@ -926,7 +922,7 @@ describe("enterWithPasskey under a credential hint", () => {
       isMskRoot: false,
       passkeySet: [a.pubkey, b.pubkey],
     })
-    expect(getActiveCredentialId()).toBe(b.credentialId)
+    expect(testCore().device.get().credentialId).toBe(b.credentialId)
   })
 
   it("a backup record a later backup left behind enters under the three-key set and is rewritten to it", async () => {
@@ -1236,16 +1232,18 @@ describe("enterWithPasskey under a credential hint", () => {
     let bobsCommit: Promise<number | false> | undefined
     let bobOwns = true
     const apply = opfsBackend.apply.bind(opfsBackend)
+    const saves = (ops: readonly (readonly [string, string | null])[], credentialId: string) =>
+      ops.some(([key, value]) => key === "webwallet.credentialId" && value === credentialId)
     const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
       apply(ops).then(async () => {
-        if (!bobsCommit && getActiveCredentialId() === a.credentialId) {
+        if (!bobsCommit && saves(ops, a.credentialId)) {
           // Alice's pointers are saved: Bob's commit queues behind her turn before it ends.
           bobsCommit = service.commitSecret(
             { secretKey: b.secretKey, authProvider: b.authProvider },
             () => bobOwns,
           )
           for (let i = 0; i < 3; i++) await tick()
-        } else if (getActiveCredentialId() === b.credentialId) {
+        } else if (saves(ops, b.credentialId)) {
           // Bob's pointers are saved and his attempt is cancelled: his turn puts Alice's back.
           bobOwns = false
         }
@@ -1271,7 +1269,7 @@ describe("enterWithPasskey under a credential hint", () => {
       saving.mockRestore()
     }
     expect(await bobsCommit).toBe(false)
-    expect(getActiveCredentialId()).toBe(a.credentialId)
+    expect(testCore().device.get().credentialId).toBe(a.credentialId)
     expect((await service.getSecretKey())?.equals(a.secretKey)).toBe(true)
     expect(createObsidionAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
@@ -1459,7 +1457,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     await expect(entering).rejects.toSatisfy(isGateCancelled)
     nothingAdopted(wallet)
     expect(await service.rootCredentialId()).toBeUndefined()
-    expect(getActiveStorageId()).toBeNull()
+    expect(testCore().device.get().storageId).toBeNull()
   })
 
   it("during the name read: nothing adopted", async () => {
@@ -1569,9 +1567,9 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     deriving.resolve("storage-id")
     await expect(entering).rejects.toSatisfy(isGateCancelled)
     expect(await service.rootCredentialId()).toBe(a.credentialId)
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
-    expect(readCachedMsk()).toBeNull()
+    expect(testCore().device.get().storageId).toBeNull()
+    expect(testCore().device.get().credentialId).toBeNull()
+    expect(cachedMsk(testCore().device.get())).toBeNull()
     expect(service.isUnlocked()).toBe(false)
     expect(h.addWebauthnAccount).not.toHaveBeenCalled()
   })
@@ -1581,9 +1579,9 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const a = await service.createPasskey("@alice")
     await committed(service, a)
     const before = {
-      storageId: getActiveStorageId(),
-      credentialId: getActiveCredentialId(),
-      cache: readCachedMsk(),
+      storageId: testCore().device.get().storageId,
+      credentialId: testCore().device.get().credentialId,
+      cache: cachedMsk(testCore().device.get()),
     }
     const name = deferred<string>()
     h.readNameOf.mockImplementationOnce(() => name.promise)
@@ -1607,9 +1605,9 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     await expect(entering).rejects.toSatisfy(isGateCancelled)
     expect(gate).not.toHaveBeenCalled()
     nothingAdopted(wallet)
-    expect(getActiveStorageId()).toBe(before.storageId)
-    expect(getActiveCredentialId()).toBe(before.credentialId)
-    expect(readCachedMsk()).toEqual(before.cache)
+    expect(testCore().device.get().storageId).toBe(before.storageId)
+    expect(testCore().device.get().credentialId).toBe(before.credentialId)
+    expect(cachedMsk(testCore().device.get())).toEqual(before.cache)
   })
 })
 

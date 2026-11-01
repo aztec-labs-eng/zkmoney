@@ -4,15 +4,16 @@ import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthServic
 import {
   NO_SESSION,
   clearSessionEverywhere,
-  withSessionLock,
+  type SessionLock,
 } from "../../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../../platform/storage/deviceKeys"
 import { stageIdentityCleared } from "../../session/account"
 
-/** The page's auth service and database, which hold the session a sign-out ends. */
+/** The page's auth service, database and session lock, which hold the session a sign-out ends. */
 export interface SignOutPage {
   auth: Pick<WebAlphaAuthService, "lockOut">
   database: Database
+  sessionLock: SessionLock
 }
 
 export type SignOutOptions = {
@@ -33,7 +34,7 @@ export type SignOutOptions = {
 export async function signOut(page: SignOutPage, options: SignOutOptions = {}): Promise<void> {
   page.auth.lockOut()
   forgetRetiredSession()
-  await withSessionLock(async () => {
+  await page.sessionLock(async () => {
     if (!options.localOnly) await clearSessionEverywhere()
     await page.database.write(async (w) => {
       stageIdentityCleared(w)

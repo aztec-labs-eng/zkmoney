@@ -100,9 +100,6 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
 }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({
-  getActiveStorageId: () => h.storageId,
-}))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   isReadableSource: h.isReadableSource,
@@ -164,10 +161,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  const { milestones } = switchSession(
-    { id: null, prefix: "" },
-    pageSessionDeps(testPage(fakeAuth())),
-  )
+  // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
+  const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
+  const deps = pageSessionDeps(page as never)
+  const { milestones } = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
+    ...deps(namespace),
+    signIn: undefined,
+  }))
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")
@@ -241,7 +241,7 @@ describe("probeAccountResiduals — frozen sources", () => {
       expect.objectContaining({ wallet, account, tuple, depositDescriptors: expect.any(Function) }),
     )
     await h.frozenSourceSummary.mock.calls[0]![0].escrows()
-    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, own: expect.anything() })
     expect(h.sourceFrozenEscrows).toHaveBeenCalledWith({
       chain: { kind: "pxe", wallet, account },
       tuple,
@@ -456,7 +456,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     await expect(session.frozenSummary.mock.calls[0]![0].paylinkRows()).resolves.toEqual([
       { link: "row" },
     ])
-    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, own: expect.anything() })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
 
@@ -476,7 +476,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       session,
       tuple,
       current,
-      storageId: "acct",
+      own: expect.anything(),
     })
     expect(order).toEqual(["replay", "browser", "mark"])
   })

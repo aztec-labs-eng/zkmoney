@@ -476,7 +476,7 @@ export function ManualSweepAction({
           own,
         ),
       )
-      if (reloadIfSessionSwitched(null, record.l2Address)) return
+      if (reloadIfSessionSwitched(own, record.l2Address)) return
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.

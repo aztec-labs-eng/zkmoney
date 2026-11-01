@@ -14,6 +14,7 @@ import {
   setNodeApiKey,
   useContractServiceContext,
   useResource,
+  useStore,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import {
@@ -258,10 +259,11 @@ function AssetGate() {
 export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const ready = useBootReady()
+  const device = useStore(useSession().device)
   if (!loadOnboardedIdentity() && !draft)
     return (
       <>
-        <Navigate to={retiredSession() ? "/enter" : "/claim"} replace />
+        <Navigate to={retiredSession(device) ? "/enter" : "/claim"} replace />
         {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
         {!ready && <BootSplash />}
       </>

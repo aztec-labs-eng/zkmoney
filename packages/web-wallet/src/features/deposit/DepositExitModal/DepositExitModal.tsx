@@ -274,7 +274,7 @@ export function DepositExitModal({
         ),
       )
       // The page is reloading: nothing settles before it goes.
-      if (reloadIfSessionSwitched(null, reg.l2Address)) return new Promise<never>(() => {})
+      if (reloadIfSessionSwitched(own, reg.l2Address)) return new Promise<never>(() => {})
       return manualRegistrationSweep(own, reg, { keys, ...opts, onNotice: setNotice })
     }
     try {

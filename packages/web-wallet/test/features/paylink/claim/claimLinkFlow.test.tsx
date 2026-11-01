@@ -1,5 +1,5 @@
 import React, { act } from "react"
-import { testPage } from "../../../support/page"
+import { testPage, testCore } from "../../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -333,7 +333,9 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testWalletDbs } = await import("../../../support/fakeWalletDb")
 const { openTestSession } = await import("../../../support/session")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage())))
+beforeEach(
+  () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
+)
 afterEach(closeSession)
 const burns = () => session().withdrawals.list.get().records
 
@@ -911,14 +913,16 @@ describe("useClaimLinkFlow", () => {
       closeSession()
       const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
       await walletStorage.batch(() =>
-        walletStorage.removeItem(`${activeNamespace().prefix}acct/meta/withdrawals`),
+        walletStorage.removeItem(
+          `${activeNamespace(testCore().device).prefix}acct/meta/withdrawals`,
+        ),
       )
       let land!: () => void
       const landed = new Promise<void>((resolve) => (land = resolve))
       testWalletDbs().onApply = async (_version, ops) => {
         if (ops.some(([key]) => key.endsWith("acct/meta/withdrawals"))) await landed
       }
-      switchSession(activeNamespace(), pageSessionDeps(testPage()))
+      switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
       await render()
       await settle()
       expect(ticketSignupContinuation).not.toHaveBeenCalled()

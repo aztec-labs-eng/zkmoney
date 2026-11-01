@@ -4,7 +4,7 @@
  * close that retracts the identity in the same write.
  */
 import { act, createElement } from "react"
-import { testPage } from "../../support/page"
+import { testCore, testPage } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
@@ -66,7 +66,7 @@ async function open(blob?: string) {
     await deviceDb.write(async (w) =>
       w.put(`obsidion.${NS}.@obsidion/pending-registration/records`, blob),
     )
-  await followSavedSession(pageSessionDeps(testPage()))
+  await followSavedSession(testCore().device, pageSessionDeps(testPage()))
   const { withdrawals } = session()
   // The session's watchers keep the withdrawals loaded: a stage is known once they land.
   unwatch = withdrawals.list.subscribe(() => {})
@@ -115,7 +115,8 @@ describe("the identity's pending tag", () => {
 describe("a view over the registrations", () => {
   it("follows a signup that opens the account's session in place of the visitor's", async () => {
     await writeDeviceKeys(deviceDb, { storageId: null })
-    await switchSession(activeNamespace(), pageSessionDeps(testPage())).registrations.ready
+    await switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+      .registrations.ready
     let pending: boolean | undefined
     const root = createRoot(document.createElement("div"))
     const Probe = () => {

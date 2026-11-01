@@ -19,6 +19,7 @@ vi.mock("../../../src/ui/PxeBoot", async (importOriginal) => ({
 
 const { WalletEntryGate } = await import("../../../src/App")
 const { BootSplash, useFirstScreenShown } = await import("../../../src/ui/PxeBoot")
+const { openTestSession } = await import("../../support/session")
 
 const reactEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 const added: HTMLElement[] = []
@@ -46,6 +47,7 @@ function Shell() {
 }
 
 it("keeps the boot screen up through the redirect to the landing", async () => {
+  openTestSession()
   const standIn = element("pre-boot")
   standIn.append(document.createElement("div"))
   const app = element("root")

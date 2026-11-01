@@ -4,7 +4,7 @@
  * switch shows exactly what the store holds for the active account.
  */
 import { act } from "react"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -79,7 +79,7 @@ function Unread() {
 
 // Opened as late as a boot would: the records an earlier page left are saved by then.
 const renderPanel = () => {
-  switchSession(activeNamespace(), pageSessionDeps(testPage()))
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   return act(async () =>
     root.render(
       <MemoryRouter>
@@ -192,7 +192,10 @@ describe("the panel", () => {
     await act(async () => getOperationStore().fail("op-dropped", "boom"))
     const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
     await act(async () =>
-      switchSession(activeNamespace(), pageSessionDeps(testPage())).notifications.record(notice),
+      switchSession(
+        activeNamespace(testCore().device),
+        pageSessionDeps(testPage()),
+      ).notifications.record(notice),
     )
     await renderPanel()
     expect(items()).toHaveLength(1)

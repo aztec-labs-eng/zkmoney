@@ -15,7 +15,7 @@ import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage } from "../../support/page"
+import { testPage, committed } from "../../support/page"
 
 const page = testPage()
 const deviceDb = page.database
@@ -33,7 +33,7 @@ const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPa
 /** A fresh device database each test, as the page's is. */
 let accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
 const accountsOf = () => accounts
-const { readCachedMsk, storageIdFromSecret } = await import(
+const { storageIdFromSecret, cachedMsk } = await import(
   "../../../src/platform/storage/activeStorage"
 )
 
@@ -95,7 +95,7 @@ describe("bindWalletAuth and the cached key", () => {
   it("before the wallet exists nothing is injected and the read stays locked, cache kept", async () => {
     await render()
     expect(await page.auth.getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).not.toBeNull()
+    expect(cachedMsk(committed())).not.toBeNull()
   })
 
   it("with the wallet mounted, the first key read restores from the cache with no ceremony", async () => {
@@ -107,7 +107,7 @@ describe("bindWalletAuth and the cached key", () => {
     await render()
     expect((await page.auth.getSecretKey())?.toString()).toBe(msk.toString())
     expect(page.auth.isUnlocked()).toBe(true)
-    expect(readCachedMsk()).not.toBeNull()
+    expect(cachedMsk(committed())).not.toBeNull()
     // The cached key is proved under the record's signing key.
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
   })
@@ -120,7 +120,7 @@ describe("bindWalletAuth and the cached key", () => {
     }
     await render()
     expect(await page.auth.getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
   })
 })
 

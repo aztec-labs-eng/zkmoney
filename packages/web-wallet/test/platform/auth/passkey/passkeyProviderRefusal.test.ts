@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
-import { testPage } from "../../../support/page"
+import { testPage, pageOver } from "../../../support/page"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../../../support/fakePasskeyCeremony"
 
@@ -10,7 +10,7 @@ const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 function laptop(fake: FakeCeremonyOptions) {
   const ceremony = new FakePasskeyCeremony({ route: "cross-device", ...fake })
   const service = new WebAlphaAuthService({
-    database: testPage().database,
+    ...pageOver(testPage().database),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",

@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -80,6 +81,7 @@ const button = (text: string) =>
 const click = (text: string) => act(async () => button(text).click())
 
 beforeEach(() => {
+  openTestSession()
   onConfirm.mockReset()
   planSwap.mockClear()
   verify.mockReset()

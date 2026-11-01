@@ -30,9 +30,8 @@ import {
   invalidateOxideDeployment,
   l1MulticallClient,
 } from "../../config/oxideTuple"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session as openSession } from "../../session/session"
+import { session as openSession, stillCommitted, type Session } from "../../session/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
@@ -63,8 +62,8 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
-function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent) {
-  const { activity, notifications } = openSession()
+function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
+  const { activity, notifications } = own
   return {
     activity,
     pendingPaylinks: new PendingPaylinkMigrationService({
@@ -72,7 +71,7 @@ function pendingPaylinkService(storageId: string | null, checkSpent?: CheckSpent
       notifications,
       accountTransactions: () => activity.all(),
       checkSpent,
-      ownsStorage: () => getActiveStorageId() === storageId,
+      ownsStorage: () => stillCommitted(own),
     }),
   }
 }
@@ -83,13 +82,10 @@ export async function reconcilePendingPaylinks(
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
 ): Promise<void> {
-  const storageId = getActiveStorageId()
+  const own = openSession()
   const sec = await chainSeconds(wallet)
   if (sec != null)
-    await pendingPaylinkService(storageId, checkSpent).pendingPaylinks.reconcile(
-      sec,
-      wallet.networkId,
-    )
+    await pendingPaylinkService(own, checkSpent).pendingPaylinks.reconcile(sec, wallet.networkId)
 }
 
 /** Whether `destination`'s deployment publishes a usable migration route for `source`. */
@@ -167,7 +163,8 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const storageId = getActiveStorageId()
+  const own = openSession()
+  const storageId = own.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     throw new ManifestUnavailableError(error)
@@ -216,15 +213,15 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { activity, pendingPaylinks } = pendingPaylinkService(storageId)
+  const { activity, pendingPaylinks } = pendingPaylinkService(own)
   const chainSec = await chainSeconds(wallet)
-  const msk = await openSession().auth.getSecretKey()
+  const msk = await own.auth.getSecretKey()
   if (!msk || !storageId) {
     console.info("[migration] wallet locked — probe skipped")
     return null
   }
   // The key and the link rows must be the account the probe started for.
-  if (getActiveStorageId() !== storageId) {
+  if (!stillCommitted(own)) {
     console.info("[migration] account changed — probe skipped")
     return null
   }
@@ -235,7 +232,7 @@ export async function probeAccountResiduals(
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
   const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain({ wallet, account }, current, tuple, openSession().auth)
+    sourceChain({ wallet, account }, current, tuple, own.auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,
@@ -260,7 +257,7 @@ export async function probeAccountResiduals(
         })),
       ]
       const unverifiedMoves = () => (unverified.size ? { unverifiedMoves: unverified.size } : {})
-      const paylinkRows = () => sourceLinkRows({ tuple, current, storageId })
+      const paylinkRows = () => sourceLinkRows({ tuple, current, own })
       if (chain.kind === "pxe") {
         const summary = await frozenSourceSummary({
           client: publicClient,
@@ -346,11 +343,11 @@ export async function probeAccountResiduals(
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )
-        if (!(await openSession().milestones.after(REFUNDED_AFTER))) return false
+        if (!(await own.milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
         await Promise.allSettled([replay, importHistoricActivityOnce(storageId)])
-        await markRefundedSourceLinks({ session, tuple, current, storageId })
-        if (getActiveStorageId() !== storageId) return false
+        await markRefundedSourceLinks({ session, tuple, current, own })
+        if (!stillCommitted(own)) return false
         // A link row either import brings in later would miss its refund check.
         const imported = await Promise.all(
           [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => webStorage.getItem(k)),
@@ -396,11 +393,11 @@ export async function probeAccountResiduals(
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
-  if (getActiveStorageId() !== storageId) {
+  if (!stillCommitted(own)) {
     console.info("[migration] account changed — probe results dropped")
     return null
   }
-  const { withdrawals } = openSession()
+  const { withdrawals } = own
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
   await pendingPaylinks.recordPending(pending, wallet.networkId)
@@ -428,7 +425,7 @@ export async function probeAccountResiduals(
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
       .then(async (done) => {
-        if (!done || getActiveStorageId() !== storageId) return
+        if (!done || !stillCommitted(own)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
         recordRetiredSourceRead(accountId, r.tuple.portal, {

@@ -45,7 +45,6 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { session, useSession, type Session } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import {
   loadWalletIdentity,
   stageIdentityCleared,
@@ -136,8 +135,9 @@ export async function resolveLocalTag(
 export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient: PublicClient
   nameClaims: NameClaimCache
-  /** The page's database, where the passkey's tag is remembered. */
+  /** The page's database, where the passkey's tag is remembered, and its device keys. */
   database: Session["database"]
+  device: Session["device"]
 }
 
 /** Where a confirmed claim's on-chain artifact is cached. */
@@ -184,6 +184,9 @@ export async function buildWebDetectionDeps(
     get database() {
       return session().database
     },
+    get device() {
+      return session().device
+    },
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
     sweepSent: async (sipa, txHash) =>
       void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
@@ -226,7 +229,7 @@ export async function runDetectionTick(
   const record =
     selected && registrationAt(loadedRegistrations(deps.registrations), selected.sipaAddress)
   if (resume.outcome === "confirmed" && record?.phase === "confirmed") {
-    settleConfirmedTag(deps.database, record)
+    settleConfirmedTag(deps, record)
     applyConfirmedSideEffects(deps, record)
   }
   return resume
@@ -310,11 +313,11 @@ export function cacheConfirmedNameClaim(
 
 /** The tag is confirmed: the session's passkey remembers it, and its name grant is spent. */
 function settleConfirmedTag(
-  database: Session["database"],
+  { database, device }: Pick<WebDetectionDeps, "database" | "device">,
   record: PendingRegistrationRecord,
 ): void {
   if (!isIdentityRecord(loadWalletIdentity(), record)) return
-  const credentialId = getActiveCredentialId()
+  const { credentialId } = device.get()
   if (credentialId) {
     void bestEffort(
       "unknown",

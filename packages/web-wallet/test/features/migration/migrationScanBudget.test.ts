@@ -182,7 +182,10 @@ vi.mock("../../../src/session/account", () => ({
 }))
 
 vi.mock("../../../src/session/session", () => ({
+  // The probe's account stays committed throughout.
+  stillCommitted: () => true,
   session: () => ({
+    namespace: { id: "acct" },
     activity: { all: async () => [] },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
@@ -232,7 +235,6 @@ vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => undefined,
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({
   latestChainSeconds: async () => 1_700_000_000,
 }))

@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { committed, testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -12,9 +12,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 const { saveWalletIdentity } = await import("../../../src/session/account")
-const { readDeviceKey, saveSetting, writeDeviceKeys } = await import(
-  "../../../src/platform/storage/deviceKeys"
-)
+const { saveSetting, writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
   "../../support/registrationFixtures"
 )
@@ -57,7 +55,7 @@ describe("AnalyticsConsentPrompt", () => {
     expect(prompt()).not.toBeNull()
 
     await act(async () => container.querySelector<HTMLButtonElement>("button:last-child")!.click())
-    expect(readDeviceKey("analyticsConsent")).toBe("false")
+    expect(committed()).toMatchObject({ consentAsked: true, analyticsConsent: false })
     expect(prompt()).toBeNull()
   })
 

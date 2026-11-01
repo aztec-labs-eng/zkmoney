@@ -301,7 +301,15 @@ const policyErrors = () => import("@obsidion/passkey-web")
 /** The open session: the one a mocked sign-in's commit hands back. */
 let liveSession: () => unknown = () => undefined
 
+/** Saves device keys through the page's database, so its device store hears them. */
+const seedDevice = async (values: Record<string, string | null>) =>
+  (await import("../../support/page")).seedDeviceKeys(values)
+
 async function openPage() {
+  // The page loads its device keys from what storage holds, as a boot does.
+  const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
+  await saved.flush()
+  await (await import("../../support/page")).reloadDevice()
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, session, switchSession } = await import("../../../src/session/session")
@@ -322,7 +330,13 @@ async function openPage() {
     recoverFromCache: h.recoverFromCache,
     recordsStale: () => false,
   }
-  switchSession(namespaceOf(null), pageSessionDeps(testPage(auth)))
+  // The session of the account the device names, as boot opens it; its account tasks left out.
+  const page = testPage(auth)
+  const deps = pageSessionDeps(page)
+  switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
+    ...deps(namespace),
+    signIn: undefined,
+  }))
 }
 
 async function render(path = "/enter", strictMode = false) {
@@ -1228,11 +1242,11 @@ describe("the key choice", () => {
   it("a ?pick entry that switched accounts reloads without pick, so the next document enters from the cache", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    await seedDevice({ storageId: "storage-a" })
     rememberWallet(true)
     await render("/enter?pick=cred-alice")
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      await walletStorage.commitItem("webwallet.storageId", "storage-b")
+      await seedDevice({ storageId: "storage-b" })
       return named()
     })
     await choose("row-key", "Backup passkey")
@@ -1984,7 +1998,13 @@ describe("the completion writes", () => {
     // The account it names is committed; the identity record, the passkey hint and the move into
     // the wallet were still the attempt's, and stop at its cancel.
     expect(walletStorage.getItem("webwallet.identity")).toBeNull()
-    expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
+    expect(
+      usertagFor(
+        (await import("../../support/page")).committed().passkeyMap,
+        "localhost",
+        CREDENTIAL,
+      ),
+    ).toBeUndefined()
     expect(navigatedTo("/")).toBe(false)
   })
 
@@ -1997,7 +2017,13 @@ describe("the completion writes", () => {
     await click("sign-in-login")
     await flush()
     expect(walletStorage.getItem("webwallet.identity")).toBeNull()
-    expect(usertagFor("localhost", CREDENTIAL)).toBeUndefined()
+    expect(
+      usertagFor(
+        (await import("../../support/page")).committed().passkeyMap,
+        "localhost",
+        CREDENTIAL,
+      ),
+    ).toBeUndefined()
     expect(navigatedTo("/")).toBe(false)
   })
 })
@@ -2006,14 +2032,14 @@ describe("the reload guard", () => {
   const assign = vi.fn()
   const switchesTo = (id: string, result: unknown) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      await walletStorage.commitItem("webwallet.storageId", id)
+      await seedDevice({ storageId: id })
       return result
     })
 
   beforeEach(async () => {
     assign.mockClear()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    await seedDevice({ storageId: "storage-a" })
   })
 
   it("a pinned entry that switched accounts reloads with the selected tag and strict=1, keeping next", async () => {
@@ -2028,7 +2054,7 @@ describe("the reload guard", () => {
   })
 
   it("the strict remount probes for a strict entry under a signal, and a wrong remembered tag confirms", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     h.enterWithPasskey.mockResolvedValueOnce({
       entered: false,
       reason: "confirm",
@@ -2047,7 +2073,7 @@ describe("the reload guard", () => {
   })
 
   it("a cancel during the remounted probe aborts it, and an uncommitted answer after it shows nothing", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     let release!: (value: unknown) => void
     h.enterWithPasskey.mockReturnValueOnce(new Promise((r) => (release = r)))
     await render("/enter?handle=bob&strict=1")
@@ -2063,7 +2089,7 @@ describe("the reload guard", () => {
   })
 
   it("under StrictMode only the replayed arrival enters", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     const { GateCancelledError } = await import("../../../src/features/identity/ceremonyGate")
     // Screen wiring only: the stand-in ends the first arrival the way the real gate does when the
     // replay starts its own attempt (the gate's own suite pins that).

@@ -34,10 +34,10 @@ import {
 import {
   handOffAccount,
   servesAnotherAccount,
+  stillCommitted,
   useSession,
   signedInAccount,
 } from "../../../session/session"
-import { getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
@@ -316,7 +316,10 @@ export function EnterAppScreen() {
   }, [])
   const [params] = useSearchParams()
   const config = getConfig()
-  const { auth } = useSession()
+  const opened = useSession()
+  const { auth, device } = opened
+  // Read at each use, as the device saved it.
+  const passkeyMap = () => device.get().passkeyMap
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   // Router state normally, and the URL when this screen replaced its own document. Only a path
@@ -351,7 +354,7 @@ export function EnterAppScreen() {
   const [prepared, setPrepared] = useState<"pending" | "ready" | "failed">("pending")
   const [typed, setTyped] = useState("")
   const [found, setFound] = useState<Found>()
-  const rows = useRowKeys(config.rpId)
+  const rows = useRowKeys(config.rpId, device)
   const [notice, setNotice] = useState<ByTagNotice>()
   const [resolving, setResolving] = useState(false)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
@@ -419,8 +422,8 @@ export function EnterAppScreen() {
   // This rollup's remembered rows, one per wallet; `avoid` hides the failed key's record first.
   const ownRows = () =>
     oneRowPerWallet(
-      listUsertagCandidates(config.rpId).filter((c) => c.credentialId !== avoid),
-      (c) => walletKeysFor(config.rpId, c.credentialId)?.length ?? 1,
+      listUsertagCandidates(passkeyMap(), config.rpId).filter((c) => c.credentialId !== avoid),
+      (c) => walletKeysFor(passkeyMap(), config.rpId, c.credentialId)?.length ?? 1,
     )
   // The accounts this browser remembers, re-read whenever the screen shows.
   const candidates = useMemo(
@@ -437,7 +440,9 @@ export function EnterAppScreen() {
     () =>
       new Set(
         candidates
-          .filter((c) => (walletKeysFor(config.rpId, c.credentialId)?.length ?? 0) > 1)
+          .filter(
+            (c) => (walletKeysFor(passkeyMap(), config.rpId, c.credentialId)?.length ?? 0) > 1,
+          )
           .map((c) => c.credentialId),
       ),
     [config.rpId, candidates],
@@ -504,15 +509,15 @@ export function EnterAppScreen() {
   // the event as the search string.
   const toClaim = () => claimRoute("")
 
-  // The account active when this screen opened.
-  const previousStorageId = useRef(getActiveStorageId())
+  // The session this screen opened under.
+  const openedUnder = useRef(opened)
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
   const storesStale = () =>
     auth.recordsStale() ||
-    servesAnotherAccount() ||
-    (previousStorageId.current !== null && previousStorageId.current !== getActiveStorageId())
+    servesAnotherAccount(device) ||
+    (openedUnder.current.namespace.id !== null && !stillCommitted(openedUnder.current))
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
@@ -712,7 +717,8 @@ export function EnterAppScreen() {
     live: () => boolean,
   ): Promise<boolean> => {
     const tag =
-      entry.tag || (result.credentialId ? usertagFor(config.rpId, result.credentialId) : undefined)
+      entry.tag ||
+      (result.credentialId ? usertagFor(passkeyMap(), config.rpId, result.credentialId) : undefined)
     if (!tag || !result.credentialId || !result.pubkey) return false
     const diagnosis = await diagnoseMiss(
       {
@@ -770,7 +776,7 @@ export function EnterAppScreen() {
             hints: { account: read.account, l2Address: read.l2Address, keys: read.keys },
             moreKeys: read.moreKeys,
           }
-          setFound({ ...resolved, keys: keyOptions(resolved) })
+          setFound({ ...resolved, keys: keyOptions(passkeyMap(), resolved) })
           return
         }
         setFound(undefined)
@@ -1260,7 +1266,7 @@ export function EnterAppScreen() {
   }
   const chooseAccount = (account: RememberedAccount) => {
     dropResolve()
-    const keys = walletKeysFor(config.rpId, account.credentialId)
+    const keys = walletKeysFor(passkeyMap(), config.rpId, account.credentialId)
     if (keys && keys.length > 1) {
       if (rows.selected?.credentialId === account.credentialId) {
         rows.close()
@@ -1311,12 +1317,12 @@ export function EnterAppScreen() {
       activateStart(true)
       // The picked record's wallet, as the row the screen shows for it.
       const picked = pick
-        ? listUsertagCandidates(config.rpId).find((c) => c.credentialId === pick)
+        ? listUsertagCandidates(passkeyMap(), config.rpId).find((c) => c.credentialId === pick)
         : undefined
       const row = picked
         ? ownRows().find((c) => c.l2Address.toLowerCase() === picked.l2Address.toLowerCase())
         : undefined
-      const keys = row ? walletKeysFor(config.rpId, row.credentialId) : undefined
+      const keys = row ? walletKeysFor(passkeyMap(), config.rpId, row.credentialId) : undefined
       if (row && keys && keys.length > 1) rows.open(row, keys)
       // The unmount drops the seed's read, so the replay seeds again.
       return () => {
@@ -1501,7 +1507,7 @@ export function EnterAppScreen() {
   const backdrop = (
     <CreateWalletStep
       busy={false}
-      returning={hasOpeningBreadcrumb(config.rpId)}
+      returning={hasOpeningBreadcrumb(passkeyMap(), config.rpId)}
       onCreate={() => {}}
       onLogIn={() => {}}
       onCancel={() => {}}
@@ -1519,7 +1525,7 @@ export function EnterAppScreen() {
   // An app's built-in browser is told before the first prompt, in place of the screen. The
   // remembered-account rows are not the test: a nameless account, or one the screen hides, is
   // still a passkey that worked here.
-  const inAppMode = start && !confirming ? walletInAppUpFront(config.rpId) : undefined
+  const inAppMode = start && !confirming ? walletInAppUpFront(device.get(), config.rpId) : undefined
   if (inAppMode) {
     return (
       <InvitationChrome landing>

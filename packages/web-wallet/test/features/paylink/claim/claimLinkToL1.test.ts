@@ -4,7 +4,7 @@
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../../support/page"
+import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -133,7 +133,10 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
