@@ -6,6 +6,8 @@ import type { DepositTokens } from "../../sipa/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 import { formatDepositDue } from "../../registration/depositAmounts"
+import { fmt } from "../../../lib/fmt"
+import copy from "./DepositTermsRows.copy"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -36,11 +38,11 @@ export function swapAssetsLabel(tokens: DepositTokens | undefined): string | und
 
 function listLabel(symbols: string[]): string | undefined {
   if (symbols.length < 2) return symbols[0]
-  return `${symbols.slice(0, -1).join(", ")} or ${symbols[symbols.length - 1]}`
+  return fmt(copy.or, { list: symbols.slice(0, -1).join(", "), last: symbols[symbols.length - 1]! })
 }
 
 /** Stands in for a figure whose inputs are still being read. */
-export const DEPOSIT_TERMS_PENDING = "Checking…"
+export const DEPOSIT_TERMS_PENDING = copy.pending
 
 export interface DepositTerms {
   /** The deposit to send. Unknown while the schedule it is quoted on is still being settled. */
@@ -120,7 +122,7 @@ export function DepositTermsRows({
     <div className="ww-deposit-terms">
       <TermsRow
         id="total"
-        label="Total to send"
+        label={copy.total}
         value={
           total === undefined ? (
             DEPOSIT_TERMS_PENDING
@@ -132,10 +134,10 @@ export function DepositTermsRows({
       {(free || priced) && (
         <TermsRow
           id="tag-price"
-          label="Tag price"
+          label={copy.tagPrice}
           value={
             free ? (
-              <span style={{ color: "var(--accent-green)" }}>Waived</span>
+              <span style={{ color: "var(--accent-green)" }}>{copy.waived}</span>
             ) : price === undefined ? (
               DEPOSIT_TERMS_PENDING
             ) : (
@@ -147,24 +149,23 @@ export function DepositTermsRows({
       {priced && (
         <TermsRow
           id="network-funding"
-          label="Network funding"
+          label={copy.networkFunding}
           value={funding === undefined ? DEPOSIT_TERMS_PENDING : amount(funding)}
         />
       )}
       {priced && (
         <TermsRow
           id="opening-balance"
-          label="Opening balance"
+          label={copy.openingBalance}
           value={opening === undefined ? DEPOSIT_TERMS_PENDING : amount(opening)}
         />
       )}
       {priced && swapAssets && (
         <p className="ww-limits__note" data-testid="deposit-terms-swap-note">
-          The opening balance assumes you send {tokenSymbol}. {swapAssets} is swapped to{" "}
-          {tokenSymbol} at the market rate, so the balance can differ.
+          {fmt(copy.swapNote, { token: tokenSymbol, swapped: swapAssets })}
         </p>
       )}
-      {networkLabel && <TermsRow id="network" label="Network" value={networkLabel} />}
+      {networkLabel && <TermsRow id="network" label={copy.network} value={networkLabel} />}
       <DepositLimitRows info={limitInfo} />
     </div>
   )

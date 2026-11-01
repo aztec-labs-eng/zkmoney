@@ -1,6 +1,8 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
 import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
+import { fmt } from "../../../lib/fmt"
+import copy from "./TagAvailabilityNotes.copy"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
@@ -42,7 +44,7 @@ export function TagAvailabilityNotes({
       {checking && (
         <p className="ww-invite__checking">
           <Spinner size={14} />
-          Checking availability…
+          {copy.checking}
         </p>
       )}
       {typed && !valid && !notice && (
@@ -50,25 +52,21 @@ export function TagAvailabilityNotes({
           {tagError(typed)}
         </p>
       )}
-      {!notice && grantBound && (
-        <p className="ww-invite__checking">
-          This grant is already linked to a passkey. Continue with that passkey to finish signup.
-        </p>
-      )}
+      {!notice && grantBound && <p className="ww-invite__checking">{copy.grantBound}</p>}
       {!notice && taken && !grantBound && (
         <p className="ww-invite__error" role="alert">
           {reserved && (!blocked || allowBlocked) ? (
-            `@${typed} is being claimed by someone else.`
+            fmt(copy.beingClaimed, { tag: typed })
           ) : (
             <>
-              @{typed} is reserved.{" "}
+              {fmt(copy.reserved, { tag: typed })}{" "}
               <a
                 className="ww-invite__link"
                 href={RESERVED_NAMES_URL}
                 target="_blank"
                 rel="noreferrer"
               >
-                Learn more
+                {copy.learnMore}
               </a>
             </>
           )}
@@ -76,16 +74,14 @@ export function TagAvailabilityNotes({
       )}
       {!notice && grantUnverified && (
         <p className="ww-invite__error" role="alert">
-          We couldn't check this grant. Reload to try again.
+          {copy.grantUnverified}
         </p>
       )}
       {!notice && resuming && reserved && !taken && (
-        <p className="ww-invite__checking">
-          @{typed} is reserved. Continue with your passkey to pick it back up.
-        </p>
+        <p className="ww-invite__checking">{fmt(copy.reservedResume, { tag: typed })}</p>
       )}
       {!notice && availability === "available" && !grantBound && (
-        <p className="ww-invite__ok">@{typed} is available.</p>
+        <p className="ww-invite__ok">{fmt(copy.available, { tag: typed })}</p>
       )}
       {notice?.kind === "error" && (
         <p className="ww-invite__error" role="alert">
@@ -94,15 +90,15 @@ export function TagAvailabilityNotes({
       )}
       {notice?.kind === "taken" && (
         <p className="ww-invite__error" role="alert">
-          @{notice.handle} has already been claimed.
+          {fmt(copy.taken, { tag: notice.handle })}
           {onLogIn && (
             <>
               {" "}
-              If it's yours,{" "}
+              {copy.yours}{" "}
               <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-                log in
+                {copy.logIn}
               </button>
-              .
+              {copy.period}
             </>
           )}
         </p>

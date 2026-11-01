@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { L1AddressText } from "../../../ui/L1AddressText"
+import copy from "./PastUserAddressInput.copy"
 
 export type LookupState =
   | { kind: "idle" }
@@ -54,16 +55,14 @@ export function PastUserAddressInput(props: {
   return (
     <div className="ww-verify-field">
       <p className="ww-verify-field__label">
-        {state.kind === "found"
-          ? "Which address did you use?"
-          : "Not sure which wallet? Check an address first."}
+        {state.kind === "found" ? copy.label.found : copy.label.check}
       </p>
       <div className="ww-verify-field__input" data-error={bad || undefined}>
         {showRaw ? (
           <input
             ref={inputRef}
-            aria-label="Old wallet address"
-            placeholder="Paste an address"
+            aria-label={copy.inputLabel}
+            placeholder={copy.placeholder}
             value={address}
             autoComplete="off"
             data-1p-ignore="true"
@@ -82,7 +81,7 @@ export function PastUserAddressInput(props: {
           <button
             type="button"
             className="zkm-btn-reset ww-verify-field__edit"
-            title="Edit address"
+            title={copy.edit}
             onClick={() => {
               setEditing(true)
               requestAnimationFrame(() => inputRef.current?.focus())
@@ -97,7 +96,7 @@ export function PastUserAddressInput(props: {
           <button
             type="button"
             className="zkm-btn-reset ww-verify-field__clear"
-            aria-label="Clear address"
+            aria-label={copy.clear}
             onClick={() => props.onAddress("")}
           >
             <Icon name="x" size={10} />
@@ -105,30 +104,30 @@ export function PastUserAddressInput(props: {
         )}
         {!address && (
           <button type="button" className="zkm-btn-reset ww-verify-field__paste" onClick={paste}>
-            Paste
+            {copy.paste}
             <Icon name="copy" size={12} />
           </button>
         )}
       </div>
-      {state.kind === "not-found" && <p className="ww-verify-field__error">Not eligible</p>}
-      {state.kind === "invalid" && <p className="ww-verify-field__error">Not a valid address</p>}
+      {state.kind === "not-found" && <p className="ww-verify-field__error">{copy.notEligible}</p>}
+      {state.kind === "invalid" && <p className="ww-verify-field__error">{copy.invalid}</p>}
       {state.kind === "error" && (
         <p className="ww-verify-field__error">
-          Something went wrong checking this address.{" "}
+          {copy.error}{" "}
           <button
             type="button"
             className="zkm-btn-reset ww-invite__link"
             data-testid="past-user-retry"
             onClick={props.onRetry}
           >
-            Try again
+            {copy.tryAgain}
           </button>
         </p>
       )}
       {state.kind === "found" && (
         <div className="ww-verify-field__eligible">
-          <b>{props.connected ? "Ready to verify 🎉" : "Connect this wallet to continue 🎉"}</b>
-          <span>Eligible past zk.money user</span>
+          <b>{props.connected ? copy.ready : copy.connect}</b>
+          <span>{copy.eligible}</span>
         </div>
       )}
     </div>
