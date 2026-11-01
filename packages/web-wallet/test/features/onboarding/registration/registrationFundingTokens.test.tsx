@@ -78,4 +78,17 @@ describe("fundingTransferRead", () => {
     expect(r.get()).toEqual({ status: "ready", value: null })
     r.close()
   })
+
+  it("keeps one slow read in flight until it lands, reading nothing else meanwhile", async () => {
+    let land!: (value: null) => void
+    const read = vi.fn(() => new Promise<null>((resolve) => (land = resolve)))
+    const r = fundingTransferRead(read)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(r.get().status).toBe("pending")
+    land(null)
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: null })
+    r.close()
+  })
 })
