@@ -157,11 +157,16 @@ describe("createAccountRecord", () => {
     expect(await open(entries).get()).toEqual(entered ? { ...carried, enteredAt: 0 } : carried)
   })
 
-  it("opens empty over an invalid blob, and keeps it", async () => {
-    const backend = memoryBackend(new Map([["obsidion_accounts", '{"completeAddress":1}']]))
-    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toBeUndefined()
-    expect(backend.entries.get("obsidion_accounts")).toBe('{"completeAddress":1}')
-  })
+  it.each(['{"completeAddress":1}', "not json"])(
+    "fails the open over an invalid blob %s, and keeps its bytes",
+    async (blob) => {
+      const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
+      const record = createAccountRecord({ db: openDatabase(backend) })
+      await expect(record.get()).rejects.toThrow()
+      expect(record.view.get()).toMatchObject({ value: undefined, failed: true })
+      expect(backend.entries.get("obsidion_accounts")).toBe(blob)
+    },
+  )
 
   it("keeps the entry mark when a recovery saves the account again", async () => {
     const record = open({ obsidion_accounts: JSON.stringify(LEGACY) })

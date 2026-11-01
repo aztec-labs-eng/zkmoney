@@ -92,7 +92,8 @@ async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
 
 /** The account this namespace signed in to, at `acct/account/current`. */
 export interface AccountRecord {
-  readonly view: ReadonlyStore<Sourced<AccountState | undefined>>
+  /** `failed` while the store cannot be read: the account is unknown, never absent. */
+  readonly view: ReadonlyStore<Sourced<AccountState | undefined> & { failed: boolean }>
   get(w?: Write): Promise<AccountState | undefined>
   save(state: AccountState, w?: Write): Promise<void>
   /** Marks the account entered, in one write: true for the call that marked it. */
@@ -105,7 +106,8 @@ const ENTERED_PREFIX = "onboarding.walletEntered:"
 
 /**
  * Version 1 carries the legacy blob, minus the `name` it no longer reads, and an older build's
- * entry mark. An invalid blob is left in place and the store opens empty: a sign-in rewrites it.
+ * entry mark. A blob that is not an account fails the open and keeps its bytes: an empty store
+ * would send its user to onboarding.
  */
 export function createAccountRecord({ db }: { db: Database }): AccountRecord {
   const store = persistentStore<AccountState>(db, {
@@ -115,14 +117,20 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
     load: "all",
     async migrate(from, w) {
       if (from !== undefined) throw new WalletError("invariant", `account: unknown version ${from}`)
-      const legacy = parseAccountState(await w.get(ACCOUNT_STORAGE_KEY))
-      if (!legacy) return
+      const raw = await w.get(ACCOUNT_STORAGE_KEY)
+      if (raw === undefined) return
+      const legacy = parseAccountState(raw)
+      if (!legacy) throw new WalletError("unknown", "account: the saved account is not one")
       const entered = (await db.range(ENTERED_PREFIX, { limit: 1 })).length > 0
       w.put(`acct/account/${CURRENT}`, encodeRecord(entered ? { ...legacy, enteredAt: 0 } : legacy))
     },
   })
   return {
-    view: derived([store.view], ({ records, loaded }) => ({ value: records[0], loaded })),
+    view: derived([store.view], ({ records, loaded, failed }) => ({
+      value: records[0],
+      loaded,
+      failed,
+    })),
     get: (w) => store.get(CURRENT, w),
     // One namespace holds one account, so a save keeps its entry mark.
     save: async (state, w) =>
@@ -140,9 +148,9 @@ export function createAccountRecord({ db }: { db: Database }): AccountRecord {
 }
 
 /** A saved account blob, or undefined when it is not one. */
-function parseAccountState(raw: string | undefined): AccountState | undefined {
+function parseAccountState(raw: string): AccountState | undefined {
   try {
-    const parsed: unknown = raw === undefined ? undefined : JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object") return undefined
     const { completeAddress, signKeyConfig } = parsed as Record<string, unknown>
     const config = signKeyConfig as Record<string, unknown> | null | undefined
