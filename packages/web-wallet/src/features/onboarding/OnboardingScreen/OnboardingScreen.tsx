@@ -1820,11 +1820,12 @@ export function OnboardingScreen({
         }
       },
     })
-    const { outcome } = await runDetectionTick(deps, {
+    // A failed chain read keeps the step pending; the next check retries.
+    const resume = await runDetectionTick(deps, {
       force: true,
       expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-    })
-    if (routeSettledOutcome(outcome, rec)) return
+    }).catch(warnQuietCheck)
+    if (routeSettledOutcome(resume?.outcome ?? "pending", rec)) return
     if (renewalRefusedRef.current) {
       renewalRefusedRef.current = false
       setInlineNotice(PAYLINK_TICKET_REFUSED_MESSAGE)
@@ -2024,8 +2025,8 @@ export function OnboardingScreen({
           const resume = await runDetectionTick(deps, {
             force: true,
             expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-          })
-          return resume.outcome
+          }).catch(warnQuietCheck)
+          return resume?.outcome ?? "pending"
         })
         const outcome = await (quiet ? tick.catch(warnQuietCheck) : tick)
         if (!outcome || routeSettledOutcome(outcome, rec)) return
