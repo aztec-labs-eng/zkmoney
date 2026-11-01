@@ -2250,8 +2250,6 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
-  const ticketBlocked = paylinkStashed && terms?.paylinkBlocked === true
   // Only a genuinely unread figure is pending: a deployment that priced nothing has answered.
   const chainReadPendingNow =
     (readChainSchedule && chainAmounts === undefined) || relayerFee === undefined
@@ -2322,6 +2320,7 @@ export function OnboardingScreen({
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   const {
+    ticketBlocked,
     depositSeenAny,
     needsRefund,
     quoteExpired,
@@ -2332,9 +2331,8 @@ export function OnboardingScreen({
   } = pendingAddressState({
     record,
     terms,
-    state: recordState,
+    stage,
     paylinkStashed,
-    ticketBlocked,
     depositAdmitted,
     refunded,
     depositSeen,

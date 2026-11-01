@@ -33,10 +33,9 @@ export function pendingRecordState(
 export interface PendingAddressFacts {
   record: PendingRegistrationRecord | null
   terms: RegistrationTerms | null
-  state: ReturnType<typeof pendingRecordState>
+  stage: RegistrationStage | null | undefined
   /** A link on this tab funds the registration. */
   paylinkStashed: boolean
-  ticketBlocked: boolean
   depositAdmitted: boolean
   refunded: boolean
   /** What the address holds now. */
@@ -53,7 +52,10 @@ export interface PendingAddressFacts {
 
 /** What the pending step makes of the record's address, and whether its tag settles there. */
 export function pendingAddressState(f: PendingAddressFacts) {
-  const { record, state } = f
+  const { record } = f
+  const state = pendingRecordState(record, f.stage, f.terms)
+  // Bound but refused: no claim, no L1 send, the refusal on the sheet until renewed or abandoned.
+  const ticketBlocked = f.paylinkStashed && f.terms?.paylinkBlocked === true
   const depositSeenAny = state.awaitingDeposit && f.depositSeen > 0n
   // Only an earned tag has a cheaper price to restart at; a paid deposit is watched, not refunded.
   const needsRefund =
@@ -97,13 +99,14 @@ export function pendingAddressState(f: PendingAddressFacts) {
     state.openPending &&
     !paylinkPending &&
     !state.linkBurnOut &&
-    !f.ticketBlocked &&
+    !ticketBlocked &&
     !quoteExpired &&
     !f.depositAdmitted &&
     !needsRefund &&
     !quoteMismatch &&
     !f.registrationsPaused
   return {
+    ticketBlocked,
     depositSeenAny,
     needsRefund,
     quoteExpired,

@@ -18,9 +18,8 @@ function facts(over: Partial<PendingAddressFacts> = {}): PendingAddressFacts {
   return {
     record,
     terms: null,
-    state: pendingRecordState(record, "reserved", null),
+    stage: "reserved",
     paylinkStashed: false,
-    ticketBlocked: false,
     depositAdmitted: false,
     refunded: false,
     depositSeen: 0n,
@@ -71,14 +70,18 @@ describe("the tag settles", () => {
   })
 
   it.each<[string, Partial<PendingAddressFacts>]>([
-    ["no record", { record: null, state: pendingRecordState(null, "reserved", null) }],
-    ["a stage still unknown", { state: pendingRecordState(record, undefined, null) }],
+    ["no record", { record: null }],
+    ["a stage still unknown", { stage: undefined }],
     ["a link on this tab that funds it", { paylinkStashed: true }],
+    ["a link's burn on its way", { stage: "funding", terms: ticketBoundTerms() }],
     [
-      "a link's burn on its way",
-      { state: pendingRecordState(record, "funding", ticketBoundTerms()) },
+      "a link refused on its terms",
+      {
+        stage: "received",
+        paylinkStashed: true,
+        terms: ticketBoundTerms({ paylinkBlocked: true }),
+      },
     ],
-    ["a link refused on its terms", { ticketBlocked: true }],
     ["a lapsed quote", { claimDeadline: NOW / 1000 - 1 }],
     ["an admitted deposit", { depositAdmitted: true }],
     ["paused registrations", { registrationsPaused: true }],
@@ -100,8 +103,7 @@ describe("the quote", () => {
     expect(pendingAddressState(facts({ ...lapsed, depositAdmitted: true })).quoteExpired).toBe(
       false,
     )
-    const custody = pendingRecordState(record, "received", null)
-    expect(pendingAddressState(facts({ ...lapsed, state: custody })).quoteExpired).toBe(false)
+    expect(pendingAddressState(facts({ ...lapsed, stage: "received" })).quoteExpired).toBe(false)
     expect(pendingAddressState(facts({ claimDeadline: undefined })).quoteExpired).toBe(false)
   })
 
@@ -147,10 +149,8 @@ describe("a refund", () => {
   })
 
   it("counts a deposit seen only while the address waits on one", () => {
-    const custody = pendingRecordState(record, "received", null)
     expect(pendingAddressState(facts({ depositSeen: 1n })).depositSeenAny).toBe(true)
-    expect(pendingAddressState(facts({ depositSeen: 1n, state: custody })).depositSeenAny).toBe(
-      false,
-    )
+    const custody = facts({ depositSeen: 1n, stage: "received" })
+    expect(pendingAddressState(custody).depositSeenAny).toBe(false)
   })
 })

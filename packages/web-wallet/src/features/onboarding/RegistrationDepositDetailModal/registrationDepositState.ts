@@ -14,28 +14,18 @@ export function registrationDepositState(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   stage: RegistrationStage | undefined,
-  reached: { depositAdmitted: boolean; refunded: boolean },
+  { depositAdmitted, refunded }: { depositAdmitted: boolean; refunded: boolean },
   sweepFee?: bigint,
 ) {
-  const needsRefund = registrationNeedsRefund(
-    record,
-    terms,
-    reached.depositAdmitted || reached.refunded,
-    sweepFee,
-  )
+  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
+  const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
   return {
     needsRefund,
     // Only once funds wait on it; one whose deposit must be recovered instead is not published.
     publishing:
-      stage !== undefined &&
-      fundsIn(stage) &&
-      !needsRefund &&
-      !registrationAddressPublished(record) &&
-      !isTerminalRegistrationPhase(record.phase) &&
-      record.sweptAt === undefined,
+      !!stage && fundsIn(stage) && !needsRefund && !registrationAddressPublished(record) && !closed,
     // While the address still takes funds, its only copy is the pay block's, which the limits and
     // capacity gate; the record row shows the address without offering it.
-    fundingOpen:
-      stage !== undefined && depositOwed(stage) && !reached.depositAdmitted && !needsRefund,
+    fundingOpen: !!stage && depositOwed(stage) && !depositAdmitted && !needsRefund,
   }
 }

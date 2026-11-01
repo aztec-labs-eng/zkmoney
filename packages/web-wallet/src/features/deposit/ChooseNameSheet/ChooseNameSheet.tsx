@@ -2,7 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { useResource } from "@obsidion/front-core"
+import { normalizeTag, useResource } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
@@ -20,7 +20,7 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
-import { confirmsAtPick, nameChoice, nameClaimable } from "./nameChoice"
+import { confirmsAtPick } from "./nameChoice"
 import { errorMessage } from "../../../errors/catalog"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
@@ -78,9 +78,10 @@ export function ChooseNameSheet({
   const verified = usePastUserCheck().state.step === "confirmed"
   const verifying = useVerifyOpen()
   const invite = useInvite()
-  const { name, fresh } = nameChoice(typed, tag)
+  const name = normalizeTag(typed)
+  const fresh = name !== null && name !== tag
   const { status, checking } = useNameAvailability(typed, fresh)
-  const available = nameClaimable(fresh, { status, checking })
+  const available = fresh && !checking && status === "available"
   useEffect(() => {
     fireOnboardingEvent("name_sheet_opened", {
       screen: pathname === "/deposit" ? "deposit" : "settings",

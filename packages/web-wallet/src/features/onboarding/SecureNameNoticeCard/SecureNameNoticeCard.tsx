@@ -15,7 +15,7 @@ import {
   useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { railStage, railStuckAt, railWaitOpenEnded, type RailStage } from "./railStage"
+import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
@@ -162,8 +162,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     (sipa) => observer?.stateFor(sipa),
   )
   const rail = railLabel(railAt)
-  const moment = railWaitOpenEnded(railAt) ? "" : copy.moment
-  const stuckAt = railStuckAt(railAt)
+  const moment = railAt.openEnded ? "" : copy.moment
+  const { stuckAt } = railAt
   const [, tick] = useState(0)
   useEffect(() => {
     if (stuckAt === null) return
