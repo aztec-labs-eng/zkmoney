@@ -46,6 +46,20 @@ The stock build scripts in the vendored Oxide workspace are not equivalent to th
 
 Contract compilation, codegen and artifact transformation live under `packages/contracts/scripts/`, selected through normal package ownership. Root `pnpm build-contracts` and `pnpm codegen` remain the entry points. The transformer uses `.cjs` to retain CommonJS execution inside the contracts ESM package.
 
+### CI caching of Oxide outputs
+
+`.github/actions/cache-oxide-build` prepares the adapter outputs for the package-plan job, account-service Postgres tests, and every SDK/web consumer of `build-dist-chain` (including sandbox and reorg jobs). The independent cache contains the L1 Yarn dependencies, Forge artifacts and vendor stamp, generated ABIs, and the nine vendored TypeScript packages' `dest/` directories. `.github/scripts/oxide-build-cache.mjs` owns the path list for both restore and save. Its exact key covers the Oxide pin, adapter, lockfile, cache implementation, and Foundry installer; OS, architecture, and Node ABI separate native dependencies. The Node 22 Postgres job and Node 24 sandbox jobs therefore warm separate entries.
+
+On an exact hit, the action refreshes only the cached `dest/` files' timestamps: fresh checkouts give unchanged sources newer mtimes than an archive's outputs, and the adapter uses those times to decide whether to compile. It then runs the adapter, which skips the expensive steps and recreates any missing refund stubs. Refund circuit targets are outside this cache; frozen-refund consumers explicitly compile them with `OXIDE_REFUND_CIRCUITS=required`. The preview dependency cache separately includes its compiled refund circuits.
+
+The SDK/web dist cache owns only wallet package outputs. The Oxide action runs even when that cache hits, so either cache can miss independently. After a cold build succeeds, its Oxide outputs are saved immediately, before package tests or sandbox startup. Concurrent cold jobs may each build; later jobs and runs reuse the result even if the producer's tests fail. Package selection and the declared build graph remain unchanged.
+
+To check this in CI:
+
+1. Run the selected jobs once to populate `oxide-build-v1-*`; the new SDK/web cache versions also start cold.
+2. Rerun the jobs. The Oxide cache should hit, with no Yarn install, Forge compile, ABI generation, or `Building @oxide/… dest/` messages. E2E's `oxide-vendor.log` should also contain no TypeScript rebuilds during sandbox startup.
+3. Change a wallet source covered by the SDK/web cache key without changing the Oxide pin, lockfile, or adapter. The wallet cache should miss while Oxide still hits. An Oxide pin or adapter change must instead produce a new Oxide key.
+
 ## Graph guard
 
 Run:

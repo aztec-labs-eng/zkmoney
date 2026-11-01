@@ -40,9 +40,6 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
-
       - name: Setup pnpm store
         run: .github/scripts/setup-pnpm.sh
 
@@ -56,8 +53,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare the cached Oxide build
+        uses: ./.github/actions/cache-oxide-build
+        with:
+          oxide-sha: ${{ env.OXIDE_SHA }}
+
       - name: Build declared workspace dependencies
-        run: pnpm --filter '@obsidion/account-service...' --filter '!@obsidion/account-service' --filter '!@oxide/*' -r --if-present run build
+        run:
+          pnpm --filter '@obsidion/account-service...' --filter '!@obsidion/account-service'
+          --filter '!@oxide/*' -r --if-present run build
 
       - name: Run account-service Postgres tests
         run: pnpm --filter @obsidion/account-service test:pg
@@ -94,7 +98,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build declared workspace dependencies
-        run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
+        run:
+          pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present
+          run build
 
       - name: Run zkmoney-api view tests
         run: pnpm --filter @obsidion/zkmoney-api test:pg
@@ -118,6 +124,8 @@ jobs:
           restore-keys: pnpm-store-
       - run: pnpm install --frozen-lockfile
       - name: Build declared workspace dependencies
-        run: pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present run build
+        run:
+          pnpm --filter '@obsidion/zkmoney-api...' --filter '!@obsidion/zkmoney-api' -r --if-present
+          run build
       - name: Run web wallet report tests
         run: pnpm --filter @obsidion/web-wallet test:reports

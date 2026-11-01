@@ -1,18 +1,17 @@
 name: Build the @obsidion package graph
 description: >-
-  The SDK dependency closure (the vendored @oxide adapter and the e2e harness the sdk's sandbox
-  tests import included), restored from cache or built on a miss. `scope: web` widens it to
+  The SDK dependency closure (including the e2e harness), restored from cache or built on a miss.
+  The vendored Oxide adapter has an independent cache. `scope: web` widens the wallet closure to
   config-client, passkey-web and front-core.
 
-# One action for every job that needs this graph, so the path list and the key live in one place.
+# One action for every job that needs this graph, so the wallet path list and key live in one place.
 # Two scopes because the sets genuinely differ: widening the sdk scope to the web superset would
 # make sdk-tests, fpc-helpers, front-core and profile-consumers miss on every front-core edit and
-# build more than they need. `web` adds four paths (blank lines in a cache `path` are ignored) and
+# build more than they need. `web` adds three paths (blank lines in a cache `path` are ignored) and
 # selects its own key shape.
 #
-# Deliberately a cache rather than a producer job the consumers depend on: consumers already run
-# this build concurrently, so lifting it into a producer would remove parallel work and add serial
-# work ahead of it — a net loss on the critical path. Whichever job runs first warms the rest.
+# Consumers restore independently without waiting for a producer job. Wallet edits invalidate only
+# this closure; cache-oxide-build shares the pin-derived outputs across both scopes and other jobs.
 #
 # LOAD-BEARING KEY: `packages/contracts/dist/artifacts/target/` holds COPIES of the compiled
 # contract artifacts, so a hit serves whatever artifacts the cached dist was built from — not the
@@ -39,7 +38,7 @@ inputs:
 
 outputs:
   cache-hit:
-    description: Whether the chain was restored rather than built.
+    description: Whether the wallet package outputs were restored rather than built.
     value: ${{ steps.cache.outputs.cache-hit }}
 
 runs:
@@ -56,63 +55,51 @@ runs:
           packages/proving-progress/dist
           packages/sdk/dist
           packages/e2e-harness/dist
-          vendor/oxide/l1-contracts/node_modules
-          vendor/oxide/dist/l1_contracts
-          vendor/oxide/yarn-project/l1-contracts/src/abis
-          vendor/oxide/yarn-project/oxide-lib-tee/dest
-          vendor/oxide/yarn-project/oxide-lib/dest
-          vendor/oxide/yarn-project/resolver-lib/dest
-          vendor/oxide/yarn-project/tee-enclave/dest
-          vendor/oxide/yarn-project/l1-contracts/dest
-          vendor/oxide/yarn-project/refund-proof/dest
-          vendor/oxide/yarn-project/oxide-client/dest
-          vendor/oxide/yarn-project/experiments/dest
-          vendor/oxide/yarn-project/migration-lib/dest
-          vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposits_refund/target
-          vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/front-core/dist' || '' }}
         # Two key shapes, not one templated string: the scopes cache different path sets, and a key
         # must name exactly the inputs that can change what its scope restores.
         key:
-          ${{ inputs.scope == 'web' && format('web-deps-{0}-{1}-{2}', inputs.oxide-sha,
+          ${{ inputs.scope == 'web' && format('web-deps-v2-{0}-{1}-{2}', inputs.oxide-sha,
           inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
-          'packages/core/tsconfig.json',
-          'packages/config-client/src/**', 'packages/config-client/package.json',
-          'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json',
-          'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
-          'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
-          'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
+          'packages/core/tsconfig.json', 'packages/config-client/src/**',
+          'packages/config-client/package.json', 'packages/config-client/tsconfig.json',
+          'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
+          'packages/passkey-web/package.json', 'packages/passkey-web/tsconfig.json',
+          'packages/passkey-web/tsconfig.build.json', 'packages/contracts/src/**/*.ts',
+          'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
-          'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
-          'packages/sdk/src/**',
-          'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
-          'packages/e2e-harness/src/**',
+          'packages/proving-progress/src/**', 'packages/proving-progress/package.json',
+          'packages/proving-progress/tsconfig.json', 'packages/sdk/src/**',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/sdk/tsconfig.build.json', 'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
-          'packages/front-core/src/**',
-          'packages/front-core/package.json', 'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
-          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
-          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
-          format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
-          hashFiles('packages/core/src/**',
-          'packages/core/package.json', 'packages/core/tsconfig.json',
-          'packages/contracts/src/**/*.ts',
-          'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+          'packages/front-core/src/**', 'packages/front-core/package.json',
+          'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs',
+          'tsconfig.json', 'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
+          format('sdk-build-v2-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
+          hashFiles('packages/core/src/**', 'packages/core/package.json',
+          'packages/core/tsconfig.json', 'packages/contracts/src/**/*.ts',
+          'packages/contracts/contracts/**/src/**/*.nr',
+          'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
           'packages/contracts/package.json', 'packages/contracts/tsconfig.json',
-          'packages/proving-progress/src/**',
-          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
-          'packages/sdk/src/**',
-          'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
-          'packages/e2e-harness/src/**',
+          'packages/proving-progress/src/**', 'packages/proving-progress/package.json',
+          'packages/proving-progress/tsconfig.json', 'packages/sdk/src/**',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/sdk/tsconfig.build.json', 'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
-          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
-          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) }}
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs',
+          'tsconfig.json', 'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) }}
+
+    # Either cache may miss independently. Always prepare Oxide, even when wallet dist was restored.
+    - uses: ./.github/actions/cache-oxide-build
+      with:
+        oxide-sha: ${{ inputs.oxide-sha }}
 
     # pnpm follows the declared SDK dependency closure. The private oxide-build node adapts the
     # supported vendored subset instead of invoking the incompatible upstream build graph.

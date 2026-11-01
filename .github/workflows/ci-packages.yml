@@ -47,12 +47,6 @@ jobs:
         with:
           node-version: "24.22.1"
 
-      # The Oxide adapter runs forge and yarn; setup-aztec below brings Foundry only with the
-      # contract toolchain.
-      - name: Install Foundry for the Oxide build adapter
-        if: inputs.requires_oxide && !inputs.requires_contract_artifacts
-        run: .github/scripts/install-foundry.sh
-
       - name: Setup Aztec toolchain
         if: inputs.requires_contract_artifacts
         uses: ./.github/actions/setup-aztec
@@ -96,6 +90,12 @@ jobs:
       - name: Save compiled contract packages
         if: inputs.requires_contract_artifacts
         run: node .github/scripts/noir-cache.mjs save
+
+      - name: Prepare the cached Oxide build
+        if: inputs.requires_oxide
+        uses: ./.github/actions/cache-oxide-build
+        with:
+          oxide-sha: ${{ env.OXIDE_SHA }}
 
       - name: Execute package plan
         # Not the whole plan: its file lists can pass Linux's 128 KB limit on one env string.

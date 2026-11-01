@@ -1,0 +1,58 @@
+name: Cache the vendored Oxide build
+description: >-
+  Restore or build the Oxide adapter outputs independently of wallet sources. Requires the pinned
+  submodule, Node and the installed pnpm workspace. Refund circuits are prepared by their consumers.
+
+inputs:
+  oxide-sha:
+    description: Vendored oxide commit, from init-oxide-submodule.sh.
+    required: true
+
+outputs:
+  cache-hit:
+    description: Whether the Oxide build was restored from an exact cache entry.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: config
+      shell: bash
+      run: node .github/scripts/oxide-build-cache.mjs paths >> "$GITHUB_OUTPUT"
+
+    # node_modules contains native dependencies. The pin covers upstream sources and tsconfigs;
+    # the lockfile pins our tsc, and the scripts cover the adapter and Foundry toolchain policy.
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      id: cache
+      with:
+        path: ${{ steps.config.outputs.paths }}
+        key:
+          oxide-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.config.outputs.node-abi
+          }}-${{ inputs.oxide-sha }}-${{ hashFiles('packages/oxide-build/package.json',
+          'packages/oxide-build/scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml',
+          '.github/scripts/install-foundry.sh', '.github/scripts/oxide-build-cache.mjs',
+          '.github/actions/cache-oxide-build/action.yml') }}
+
+    - if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: node .github/scripts/oxide-build-cache.mjs refresh
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: .github/scripts/install-foundry.sh
+
+    # Run on hits too: refund targets are outside this cache, and JSON imports need their stubs.
+    # The pin stamp, Forge artifact, ABIs and refreshed dest/ let all expensive steps skip.
+    - name: Prepare the Oxide build
+      shell: bash
+      env:
+        OXIDE_REFUND_CIRCUITS: ""
+      run: node packages/oxide-build/scripts/build-oxide-tee.mjs
+
+    # Publish before tests run, so a later test failure does not discard a successful build and
+    # later-starting jobs can restore it. Concurrent cold misses may each build the same key.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.config.outputs.paths }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
