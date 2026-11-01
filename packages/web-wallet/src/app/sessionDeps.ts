@@ -25,7 +25,7 @@ import {
 import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { getOperationStore } from "../features/operations/operations"
+import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
@@ -191,6 +191,7 @@ export type PageBoot = WebBootConfig & { page: Page }
 export function openPage(config: Parameters<typeof createAuthService>[0]): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
+  followOperationScope(core.device)
   const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
   const page = { ...core, auth, visible: documentVisible }
   const sessions = pageSessionDeps(page)

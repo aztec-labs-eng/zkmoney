@@ -18,7 +18,10 @@ import {
   type OperationRecord,
 } from "@obsidion/front-core"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
-import { getOperationStore } from "../../../src/features/operations/operations"
+import {
+  followOperationScope,
+  getOperationStore,
+} from "../../../src/features/operations/operations"
 import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { operationEntry } from "../../support/operations"
@@ -206,6 +209,7 @@ describe("the panel", () => {
   })
 
   it("never lists another account's operations", async () => {
+    followOperationScope(testCore().device)
     await writeDeviceKeys(deviceDb, { storageId: "acct-b" })
     await begin("op-of-a", "send", "acct-a")
     await act(async () => getOperationStore().settle("op-of-a", hash))
