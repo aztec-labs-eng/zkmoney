@@ -24,10 +24,11 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
 const DEPOSIT_TOKENS = 40n
 const MOVES_KEY = "@obsidion/savings/moves"
 const SAMPLE_MS = 100
-/** The 60s deposits wait plus one 30s Savings settle pass. */
-const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 90_000)
-const CLAIM_WATCH_MS = 15_000
-const CLAIM_TIMEOUT_MS = 900_000
+/** How long recovery is watched once its balance settles; e2e builds settle Savings every 2s. */
+const AFTER_SETTLE_WATCH_MS = 20_000
+/** Past a claim by one balance re-read (5s), where a dip would show. */
+const CLAIM_WATCH_MS = 6_000
+const WATCH_TIMEOUT_MS = 900_000
 /** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
 const MAX_REQUOTES = 3
 
@@ -58,7 +59,6 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   context,
   page,
 }) => {
-  test.fixme(true, "Needs a redesign to fit the shared pool's pace")
   test.setTimeout(1_800_000)
   await addVirtualAuthenticator(context, page)
   forwardBrowserProblems(page)
@@ -77,7 +77,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   ]
 
   await page.getByRole("button", { name: "Select account" }).click()
-  const before = await watchFigures(page, 20_000)
+  const before = await watchFigures(page, 2_000)
   const mainBefore = last(before, "main")!
   const savingsBefore = last(before, "savings")!
   console.log(`--- before the wipe: main ${mainBefore} | savings ${savingsBefore}`)
@@ -91,7 +91,9 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
 
   // The account menu lists both balances; it stays open until something outside it is pressed.
   await page.getByRole("button", { name: "Select account" }).click()
-  const samples = await watchFigures(page, RECOVERY_WATCH_MS)
+  const samples = await watchFigures(page, AFTER_SETTLE_WATCH_MS, () =>
+    page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder?.settled !== undefined),
+  )
   // Balance first: the figure shows from the first notes read, as syncing, before the balance settles.
   const boot = await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder)
   expect(boot?.figure?.busy, "the first figure did not show as syncing").toBe(true)
@@ -188,7 +190,7 @@ async function watchFigures(
   let end = until ? Infinity : start + ms
   let checked = 0
   while (Date.now() < end) {
-    if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
+    if (Date.now() > start + WATCH_TIMEOUT_MS) throw new Error("the watched condition never held")
     const menu = page.getByRole("listbox", { name: "Accounts" })
     const [main, savings, earned] = (await menu.count())
       ? await Promise.all([
