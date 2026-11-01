@@ -262,7 +262,8 @@ export function WalletEntryGate() {
   const session = useSession()
   const device = useStore(session.device)
   const entered = enteredIdentity(useStore(session.identity), device.passkeyMap)
-  if (entered === null && !draft)
+  const leaving = useStore(session.leaving)
+  if (entered === null && !draft && !leaving)
     return (
       <>
         <Navigate to={retiredSession(device) ? "/enter" : "/claim"} replace />

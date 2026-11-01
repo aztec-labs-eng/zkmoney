@@ -85,4 +85,26 @@ it("keeps the boot screen up through the redirect to the landing", async () => {
   expect(document.body.dataset.booting).toBe("full")
   root.unmount()
 })
+it("holds the signed-in page while a sign-out leaves it", async () => {
+  const open = openTestSession()
+  open.leaving.set(true)
+  const app = element()
+  reactEnv.IS_REACT_ACT_ENVIRONMENT = false
+  const root = createRoot(app)
+  root.render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route element={<WalletEntryGate />}>
+          <Route index element={<i data-testid="home" />} />
+        </Route>
+        <Route path="claim" element={<i data-testid="claim" />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(app.querySelector('[data-testid="home"]')).not.toBeNull()
+  expect(app.querySelector('[data-testid="claim"]')).toBeNull()
+  root.unmount()
+})
+
 await seedBootConfig()

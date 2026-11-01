@@ -50,6 +50,7 @@ export function testPage(auth?: unknown): Page {
     ...testCore(),
     auth: (auth as WebAlphaAuthService) ?? testAuth(),
     visible: memoryStore(true).readonly,
+    leaving: memoryStore(false),
   }
 }
 

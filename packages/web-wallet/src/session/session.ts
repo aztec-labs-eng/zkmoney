@@ -37,6 +37,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
+  type Store,
   type RecordSet,
   type SipaDeposit,
   type Resource,
@@ -98,6 +99,7 @@ export interface SessionDeps {
   auth: WebAlphaAuthService
   device: ReadonlyStore<DeviceState>
   sessionLock: SessionLock
+  leaving: Store<boolean>
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -267,6 +269,7 @@ export function openSession(deps: SessionDeps) {
     auth: deps.auth,
     device: deps.device,
     sessionLock: deps.sessionLock,
+    leaving: deps.leaving,
     get network() {
       return deps.network
     },

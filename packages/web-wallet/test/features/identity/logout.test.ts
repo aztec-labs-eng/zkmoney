@@ -39,6 +39,7 @@ describe("logout", () => {
     await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
     await setIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
+    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe(true))
     await logout(page, stopPxe)
     expect(await savedIdentity("aaa")).toBeNull()
     expect(committed().storageId).toBeNull()
@@ -76,6 +77,7 @@ describe("logout", () => {
       throw new Error("blocked")
     }
     await logout(page, stopPxe)
+    expect(page.leaving.get()).toBe(false)
     expect(reports).toEqual([
       expect.objectContaining({
         context: "identity:logout",
