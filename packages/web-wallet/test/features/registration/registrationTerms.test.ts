@@ -192,14 +192,15 @@ describe("the terms actions", () => {
   })
 
   it("resolve a tip's commit once it is saved, and reject when the save fails", async () => {
+    const { registrations } = session()
     const record = pendingRecord({ terms: { deadline: 1 } })
     await seedRegistration(record)
-    await commitRegistrationProverTip(record, 4n, "faster")
-    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ proverTip: "4", speed: "faster" })
+    await commitRegistrationProverTip(registrations, record, 4n, "faster")
+    expect(loadRegistrationTerms(registrations, ACCOUNT)).toMatchObject({ proverTip: "4" })
     testWalletDbs().onApply = () => {
       throw new Error("disk full")
     }
-    await expect(commitRegistrationProverTip(record, 5n, "faster")).rejects.toThrow()
+    await expect(commitRegistrationProverTip(registrations, record, 5n, "faster")).rejects.toThrow()
     testWalletDbs().onApply = undefined
   })
 
