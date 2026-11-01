@@ -305,7 +305,7 @@ Where the v6 branch stands against this model:
 - **A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty.** Stores never retry; flows and the runtime's backoff do.
 - **`walletStorage` keeps its synchronous full load only for code not yet converted** (§12). `opfsBackend` shares its connection and commit queue, so legacy writes and new transactions commit in call order. Its copy leaves out the persistent stores' `acct/` keys, which only the `Database` reads.
 - **A store holds what two screens read.** Component state is only form input, focus and whether a sheet is open.
-- **Device keys** (≤10) live behind one typed `localStorage` helper. **Cross-navigation stashes** go through one `sessionStorage` helper.
+- **Device keys** (the session tuple, the passkey identity map and the local settings) live in the wallet database beside the accounts' namespaces. The page loads them once into `Page.device` after the database opens, and each commit's writes update it. The account's identity is its own store, `acct/identity/current`. **Cross-navigation stashes** go through one `sessionStorage` helper.
 - **Nothing else touches storage.** A lint rule bans direct `localStorage` and `walletStorage` access outside platform storage.
 
 **What each store loads**
@@ -451,7 +451,9 @@ after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
 session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins a run in flight
 ```
 
-- **About 18 tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, registration, migration probe, savings, XMTP inbox, XMTP device sync, and others.
+- **The tasks:** transfer scan, SIPA observe, resolver payments, withdrawal tracker, reorg, operations settle, broadcast ledger, paylink rescan, the registration tasks (detection, rederive, heal, refund reconcile, entry and sponsored-rail readiness), migration probe, savings, XMTP inbox, XMTP device sync, and others.
+- **The registration rederive derives, then seeds.** It derives every address the account's tag could have used and seeds each into the SIPA deposit store. The SIPA pass then watches them at no extra cost per address.
+- **The sweep fee and the registration schedule are lazy session resources.** A screen demands them, and a failed read retries on the resource's backoff.
 - **No `*Mount` components.** `openSession` starts the session's runtime. A visitor's session runs the tasks that need no account, such as the withdrawal tracker and the reorg pass.
 - **Task state feeds a store,** so "Syncing deposits" and progress rows are selectors.
 - **One sponsored-transaction primitive** (`runSponsored(op, build)`) with one stage type replaces the six copies.
@@ -478,14 +480,14 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 | Milestone | Reached when | Waiting for it | Bound |
 |---|---|---|---|
 | `firstBalance` | first balance read | SIPA pass, Savings lookup, broadcasts, reorg sync, XMTP, migration probe | scan catch-up |
-| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration discovery; Savings moves and withdrawal rescan unless catching up | 60 s |
-| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration discovery | 60 s |
+| `depositsReplayed` | first clean SIPA pass | paylink rescan, registration rederive; Savings moves and withdrawal rescan unless catching up | 60 s |
+| `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration rederive | 60 s |
 | `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
 | `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell | 60 s |
 
 ### 4.6 Session
 
-`openSession(account)` builds the account's stores once per page, after sign-in, and one React context (`useSession`) hands them down. Each store gets its inputs there, as other stores. Switching account reloads the page, so nothing follows an account change: there is no `switched` and no `getX()` getter. The session also carries what was global (registry, open generations, runtime, config, sdk), which replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
+`openPage(config)` builds what every session shares once: the database, the device store, the auth service and the session lock. `openSession` builds an account's stores, and one React context (`useSession`) hands them down. Each store gets its inputs there, as other stores. A sign-in's commit makes its session current once its registrations and identity have loaded. Switching to another account reloads the page, so nothing follows an account change: there is no `switched` and no `getX()` getter. The session also carries what was global (registry, open generations, runtime, config, sdk), which replaces the 14 contexts, the static singletons, `getConfig()`, every `*ForTests` export and the global `beforeEach` DB reset.
 
 ### 4.7 Errors
 
@@ -772,5 +774,5 @@ What the code still holds that the design above does not. A change that resolves
 | The SIPA tasks have no lifecycle test tables (§11 shape D) | ZKM-1682. |
 | `SipaBroadcast.shownAt` is read only by its own setters | ZKM-1679, in its store migration. |
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
-| English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671, in PR9. |
+| English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | Tasks and flows read the module-level `session()`, not their own session | ZKM-1687, by slice. |
