@@ -168,12 +168,21 @@ describe("createAccountRecord", () => {
     },
   )
 
-  it("lets a sign-in replace an unreadable blob, which the next open keeps", async () => {
+  it("lets a sign-in replace an unreadable blob, which this record and the next open read", async () => {
     const blob = "not json"
     const backend = memoryBackend(new Map([["obsidion_accounts", blob]]))
     const saved = { completeAddress: "0xv5", signKeyConfig: LEGACY.signKeyConfig } as AccountState
-    await createAccountRecord({ db: openDatabase(backend) }).save(saved)
-    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toEqual(saved)
+    const record = createAccountRecord({ db: openDatabase(backend) })
+    const seen: unknown[] = []
+    record.view.subscribe(() => seen.push(record.view.get().value))
+    await expect(record.get()).rejects.toThrow()
+    await record.save(saved)
+    expect(await record.get()).toEqual(saved)
+    await new Promise((r) => setTimeout(r))
+    expect(record.view.get()).toMatchObject({ value: saved, loaded: true, failed: false })
+    expect(seen.at(-1)).toEqual(saved)
+    expect(await record.firstEntry()).toBe(true)
+    expect(await createAccountRecord({ db: openDatabase(backend) }).get()).toMatchObject(saved)
     expect(backend.entries.get("obsidion_accounts")).toBe(blob)
   })
 

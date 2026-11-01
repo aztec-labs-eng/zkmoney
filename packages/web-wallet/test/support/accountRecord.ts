@@ -18,9 +18,9 @@ export async function giveAccountRecord(state?: AccountState, session: Session =
 export function recordingAccounts(seen: (state: AccountState) => unknown = () => {}) {
   const record = createAccountRecord({ db: openDatabase(memoryBackend()) })
   const save = record.save
-  record.save = async (state, w) => {
+  record.save = async (state) => {
     await seen(state)
-    return save(state, w)
+    return save(state)
   }
   return () => record
 }
