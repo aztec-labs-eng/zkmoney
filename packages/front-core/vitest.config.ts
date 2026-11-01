@@ -11,11 +11,7 @@ export default defineConfig({
     exclude: ["test/testnet/**", "**/*.anvil.test.ts", "**/node_modules/**", "**/dist/**"],
     // Run tests sequentially to prevent React concurrent rendering issues
     pool: "forks",
-    poolOptions: {
-      forks: {
-        singleFork: true,
-      },
-    },
+    maxWorkers: 1,
     // Limit concurrency to 1 to ensure tests run sequentially
     maxConcurrency: 1,
     environmentOptions: {
@@ -43,7 +39,7 @@ export default defineConfig({
     },
     deps: {
       optimizer: {
-        web: {
+        client: {
           include: ["buffer"],
         },
       },

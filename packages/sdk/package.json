@@ -81,7 +81,7 @@
     "typescript": "5.7.3",
     "viem": "2.57.1",
     "vite-plugin-wasm": "^3.3.0",
-    "vitest": "^2.1.5",
+    "vitest": "^4.1.12",
     "webauthn-p256": "^0.0.10",
     "zod": "^4.4.3",
     "@oxide/refund-proof": "workspace:*"
@@ -98,7 +98,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",
-    "@vitest/coverage-v8": "2.1.9",
+    "@vitest/coverage-v8": "4.1.12",
     "@xmtp/node-sdk": "^4.5.0",
     "eslint": "^9.36.0",
     "fake-indexeddb": "^6.2.3",
