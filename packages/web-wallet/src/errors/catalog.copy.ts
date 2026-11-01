@@ -1,5 +1,4 @@
 import type { ErrorCode } from "@obsidion/front-core"
-import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../features/registration/registrationTerms"
 
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
@@ -16,7 +15,8 @@ export default {
   "onboarding.signupUnsaved":
     "This signup's account was not saved. Reopen the payment link to continue.",
   "onboarding.linkMissing": "Open your payment link again to continue signup.",
-  "registration.ticketRefused": PAYLINK_TICKET_REFUSED_MESSAGE,
+  "registration.ticketRefused":
+    "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",

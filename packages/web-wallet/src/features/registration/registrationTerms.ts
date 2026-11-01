@@ -15,6 +15,7 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
+import errorWords from "../../errors/catalog.copy"
 
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">
@@ -39,8 +40,7 @@ export {
 import { registrationOffer, wireTermsFundLink, wireTermsFundTicket } from "./registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
-export const PAYLINK_TICKET_REFUSED_MESSAGE =
-  "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule"
+export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
 
 /** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
 export const PAYLINK_TICKET_PAUSED_MESSAGE =
