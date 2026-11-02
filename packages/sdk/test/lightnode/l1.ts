@@ -119,7 +119,7 @@ export async function startLightL1(): Promise<LightL1> {
       : await answer(parsed)
     return JSON.stringify(reply)
   }
-  const url = route("l1", async (body) => ({ status: 200, body: await handle(body) }))
+  const url = await route("l1", async (body) => ({ status: 200, body: await handle(body) }))
 
   return {
     get chain() {

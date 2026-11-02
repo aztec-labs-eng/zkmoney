@@ -79,7 +79,7 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
       body: jsonStringify(reply),
     }
   }
-  const nodeUrl = route("node", answerNode)
+  const nodeUrl = await route("node", answerNode)
   const routed: (() => void)[] = []
 
   return {
