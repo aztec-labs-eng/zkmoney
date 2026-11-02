@@ -86,8 +86,8 @@ export function EnterAppScreen() {
   const { refusal, confirming, reserved, shown: start, busy } = s
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
-  const [claimPending] = useState(() => !!peekClaimStash())
-  const [connectPending] = useState(() => hasConnectStash())
+  const claimPending = !!peekClaimStash()
+  const connectPending = hasConnectStash()
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { back, cancel: cancelSignIn, continueSignup, showPasskeys } = flow
 
