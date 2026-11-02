@@ -223,7 +223,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     wallet: ObsidionWallet,
     recipient: AztecAddress,
     inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
-    tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
   ) => ({
     store,
     node: wallet.node as never,
@@ -442,7 +442,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
     /**
      * One scan over `recipient`, another account of the session's key, that records the deposits it
-     * finds and claims or publishes nothing: that account's history, for Activity.
+     * finds and claims or publishes nothing: that account's history, for Activity. Deposits already
+     * claimed, on any device, are saved as claimed so Activity lists them.
      */
     async historyFor(recipient: AztecAddress): Promise<{ completed: boolean }> {
       const wallet = deps.wallet.get()
@@ -457,7 +458,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           onSweepOverdue: undefined,
           discover: true,
         })
-        return { completed: scanned.complete }
+        const settled = await claimSipaDeposits(claimDeps(wallet.value, recipient, inputs))
+        return { completed: scanned.complete && settled.complete }
       })
     },
   }

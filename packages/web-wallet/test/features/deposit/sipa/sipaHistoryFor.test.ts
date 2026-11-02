@@ -69,7 +69,7 @@ function pipeline(keys = fixed("keys", KEYS as never)) {
 }
 
 describe("sipaPipeline.historyFor", () => {
-  it("discovers the account's deposits without claiming or republishing them", async () => {
+  it("records the deposits, settles the claimed ones, and claims or republishes none", async () => {
     expect(await pipeline().historyFor(PREVIOUS)).toEqual({ completed: true })
 
     expect(h.scan).toHaveBeenCalledTimes(1)
@@ -77,12 +77,17 @@ describe("sipaPipeline.historyFor", () => {
     expect(deps).toMatchObject({ discover: true, recipient: PREVIOUS })
     expect(deps.onSweptAddressFunded).toBeUndefined()
     expect(deps.onSweepOverdue).toBeUndefined()
-    expect(h.claim).not.toHaveBeenCalled()
+    expect(h.claim).toHaveBeenCalledTimes(1)
+    const settle = (h.claim.mock.calls[0] as unknown[])[0] as Record<string, unknown>
+    expect(settle).toMatchObject({ recipient: PREVIOUS })
+    expect(settle.tokenServiceFor).toBeUndefined()
     expect(h.republish).not.toHaveBeenCalled()
   })
 
-  it("answers incomplete when the scan fell short, and before the session's keys are ready", async () => {
+  it("answers incomplete when a pass fell short, and before the session's keys are ready", async () => {
     h.scan.mockResolvedValueOnce({ complete: false })
+    expect(await pipeline().historyFor(PREVIOUS)).toEqual({ completed: false })
+    h.claim.mockResolvedValueOnce({ complete: false })
     expect(await pipeline().historyFor(PREVIOUS)).toEqual({ completed: false })
 
     const locked = { ...fixed("keys", KEYS), get: () => ({ status: "pending" }) }
