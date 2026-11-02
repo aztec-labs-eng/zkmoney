@@ -170,16 +170,6 @@ const MOCKS: Record<string, MockDef> = {
     about: "Network and coin",
     seed: { entry: {}, flow: ["select"] },
   },
-  "network-picker": {
-    group: "Flow steps",
-    about: "Network picker",
-    seed: { entry: {}, flow: ["select", "network"] },
-  },
-  "coin-picker": {
-    group: "Flow steps",
-    about: "Coin picker (try &network=base for the coming-soon row)",
-    seed: { entry: {}, flow: ["select", "coin"] },
-  },
   "method": {
     group: "Flow steps",
     about: "Address or wallet (try &network=base: address is Ethereum only)",
