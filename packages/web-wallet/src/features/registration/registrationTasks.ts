@@ -241,10 +241,7 @@ export function registrationEntry(
   })
 }
 
-/**
- * The newest record, when it is confirmed, funded or holds an admitted deposit. A recovery close
- * is confirmed under another name, which only sign-in learns.
- */
+/** The newest record when confirmed, funded or admitted; a recovery close names another tag. */
 export function settledRegistration(
   records: readonly PendingRegistrationRecord[],
   deposits: readonly SipaDeposit[],

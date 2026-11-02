@@ -123,14 +123,7 @@ export function selectPendingEntry(f: PendingEntryFacts) {
 }
 
 /** Where the pending step goes once its record moves. */
-export type PendingExit =
-  | "restart"
-  | "failed"
-  | "enterWithKeys"
-  | "intoWallet"
-  | "recover"
-  | "heldName"
-  | "stay"
+export type PendingExit = "restart" | "failed" | "enter" | "wallet" | "recover" | "held" | "stay"
 
 export interface PendingExitFacts {
   record: PendingRegistrationRecord | null
@@ -154,21 +147,20 @@ export interface PendingExitFacts {
 
 /**
  * The pending step's exit. A lost or failed record leaves; a confirmed, funded or admitted one
- * enters, with the signup's keys or, once the session's identity names its tag, without them, and
- * a signed-out one is found again on sign-in. An
- * account that holds another name is found again on sign-in, under that name.
+ * enters, with the signup's keys or, once the session's identity names its tag, without them. A
+ * signed-out tab, or an account that holds another name, goes to sign-in.
  */
 export function selectPendingExit(f: PendingExitFacts): PendingExit {
   const { record } = f
   if (!record || f.entryFailed) return "stay"
   if (record.phase === "failed_taken") return "restart"
   if (record.phase === "failed_terminal") return "failed"
-  if (record.notice?.recovery) return "heldName"
+  if (record.notice?.recovery) return "held"
   if (record.phase !== "confirmed" && record.phase !== "funded" && !f.admitted) return "stay"
   const recovering = f.admitted || (record.phase === "funded" && f.refunded)
   if (f.recoveryVisit && record.phase !== "confirmed" && recovering) return "stay"
-  if (f.keysHeld) return "enterWithKeys"
+  if (f.keysHeld) return "enter"
   if (!f.signedIn) return "recover"
   if (f.identityTag !== record.tag) return "stay"
-  return f.entered ? "intoWallet" : "recover"
+  return f.entered ? "wallet" : "recover"
 }

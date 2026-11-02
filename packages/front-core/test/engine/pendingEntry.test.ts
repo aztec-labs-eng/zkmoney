@@ -192,15 +192,15 @@ describe("the pending step's exit", () => {
     ["failed_taken", {}, "restart"],
     ["failed_terminal", {}, "failed"],
     ["awaiting_deposit", { keysHeld: true }, "stay"],
-    ["awaiting_deposit", { admitted: true, keysHeld: true }, "enterWithKeys"],
-    ["funded", { keysHeld: true }, "enterWithKeys"],
+    ["awaiting_deposit", { admitted: true, keysHeld: true }, "enter"],
+    ["funded", { keysHeld: true }, "enter"],
     ["funded", {}, "stay"],
-    ["funded", { ...named, entered: true }, "intoWallet"],
+    ["funded", { ...named, entered: true }, "wallet"],
     ["funded", named, "recover"],
     ["funded", { signedIn: false }, "recover"],
     ["confirmed", { signedIn: false }, "recover"],
     ["awaiting_deposit", { signedIn: false }, "stay"],
-    ["confirmed", { ...named, entered: true }, "intoWallet"],
+    ["confirmed", { ...named, entered: true }, "wallet"],
     ["confirmed", { identityTag: "other", entered: true }, "stay"],
   ] as const)("at %s with %o: %s", (phase, over, expected) => {
     expect(exit(over, phase)).toBe(expected)
@@ -221,15 +221,15 @@ describe("the pending step's exit", () => {
           recoveryVisit: false,
           entryFailed: false,
         }),
-      ).toBe("heldName")
+      ).toBe("held")
   })
 
   it("stays on a recovery visit while the deposit is the one to recover", () => {
     const visit = { recoveryVisit: true, keysHeld: true }
     expect(exit({ ...visit, admitted: true })).toBe("stay")
     expect(exit({ ...visit, refunded: true }, "funded")).toBe("stay")
-    expect(exit(visit, "funded")).toBe("enterWithKeys")
-    expect(exit({ ...visit, admitted: true }, "confirmed")).toBe("enterWithKeys")
+    expect(exit(visit, "funded")).toBe("enter")
+    expect(exit({ ...visit, admitted: true }, "confirmed")).toBe("enter")
   })
 
   it("stands down after a failed identity save, and holds without a record", () => {

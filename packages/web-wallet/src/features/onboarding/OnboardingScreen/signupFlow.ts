@@ -1417,9 +1417,9 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     else if (exit === "failed") {
       markAttempts("superseded")
       steerToInvite({ kind: "failed" })
-    } else if (exit === "enterWithKeys") void enter(s().handle, true)
-    else if (exit === "intoWallet") enterWallet()
-    else if (exit === "heldName") go("/enter")
+    } else if (exit === "enter") void enter(s().handle, true)
+    else if (exit === "wallet") enterWallet()
+    else if (exit === "held") go("/enter")
     else go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
   }
 
