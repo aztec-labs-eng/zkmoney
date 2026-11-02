@@ -478,6 +478,41 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     }
   })
 
+  it("reports the upgrade's start and its end, with no funds moved", async () => {
+    sessionStorage.clear()
+    withTokenService()
+    const needsMigration = vi.fn(async () => true)
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { ...registrationService(), needsMigration },
+    })
+    h.railPending = false
+    probed()
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) => {
+      if (opts.prepareOnly) return { phase: "broadcasting", plan: "signed-plan" }
+      needsMigration.mockResolvedValue(false)
+      return { phase: "done", plan: "signed-plan" }
+    })
+    try {
+      await render()
+      await startUpgrade()
+      await act(async () => vi.advanceTimersByTimeAsync(50))
+      const funnel = h.event.mock.calls.filter(([event]) => String(event).startsWith("migration_"))
+      expect(funnel.map(([event]) => event)).toEqual([
+        "migration_prompt_shown",
+        "migration_started",
+        "migration_stage",
+        "migration_completed",
+      ])
+      expect(funnel[1]![1]).toEqual({ legs: 0 })
+      expect(funnel[2]![1]).toMatchObject({ stage: "broadcasting" })
+      expect(funnel[3]![1]).toMatchObject({ legs: 0, sessions: 1 })
+    } finally {
+      h.railPending = undefined
+      h.runMetadata.mockReset()
+    }
+  })
+
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
     markOldHoldingsRead("0xabc")
@@ -2130,11 +2165,14 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     })
 
   it("shows 1 Choose on every launch, and Withdraw leaves it for Withdraw", async () => {
+    sessionStorage.clear()
     probe(source)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
+    expect(h.event).toHaveBeenCalledWith("migration_prompt_shown", { trigger: "auto", legs: 1 })
     await act(async () => button("Withdraw funds instead")!.click())
     expect(detectedModal()).toBeNull()
+    expect(h.event).toHaveBeenCalledWith("migration_prompt_dismissed", { exit: "withdraw" })
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })

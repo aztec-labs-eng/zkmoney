@@ -63,6 +63,12 @@ import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { fireEvent } from "../../../lib/analytics"
+import {
+  reportMigrationDismissed,
+  reportMigrationPromptShown,
+  reportMigrationStart,
+  useMigrationFunnel,
+} from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
 import type { HistoricResidualSummary } from "../historicResiduals"
 import {
@@ -1100,6 +1106,8 @@ export function MigrationDetectionMount() {
           (a, b) => Number(destinationOf(b) === current) - Number(destinationOf(a) === current),
         )
       : []
+  // The old versions whose funds starting now moves.
+  const legs = registers ? followers.length : upgradeSources.length
   // Starting now queues only this version's run, which moves nothing.
   const queuesUpdateOnly = metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
@@ -1400,6 +1408,12 @@ export function MigrationDetectionMount() {
       }),
     )
   }, [needsYou, movedOn, notifications])
+  useMigrationFunnel({
+    account,
+    record: metadataRecord,
+    stop: needsYou,
+    done: celebrate || state === "none",
+  })
 
   // Past the hand-off the migration outlives the modal: its activity rows and the bell report it.
   const left = useRef(false)
@@ -1500,6 +1514,7 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
+    reportMigrationStart(obsidionAccount.getAddress().toString(), legs)
     // The click that started the run opens its first prompt.
     resetApprovals()
     grantApproval()
@@ -1859,6 +1874,7 @@ export function MigrationDetectionMount() {
         void onMigrate()
       }}
       onClose={() => {
+        reportMigrationDismissed("closed")
         setSignOpen(false)
         setRequested(false)
         setActionAsked(undefined)
@@ -1923,6 +1939,8 @@ export function MigrationDetectionMount() {
   // 1 Choose stands in for Home while an upgrade has funds to move. A record update alone shows only
   // on request. An action's request keeps its own sheet.
   const choose = metadataFlow && state === "offered" && (funded || requested || signOpen)
+  // It stands in for Home on its own, or opens on the user's request.
+  const promptTrigger = requested || signOpen ? "click" : "auto"
   if ((choose || expected) && !withdrawing && !actionAsked) {
     return (
       <UpgradeChoose
@@ -1930,9 +1948,17 @@ export function MigrationDetectionMount() {
         paylinks={paylinks}
         waiting={networkWait}
         checking={expected}
+        onShown={
+          account ? () => reportMigrationPromptShown(account, promptTrigger, legs) : undefined
+        }
         onUpgrade={() => setSignOpen(true)}
         onWithdraw={
-          updateOnly && withdrawable.length === 0 ? undefined : () => navigate("/withdraw")
+          updateOnly && withdrawable.length === 0
+            ? undefined
+            : () => {
+                reportMigrationDismissed("withdraw")
+                navigate("/withdraw")
+              }
         }
         overlay={!expected && (signOpen || requested) && sign}
       />

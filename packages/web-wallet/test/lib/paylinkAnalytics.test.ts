@@ -197,8 +197,8 @@ describe("consent disclosure copy", () => {
     expect(ANALYTICS_CONSENT_COPY).not.toMatch(/never addresses, tags, amounts/i)
   })
 
-  it("names the signup counts as always on, outside the opt-in", () => {
-    expect(ANALYTICS_CONSENT_COPY).toMatch(/signup and login steps are always counted/i)
+  it("names the signup and upgrade counts as always on, outside the opt-in", () => {
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/signup, login and upgrade steps are always counted/i)
     expect(ANALYTICS_CONSENT_COPY).not.toMatch(/onboarding progress/i)
   })
 })
