@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Hex } from "viem"
-import { useResource } from "@obsidion/front-core"
+import { memoryStore, useResource, useStore, type ResourceState } from "@obsidion/front-core"
 import {
   GradientSpinner,
   GradientText,
@@ -24,12 +24,15 @@ import { lookupPastUser } from "../pastUserProver"
 import { usePastUserCheck } from "../pastUser"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
+import { typeAhead } from "../../../lib/typeAhead"
 import copy from "./VerifyPastUserModal.copy"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
+const LOOKUP_DEBOUNCE_MS = 350
+const NOT_READ = memoryStore<ResourceState<boolean>>({ status: "pending" }).readonly
 
 function Close({ onClick }: { onClick: () => void }) {
   return (
@@ -86,11 +89,9 @@ export function VerifyPastUserModal(props: {
   const setVerifyOpen = pastUser.setOpen
   const obsidionWallet = useResource(session.wallet)
   const [address, setAddress] = useState<string>(state.account ?? "")
-  const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
   const [attempt, setAttempt] = useState(0)
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string>()
-  const lookupSeq = useRef(0)
   // What to do once the wallet connects: fill the address, or go on to sign.
   const pending = useRef<"fill" | "sign" | null>(null)
 
@@ -99,26 +100,22 @@ export function VerifyPastUserModal(props: {
     setVerifyOpen(false)
   }
 
-  useEffect(() => {
-    if (!ADDRESS_RE.test(address)) {
-      lookupSeq.current++
-      setLookup(
-        address && !ADDRESS_PREFIX_RE.test(address) ? { kind: "invalid" } : { kind: "idle" },
-      )
-      return
-    }
-    const seq = ++lookupSeq.current
-    setLookup({ kind: "loading" })
-    const timer = setTimeout(async () => {
-      try {
-        const eligible = await lookupPastUser(address as Hex)
-        if (seq === lookupSeq.current) setLookup({ kind: eligible ? "found" : "not-found" })
-      } catch {
-        if (seq === lookupSeq.current) setLookup({ kind: "error" })
-      }
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [address, attempt])
+  const complete = ADDRESS_RE.test(address)
+  // A retry is a new read of the same address.
+  const read = useMemo(
+    () => (complete ? typeAhead(LOOKUP_DEBOUNCE_MS, () => lookupPastUser(address as Hex)) : null),
+    [complete, address, attempt],
+  )
+  const answer = useStore(read ?? NOT_READ)
+  const lookup: LookupState = !read
+    ? address && !ADDRESS_PREFIX_RE.test(address)
+      ? { kind: "invalid" }
+      : { kind: "idle" }
+    : answer.status === "pending"
+    ? { kind: "loading" }
+    : answer.status === "failed"
+    ? { kind: "error" }
+    : { kind: answer.value ? "found" : "not-found" }
 
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
 

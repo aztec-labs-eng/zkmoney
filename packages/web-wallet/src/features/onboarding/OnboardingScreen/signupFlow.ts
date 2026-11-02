@@ -473,11 +473,14 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
 
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
   const mockAdvance = () => {
+    op = restart(op)
+    const { signal } = op
     dispatch({ type: "claiming" })
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       dispatch({ type: "opEnded" })
       enterWallet()
     }, 200000)
+    signal.addEventListener("abort", () => clearTimeout(timer))
   }
 
   const logIn = () => {
