@@ -44,8 +44,30 @@
   ) {
   animation: step-back 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+.up
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar
+  ) {
+  animation: step-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.down
+  > :not(
+    :global(.ww-deposit-warning__back),
+    :global(.ww-deposit-warning__close),
+    :global(.ww-modal__back),
+    :global(.ww-modal__close),
+    .crumbBar
+  ) {
+  animation: step-down 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
 .fwd.fwd,
-.back.back {
+.back.back,
+.up.up,
+.down.down {
   animation: none;
 }
 @keyframes step-fwd {
@@ -60,9 +82,23 @@
     transform: translateX(-36px);
   }
 }
+@keyframes step-up {
+  from {
+    opacity: 0;
+    transform: translateY(36px);
+  }
+}
+@keyframes step-down {
+  from {
+    opacity: 0;
+    transform: translateY(-36px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .fwd > *,
-  .back > * {
+  .back > *,
+  .up > *,
+  .down > * {
     animation: none;
   }
 }

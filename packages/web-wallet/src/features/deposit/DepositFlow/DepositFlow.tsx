@@ -213,12 +213,21 @@ export function DepositFlow({
   const blocked = !!status && !open
   const step = blocked ? "select" : history.at(-1) ?? "select"
 
-  // Forward slides in from the right, back from the left.
+  // Steps slide sideways by direction; the picker rises from below and drops away.
   const key = picking ? "picker" : open?.key ?? step
   const depth = history.length + (open ? 1 : 0) + (picking ? 1 : 0)
   const [seen, setSeen] = useState({ key, depth, dir: "" })
-  if (seen.key !== key)
-    setSeen({ key, depth, dir: depth < seen.depth ? styles.back! : styles.fwd! })
+  if (seen.key !== key) {
+    const dir =
+      key === "picker"
+        ? styles.up!
+        : seen.key === "picker"
+        ? styles.down!
+        : depth < seen.depth
+        ? styles.back!
+        : styles.fwd!
+    setSeen({ key, depth, dir })
+  }
 
   /** Every step goes back; the first one closes the flow. */
   const back = () => {
