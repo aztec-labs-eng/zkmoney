@@ -101,8 +101,9 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
   slow.push(
     `cd packages/web-wallet && E2E_PREPARED=1 scripts/e2e-light.sh e2e/${m[1]}:${m[2]} --workers=1 ` +
-      // Each run clears its output directory at start: one per test, so runs side by side keep theirs.
-      `--output=test-results/${m[1].replace(/\W+/g, "-")}-${m[2]}`,
+      // Each run clears its output directory at start: one per test, so runs side by side keep theirs. No HTML
+      // report: every run writes the same playwright-report/, and two at once fail on each other's.
+      `--output=test-results/${m[1].replace(/\W+/g, "-")}-${m[2]} --reporter=list`,
   )
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
