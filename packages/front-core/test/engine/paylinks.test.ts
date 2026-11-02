@@ -1,0 +1,305 @@
+/**
+ * The account's created links and their move out of the activity rows: whichever of the two stores
+ * opens first moves every link, in its own write, and the secret is in the new record before the
+ * row loses it.
+ */
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { paylinkIdentity } from "../../src/core/services/paylink/paylinkIdentity"
+import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
+import { createPaylinks, linkIdentity, moveLinksOut } from "../../src/engine/paylinks"
+import { decodeRecord, encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+
+const NS = "obsidion.ns."
+const SECRET = new Fr(7n).toString()
+const OTHER_SECRET = new Fr(8n).toString()
+const ID = linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, SECRET)
+
+/** A created link's activity row as builds before this one saved it. */
+const linkRow = (over: Record<string, unknown> = {}) => ({
+  id: "op-1",
+  operationId: "op-1",
+  action: "Pay To Email",
+  emailPaymentAction: "Pay To Email",
+  flavor: "direct",
+  kind: "paylink-create",
+  timestamp: 1_000,
+  status: "success",
+  txHash: "0xfund",
+  amountAtomic: 25n,
+  networkId: "0xnet",
+  token: {
+    symbol: "DAI",
+    name: "Dai",
+    address: "0xtoken",
+    logo: "",
+    amount: 25,
+    decimals: 18,
+    price: 1,
+  },
+  tokenAddress: "0xtoken",
+  payToEmailSecret: SECRET,
+  fallbackSecret: "0xfallback",
+  obsidionAccountAddress: "0xme",
+  paylink: `https://wallet/link#${SECRET}`,
+  to: "alice@example.com",
+  memo: "dinner",
+  fromClaimable: 10,
+  untilClaimable: 20,
+  refundableUntil: 30,
+  reorgEpoch: 2,
+  ...over,
+})
+
+function seed(rows: Record<string, unknown>[], activityVersion: string | null = "3") {
+  const backend = memoryBackend()
+  for (const row of rows) backend.entries.set(`${NS}acct/activity/${row.id}`, encodeRecord(row))
+  if (activityVersion) backend.entries.set(`${NS}acct/meta/activity`, activityVersion)
+  return backend
+}
+const db = (backend: MemoryBackend) => openDatabase(backend).scoped(NS)
+const row = (backend: MemoryBackend, id: string) =>
+  decodeRecord(backend.entries.get(`${NS}acct/activity/${id}`)!) as Record<string, unknown>
+/** What an activity migration does with the rows it holds. */
+const activityMoves = (backend: MemoryBackend, ids: string[]) =>
+  db(backend).write((w) => moveLinksOut(w, ids))
+const secretInKeys = (backend: MemoryBackend, secret: string) =>
+  [...backend.entries.keys()].some((key) =>
+    key.toLowerCase().includes(secret.slice(2).toLowerCase()),
+  )
+
+describe("linkIdentity", () => {
+  it("is the key paylinkIdentity derives from the escrow's params", () => {
+    expect(ID).toBe(
+      paylinkIdentity({ paylinkType: DEFAULT_CONTRACTS.paylinkDirect, secret: new Fr(7n) }),
+    )
+  })
+})
+
+describe("createPaylinks: the move out of activity", () => {
+  it("files a link with every field, and leaves activity the funding transfer", async () => {
+    const backend = seed([linkRow()])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+
+    expect(await paylinks.get(ID)).toEqual({
+      id: ID,
+      timestamp: 1_000,
+      operationId: "op-1",
+      txHash: "0xfund",
+      networkId: "0xnet",
+      kind: "paylink-create",
+      amountAtomic: 25n,
+      token: linkRow().token,
+      tokenAddress: "0xtoken",
+      flavor: "direct",
+      payToEmailSecret: SECRET,
+      fallbackSecret: "0xfallback",
+      obsidionAccountAddress: "0xme",
+      paylink: `https://wallet/link#${SECRET}`,
+      to: "alice@example.com",
+      memo: "dinner",
+      fromClaimable: 10,
+      untilClaimable: 20,
+      refundableUntil: 30,
+      reorgEpoch: 2,
+    })
+    const funding = row(backend, "op-1")
+    for (const field of ["payToEmailSecret", "fallbackSecret", "paylink", "to", "memo"])
+      expect(funding).not.toHaveProperty(field)
+    expect(funding).toMatchObject({ txHash: "0xfund", status: "success", amountAtomic: 25n })
+    expect(secretInKeys(backend, SECRET)).toBe(false)
+  })
+
+  it.each([
+    ["an email link", { flavor: "email" }, DEFAULT_CONTRACTS.paylinkEmail],
+    [
+      "a claimed link with its URL scrubbed",
+      { isClaimed: true, claimedAt: 5, claimedBy: "self", paylink: undefined },
+      DEFAULT_CONTRACTS.paylinkDirect,
+    ],
+    [
+      "a refunded link",
+      { isRefunded: true, refundTxHash: "0xrefund", refundKind: "cancel", paylink: undefined },
+      DEFAULT_CONTRACTS.paylinkDirect,
+    ],
+    [
+      "a link on a retired network",
+      { networkId: "0xold", isMigrated: true },
+      DEFAULT_CONTRACTS.paylinkDirect,
+    ],
+    [
+      "a link still proving, with no hash",
+      { status: "pending", txHash: "" },
+      DEFAULT_CONTRACTS.paylinkDirect,
+    ],
+  ])("moves %s under its type's identity", async (_, over, type) => {
+    const backend = seed([linkRow(over)])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    const link = await paylinks.get(linkIdentity(type, SECRET))
+    expect(link).toMatchObject(
+      Object.fromEntries(
+        Object.entries(over).filter(
+          ([k, v]) => v !== undefined && k !== "status" && k !== "txHash" && k !== "flavor",
+        ),
+      ),
+    )
+    expect(row(backend, "op-1")).not.toHaveProperty("payToEmailSecret")
+  })
+
+  it("leaves a create with no secret yet and another's claim as they are", async () => {
+    const prepared = linkRow({ id: "op-2", payToEmailSecret: undefined, paylink: undefined })
+    const claim = linkRow({ id: "op-3", action: "Claim", emailPaymentAction: "Claim" })
+    const backend = seed([prepared, claim])
+    const before = new Map(backend.entries)
+    await createPaylinks({ db: db(backend) }).ready
+    for (const id of ["op-2", "op-3"])
+      expect(backend.entries.get(`${NS}acct/activity/${id}`)).toBe(
+        before.get(`${NS}acct/activity/${id}`),
+      )
+  })
+
+  it("files one link for two rows of the same escrow, keeping what either knew", async () => {
+    const rebuilt = linkRow({
+      id: "0xfund",
+      operationId: undefined,
+      memo: undefined,
+      isClaimed: true,
+      claimedAt: 7,
+    })
+    const backend = seed([linkRow({ claimedAt: undefined }), rebuilt])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toMatchObject({
+      operationId: "op-1",
+      memo: "dinner",
+      isClaimed: true,
+      claimedAt: 7,
+    })
+    expect(row(backend, "0xfund")).not.toHaveProperty("payToEmailSecret")
+  })
+
+  it("files the legacy blob's links when activity never opened, and never edits the blob", async () => {
+    const backend = seed([], null)
+    const blob = JSON.stringify([{ ...linkRow(), amountAtomic: "25" }])
+    backend.entries.set(`${NS}${TRANSACTIONS_STORAGE_KEY}`, blob)
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toMatchObject({ payToEmailSecret: SECRET, txHash: "0xfund" })
+    expect(backend.entries.get(`${NS}${TRANSACTIONS_STORAGE_KEY}`)).toBe(blob)
+    expect([...backend.entries.keys()].some((k) => k.includes("acct/activity/"))).toBe(false)
+  })
+
+  it("reads the account blob's rows where no build split them out", async () => {
+    const backend = seed([], null)
+    backend.entries.set(
+      `${NS}${ACCOUNT_STORAGE_KEY}`,
+      JSON.stringify({ transactions: [{ ...linkRow(), amountAtomic: "25" }] }),
+    )
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toBeDefined()
+  })
+
+  it("moves nothing when the open's write fails, and moves everything on the next open", async () => {
+    const backend = seed([linkRow()])
+    backend.failing.commits = true
+    await expect(createPaylinks({ db: db(backend) }).ready).rejects.toThrow()
+    expect(row(backend, "op-1")).toHaveProperty("payToEmailSecret", SECRET)
+
+    backend.failing.commits = false
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toBeDefined()
+  })
+})
+
+describe("createPaylinks: either store opens first", () => {
+  it("paylinks first: the activity migration then finds nothing to move", async () => {
+    const backend = seed([linkRow()])
+    await createPaylinks({ db: db(backend) }).ready
+    const after = new Map(backend.entries)
+    await activityMoves(backend, ["op-1"])
+    expect(new Map(backend.entries)).toEqual(after)
+  })
+
+  it("activity first: the link is filed and indexed, and paylinks' open keeps it", async () => {
+    const backend = seed([linkRow()])
+    await activityMoves(backend, ["op-1"])
+    expect(row(backend, "op-1")).not.toHaveProperty("payToEmailSecret")
+
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
+    expect((await loadRecords(paylinks.query("hash", "0xfund"))).map((l) => l.id)).toEqual([ID])
+    expect((await loadRecords(paylinks.query("operation", "op-1"))).map((l) => l.id)).toEqual([ID])
+  })
+
+  it("a crash between the two opens loses nothing, and a later run changes nothing", async () => {
+    const backend = seed([linkRow()])
+    await activityMoves(backend, ["op-1"])
+    // The page dies here; the next one opens paylinks over what the first committed.
+    await createPaylinks({ db: db(backend) }).ready
+    const settled = new Map(backend.entries)
+    await activityMoves(backend, ["op-1"])
+    await createPaylinks({ db: db(backend) }).ready
+    expect(new Map(backend.entries)).toEqual(settled)
+  })
+})
+
+describe("createPaylinks: records", () => {
+  const open = async () => {
+    const backend = seed([linkRow()])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    return { backend, paylinks }
+  }
+
+  it("keeps a filed link when a rebuild files it again", async () => {
+    const { paylinks } = await open()
+    const saved = (await paylinks.get(ID))!
+    await paylinks.put({ ...saved, memo: "rebuilt" })
+    expect((await paylinks.get(ID))?.memo).toBe("dinner")
+  })
+
+  it("files a new link, out of escrow once claimed and found by its refund's hash", async () => {
+    const { paylinks } = await open()
+    const id = linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, OTHER_SECRET)
+    await paylinks.put({
+      ...(await paylinks.get(ID))!,
+      id,
+      payToEmailSecret: OTHER_SECRET,
+      txHash: undefined,
+      operationId: "op-9",
+    })
+    await paylinks.apply(id, { type: "sent", txHash: "0xsecond" })
+    expect((await loadRecords(paylinks.view)).map((l) => l.id).sort()).toEqual([ID, id].sort())
+
+    await paylinks.apply(ID, {
+      type: "claimed",
+      at: 5,
+      epoch: 2,
+      refundInFlight: false,
+      by: "chain",
+    })
+    expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([id])
+    await paylinks.apply(id, {
+      type: "refundSubmitted",
+      refundTxHash: "0xrefund",
+      refundKind: "cancel",
+    })
+    expect((await loadRecords(paylinks.query("hash", "0xrefund"))).map((l) => l.id)).toEqual([id])
+  })
+
+  it("rejects a failed write and changes nothing", async () => {
+    const { backend, paylinks } = await open()
+    backend.failing.commits = true
+    await expect(paylinks.apply(ID, { type: "migrated" })).rejects.toThrow()
+    backend.failing.commits = false
+    expect((await paylinks.get(ID))?.isMigrated).toBeUndefined()
+  })
+})
