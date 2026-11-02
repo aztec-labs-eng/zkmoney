@@ -11,8 +11,8 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
 import { hasConnectStash } from "../contacts/connectReceive"
-import { pageNameGrantToken } from "../registration/nameGrant"
 import { peekClaimStash } from "../paylink/claimStash"
+import { useSession } from "../../session/session"
 import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "./inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
@@ -29,13 +29,12 @@ type WayOut =
  * fragment; the app's own menu opens the whole address; nothing carries this browser's storage or
  * router memory, so there only the link the user was sent can start again.
  */
-function wayOut(path: string | undefined, routerState: unknown): WayOut {
+function wayOut(path: string | undefined, routerState: unknown, grant: string | undefined): WayOut {
   const { origin, pathname, search, hash } = window.location
   const url = `${origin}${path ?? `${pathname}${search}`}`
   const href = currentOpenInBrowserHref(url)
   if (!href) return { kind: "none" }
   if (hash || new URLSearchParams(search).get("next")?.includes("#")) return { kind: "hint" }
-  const grant = pageNameGrantToken(new URL(window.location.href))
   if (routerState != null || peekClaimStash() || hasConnectStash() || grant) {
     return { kind: "reopen" }
   }
@@ -62,7 +61,8 @@ export function OpenInBrowser({
   telemetry?: InAppCardContext
 }) {
   const { state } = useLocation()
-  const way = wayOut(path, state)
+  const { signup } = useSession()
+  const way = wayOut(path, state, signup.pageGrantToken(new URL(window.location.href)))
   const linkDropped = currentAppDropsOpenLink()
   const { copied, copy } = useCopy()
   const [copyFailed, setCopyFailed] = useState(false)

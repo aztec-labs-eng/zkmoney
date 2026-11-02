@@ -133,6 +133,8 @@ export default {
   "onboarding.alreadyClaimedOther":
     "this passkey already claimed another tag — use Enter to recover it",
   "onboarding.tagMismatch": "@{handle} is not the tag this passkey claimed",
+  "pastUser.unsigned": "The wallet did not sign the message. Try again.",
+  "pastUser.unchecked": "The check did not finish. Try again.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",

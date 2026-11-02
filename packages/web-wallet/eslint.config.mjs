@@ -29,6 +29,8 @@ export default migrated({
     "src/features/registration/registrationPricing.ts",
     "src/features/registration/sponsoredRailReadiness.ts",
     "src/features/registration/registrationRederive.ts",
+    "src/features/registration/signupStash.ts",
+    "src/features/registration/pastUser.ts",
     "src/features/broadcasts/registrationExecutor.ts",
     "src/features/onboarding/SecureNameNoticeCard/railStage.ts",
     "src/features/onboarding/RegistrationDepositDetailModal/registrationDepositState.ts",
@@ -130,5 +132,7 @@ export default migrated({
     "test/features/onboarding/pending/railStage.test.ts",
     "test/features/onboarding/pending/registrationDepositState.test.ts",
     "test/features/deposit/nameSheet/nameChoice.test.ts",
+    "test/features/registration/signupStash.test.ts",
+    "test/features/registration/pastUser/pastUser.test.ts",
   ],
 })

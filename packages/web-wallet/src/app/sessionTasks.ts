@@ -83,6 +83,7 @@ import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/des
 import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { getL1Clients } from "../session/l1Wallet"
+import type { Page } from "./sessionDeps"
 import type { SessionCore, SignInDeps } from "../session/session"
 import {
   activityReads,
@@ -136,7 +137,7 @@ function views(core: SessionCore) {
 }
 
 /** Builds the session's feature tasks, services and views over `core`. */
-export function sessionTasks(core: SessionCore) {
+export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pastUser">) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
@@ -299,6 +300,7 @@ export function sessionTasks(core: SessionCore) {
     database: deps.database,
     device: deps.device,
     identity: core.identity,
+    signup: page.signup,
   }
   const registrationReads = resource(
     "registrationReads",
@@ -389,6 +391,8 @@ export function sessionTasks(core: SessionCore) {
     },
     views: open,
     services: {
+      signup: page.signup,
+      pastUser: page.pastUser,
       /** This page sends the address's broadcast itself: the task leaves it until released. */
       holdBroadcast(address: string) {
         const release = broadcasts.hold(address)

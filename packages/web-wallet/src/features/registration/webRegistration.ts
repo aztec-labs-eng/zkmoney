@@ -45,8 +45,8 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionCore, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { clearNameGrant } from "./nameGrant"
 import { wallClock } from "../../lib/clock"
+import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
 export type Registrations = Pick<RegistrationStore, "view">
@@ -134,6 +134,7 @@ export interface WebDetectionDeps extends OxideResumeDeps {
   database: Session["database"]
   device: Session["device"]
   identity: Session["identity"]
+  signup: DetectionStores["signup"]
 }
 
 /** Where a confirmed claim's on-chain artifact is cached. */
@@ -146,6 +147,7 @@ export type DetectionStores = Pick<
 > &
   Pick<SessionDeps, "namespace" | "database" | "device"> & {
     oweRegistrationBroadcast?: OxideResumeDeps["oweBroadcast"]
+    signup: Pick<SignupStash, "grantToken" | "clearGrant">
   }
 
 export async function buildWebDetectionDeps(
@@ -183,6 +185,7 @@ export async function buildWebDetectionDeps(
     database: own.database,
     device: own.device,
     identity,
+    signup: own.signup,
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, identity.get().value),
     sweepSent: async (sipa, txHash) =>
       void (await sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
@@ -308,7 +311,12 @@ export function cacheConfirmedNameClaim(
 
 /** The tag is confirmed: the session's passkey remembers it, and its name grant is spent. */
 function settleConfirmedTag(
-  { database, device, identity }: Pick<WebDetectionDeps, "database" | "device" | "identity">,
+  {
+    database,
+    device,
+    identity,
+    signup,
+  }: Pick<WebDetectionDeps, "database" | "device" | "identity" | "signup">,
   record: PendingRegistrationRecord,
 ): void {
   if (!isIdentityRecord(identity.get().value, record)) return
@@ -319,7 +327,7 @@ function settleConfirmedTag(
       rememberUsertag(database, getConfig().rpId, credentialId, record.tag),
     )
   }
-  clearNameGrant(record.tag)
+  signup.clearGrant(record.tag)
 }
 
 // ── Live-record discovery ──────────────────────────────────────────────────────

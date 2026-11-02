@@ -6,7 +6,7 @@ import { Modal } from "../../ui/Modal"
 import { PAY_PRICE, useReportHandleCheck } from "../deposit/ChooseNameSheet/ChooseNameSheet"
 import { useNameAvailability } from "../registration/nameAvailability"
 import { TagAvailabilityNotes } from "../registration/TagAvailabilityNotes/TagAvailabilityNotes"
-import { loadTagDraft, saveTagDraft } from "./tagPick"
+import { useSession } from "../../session/session"
 import { errorMessage } from "../../errors/catalog"
 
 /** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */
@@ -23,7 +23,8 @@ export function OwnTagSheet(props: {
   /** The tag already held, which a pick must differ from. */
   current?: string
 }) {
-  const [typed, setTyped] = useState(loadTagDraft)
+  const { signup } = useSession()
+  const [typed, setTyped] = useState(() => signup.state.get().tagDraft)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const name = normalizeTag(typed)
@@ -65,7 +66,7 @@ export function OwnTagSheet(props: {
             onChange={(e) => {
               const next = e.target.value.replace(/^@/, "").toLowerCase()
               setTyped(next)
-              saveTagDraft(next)
+              signup.setTagDraft(next)
             }}
           />
           {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}

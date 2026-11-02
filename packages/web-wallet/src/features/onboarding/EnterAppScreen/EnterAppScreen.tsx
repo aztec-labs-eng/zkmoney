@@ -97,7 +97,6 @@ import {
   claimTag,
   confirmTag,
   enterWithPasskey,
-  nameGrantToken,
   reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
@@ -328,7 +327,8 @@ export function EnterAppScreen() {
   const handle = normalizeTag(params.get("handle") ?? "") ?? ""
   /** The passkey's own name, carried over a reload; it names a reservation but never fills the field. */
   const passkeyName = params.get("named") ?? undefined
-  const boundGrantToken = handle && params.get("bound") === "1" ? nameGrantToken(handle) : undefined
+  const boundGrantToken =
+    handle && params.get("bound") === "1" ? opened.signup.grantToken(handle) : undefined
   // `strict=1`: a by-tag entry reloaded after switching accounts; only the URL's tag names the claim.
   const strict = params.get("strict") === "1"
   // `?choose=1`: the user asked for a different passkey, so no cached key answers and Show passkeys

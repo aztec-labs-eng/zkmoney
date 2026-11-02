@@ -15,7 +15,6 @@ import { App, type ActiveTabBoot } from "../App"
 import { getConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
-import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
 import { findRetiredSession } from "../platform/auth/retiredSession"
@@ -185,7 +184,7 @@ function walletLifecycle(page: Page): ActiveTabLifecycle<OpenedWallet> {
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
-  useState(stashInboundNameGrant)
+  useState(() => boot.page.signup.stashInbound())
   return isDemoMode() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 

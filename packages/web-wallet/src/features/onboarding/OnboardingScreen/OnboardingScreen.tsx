@@ -141,7 +141,6 @@ import {
   claimTag,
   getClaimStatus,
   isRegistrationStage,
-  nameGrantToken,
   NameTakenError,
   type ClaimTagOutcome,
   type LinkDeposit,
@@ -153,20 +152,7 @@ import {
   type PasskeyHints,
 } from "../../identity/passkeyAccount"
 import { prewarmGoldenTicket } from "../goldenTicket"
-import {
-  clearNameGrant,
-  scopeNameGrant,
-  setDrawnOfferTag,
-  stashDrawnGrant,
-} from "../../registration/nameGrant"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
-import {
-  pastUserClaimedAtGrant,
-  setVerifyOpen,
-  usePastUserVerified,
-  useVerifyOpen,
-} from "../../registration/usePastUserCheck"
-import { loadPastUserVerified, savePastUserVerified } from "../../registration/pastUserCheck"
 import { drawTag, routeGrantIsCurrent } from "../../registration/nameAvailability"
 import {
   abandonPendingRegistration,
@@ -179,7 +165,7 @@ import {
   runDetectionTick,
 } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
-import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "../tagPick"
+import type { ChosenTag } from "../../registration/signupStash"
 import { OwnTagSheet } from "../OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { InvitationChrome } from "../InvitationChrome"
@@ -418,8 +404,10 @@ export function OnboardingScreen({
   const [, refreshGrant] = useState(0)
   const { pathname, state } = useLocation()
   const [params] = useSearchParams()
+  const rendered = useSession()
+  const { signup, pastUser } = rendered
   // A route grant keeps the link here; the availability probe validates it before passing the blocklist.
-  const routeGrantToken = routeHandle ? nameGrantToken(routeHandle) : undefined
+  const routeGrantToken = routeHandle ? signup.grantToken(routeHandle) : undefined
   const hasRouteGrant = Boolean(routeGrantToken)
   const routeGrant =
     routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
@@ -433,7 +421,6 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
-  const rendered = useSession()
   const { auth, registrationRecovery, sipaDeposits, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { contractService } = useContractServiceContext()
@@ -509,7 +496,7 @@ export function OnboardingScreen({
   )
   // A tag settled on before a reload: a kept draw or a past user's pick is still the drawn offer.
   const [restored] = useState(() => {
-    const chosen = draftTag ? loadChosenTag() : undefined
+    const chosen = draftTag ? signup.state.get().chosenTag : undefined
     return chosen && (chosen.route === "paid" || chosen.tag === draftTag) ? chosen : undefined
   })
   // This signup's tag was drawn: the claim must come back at the free price.
@@ -519,8 +506,8 @@ export function OnboardingScreen({
   const [ownTag, setOwnTag] = useState(restored?.route === "paid")
   // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
   const [pastUserTag, setPastUserTag] = useState(restored?.route === "past_user")
-  const pastUserVerified = usePastUserVerified()
-  const verifying = useVerifyOpen()
+  const pastUserVerified = useStore(pastUser.state, (s) => s.verified)
+  const verifying = useStore(pastUser.state, (s) => s.open)
   const [pickingName, setPickingName] = useState(false)
   // The tag the visitor settled on; Home's passkey step creates the account under it.
   const [chosenTag, setChosenTagState] = useState(restored?.tag)
@@ -528,7 +515,7 @@ export function OnboardingScreen({
   const drawGen = useRef(0)
   const setChosenTag = (chosen: ChosenTag | undefined) => {
     drawGen.current++
-    saveChosenTag(chosen)
+    signup.setChosenTag(chosen)
     setChosenTagState(chosen?.tag)
   }
   const [drawnReady, setDrawnReady] = useState(false)
@@ -803,9 +790,9 @@ export function OnboardingScreen({
       "unknown",
       routeGrantIsCurrent(routeHandle, routeGrantToken).then((current) => {
         if (!active) return
-        if (current) scopeNameGrant(routeHandle, routeGrantToken)
+        if (current) signup.scopeGrant(routeHandle, routeGrantToken)
         else {
-          clearNameGrant(routeHandle, routeGrantToken)
+          signup.clearGrant(routeHandle, routeGrantToken)
           refreshGrant((revision) => revision + 1)
         }
       }),
@@ -813,7 +800,7 @@ export function OnboardingScreen({
     return () => {
       active = false
     }
-  }, [checkRouteGrant, routeHandle, routeGrantToken])
+  }, [checkRouteGrant, routeHandle, routeGrantToken, signup])
 
   const logIn = () => {
     const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
@@ -913,9 +900,9 @@ export function OnboardingScreen({
       const { tag, grantToken } = await drawTag()
       if (gen !== inviteGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn")
-      stashDrawnGrant(tag, grantToken)
+      signup.stashDrawnGrant(tag, grantToken)
       // Home holds the keep-or-choose, and the passkey runs from there.
-      setDrawnOfferTag(tag)
+      signup.setDrawnOffer(tag)
       navigate("/")
     } catch (err) {
       if (gen !== inviteGen.current) return
@@ -939,7 +926,7 @@ export function OnboardingScreen({
       if (!live || !linked) return
       toLinkSignup(linked)
       setChosenTag(undefined)
-      setDrawnOfferTag(undefined)
+      signup.setDrawnOffer(undefined)
     })
     return () => {
       live = false
@@ -956,8 +943,8 @@ export function OnboardingScreen({
       const { tag, grantToken } = await drawTag()
       if (gen !== drawGen.current) return
       fireOnboardingEvent("onboarding_tag_drawn", { shuffle: true })
-      stashDrawnGrant(tag, grantToken)
-      setDrawnOfferTag(tag)
+      signup.stashDrawnGrant(tag, grantToken)
+      signup.setDrawnOffer(tag)
       setChosenTag(undefined)
     } catch (err) {
       fireEvent("action_failed", { action: "draw_tag", code: failureCode(err) })
@@ -969,10 +956,12 @@ export function OnboardingScreen({
     setDrawn(true)
     setOwnTag(false)
     // A past user's pick became the draft, so a reload keeps it free.
-    const pastUser = draftTag !== undefined && loadPastUserVerified()?.tag === draftTag
-    setPastUserTag(pastUser)
+    const pastUserPick = draftTag !== undefined && pastUser.state.get().verified?.tag === draftTag
+    setPastUserTag(pastUserPick)
     setHandle(normalizeTag(draftTag ?? "") ?? "")
-    setChosenTag(draftTag ? { tag: draftTag, route: pastUser ? "past_user" : "random" } : undefined)
+    setChosenTag(
+      draftTag ? { tag: draftTag, route: pastUserPick ? "past_user" : "random" } : undefined,
+    )
   }
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */
@@ -992,20 +981,20 @@ export function OnboardingScreen({
    * grant, else at the paid price.
    */
   const pickOwnTag = async (name: string) => {
-    const verified = loadPastUserVerified()
+    const verified = pastUser.state.get().verified
     const free = verified !== undefined && verified.tag === undefined
     if (free) {
       try {
-        stashDrawnGrant(name, await grantPastUser(verified, name))
+        signup.stashDrawnGrant(name, await grantPastUser(verified, name))
       } catch (err) {
         // A spent proof never earns a grant: the pick falls back to the paid price.
         if (!(err instanceof PastUserAlreadyUsedError)) throw err
-        pastUserClaimedAtGrant()
+        pastUser.claimedAtGrant()
         return
       }
-      savePastUserVerified({ ...verified, tag: name })
+      pastUser.setVerified({ ...verified, tag: name })
       // The drawn tag's grant is gone: the pick is what a reload resumes.
-      setDrawnOfferTag(name)
+      signup.setDrawnOffer(name)
     }
     setPickingName(false)
     setDrawn(free)
@@ -1110,9 +1099,9 @@ export function OnboardingScreen({
       if (claimed) await own.confirmTag(claimed)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && enteredIdentity(own.identity.get(), own.device.get().passkeyMap))
-        setDrawnOfferTag(undefined)
-      saveTagDraft("")
-      saveChosenTag(undefined)
+        signup.setDrawnOffer(undefined)
+      signup.setTagDraft("")
+      signup.setChosenTag(undefined)
     } catch (err) {
       if (gen !== opGen.current || isGateCancelled(err)) return
       // Its own scope ended it, as when the screen left: whatever it threw, nothing failed.
@@ -1471,7 +1460,7 @@ export function OnboardingScreen({
     setIdentityRetry(undefined)
     // An account created here is new on this version: nothing older to upgrade.
     if (createdRef.current === addressRef.current) markNewAccountHere(addressRef.current!)
-    if (rec?.phase === "confirmed") clearNameGrant(effectiveHandle)
+    if (rec?.phase === "confirmed") signup.clearGrant(effectiveHandle)
     // Home shows what the account still owes, the deposit included.
     enterWallet(own)
   }
@@ -1658,7 +1647,7 @@ export function OnboardingScreen({
       enteringRef.current = false
     }
     setIdentityRetry(undefined)
-    if (rec.phase === "confirmed") clearNameGrant(rec.tag)
+    if (rec.phase === "confirmed") signup.clearGrant(rec.tag)
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
@@ -1802,7 +1791,7 @@ export function OnboardingScreen({
       getSignDeps: async () => {
         if (!keysRef.current || !obsidionWallet) return null
         const signDeps = await buildRetrySignDeps(
-          rec.tag,
+          signup.grantToken(rec.tag),
           keysRef.current,
           config,
           obsidionWallet.networkId,
@@ -3190,7 +3179,7 @@ export function OnboardingScreen({
         <OwnTagSheet
           free={pastUserVerified !== undefined && pastUserVerified.tag === undefined}
           submitLabel={copy.continue}
-          onVerify={() => setVerifyOpen(true)}
+          onVerify={() => pastUser.setOpen(true)}
           onClose={() => setPickingName(false)}
           onPick={pickOwnTag}
           onLogIn={logIn}
@@ -3208,7 +3197,7 @@ export function OnboardingScreen({
           onBack={() => {
             setChosenTag(undefined)
             // WalletEntryGate sends a visitor with no drawn tag and no identity to the landing.
-            setDrawnOfferTag(undefined)
+            signup.setDrawnOffer(undefined)
           }}
         />
       ) : freshStart ? (

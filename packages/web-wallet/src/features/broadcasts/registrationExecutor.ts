@@ -72,7 +72,7 @@ async function rebuild(
   own: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload> {
   const signDeps = await buildRetrySignDeps(
-    record.tag,
+    own.signup.grantToken(record.tag),
     keys,
     config,
     networkId,

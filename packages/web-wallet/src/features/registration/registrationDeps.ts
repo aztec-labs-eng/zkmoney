@@ -26,7 +26,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { type OnboardingKeys } from "../../session/account"
-import { nameGrantToken } from "./nameGrant"
+import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
 
@@ -54,7 +54,7 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: WebWalletConfig,
   keys: Pick<OnboardingKeys, "secretKey">,
-  handle?: string,
+  grantToken?: string,
 ): AccountServiceClient {
   // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
   // entitlements) to the same subject production does.
@@ -63,7 +63,7 @@ export function accountServiceFor(
     // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
     // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
-    grantToken: handle ? nameGrantToken(handle) : undefined,
+    grantToken,
   })
 }
 
@@ -92,6 +92,7 @@ export async function registrationAddressDeps(
   networkId: string,
   deposits: Pick<SipaDeposits, "apply">,
   l1Client?: PublicClient,
+  grantToken?: string,
 ) {
   const { tuple, env, publicClient: envClient } = await oxideEnvFor(config)
   const publicClient = l1Client ?? envClient
@@ -100,7 +101,7 @@ export async function registrationAddressDeps(
     env,
     masterSecret: secretKey,
     l2Address,
-    accountService: accountServiceFor(config, { secretKey }, handle),
+    accountService: accountServiceFor(config, { secretKey }, grantToken),
     beneficiary: await resolveBeneficiary(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
@@ -129,6 +130,7 @@ export async function registrationSessionDeps(
     registrations: RegistrationStore
     sipaDeposits: Pick<SipaDeposits, "apply">
     accountRecord: AccountOf
+    signup: Pick<SignupStash, "grantToken">
   },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
@@ -141,6 +143,8 @@ export async function registrationSessionDeps(
       config,
       networkId,
       own.sipaDeposits,
+      undefined,
+      own.signup.grantToken(handle),
     )),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
@@ -156,7 +160,7 @@ export async function registrationSessionDeps(
  * deployment with an unlocked wallet.
  */
 export async function buildRetrySignDeps(
-  handle: string,
+  grantToken: string | undefined,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   networkId: string,
@@ -166,7 +170,7 @@ export async function buildRetrySignDeps(
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(config, keys, handle),
+    accountService: accountServiceFor(config, keys, grantToken),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(account),
