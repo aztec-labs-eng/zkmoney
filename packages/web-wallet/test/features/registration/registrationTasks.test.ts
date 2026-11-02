@@ -339,6 +339,12 @@ describe("registrationIdentity", () => {
     ])
   })
 
+  it("saves no name for an account that holds another one", async () => {
+    const r = entering(pendingRecord({ phase: "confirmed", notice: { recovery: true } }))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(r.save).not.toHaveBeenCalled()
+  })
+
   it("enters nothing for a record still owed its deposit, or for a signed-out session", async () => {
     const owed = entering(pendingRecord())
     const out = entering(undefined, false)

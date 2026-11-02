@@ -241,7 +241,10 @@ export function registrationEntry(
   })
 }
 
-/** The newest record, when it is confirmed, funded or holds an admitted deposit. */
+/**
+ * The newest record, when it is confirmed, funded or holds an admitted deposit. A recovery close
+ * is confirmed under another name, which only sign-in learns.
+ */
 export function settledRegistration(
   records: readonly PendingRegistrationRecord[],
   deposits: readonly SipaDeposit[],
@@ -250,7 +253,7 @@ export function settledRegistration(
     (a, r) => (!a || r.startTime > a.startTime ? r : a),
     null,
   )
-  if (!newest) return null
+  if (!newest || newest.notice?.recovery) return null
   const deposit = selectSipaDeposit({ records: deposits }, newest.sipaAddress)
   const settled = newest.phase === "confirmed" || newest.phase === "funded"
   return settled || depositAdmitted(newest, deposit) ? newest : null

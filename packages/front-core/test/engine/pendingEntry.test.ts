@@ -202,6 +202,23 @@ describe("the pending step's exit", () => {
     expect(exit(over, phase)).toBe(expected)
   })
 
+  it("sends an account that holds another name to sign-in, keys or not", () => {
+    const held = { ...record, phase: "confirmed" as const, notice: { recovery: true as const } }
+    for (const keysHeld of [true, false])
+      expect(
+        selectPendingExit({
+          record: held,
+          identityTag: record.tag,
+          entered: true,
+          admitted: false,
+          refunded: false,
+          keysHeld,
+          recoveryVisit: false,
+          entryFailed: false,
+        }),
+      ).toBe("heldName")
+  })
+
   it("stays on a recovery visit while the deposit is the one to recover", () => {
     const visit = { recoveryVisit: true, keysHeld: true }
     expect(exit({ ...visit, admitted: true })).toBe("stay")
