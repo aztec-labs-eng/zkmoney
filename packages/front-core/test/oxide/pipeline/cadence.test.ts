@@ -56,6 +56,22 @@ describe("the overdue republish", () => {
     expect(onSweepOverdue).toHaveBeenCalledOnce()
   })
 
+  it("asks for an address it found this pass on the next pass, once it is saved", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, ONE)
+    const savedWhenAsked: boolean[] = []
+    const onSweepOverdue = vi.fn(async (address: string) => {
+      savedWhenAsked.push(!!(await w.get(address)))
+      return true
+    })
+
+    await w.scan({ onSweepOverdue })
+    await w.scan({ onSweepOverdue })
+
+    expect(savedWhenAsked).toEqual([true])
+  })
+
   it("leaves a SIPA funded within the hour to the relayer", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)

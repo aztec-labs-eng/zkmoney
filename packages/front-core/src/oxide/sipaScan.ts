@@ -1827,6 +1827,9 @@ async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Add
   const record = deps.store.get(sipa)
   if (!deps.onSweepOverdue || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
+  // The caller owes the broadcast on the saved record, so one this pass found waits a pass rather
+  // than a day.
+  if (!(await deps.saved.get(sipa))) return
   // Asked once per interval whatever the answer: an address with no broadcast of ours to repeat
   // answers no every time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
