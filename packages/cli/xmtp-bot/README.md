@@ -34,7 +34,7 @@ pnpm start balance
 # Leave the counterparty running in one terminal (auto-pays capped requests):
 pnpm start listen
 
-# Connect from the web wallet: paste this link into it (or scan its my-code the other way):
+# Connect from the web wallet: paste this link into it, or scan its QR:
 pnpm start handshake-generate
 
 # From another terminal:

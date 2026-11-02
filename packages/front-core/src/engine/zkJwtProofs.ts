@@ -39,7 +39,7 @@ export interface ProofSealer {
 /** The account's proofs, reused for a week so a second claim to the same email skips OAuth. */
 export interface ZkJwtProofs {
   readonly ready: Promise<void>
-  /** A usable proof for this caller and commitment. Expired or unreadable proofs are removed. */
+  /** A usable proof for this caller and commitment. Expired proofs are removed. */
   find(
     sealer: ProofSealer,
     caller: string,
@@ -82,14 +82,8 @@ export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
     },
   })
 
-  const open = async (sealer: ProofSealer, record: SealedProof) => {
-    try {
-      return JSON.parse(await sealer.decrypt(record.sealed)) as ZkJwtProof
-    } catch {
-      // A record this account's key cannot open is corrupt; another claim proves afresh.
-      return undefined
-    }
-  }
+  const open = async (sealer: ProofSealer, record: SealedProof) =>
+    JSON.parse(await sealer.decrypt(record.sealed)) as ZkJwtProof
 
   return {
     ready: store.ready,
@@ -97,7 +91,7 @@ export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
       await store.ready
       for (const record of await loadRecords(store.view)) {
         const proof = await open(sealer, record)
-        if (!proof || !usable(proof, now)) {
+        if (!usable(proof, now)) {
           await store.remove(record.id)
           continue
         }

@@ -88,12 +88,12 @@ describe("createZkJwtProofs", () => {
     expect(records(backend)).toHaveLength(0)
   })
 
-  it("removes a record the account's key cannot open", async () => {
+  it("rejects a find whose key cannot open a record, and keeps the record", async () => {
     const backend = memoryBackend()
     const proofs = open(backend)
     await proofs.save(sealer("k2"), proof())
-    expect(await proofs.find(KEY, "0xcaller", "0xcommit", NOW)).toBeUndefined()
-    expect(records(backend)).toHaveLength(0)
+    await expect(proofs.find(KEY, "0xcaller", "0xcommit", NOW)).rejects.toThrow()
+    expect(records(backend)).toHaveLength(1)
   })
 
   it("keeps the newest ten proofs", async () => {

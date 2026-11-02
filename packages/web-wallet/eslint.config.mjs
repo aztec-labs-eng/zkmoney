@@ -184,6 +184,7 @@ export default migrated({
     "test/ui/notificationsPanel.test.tsx",
     "test/features/operations/operationSurfaces.test.tsx",
     "test/platform/storage/opfsBackend.test.ts",
+    "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/operations.test.ts",
     "test/features/operations/operationsTasks.test.ts",
     "test/support/session.ts",
