@@ -11,3 +11,5 @@ export TEST_DB_HOST_NETWORK=1
 # Node 25 and later define localStorage and sessionStorage themselves (undefined without --localstorage-file), which
 # hides jsdom's from a vitest test: off, as on Node 24. CI3's devbox image has Node 26.
 export NODE_OPTIONS="--no-experimental-webstorage${NODE_OPTIONS:+ $NODE_OPTIONS}"
+# Benchmark reports from test runs (packages/sdk/test/utils/bench/benchmarkReporter.ts), not the committed ones.
+export BENCHMARK_OUTPUT_DIR="$(git rev-parse --show-toplevel)/.test-all/benchmark"

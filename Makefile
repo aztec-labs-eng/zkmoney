@@ -34,10 +34,11 @@ define build
 endef
 
 # A kind of test command, through CI3's filter (skips from .test_patterns.yml, tests already passed at this hash),
-# appended atomically to /tmp/test_cmds for the running test engine.
+# appended atomically to /tmp/test_cmds for the running test engine. Under pipefail: a listing that fails fails the
+# target, never queues nothing in silence.
 # Usage: $(call test,label,kind)
 define test
-	$(call run_command,$(1),export MAKEFILE_TARGET=$(1) && ./bootstrap.sh test_cmds --kind $(2) | \
+	$(call run_command,$(1),set -o pipefail && export MAKEFILE_TARGET=$(1) && ./bootstrap.sh test_cmds --kind $(2) | \
 	  $(ROOT)/ci3/filter_test_cmds | $(ROOT)/ci3/atomic_append /tmp/test_cmds)
 endef
 

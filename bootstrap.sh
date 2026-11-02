@@ -200,10 +200,9 @@ function wallet_dist {
 
 ### TESTS ##############################################################################################################
 # One hash for every test command: a test is rerun whenever anything in the repository changes. Narrower hashes, one
-# per test's own inputs, are the next step.
+# per test's own inputs, are the next step. build_and_test takes it once, before any test runs (TEST_HASH).
 function test_cmds {
-  local hash
-  hash=$(cache_content_hash '^')
+  local hash=${TEST_HASH:-$(cache_content_hash '^')}
   scripts/test-cmds.sh "$@" | sed "s|^|$hash |"
 }
 
@@ -241,6 +240,8 @@ function build_and_test {
   rm -f $test_cmds_file
   touch $test_cmds_file
   source scripts/test-env.sh
+  # The tests' hash, before any test runs.
+  export TEST_HASH=$(cache_content_hash '^')
   # In its own process group, which cleanup terminates.
   setsid color_prefix "test-engine" "denoise \"test_engine $test_cmds_file\"" &
   test_engine_pid=$!
