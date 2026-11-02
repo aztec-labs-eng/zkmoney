@@ -183,6 +183,12 @@ function Status({
           {status.action === "retry" && (
             <PrimaryGradientButton title={copy.tryAgain} onClick={move} />
           )}
+          <PrimaryGradientButton
+            buttonStyle="dark"
+            title={copy.checkAgain}
+            isDisabled={!check}
+            onClick={check}
+          />
         </>
       )
     }
