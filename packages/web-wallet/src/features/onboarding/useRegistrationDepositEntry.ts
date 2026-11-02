@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useState, type ComponentProps } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -11,12 +11,11 @@ import {
   registrationAt,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"
-import { rowTimestamp, usdFigure } from "../../ui/format"
+import { usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { useDepositAdmission, useDepositShown } from "../registration/admission"
 import {
@@ -107,9 +106,12 @@ export interface RegistrationDepositEntry {
   ts: number
   /** The registration's address, so the feed can tell a burn from this wallet funded it. */
   sipaAddress: string
-  node: ReactNode
-  /** The detail the row opens; hosted with the feed's other modals. */
-  modal: ReactNode
+  tag: string
+  /** The row's figure. */
+  amount: string
+  open(): void
+  /** The detail the row opened, while it is open; hosted with the feed's other modals. */
+  detail: ComponentProps<typeof RegistrationDepositDetailModal> | null
 }
 
 /**
@@ -182,12 +184,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     : (short || scheduleUnavailable) && gross !== undefined && gross > 0n
     ? usdFigure(formatUnits(gross, decimals))
     : undefined
-  const feeLabel =
-    feeOwed === undefined
-      ? undefined
-      : `${formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL)}${
-          terms?.feeWaived ? " (tag price waived)" : ""
-        }`
   const ts = record.fundedAt ?? record.startTime
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
@@ -218,37 +214,29 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   return {
     ts,
     sipaAddress: record.sipaAddress,
-    node: (
-      <ActivityListRow
-        key={`registration:${record.sipaAddress}`}
-        counterparty={`@${record.tag}`}
-        counterpartyBadge="Registration"
-        timestamp={rowTimestamp(ts)}
-        amount={amountLabel ?? (scheduleUnavailable ? "" : DETECTING_AMOUNT)}
-        statusLabel="Pending"
-        avatarIcon="arrow-down-circle"
-        onClick={() => setOpen(true)}
-        ariaLabel="Open registration deposit details"
-      />
-    ),
-    modal: open ? (
-      <RegistrationDepositDetailModal
-        record={record}
-        terms={terms}
-        funding={funding}
-        sweepFee={sweepFee}
-        amount={amountLabel || "Deposit"}
-        deposited={
-          funding
+    tag: record.tag,
+    amount: amountLabel ?? (scheduleUnavailable ? "" : DETECTING_AMOUNT),
+    open: () => setOpen(true),
+    detail: open
+      ? {
+          record,
+          terms,
+          funding,
+          sweepFee,
+          amount: amountLabel,
+          deposited: funding
             ? formatTokenAmount(funding.amount, funding.token.decimals, funding.token.symbol)
             : gross !== undefined && gross > 0n
             ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL)
-            : undefined
+            : undefined,
+          fee:
+            feeOwed === undefined
+              ? undefined
+              : formatTokenAmount(feeOwed, decimals, WALLET_TOKEN_SYMBOL),
+          feeWaived: terms?.feeWaived,
+          pay,
+          onClose: () => setOpen(false),
         }
-        feeLabel={feeLabel}
-        pay={pay}
-        onClose={() => setOpen(false)}
-      />
-    ) : null,
+      : null,
   }
 }

@@ -60,7 +60,11 @@ import { DepositExitModal } from "../../../features/deposit/DepositExitModal/Dep
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
-import { useRegistrationDepositEntry } from "../../../features/onboarding/useRegistrationDepositEntry"
+import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+import {
+  useRegistrationDepositEntry,
+  type RegistrationDepositEntry,
+} from "../../../features/onboarding/useRegistrationDepositEntry"
 import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../../features/requests/CancelRequestLinkModal"
@@ -169,7 +173,7 @@ export interface ActivityHost {
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
   copiedLinkId: string | null
-  registrationNode?: ReactNode
+  registration?: RegistrationDepositEntry
   sharePrice?: bigint
   /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
@@ -427,7 +431,7 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     copiedLinkId,
-    registrationNode: registrationDeposit?.node,
+    registration: registrationDeposit ?? undefined,
     sharePrice,
     upgradePricing,
     depositDecimals: (token) => settlementDecimals(depositTokens, token),
@@ -750,7 +754,9 @@ export function ActivityDetailHost({
   return (
     <HostContext.Provider value={host}>
       {children}
-      {registrationDeposit?.modal}
+      {registrationDeposit?.detail && (
+        <RegistrationDepositDetailModal {...registrationDeposit.detail} />
+      )}
       {modal()}
     </HostContext.Provider>
   )

@@ -118,7 +118,8 @@ export function RegistrationDepositDetailModal({
   sweepFee,
   amount,
   deposited,
-  feeLabel,
+  fee,
+  feeWaived,
   pay,
   onClose,
 }: {
@@ -131,12 +132,13 @@ export function RegistrationDepositDetailModal({
    *  rather than guessing. */
   sweepFee?: bigint
   /** Headline figure, as the feed row shows it: the credit the sweep produces. */
-  amount: string
+  amount?: string
   /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers; an earned tag's says the tag price was waived. Absent until the
-   *  schedule that prices it is known. */
-  feeLabel?: string
+  /** The fee the deposit covers; absent until the schedule that prices it is known. */
+  fee?: string
+  /** An earned tag's: its fee row says the tag price was waived. */
+  feeWaived?: boolean
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: {
     token: Address
@@ -196,7 +198,7 @@ export function RegistrationDepositDetailModal({
         <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={close} />
       </div>
       <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-        <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
+        <div style={{ fontSize: 36, fontWeight: 700 }}>{amount || copy.amountFallback}</div>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
           <StatusBadge label={status.label} badgeStyle={status.badge} />
         </div>
@@ -235,10 +237,14 @@ export function RegistrationDepositDetailModal({
           value={<span data-testid="registration-detail-deposited">{deposited}</span>}
         />
       )}
-      {feeLabel && (
+      {fee && (
         <ConfirmationSheetDetailRow
           label={copy.rows.fee}
-          value={<span data-testid="registration-detail-fee">{feeLabel}</span>}
+          value={
+            <span data-testid="registration-detail-fee">
+              {feeWaived ? fmt(copy.rows.feeWaived, { fee }) : fee}
+            </span>
+          }
         />
       )}
       {holdEnds !== undefined && (
