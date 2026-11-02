@@ -61,6 +61,7 @@ import {
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
@@ -328,6 +329,7 @@ export function sessionTasks(
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(chainPricing(getConfig))
+  const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
     await core.registrations.confirmTag(record.sipaAddress)
@@ -437,6 +439,8 @@ export function sessionTasks(
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
+      /** Who funded each registration address, read once a view demands it. */
+      fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
@@ -473,6 +477,7 @@ export function sessionTasks(
       registrationReads.close()
       pricing.sweepFee.close()
       pricing.registrationSchedule.close()
+      funding.close()
       sipaDiscovery.close()
       resolverDeployments?.close()
     },

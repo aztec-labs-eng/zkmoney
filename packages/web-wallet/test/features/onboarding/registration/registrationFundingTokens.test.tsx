@@ -6,9 +6,11 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import { memoryStore } from "@obsidion/front-core"
 import {
-  fundingTransferRead,
+  fundingTransfers,
   registrationFunding,
+  type RegistrationFunding,
 } from "../../../../src/features/registration/registrationFunding"
 import { fakeClock, flush } from "../../../../../front-core/test/engine/taskTable"
 
@@ -52,14 +54,27 @@ describe("registrationFunding", () => {
   })
 })
 
-describe("fundingTransferRead", () => {
+describe("fundingTransfers", () => {
   fakeClock()
+  const SIPA = `0x${"c3".repeat(20)}`
+  const record = { sipaAddress: SIPA, depositToken: dai.address }
+  const deposits = (phase?: string) =>
+    memoryStore({
+      records: phase ? [{ sipaAddress: SIPA, phase }] : [],
+      loaded: true,
+      failed: false,
+    })
+  const reading = (read: () => Promise<RegistrationFunding | null>, view = deposits()) => {
+    const r = fundingTransfers(read, { view } as never).of(record)
+    r.demand()
+    return r
+  }
 
   it("retries a failed read from 24 s, doubling to 5 minutes, until it recovers", async () => {
     const read = vi.fn(async (): Promise<null> => {
       throw new Error("rpc down")
     })
-    const r = fundingTransferRead(read)
+    const r = reading(read)
     await flush()
     expect(read).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(23_999)
@@ -79,7 +94,7 @@ describe("fundingTransferRead", () => {
   it("keeps one slow read in flight until it lands, reading nothing else meanwhile", async () => {
     let land!: (value: null) => void
     const read = vi.fn(() => new Promise<null>((resolve) => (land = resolve)))
-    const r = fundingTransferRead(read)
+    const r = reading(read)
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(read).toHaveBeenCalledTimes(1)
     expect(r.get().status).toBe("pending")
@@ -87,5 +102,24 @@ describe("fundingTransferRead", () => {
     await flush()
     expect(r.get()).toEqual({ status: "ready", value: null })
     r.close()
+  })
+
+  it("keeps one read per address, read again on a phase change only while nothing was found", async () => {
+    const view = deposits("unfunded")
+    const funded = registrationFunding([dai], [[transfer(FUNDER, 1n, 5n)]])
+    const read = vi.fn(async (): Promise<RegistrationFunding | null> => null)
+    const reads = fundingTransfers(read, { view } as never)
+    const r = reads.of(record)
+    expect(reads.of({ ...record, sipaAddress: SIPA.toUpperCase() })).toBe(r)
+    r.demand()
+    await flush()
+    read.mockResolvedValue(funded)
+    view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase: "funded" }] } as never)
+    await flush()
+    expect(r.get()).toEqual({ status: "ready", value: funded })
+    view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase: "claimed" }] } as never)
+    await flush()
+    expect(read).toHaveBeenCalledTimes(2)
+    reads.close()
   })
 })
