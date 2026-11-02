@@ -133,7 +133,7 @@ export interface SipaPipelineDeps {
   stamps: FundingStamps
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
-  /** Owes the landed broadcast of `sipa` again from L2 block `sinceBlock`; false when none landed. */
+  /** Owes `sipa`'s broadcast again, landing only from L2 block `sinceBlock`; false when it cannot. */
   republish(sipa: Address, sinceBlock: number): Promise<boolean>
 }
 
@@ -207,9 +207,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       onFundingWalletDetected: upsertDepositL1WalletContact,
       onSweptAddressFunded: async (sipa: Address) => {
         if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
-          console.warn(`[sipa] ${sipa} has no landed broadcast to repeat; stuck exits remain`)
+          console.warn(`[sipa] ${sipa} has no broadcast to repeat; stuck exits remain`)
       },
-      // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
       onSweepOverdue: async (sipa: Address) =>
         deps.republish(sipa, Number(await wallet.node.getBlockNumber())),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.

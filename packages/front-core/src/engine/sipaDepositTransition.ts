@@ -97,7 +97,10 @@ export type SipaDepositEvent =
   | { type: "broadcastInterrupted" }
   /** Nothing is left to publish: the broadcast leaves the record. */
   | { type: "broadcastAbandoned" }
-  /** Paid again after landing: owed once more, landing only at or after `sinceBlock`. */
+  /**
+   * Paid again or overdue: a landed broadcast is owed once more, landing only at or after
+   * `sinceBlock`; one still owed is marked funded.
+   */
   | { type: "broadcastRepublish"; sinceBlock: number; at: number }
 
 /**
@@ -299,7 +302,7 @@ function broadcastTransition(
           wait: undefined,
           operationId: undefined,
         }
-      : undefined
+      : markFunded(job, event.at)
   if (job.state === "landed") return undefined
   switch (event.type) {
     case "broadcastRetry":

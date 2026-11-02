@@ -8,5 +8,10 @@ export const slotExecutor: typeof actual.slotExecutor = (wallet) =>
     ? { landed: async () => true, send: async () => "0x" }
     : actual.slotExecutor(wallet)
 
+export const recordExecutor: typeof actual.recordExecutor = (wallet) =>
+  fixtureState()
+    ? { landed: async () => true, send: async () => "0x" }
+    : actual.recordExecutor(wallet)
+
 export const broadcastTxHashes: typeof actual.broadcastTxHashes = (...args) =>
   fixtureState() ? Promise.resolve(new Set<string>()) : actual.broadcastTxHashes(...args)

@@ -73,6 +73,7 @@ import { useEffect } from "react"
 import { getConfig } from "../config/env"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
+import { oweRepublish } from "../features/broadcasts/slotExecutor"
 import {
   createFundingStamps,
   fundDeposit,
@@ -389,14 +390,9 @@ export function openSession(deps: SessionDeps) {
           stamps: fundingStamps,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {
-            const at = Date.now()
-            const reopened = await sipaDeposits.apply(sipa, {
-              type: "broadcastRepublish",
-              sinceBlock,
-              at,
-            })
-            wakeBroadcasts()
-            return !!reopened
+            const owed = await oweRepublish(sipaDeposits, sipa, sinceBlock)
+            if (owed) wakeBroadcasts()
+            return owed
           },
         })
       : null

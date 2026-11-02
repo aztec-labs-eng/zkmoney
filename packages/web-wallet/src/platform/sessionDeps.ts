@@ -28,7 +28,7 @@ import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserv
 import { getOperationStore } from "../features/operations/operations"
 import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
-import { slotExecutor } from "../features/broadcasts/slotExecutor"
+import { recordExecutor, slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/onboarding/openRegistration"
 import {
   backgroundProveReserved,
@@ -139,6 +139,7 @@ const pageBroadcasts: BroadcastDeps = {
     registration: registrationExecutor(wallet, getConfig()),
     rotation: rotationExecutor(wallet, getConfig()),
     slot: slotExecutor(wallet),
+    record: recordExecutor(wallet),
   }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.

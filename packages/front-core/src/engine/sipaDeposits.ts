@@ -233,6 +233,8 @@ export type BroadcastSource =
   /** A self-derived address: the record's `slot` rebuilds it. */
   | { type: "slot" }
   | { type: "rotation"; owner: string }
+  /** An address this device never broadcast, owed again: its record rebuilds it. */
+  | { type: "record" }
 
 /** The `(day, nonce)` a self-derived address comes from; nothing secret, the keys re-derive it. */
 export interface SipaSlot {
