@@ -564,10 +564,11 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
 
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
+    // Home shows the latest draw, which a shuffle replaces under this flow.
+    const drawn = draftTag && (signup.state.get().drawnOffer ?? draftTag)
     // A past user's pick became the draft, so a reload keeps it free.
-    const pastUserPick = draftTag !== undefined && pastUser.state.get().verified?.tag === draftTag
-    const route = pastUserPick ? "past_user" : "random"
-    choose(draftTag ? { tag: draftTag, route } : undefined, normalizeTag(draftTag ?? "") ?? "")
+    const route = drawn && pastUser.state.get().verified?.tag === drawn ? "past_user" : "random"
+    choose(drawn ? { tag: drawn, route } : undefined, normalizeTag(drawn || "") ?? "")
   }
 
   /** Home's passkey step: the passkey and the claim run under the chosen tag. */

@@ -51,7 +51,10 @@ afterEach(() => {
 })
 
 /** A flow over the test session; every outside call is a spy or the test's own. */
-async function open(drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" }))) {
+async function open(
+  drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
+  draftTag?: string,
+) {
   const own = openTestSession({
     wallet: { networkId: "0xnet" },
     auth: { useLaptopCreation: vi.fn(), recoverFromCache: async () => undefined },
@@ -73,7 +76,13 @@ async function open(drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g"
   const navigate = vi.fn()
   const flow = openSignupFlow(
     { own, navigate, gate, ticket: { held: () => false, speed: () => undefined }, io: io as never },
-    { embedded: false, ticketSignup: false, pathname: "/claim", params: new URLSearchParams() },
+    {
+      embedded: draftTag !== undefined,
+      draftTag,
+      ticketSignup: false,
+      pathname: "/claim",
+      params: new URLSearchParams(),
+    },
   )
   ended = new AbortController()
   flow.start(ended.signal)
@@ -210,6 +219,16 @@ describe("the signup's lifecycle", () => {
     void flow.createDrawnWallet()
     flow.cancelUnlock()
     expect(flow.state.get().inviteBusy).toBe(false)
+  })
+
+  it("keeps the tag a shuffle drew, not the one Home opened on", async () => {
+    const { flow } = await open(
+      vi.fn(async () => ({ tag: "shuffled", grantToken: "g2" })),
+      "drawn",
+    )
+    await flow.rerollDrawnTag()
+    flow.keepDrawnTag()
+    expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
   })
 
   it("says a checked tag is taken, and goes on to the terms for a free one", async () => {
