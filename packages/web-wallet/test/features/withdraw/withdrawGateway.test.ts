@@ -83,6 +83,14 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+// The L1 token a burn's amount counts; its symbol differs from the L2 token's.
+const SUSDS = `0x${"5d".repeat(20)}`
+vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
+  tokenMetadata: async (_config: unknown, token: string) => ({
+    symbol: token === SUSDS ? "sUSDS" : "DAI",
+    decimals: 18,
+  }),
+}))
 // The escrow's recovery account and salt derive from the passkey secret; an unlocked session
 // answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
@@ -130,7 +138,7 @@ const deps = () =>
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
-      fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+      fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,
@@ -154,6 +162,7 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.rawAmount).toBe(parseUnits("120", 18).toString())
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.tokenSymbol).toBe("DAI")
     const stored = await withdrawals().get(record.localId)
     expect(stored?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
   })
@@ -430,6 +439,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(rebuilt).toHaveLength(1)
     // The events name the address the burn pays, so a rebuilt escrow burn shows the escrow.
     expect(rebuilt[0]).toMatchObject({
+      tokenSymbol: "DAI",
       l2TxHash: `0x${"0b".repeat(32)}`,
       phase: "l2_mined",
       amount: "60",
@@ -469,6 +479,37 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ])
     expect(again).toEqual(rebuilt)
     expect(scannedEvents.mock.calls.length).toBe(scans + 1)
+  })
+
+  it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
+    )
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    scannedEvents.mockResolvedValue([
+      {
+        txHash: `0x${"0c".repeat(32)}`,
+        blockNumber: 60,
+        executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+        withdrawalFee: 0n,
+        l1Recipient: RECIPIENT,
+        amount: parseUnits("10", 18),
+        proverTip: 0n,
+        relayerTip: WITHDRAW_RELAYER_TIP,
+      },
+    ])
+
+    const [record] = await rescanWithdrawals(d.wallet, [
+      {
+        tokenService: d.tokenService,
+        tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
+      },
+    ])
+
+    expect(record?.tokenSymbol).toBe("sUSDS")
+    scannedEvents.mockResolvedValue([])
   })
 
   it("scans a token again when its pass could not read a burn's executor", async () => {
