@@ -35,6 +35,8 @@ function linkHoldBlock(hold: BackupLinkHold, date: (sec: number) => string): Ent
       return { line: "Finish creating your paylink first", action: "activity" }
     case "token":
       return { line: "Cancel your paylinks from before the upgrade first", action: "activity" }
+    case "cancel":
+      return { line: "Cancel your paylink in Activity first", action: "activity" }
     case "expiry":
       return {
         line: `A paylink you made can't be cancelled until it expires on ${date(

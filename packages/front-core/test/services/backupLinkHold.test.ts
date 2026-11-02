@@ -36,9 +36,11 @@ describe("backupLinkHold", () => {
     expect(backupLinkHold(row({ tokenAddress: "0xold" }), 500, TOKEN)).toEqual({ kind: "token" })
   })
 
-  it("holds the add until expiry on a link whose cancel window closes first, or that has none", () => {
+  it("asks for a cancel while a link's window, which closes before its expiry, is open, then holds until expiry", () => {
     const gap = row({ refundableUntil: 1500 })
-    expect(backupLinkHold(gap, 500, TOKEN)).toEqual({ kind: "expiry", until: 2000 })
+    expect(backupLinkHold(gap, 500, TOKEN)).toEqual({ kind: "cancel" })
+    // Inside the cancel margin a cancel could no longer land.
+    expect(backupLinkHold(gap, 1480, TOKEN)).toEqual({ kind: "expiry", until: 2000 })
     expect(backupLinkHold(gap, 2000, TOKEN)).toEqual({ kind: "expiry", until: 2000 })
     expect(backupLinkHold(gap, 2001, TOKEN)).toBeUndefined()
     const none = row({ refundableUntil: undefined })
@@ -63,10 +65,13 @@ describe("backupLinks", () => {
     expect(backupLinks(rows, opts)).toEqual({ open: [open] })
   })
 
-  it("names a create in flight first, then a retired token, then the latest expiry", () => {
-    const gap = (until: number) => mine({ refundableUntil: 600, untilClaimable: until })
+  it("names a create in flight first, then a retired token, then a link to cancel, then the latest expiry", () => {
+    // Its cancel window closes within the cancel margin of now.
+    const gap = (until: number) => mine({ refundableUntil: 520, untilClaimable: until })
     expect(backupLinks([gap(2000), gap(3000)], opts).hold).toEqual({ kind: "expiry", until: 3000 })
-    expect(backupLinks([gap(2000), mine({ tokenAddress: "0xold" })], opts).hold).toEqual({
+    const cancellable = mine({ refundableUntil: 1500 })
+    expect(backupLinks([gap(3000), cancellable], opts).hold).toEqual({ kind: "cancel" })
+    expect(backupLinks([cancellable, mine({ tokenAddress: "0xold" })], opts).hold).toEqual({
       kind: "token",
     })
     const all = [gap(2000), mine({ tokenAddress: "0xold" }), mine({ status: "pending" }), mine()]

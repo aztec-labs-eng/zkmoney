@@ -51,6 +51,10 @@ describe("the add entry's conditions", () => {
       line: "Cancel your paylinks from before the upgrade first",
       action: "activity",
     })
+    expect(block({ linkHold: { kind: "cancel" } })).toEqual({
+      line: "Cancel your paylink in Activity first",
+      action: "activity",
+    })
     expect(block({ linkHold: { kind: "expiry", until: 2000 } })).toEqual({
       line: "A paylink you made can't be cancelled until it expires on day 2000. Try again then.",
     })

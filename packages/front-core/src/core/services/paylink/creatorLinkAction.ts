@@ -76,13 +76,16 @@ export type BackupLinkHold =
   | { kind: "creating" }
   /** It escrows a retired deployment's token, which the move does not carry. */
   | { kind: "token" }
+  /** Its cancel window closes before its expiry, so the user cancels it while it still can be. */
+  | { kind: "cancel" }
   /** It can't be cancelled before its expiry, `until` in seconds, and only then reclaimed. */
   | { kind: "expiry"; until: number }
 
 /**
  * Whether an open link holds the add. The add cancels a link inside its refund window and reclaims
  * an expired one; a link whose window closes before its expiry, or that records none, would be out
- * of the add's reach in between. Links made today close both at once.
+ * of the add's reach in between, so the user cancels it while they still can, or the add waits for
+ * its expiry. Links made today close both at once.
  */
 export function backupLinkHold(
   row: PaylinkTransaction,
@@ -94,14 +97,18 @@ export function backupLinkHold(
     return { kind: "token" }
   const until = row.untilClaimable ?? 0
   const gap = row.refundableUntil == null || row.refundableUntil < until
-  return gap && nowSec <= until ? { kind: "expiry", until } : undefined
+  if (!gap || nowSec > until) return undefined
+  return row.refundableUntil != null && canCancelAt(row.refundableUntil, nowSec)
+    ? { kind: "cancel" }
+    : { kind: "expiry", until }
 }
 
 type ExpiryHold = Extract<BackupLinkHold, { kind: "expiry" }>
 
 /**
  * The open links `account` made on `network` that a backup add takes back, and what holds the add
- * instead: a create in flight first, then a retired token, then the latest expiry it waits for.
+ * instead: a create in flight first, then a retired token, then a link to cancel, then the latest
+ * expiry it waits for.
  */
 export function backupLinks(
   rows: readonly Transaction[],
@@ -118,6 +125,7 @@ export function backupLinks(
   const hold =
     holds.find((h) => h.kind === "creating") ??
     holds.find((h) => h.kind === "token") ??
+    holds.find((h) => h.kind === "cancel") ??
     holds.filter((h): h is ExpiryHold => h.kind === "expiry").sort((a, b) => b.until - a.until)[0]
   return hold ? { open, hold } : { open }
 }
