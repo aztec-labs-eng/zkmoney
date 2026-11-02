@@ -108,15 +108,25 @@ type ExpiryHold = Extract<BackupLinkHold, { kind: "expiry" }>
 /**
  * The open links `account` made on `network` that a backup add takes back, and what holds the add
  * instead: a create in flight first, then a retired token, then a link to cancel, then the latest
- * expiry it waits for.
+ * expiry it waits for. `claimed` are the links a recipient's claim spent, in the moved token: a
+ * reorg that undoes the claim reopens the link.
  */
 export function backupLinks(
   rows: readonly Transaction[],
   opts: { account: string; network: string | undefined; token: string; nowSec: number },
-): { open: PaylinkTransaction[]; hold?: BackupLinkHold } {
+): { open: PaylinkTransaction[]; claimed: PaylinkTransaction[]; hold?: BackupLinkHold } {
   const open: PaylinkTransaction[] = []
+  const claimed: PaylinkTransaction[] = []
   const holds: BackupLinkHold[] = []
   for (const row of rows as readonly PaylinkTransaction[]) {
+    if (row.isClaimed) {
+      if (
+        isOpenCreatorLink({ ...row, isClaimed: false }, opts.account, opts.network) &&
+        (!row.tokenAddress || row.tokenAddress.toLowerCase() === opts.token.toLowerCase())
+      )
+        claimed.push(row)
+      continue
+    }
     if (!isOpenCreatorLink(row, opts.account, opts.network)) continue
     const hold = backupLinkHold(row, opts.nowSec, opts.token)
     if (hold) holds.push(hold)
@@ -127,7 +137,7 @@ export function backupLinks(
     holds.find((h) => h.kind === "token") ??
     holds.find((h) => h.kind === "cancel") ??
     holds.filter((h): h is ExpiryHold => h.kind === "expiry").sort((a, b) => b.until - a.until)[0]
-  return hold ? { open, hold } : { open }
+  return hold ? { open, claimed, hold } : { open, claimed }
 }
 
 export function creatorLinkAction(

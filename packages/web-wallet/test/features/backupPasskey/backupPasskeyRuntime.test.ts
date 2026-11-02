@@ -399,6 +399,24 @@ describe("the move's paylinks", () => {
     expect(await deps.move.links()).toEqual(["frag-a"])
   })
 
+  it("lists a link a recipient claimed while no checkpoint holds the claim, which a reorg can undo", async () => {
+    fakes.rows = [
+      link("a"),
+      link("e", { isClaimed: true, claimedBy: "0xrecipient" }),
+      link("f", { isClaimed: true, claimedBy: "0xrecipient" }),
+    ]
+    fakes.linkRefundable.mockImplementation(
+      async (_deps: unknown, _row: unknown, fragment: unknown) =>
+        fragment === "frag-e" ? ("spending" as never) : ("spent" as never),
+    )
+    try {
+      const deps = await linkDeps()
+      expect(await deps.move.links()).toEqual(["frag-a", "frag-e"])
+    } finally {
+      fakes.linkRefundable.mockImplementation(async () => "now" as const)
+    }
+  })
+
   it("finds a link's row by its secret after the history was rebuilt under new row ids", async () => {
     fakes.rows = [link("a")]
     const deps = await linkDeps()

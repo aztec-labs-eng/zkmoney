@@ -13,6 +13,7 @@ import {
   withNotes,
   type BackupRotationRecord,
   type OutcomeNode,
+  type PaylinkTransaction,
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
@@ -368,7 +369,7 @@ export async function buildBackupFlowDeps(input: {
     sipaFactory: tuple.factory,
     accountFactory: await ownerFactory(),
   })
-  /** The open paylinks `account` made that the add takes back, from this device's rows. */
+  /** The paylinks `account` made that the add takes back, from this device's rows. */
   const linksOf = async (account: string) => {
     const { activity } = openedStores()
     await activity.ready
@@ -377,8 +378,9 @@ export async function buildBackupFlowDeps(input: {
       network: wallet.networkId,
       token: l2Token,
       nowSec: Math.floor(Date.now() / 1000),
-    }).open
+    })
   }
+  const fragmentOf = (row: PaylinkTransaction) => (row.paylink ? linkFragmentOf(row.paylink) : null)
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
@@ -542,7 +544,7 @@ export async function buildBackupFlowDeps(input: {
         liveFunding(),
         readMoveBalances(wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
-        linksOf(keys.account.getAddress().toString()),
+        linksOf(keys.account.getAddress().toString()).then(({ open }) => open),
       ])
       const { rotation } = prepared
       const refunds = links.map((row) => row.amountAtomic)
@@ -737,12 +739,20 @@ export async function buildBackupFlowDeps(input: {
           sending = undefined
         }
       },
-      // The row is found by the link's secret, which a refund and a rebuilt history both keep.
-      links: async () =>
-        (await linksOf((await signedChange()).source)).flatMap((row) => {
-          const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
-          return fragment ? [fragment] : []
-        }),
+      // The row is found by the link's secret, which a refund and a rebuilt history both keep. A
+      // claimed link is listed while no checkpoint holds its claim, so the flow waits on it.
+      links: async () => {
+        const { open, claimed } = await linksOf((await signedChange()).source)
+        const unsettled = await Promise.all(
+          claimed.map(async (row) => {
+            const fragment = fragmentOf(row)
+            const spend =
+              fragment && (await linkRefundable({ wallet, contractService }, row, fragment))
+            return spend && spend !== "spent" ? fragment : null
+          }),
+        )
+        return [...open.map(fragmentOf), ...unsettled].filter((f): f is string => !!f)
+      },
       refundable: async (fragment) =>
         linkRefundable({ wallet, contractService }, await creatorRowFor(fragment), fragment),
       refund: async (fragment, onTxHash, signal) => {

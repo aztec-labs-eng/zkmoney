@@ -58,11 +58,24 @@ describe("backupLinks", () => {
     const open = mine({ txHash: "0xopen" })
     const rows = [
       open,
-      mine({ isClaimed: true }),
+      mine({ isRefunded: true }),
       mine({ obsidionAccountAddress: "0xother" }),
       mine({ networkId: "0xold" }),
     ]
-    expect(backupLinks(rows, opts)).toEqual({ open: [open] })
+    expect(backupLinks(rows, opts)).toEqual({ open: [open], claimed: [] })
+  })
+
+  it("lists apart the links a recipient's claim spent in the moved token, which a reorg can reopen", () => {
+    const claimed = mine({ txHash: "0xclaimed", isClaimed: true })
+    const rows = [
+      claimed,
+      // A self-claim drops the link from its row: nothing is left to take back.
+      mine({ isClaimed: true, claimedBy: "self", paylink: undefined }),
+      mine({ isClaimed: true, isRefunded: true }),
+      mine({ isClaimed: true, tokenAddress: "0xold" }),
+      mine({ isClaimed: true, obsidionAccountAddress: "0xother" }),
+    ]
+    expect(backupLinks(rows, opts)).toEqual({ open: [], claimed: [claimed] })
   })
 
   it("names a create in flight first, then a retired token, then a link to cancel, then the latest expiry", () => {
@@ -75,6 +88,10 @@ describe("backupLinks", () => {
       kind: "token",
     })
     const all = [gap(2000), mine({ tokenAddress: "0xold" }), mine({ status: "pending" }), mine()]
-    expect(backupLinks(all, opts)).toEqual({ open: [all[3]], hold: { kind: "creating" } })
+    expect(backupLinks(all, opts)).toEqual({
+      open: [all[3]],
+      claimed: [],
+      hold: { kind: "creating" },
+    })
   })
 })
