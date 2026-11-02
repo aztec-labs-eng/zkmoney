@@ -51,19 +51,25 @@ this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root. `test-all.sh` runs them with GNU parallel, slowest kinds first, and
-writes each command's output and exit code under `.test-all/<run>/`.
+from the repository root: a package's `scripts/run_test.sh` with a test file or a package script,
+such as `packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts` or
+`packages/core/scripts/run_test.sh typecheck`. Each package's script picks the config a file runs
+under and passes any further arguments on; `scripts/run_vitest.sh` holds the flags every vitest file
+runs with, and the root `scripts/run_test.sh` the repository's own checks. `test-all.sh` runs them
+with GNU parallel, slowest kinds first, and writes each command's output and exit code under
+`.test-all/<run>/`.
 
 | Line | Environment |
 | --- | --- |
-| A unit test file of a vitest package | None: `vitest run <file>` in the package, one worker. |
+| A unit test file of a vitest package | None: the package's vitest, one worker. |
 | An SDK `*.sandbox.test.ts` or a deployer FPC suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker. |
 | A package typecheck, a Postgres suite, a repository check | As the package defines it. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
-process that imports it, not once per test file.
+process that imports it, not once per test file, and without its results cache, which every process
+would rewrite.
 
 ## Each test's own chain
 
@@ -94,7 +100,7 @@ interval; on a live network every poll keeps its interval.
 After `./bootstrap.sh` (or the one `make` target a test needs):
 
 ```sh
-cd packages/sdk && vitest run -c vitest.lightnode.config.ts test/token/token.sandbox.test.ts
-cd packages/front-core && pnpm test:l1
-cd packages/web-wallet && scripts/e2e-light.sh e2e/payments/send.spec.ts:64
+packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts
+packages/front-core/scripts/run_test.sh test/oxide/sipaRecovery.l1.test.ts
+packages/web-wallet/scripts/run_test.sh e2e/payments/send.spec.ts:64 --headed
 ```

@@ -16,7 +16,7 @@ cd "$ROOT"
 
 node --input-type=module - "$@" <<'EOF'
 import { execFileSync, execFile } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { promisify } from "node:util"
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -39,15 +39,10 @@ async function vitestFiles(dir, args = []) {
 }
 
 /**
- * The package's own vitest, with one worker (an `npx` in front costs a process tree of its own), and the module cache
- * every process shares: a file is transformed once, not once per test file that imports it. No results cache
- * (--no-cache): every process would rewrite its package's one file of test durations. 60s per test and per hook:
- * vitest's defaults (5s, 10s) measure the host, not the code, when every core runs a test, and a file's first test
- * also loads what it imports. A chain suite's hooks deploy contracts and take seconds even alone: 120s.
+ * A package's test as its own scripts/run_test.sh runs it: a test file (the script picks its config and timeout, and
+ * scripts/run_vitest.sh the flags every file runs with), or a package.json script.
  */
-const vitest = (dir, args, timeoutMs = 60_000) =>
-  `cd ${dir} && ${existsSync(`${root}/${dir}/node_modules/.bin/vitest`) ? "node_modules/.bin/vitest" : "npx vitest"} ` +
-  `run --maxWorkers=1 --experimental.fsModuleCache --no-cache --testTimeout=${timeoutMs} --hookTimeout=${timeoutMs} ${args}`.trimEnd()
+const runTest = (dir, arg) => `${dir}/scripts/run_test.sh ${arg}`
 
 const slow = [] // E2E tests and chain suites: minutes each
 const medium = [] // typechecks, suites, checks
@@ -61,11 +56,11 @@ await Promise.all(
     .map(async (p) => {
       const dir = rel(p.path)
       const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}
-      if (scripts.typecheck) medium.push(`cd ${dir} && pnpm run typecheck`)
+      if (scripts.typecheck) medium.push(runTest(dir, "typecheck"))
       if (!scripts.test) return
       if (/^(CI=true )?vitest run$/.test(scripts.test))
-        for (const file of await vitestFiles(p.path)) fast.push(vitest(dir, file))
-      else medium.push(`cd ${dir} && pnpm run test`)
+        for (const file of await vitestFiles(p.path)) fast.push(runTest(dir, file))
+      else medium.push(runTest(dir, "test"))
     }),
 )
 }
@@ -75,38 +70,26 @@ if (want("chain")) {
 for (const file of await vitestFiles(`${root}/packages/sdk`, [
   "-c", "vitest.lightnode.config.ts", "--exclude", "**/*.live.test.ts", "--exclude", "test/lightnode/**",
 ]))
-  slow.push(vitest("packages/sdk", `-c vitest.lightnode.config.ts ${file}`, 120_000))
+  slow.push(runTest("packages/sdk", file))
 for (const file of await vitestFiles(`${root}/packages/tooling/l2-contracts-deployer`, [
   "--config", "test/fpc/vitest.lightnode.config.ts",
 ]))
-  slow.push(vitest("packages/tooling/l2-contracts-deployer", `--config test/fpc/vitest.lightnode.config.ts ${file}`, 120_000))
+  slow.push(runTest("packages/tooling/l2-contracts-deployer", file))
 // front-core's L1 tests, each on its own in-process L1 sim.
 for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vitest.l1.config.ts"]))
-  medium.push(vitest("packages/front-core", `-c vitest.l1.config.ts ${file}`, 120_000))
+  medium.push(runTest("packages/front-core", file))
 }
 
 if (want("unit")) {
-// Suites whose files share one database (Postgres in a throwaway container): one command each.
-const freePort = `$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')`
-medium.push("pnpm --filter @obsidion/sandbox-env test:native")
-medium.push("pnpm --filter @obsidion/account-service test:pg")
-medium.push(`ZKMONEY_API_TEST_DB_CONTAINER=zkmoney-api-test-$$-a ZKMONEY_API_TEST_DB_PORT=${freePort} pnpm --filter @obsidion/zkmoney-api test:pg`)
-medium.push(`ZKMONEY_API_TEST_DB_CONTAINER=zkmoney-api-test-$$-b ZKMONEY_API_TEST_DB_PORT=${freePort} pnpm --filter @obsidion/web-wallet test:reports`)
+// Suites whose files share one database (Postgres in a throwaway container, or PGlite): one command each.
+medium.push(runTest("packages/tooling/sandbox-env", "test:native"))
+medium.push(runTest("packages/backend/account-service", "test:pg"))
+medium.push(runTest("packages/backend/zkmoney-api", "test:pg"))
+medium.push(runTest("packages/web-wallet", "test:reports"))
 
-// Repository checks.
-medium.push(
-  "pnpm graph:check && node --test .github/scripts/check-manifest-factory.test.mjs " +
-    ".github/scripts/publish-manifest.seed-envelope.test.mjs .github/scripts/dist-cache-keys.test.mjs " +
-    "'iac/modules/app-tier/**/*.test.mjs'",
-)
-medium.push(
-  "cd packages/web-wallet-desktop && npm run check && npm test",
-)
-// terraform init's working data in a directory of the command's own, not in each root under iac/.
-medium.push(
-  "d=$(mktemp -d) && PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$d .github/scripts/tf-check.sh; " +
-    "s=$?; rm -r $d; exit $s",
-)
+// The desktop app's own checks, and the repository's (scripts/run_test.sh).
+medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
+medium.push("scripts/run_test.sh graph-check", "scripts/run_test.sh tf-check")
 }
 
 if (want("e2e")) {
@@ -117,12 +100,7 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
   env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
-  slow.push(
-    `cd packages/web-wallet && scripts/e2e-light.sh e2e/${m[1]}:${m[2]} --workers=1 ` +
-      // Each run clears its output directory at start: one per test, so runs side by side keep theirs. No HTML
-      // report: every run writes the same playwright-report/, and two at once fail on each other's.
-      `--output=test-results/${m[1].replace(/\W+/g, "-")}-${m[2]} --reporter=list`,
-  )
+  slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
 }
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
