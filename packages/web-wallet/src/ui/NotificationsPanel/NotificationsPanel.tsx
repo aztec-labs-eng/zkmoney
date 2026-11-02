@@ -57,6 +57,8 @@ export interface NotificationRoute {
   activate?: boolean
   /** Open the migration dialog, at the residuals' list for their row. */
   migration?: "residuals" | "run"
+  /** A sent link's detail: ask the chain whether it was claimed since the last sweep. */
+  recheckLinks?: boolean
 }
 
 /**
@@ -108,9 +110,9 @@ export function notificationRoute(entry: NotificationEntry): NotificationRoute |
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  return t.txHash
-    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
-    : null
+  if (!t.txHash) return null
+  const route = { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
+  return t.type.startsWith("paylink.") ? { ...route, recheckLinks: true } : route
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -119,6 +121,7 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
+  const sweep = useSession().paylinkSweep
   return useCallback(
     (entry: NotificationEntry) => {
       const route = notificationRoute(entry)
@@ -127,11 +130,12 @@ export function useRouteOpener(): EntryOpener {
             if (route.migration)
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
             if (route.activate) openTicketClaimReview()
+            if (route.recheckLinks) sweep.recheck()
             if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null
     },
-    [navigate],
+    [navigate, sweep],
   )
 }
 
