@@ -13,6 +13,7 @@ import {
   type AccountRecord,
   createActivity,
   createOperations,
+  createPaylinks,
   createBalances,
   createMilestones,
   createNotifications,
@@ -233,6 +234,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       db,
       legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     }),
+    paylinks: createPaylinks({ db }),
     withdrawals,
     sipaDeposits,
     registrations,
@@ -267,7 +269,7 @@ export function openSession(deps: SessionDeps) {
     (task) => runtime.wake(task),
     () => void runtime.wake(tasks.registrationDetection),
   )
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, activity, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
   const features = deps.features(core)
@@ -295,6 +297,8 @@ export function openSession(deps: SessionDeps) {
     activity,
     /** This namespace's user transactions. */
     operations: core.operations,
+    /** The links this account made. */
+    paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */

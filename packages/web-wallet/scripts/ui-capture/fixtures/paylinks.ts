@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import type { OnNetwork, PaylinkTransaction, Transaction } from "@obsidion/front-core"
+import { linkedActivity, type OnNetwork, type PaylinkTransaction } from "@obsidion/front-core"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { session } from "../../../src/session/session"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
@@ -31,8 +31,6 @@ function pendingLinkRow(id: string, fields: Omit<PaylinkTransaction, "id" | "ope
   return { ...fields, id, operationId: id, networkId: ROLLUP, emailPaymentAction: fields.action, timestamp: Date.now(), status: "pending", txHash: "" }
 }
 
-const withFields = (fields: Partial<PaylinkTransaction>) => (row: Transaction) => ({ ...row, ...fields }) as Transaction
-
 function requireRow(matched: boolean, operation: string): void {
   if (!matched) throw new Error(`Capture paylink row missing during ${operation}`)
 }
@@ -40,7 +38,7 @@ function requireRow(matched: boolean, operation: string): void {
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const rows = await session().activity.all()
+  const rows = await linkedActivity(session().activity, session().paylinks)
   return rows.filter((row) => row.operationId?.startsWith("capture-paylink-")).map((tx) => {
     const row = tx as PaylinkTransaction
     return { operationId: row.operationId, kind: row.kind, status: row.status, txHash: row.txHash, amount: row.token?.amount, paylink: row.paylink, secret: row.payToEmailSecret }
@@ -90,18 +88,17 @@ const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
       operationId: id,
       txHash,
       onPrepared: async () => {
-        requireRow(await store.patch(id, withFields({
+        await actual.savePreparedLink(session(), id, {
           payToEmailSecret: prepared.secret.toString(),
           paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
           untilClaimable, refundableUntil: untilClaimable,
-        })), "prepare")
+        })
         opts?.onLink?.(link)
       },
     })
     const settledLink = { ...link, txHash }
-    requireRow(await store.setHash(id, txHash), "funding hash")
-    requireRow(await store.patch(id, withFields({ paylink: settledLink.url })), "settled link")
-    await store.settle(id)
+    await actual.saveLinkTxHash(session(), id)(txHash)
+    await actual.finishPaylinkRow(session(), id, txHash, settledLink.url)
     return settledLink
   } catch (error) {
     await store.fail(id, { code: "tx.failed" })
@@ -136,7 +133,7 @@ const fakeClaim: typeof actual.claimSponsoredLink = async (...args) => {
     await operation("paylink-claim", onStage, true, { operationId: id, txHash })
     requireRow(await store.setHash(id, txHash), "claim hash")
     await store.settle(id)
-    await actual.markCreateRowClaimed(params.secret.toString(), link.flavor, deps.account.getAddress().toString())
+    await actual.markLinkClaimed(session(), params.secret.toString(), link.flavor, deps.account.getAddress().toString())
     return txHash
   } catch (error) {
     await store.fail(id, { code: "tx.failed" })
@@ -158,7 +155,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markCreateRowRefunded(params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(session(), params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {
