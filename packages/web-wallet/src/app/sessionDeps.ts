@@ -31,6 +31,7 @@ import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
+import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import {
@@ -147,6 +148,8 @@ export interface Page {
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
+  /** A demo page's fixture deposit address, which stands in for a derived one. */
+  demoDepositAddress?: (tag: string) => ShownAddress
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -154,7 +157,7 @@ export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
   config: Parameters<typeof createAuthService>[0],
-  dev: Pick<Page, "onboardingMock"> = {},
+  dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }

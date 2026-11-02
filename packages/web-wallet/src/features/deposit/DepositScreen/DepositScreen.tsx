@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
-  bestEffort,
   broadcastJobs,
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
@@ -349,21 +348,12 @@ function DepositScreenBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the row it settles on keys the quote
   }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
-  // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
-  // build-time literal, so a production build drops this body and the dynamic import with it.
+  // A demo page's fixture address stands in for a derived one.
+  const { demoDepositAddress } = session
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
-    let stale = false
-    void bestEffort(
-      "unknown",
-      import("../../../dev/demoDeposit").then(({ demoDepositAddress }) => {
-        if (!stale) setDeposit(demoDepositAddress(handle))
-      }),
-    )
-    return () => {
-      stale = true
-    }
-  }, [claiming, deposit, handle])
+    if (!demoDepositAddress || claiming || deposit || !handle) return
+    setDeposit(demoDepositAddress(handle))
+  }, [demoDepositAddress, claiming, deposit, handle])
 
   // A resolve waiting for the account's keys ends when the screen does.
   const screen = useRef<AbortController | null>(null)

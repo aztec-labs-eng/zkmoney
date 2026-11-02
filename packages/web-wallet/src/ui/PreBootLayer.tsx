@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Router, useNavigate } from "react-router-dom"
 import { isDemoMode } from "../dev/demoFlag"
-import { mockOnboarding } from "../dev/mockOnboarding"
 import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { readDrawnOffer } from "../features/registration/signupStash"
@@ -29,8 +28,9 @@ type PreBootPage = { kind: "landing" } | { kind: "link"; link: PaymentLink }
 /** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(): PreBootPage | undefined {
   try {
-    if (isDemoMode() || mockOnboarding() || readDrawnOffer(tabStash) || hasConnectStash())
-      return undefined
+    // A dev build's `?mock=` onboarding preview opens its own modals.
+    const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
+    if (isDemoMode() || preview || readDrawnOffer(tabStash) || hasConnectStash()) return undefined
     const { pathname, search, hash } = location
     if (pathname === "/") return { kind: "landing" }
     if (pathname === "/claim") {
