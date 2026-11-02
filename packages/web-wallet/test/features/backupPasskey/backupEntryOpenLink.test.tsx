@@ -244,10 +244,15 @@ describe("the backup entry's Savings moves", () => {
     expect(openLink()).toBe(false)
   })
 
-  it("reads unreadable while their store could not read storage", async () => {
+  it("reads unreadable while their store could not read storage, and its retry reads again", async () => {
     movesLoaded = false
     await remount()
     await settle()
     expect(facts).toBe("unreadable")
+
+    movesLoaded = true
+    await act(async () => entry!.refresh())
+    await settle()
+    expect(openLink()).toBe(false)
   })
 })
