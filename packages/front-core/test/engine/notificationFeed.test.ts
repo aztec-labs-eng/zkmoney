@@ -177,7 +177,7 @@ describe("bridge entries", () => {
 
   it("leaves a backup passkey funding rebuilt from chain, which names no intent, to the panel too", () => {
     const s = sources({
-      deposits: loaded([deposit({ intent: "user-op" } as Partial<SIPADepositRecord>)]),
+      deposits: loaded([deposit({ intent: "user-op" } as Partial<SipaDeposit>)]),
       withdrawals: loaded([burn({ recipient: addr("d1"), rebuilt: true })]),
     })
     expect(ids(s)).toEqual([])
