@@ -202,7 +202,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
   const { record, intent, exit, registrationTag, delayed, recovery, cost } = item
   const migration = intent === "migration"
-  // A burn to a backup passkey's deposit address pays for the key.
+  // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
   const ensName = useEnsName(record.recipient, ensClient)
   const hash = record.l2TxHash
@@ -212,7 +212,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
         migration
           ? copy.counterparty.upgrade
           : backup
-          ? copy.counterparty.backupPasskey
+          ? copy.counterparty.backupPasskeyAdded
           : registrationTag
           ? fmt(copy.counterparty.tag, { tag: registrationTag })
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -224,7 +224,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
             ? copy.badge.leftOldVersion
             : undefined
           : backup
-          ? copy.badge.funding
+          ? undefined
           : registrationTag
           ? copy.badge.registration
           : record.source === "paylink"
@@ -326,7 +326,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           : intent === "migration"
           ? copy.counterparty.upgrade
           : intent === "backup"
-          ? copy.counterparty.backupPasskey
+          ? copy.counterparty.backupPasskeyAdded
           : copy.counterparty.deposit
       }
       counterpartyBadge={

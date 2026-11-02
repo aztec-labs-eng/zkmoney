@@ -173,7 +173,7 @@ export function WithdrawalDetailModal({
         registration
           ? "Registration details"
           : backup
-          ? "Backup passkey funding"
+          ? "Backup passkey added"
           : record.source === "paylink"
           ? "Paylink withdrawal details"
           : "Withdrawal details"
