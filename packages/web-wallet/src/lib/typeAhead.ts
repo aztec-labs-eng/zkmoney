@@ -27,10 +27,7 @@ export function typeAhead<T>(ms: number, read: () => Promise<T>): ReadonlyStore<
     subscribe(listener) {
       const off = state.subscribe(listener)
       if (readers++ === 0 && state.get().status === "pending") start()
-      let done = false
       return () => {
-        if (done) return
-        done = true
         off()
         if (--readers === 0) run?.abort()
       }

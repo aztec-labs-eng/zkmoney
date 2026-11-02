@@ -155,24 +155,20 @@ export const SIGNUP_IO = {
   ticketActivation,
 }
 
-/** A dev build's `?mock=` preview (`dev/mockOnboarding.ts`): it fakes every backend step. */
+/** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
 export interface OnboardingMock {
   step: "create" | "claim" | "pending"
   busy: boolean
   handle: string
-  /** Set only for the deposit-panel previews; seeds a synthetic record instead of hitting the chain. */
+  /** Set only for the deposit-panel previews: a synthetic record, never the chain's. */
   depositPhase?: "awaiting_deposit" | "funded"
   free?: boolean
-  /** The synthetic claim's deadline is already past, so the pending step shows the lapsed reservation. */
   expired?: boolean
-  /** The schedule the previews quote: its minimum and its fee, in base units. */
+  /** The schedule the previews quote, and a deposit already at the address, in base units. */
   min: bigint
   fee: bigint
-  /** The deposit token. A token other than the settlement one adds the panel's note about the
-   *  opening balance. */
-  tokenSymbol: string
-  /** A deposit already seen at the address, in base units; absent means nothing sent yet. */
   received?: bigint
+  tokenSymbol: string
 }
 
 export interface SignupDeps {
