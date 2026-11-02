@@ -8,7 +8,16 @@
  */
 
 import { describe, expect, it } from "vitest"
-import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem"
+import {
+  ContractFunctionExecutionError,
+  ContractFunctionZeroDataError,
+  createPublicClient,
+  http,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import { AccountMetadataRegistryAbi } from "@oxide/l1-contracts"
 import { namehash } from "viem/ens"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import { getUserRecord, readUserAddress } from "@oxide/l1-contracts"
@@ -225,6 +234,35 @@ describe("readUserL2AddressHistory", () => {
       ROTATED,
     ])
     expect(reads.map((r) => r.functionName)).toEqual(["hasUserRecord"])
+  })
+
+  it("reads a registry deployed inside the window as holding no record at its start", async () => {
+    const client = {
+      readContract: async () => {
+        throw new ContractFunctionExecutionError(
+          new ContractFunctionZeroDataError({ functionName: "hasUserRecord" }),
+          { abi: AccountMetadataRegistryAbi, functionName: "hasUserRecord", args: [ACCOUNT] },
+        )
+      },
+      getContractEvents: async () => [{ args: { record: { l2Address: ROTATED } } }],
+    } as unknown as PublicClient
+
+    expect(await readUserL2AddressHistory(client, METADATA_REGISTRY, ACCOUNT, range)).toEqual([
+      ROTATED,
+    ])
+  })
+
+  it("propagates a failed record read as a throw", async () => {
+    const client = {
+      readContract: async () => {
+        throw new Error("RPC down")
+      },
+      getContractEvents: async () => [],
+    } as unknown as PublicClient
+
+    await expect(
+      readUserL2AddressHistory(client, METADATA_REGISTRY, ACCOUNT, range),
+    ).rejects.toThrow(/RPC down/)
   })
 
   it("propagates a failed log read as a throw", async () => {

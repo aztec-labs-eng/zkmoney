@@ -11,7 +11,13 @@
  * `RegistryTagResolver`.
  */
 
-import type { Address, Hex, PublicClient } from "viem"
+import {
+  BaseError,
+  ContractFunctionZeroDataError,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import {
   AccountMetadataRegistryAbi,
   getBootstrapOwner,
@@ -143,8 +149,9 @@ export async function readUserL2AddressAt(
 /**
  * Every L2 address `account`'s record named in `range`: the record in effect at `range.fromBlock`,
  * then each one written in the range, oldest first. A registry can outlive the deployment whose
- * window the caller passes, so the first read covers a record written before it. That read needs
- * archive state; a transport failure throws.
+ * window the caller passes, so the first read covers a record written before it, and one deployed
+ * inside the window has no record at its start. That read needs archive state; a transport failure
+ * throws.
  */
 export async function readUserL2AddressHistory(
   publicClient: PublicClient,
@@ -160,6 +167,12 @@ export async function readUserL2AddressHistory(
   const [first, logs] = await Promise.all([
     publicClient
       .readContract({ ...registry, functionName: "hasUserRecord", args: [account] })
+      .catch((err: unknown) => {
+        // No code at `fromBlock` returns no data: the registry was deployed later.
+        if (err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionZeroDataError))
+          return false
+        throw err
+      })
       .then((had) =>
         had
           ? publicClient.readContract({

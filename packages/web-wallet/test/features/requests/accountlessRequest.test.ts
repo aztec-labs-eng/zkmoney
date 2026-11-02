@@ -220,6 +220,19 @@ describe("resolveAccountlessRequest", () => {
     expect(result.tagWarning).toBe("Failed to fetch")
   })
 
+  it("pays a Receive code whose pin is the @tag's current account", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({
+        sipaAddress: SIPA,
+        requesterAddress: undefined,
+        requesterPin: L2.toUpperCase().replace("0X", "0x").slice(0, 18),
+      }),
+      deps(),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toBeUndefined()
+  })
+
   it("pays a link that pins no address, whatever the @tag resolves to", async () => {
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA, requesterAddress: undefined }),
@@ -260,6 +273,21 @@ describe("resolveAccountlessRequest", () => {
         resolved.account,
         { fromBlock: 100n, toBlock: HEAD },
       )
+    })
+
+    it("refuses a Receive code whose pin is the old account's", async () => {
+      readUserL2AddressHistoryMock.mockResolvedValueOnce([L2, MOVED])
+      const code = packet({
+        sipaAddress: SIPA,
+        requesterAddress: undefined,
+        requesterPin: L2.slice(0, 18),
+        compact: true,
+      })
+      await expect(resolveAccountlessRequest(code, moved())).rejects.toMatchObject({
+        name: "RequesterMismatchError",
+        rotated: true,
+      })
+      expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
     it("refuses a link without an embedded SIPA before the resolver", async () => {

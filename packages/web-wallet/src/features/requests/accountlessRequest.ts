@@ -275,7 +275,7 @@ async function resolveSipaViaCcip(
   }
 }
 
-/** Throws `RequesterMismatchError` when the tag names another L2 account than the link pins. */
+/** Throws `RequesterMismatchError` when the tag names another L2 account than the link or code pins. */
 async function pinRequester(
   packet: RequestInlinePacket,
   deps: {
@@ -296,24 +296,29 @@ async function pinRequester(
   if (resolution.status !== "resolved") {
     return { error: `@${packet.requesterTag} is no longer registered` }
   }
-  const pinned = packet.requesterAddress
-  if (pinned && resolution.l2Address.toLowerCase() !== pinned.toLowerCase()) {
+  const pin = packet.requesterAddress ?? packet.requesterPin
+  if (pin && !pins(pin, resolution.l2Address)) {
     throw new RequesterMismatchError(
       packet.requesterTag,
-      await recordedBefore(deps, resolution.account as Address, pinned),
+      await recordedBefore(deps, resolution.account as Address, pin),
     )
   }
   return {}
 }
 
+/** A full link pins the whole L2 address; a code pins its first bytes. */
+function pins(pin: string, l2Address: string): boolean {
+  return l2Address.toLowerCase().startsWith(pin.toLowerCase())
+}
+
 /**
- * Whether `account`'s record named `l2Address` at any point in the active deployment's life. A
- * failed read throws, so the screen retries rather than guess which refusal to show.
+ * Whether `account`'s record named the pinned address at any point in the active deployment's life.
+ * A failed read throws, so the screen retries rather than guess which refusal to show.
  */
 async function recordedBefore(
   deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
   account: Address,
-  l2Address: string,
+  pin: string,
 ): Promise<boolean> {
   const history = await readUserL2AddressHistory(
     deps.publicClient,
@@ -321,5 +326,5 @@ async function recordedBefore(
     account,
     await deploymentScanRange(deps.publicClient, deps.tuple),
   )
-  return history.some((recorded) => recorded.toLowerCase() === l2Address.toLowerCase())
+  return history.some((recorded) => pins(pin, recorded))
 }
