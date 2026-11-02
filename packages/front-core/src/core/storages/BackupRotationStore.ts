@@ -307,7 +307,7 @@ export interface MoveChunkRecord extends MoveSend {
  * empties. `skipped` once the link was spent another way, by a claim or another refund.
  */
 export interface LinkRefundRecord extends MoveSend<MoveChunkState | "skipped"> {
-  /** The id of the link's create row. */
+  /** The hash of the link's create transaction: a row id changes when history is rebuilt. */
   link: string
 }
 

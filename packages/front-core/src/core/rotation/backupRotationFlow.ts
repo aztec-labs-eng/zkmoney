@@ -162,7 +162,10 @@ export interface MoveDeps {
    * aborts, the root key is not asked and the send rejects with its reason.
    */
   send(token: string, amount: bigint, onTxHash: TxHashCallback, signal?: AbortSignal): Promise<void>
-  /** The ids of the open paylinks the one-key account made, which the move takes back first. */
+  /**
+   * The create tx hashes of the open paylinks the one-key account made, which the move takes back
+   * first.
+   */
   links(): Promise<string[]>
   /**
    * Whether the link can be taken back now, only once it expires (too close to its end to cancel),

@@ -124,7 +124,7 @@ vi.mock("../../../src/platform/session", async (importOriginal) => ({
     activity: {
       ready: Promise.resolve(),
       all: async () => fakes.rows,
-      get: async (id: string) => fakes.rows.find((row) => row.id === id),
+      byHash: async (txHash: string) => fakes.rows.find((row) => row.txHash === txHash),
     },
   }),
 }))
@@ -370,7 +370,16 @@ describe("the move's paylinks", () => {
       link("d", { isRefunded: true }),
     ]
     const deps = await linkDeps()
-    expect(await deps.move.links()).toEqual(["a"])
+    expect(await deps.move.links()).toEqual(["0xa"])
+  })
+
+  it("finds a link by its create hash after the history was rebuilt under new row ids", async () => {
+    fakes.rows = [link("a")]
+    const deps = await linkDeps()
+    const [hash] = await deps.move.links()
+    fakes.rows = [{ ...link("a"), id: "rebuilt-row" }]
+    await deps.move.refund(hash!, vi.fn())
+    expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe("frag-a")
   })
 
   it("takes a link back as the one-key account, its hash checkpointed by the flow first", async () => {
@@ -390,7 +399,7 @@ describe("the move's paylinks", () => {
       const deps = await linkDeps()
       const onTxHash = vi.fn()
       const screen = new AbortController()
-      await deps.move.refund("a", onTxHash, screen.signal)
+      await deps.move.refund("0xa", onTxHash, screen.signal)
       const [paylinkDeps, fragment, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
         { account: { getAddress(): unknown } },
         ...unknown[],
@@ -399,7 +408,7 @@ describe("the move's paylinks", () => {
       expect([fragment, onStage, passed]).toEqual(["frag-a", undefined, onTxHash])
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
-      expect(await deps.move.refundable("a")).toBe("now")
+      expect(await deps.move.refundable("0xa")).toBe("now")
       expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
     } finally {
       h.auth.providerFor = providerFor

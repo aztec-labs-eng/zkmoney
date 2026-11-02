@@ -381,12 +381,13 @@ export async function buildBackupFlowDeps(input: {
       nowSec: Math.floor(Date.now() / 1000),
     }).open
   }
-  const linkRow = async (id: string) => {
+  /** The link's row by its create tx hash, which survives a rebuild of the history. */
+  const linkRow = async (txHash: string) => {
     const { activity } = openedStores()
     await activity.ready
-    const row = (await activity.get(id)) as PaylinkTransaction | undefined
+    const row = (await activity.byHash(txHash)) as PaylinkTransaction | undefined
     const fragment = row?.paylink ? linkFragmentOf(row.paylink) : null
-    if (!row || !fragment) throw new Error(`no paylink to take back for row ${id}`)
+    if (!row || !fragment) throw new Error(`no paylink to take back for ${txHash}`)
     return { row, fragment }
   }
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
@@ -759,7 +760,10 @@ export async function buildBackupFlowDeps(input: {
           sending = undefined
         }
       },
-      links: async () => (await linksOf((await signedChange()).source)).map((row) => row.id),
+      links: async () =>
+        (await linksOf((await signedChange()).source)).flatMap((row) =>
+          row.txHash ? [row.txHash] : [],
+        ),
       refundable: async (id) => {
         const { row, fragment } = await linkRow(id)
         return linkRefundable({ wallet, contractService }, row, fragment)
