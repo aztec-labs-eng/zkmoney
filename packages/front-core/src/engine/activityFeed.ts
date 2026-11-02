@@ -410,8 +410,8 @@ type DepositView = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
 
 /**
  * The deposit row a paid request link stands for: the payment that paid it, else its address's
- * first claimed payment, else the address's own row. A link an L2 receive paid names no payment
- * here, so it takes the address's own row.
+ * first claimed payment, else the address's own row. An L2 receive pays a link without any payment
+ * to its address, so such a link stands for none.
  */
 function paidLinkDeposit(
   request: PaymentRequest,
@@ -419,35 +419,34 @@ function paidLinkDeposit(
   receive: TokenTransaction | undefined,
 ): DepositView | undefined {
   const address = request.sipaAddress && lower(request.sipaAddress)
-  if (!address) return undefined
+  if (!address || receive) return undefined
   const at = views.filter((view) => lower(view.record.sipaAddress) === address)
   const hash = request.fulfillmentTxHash && lower(request.fulfillmentTxHash)
   const paid = hash
     ? at.find(({ record }) => !!record.sweepTxHash && lower(record.sweepTxHash) === hash)
     : undefined
-  const first = receive
-    ? undefined
-    : at.find(({ record }) => record.phase === "claimed" && isFirstSipaPayment(record))
+  const first = at.find(({ record }) => record.phase === "claimed" && isFirstSipaPayment(record))
   return paid ?? first ?? at.find((view) => !view.payment)
 }
 
 /**
- * The deposit rows request links stand for: every payment at an address with an unpaid request,
- * and the payment that paid a paid one. Any other payment there is a deposit of its own.
+ * The deposit rows request links stand for: every payment at an address with a pending request,
+ * and the payment that paid a paid one. Any other payment there is a deposit of its own, at a
+ * cancelled request's address too: a payment that paid it would make it read paid.
  */
 function requestLinkedDeposits(
   requests: readonly PaymentRequest[],
   paidBy: (request: PaymentRequest) => DepositView | undefined,
 ): (view: DepositView) => boolean {
-  const unpaid = new Set<string>()
+  const pending = new Set<string>()
   const paying = new Set<DepositView>()
   for (const request of requests) {
     if (!request.sipaAddress) continue
-    if (request.status !== "fulfilled") unpaid.add(lower(request.sipaAddress))
+    if (request.status === "pending") pending.add(lower(request.sipaAddress))
     const paid = request.status === "fulfilled" && paidBy(request)
     if (paid) paying.add(paid)
   }
-  return (view) => unpaid.has(lower(view.record.sipaAddress)) || paying.has(view)
+  return (view) => pending.has(lower(view.record.sipaAddress)) || paying.has(view)
 }
 
 function requestItems(

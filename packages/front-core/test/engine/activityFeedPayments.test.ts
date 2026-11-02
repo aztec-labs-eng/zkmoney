@@ -9,7 +9,7 @@ import {
   findBridgeItem,
 } from "../../src/engine/feedRules"
 import { resolveRequests } from "../../src/engine/requests"
-import { addr, deposit, E18, feedOf, HOUR, kinds, NOW, request } from "./feedFixtures"
+import { addr, deposit, E18, feedOf, HOUR, kinds, NOW, request, tx } from "./feedFixtures"
 
 describe("a past payment split out of its record", () => {
   it("splits a past payment in another token into a row of its own, under its address's one tag purchase", () => {
@@ -227,5 +227,40 @@ describe("an address paid twice", () => {
         expect(items[1]).toMatchObject({ amount: { atomic: NET_1 }, ts: FIRST_AT })
       }
     }
+  })
+
+  it("lists a later payment to an edited link's address as a deposit", () => {
+    const link = { direction: "outgoing", kind: "link", contactTag: "", sipaAddress: SIPA } as const
+    // The edit cancelled the link it replaced, at the same address; neither payment fits that one.
+    const replaced = request({
+      ...link,
+      id: "old",
+      status: "cancelled",
+      amountAtomic: (20n * E18).toString(),
+      createdAt: NOW - 7 * HOUR,
+    })
+    const edited = request({ ...link, id: "new", amountAtomic: (9n * E18).toString() })
+    const requests = resolveRequests([replaced, edited] as never, { rows: [], deposits: [twice] })
+    expect(kinds(feedOf({ requests, deposits: [twice] }).items)).toEqual([
+      `deposit:${SIPA}`,
+      "paidLink:new",
+    ])
+  })
+
+  it("lists a payment to a link an L2 receive paid as a deposit", () => {
+    const link = request({
+      id: "link",
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      sipaAddress: SIPA,
+      status: "fulfilled",
+      fulfillmentTxHash: "0xpaid",
+    })
+    const rows = [tx({ action: "receive", txHash: "0xpaid", timestamp: NOW })]
+    expect(kinds(feedOf({ rows, requests: [link], deposits: [once] }).items)).toEqual([
+      "paidLink:link",
+      `deposit:${SIPA}`,
+    ])
   })
 })
