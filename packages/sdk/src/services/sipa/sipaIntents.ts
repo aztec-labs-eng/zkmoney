@@ -398,11 +398,16 @@ export interface SubsidySweepTarget {
   sipa: Address
 }
 
-/** The chain shows the subsidy's deploy-and-sweep would not take this SIPA. A failed read is not this. */
-export class SubsidyWouldNotSweepError extends Error {
-  constructor(depositSubsidy: Address, sipa: Address, readonly reason: string) {
-    super(`Deposit subsidy ${depositSubsidy} would not sweep SIPA ${sipa}: ${reason}`)
-    this.name = "SubsidyWouldNotSweepError"
+/**
+ * The factory clones another implementation than the one the SIPA was derived from: a later change
+ * superseded it. The subsidy check's other refusals are a deployment or wallet fault instead.
+ */
+export class SupersededImplementationError extends Error {
+  constructor(depositSubsidy: Address, sipa: Address, implementation: Address) {
+    super(
+      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${sipa}: the factory's implementation is ${implementation}`,
+    )
+    this.name = "SupersededImplementationError"
   }
 }
 
@@ -460,7 +465,9 @@ async function assertOneSubsidySweepsSipa(
     }),
   ])
   const refuse = (reason: string) => {
-    throw new SubsidyWouldNotSweepError(depositSubsidy, params.sipa, reason)
+    throw new Error(
+      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
+    )
   }
   if (!sameAddress(portal, params.portal))
     refuse(`it serves portal ${portal}, not ${params.portal}`)
@@ -471,7 +478,7 @@ async function assertOneSubsidySweepsSipa(
   }
   const implementation = await readSIPAImplementation(publicClient, sipaFactory, params.intent)
   if (!sameAddress(implementation, deployArgs.implementation)) {
-    refuse(`the factory's implementation is ${implementation}`)
+    throw new SupersededImplementationError(depositSubsidy, params.sipa, implementation)
   }
   const predicted = await predictSIPA(
     publicClient,

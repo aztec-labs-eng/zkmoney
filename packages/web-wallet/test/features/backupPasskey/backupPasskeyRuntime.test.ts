@@ -11,7 +11,7 @@ import {
   ContractService,
   RevertingSweepError,
   RotationRouteNotLiveError,
-  SubsidyWouldNotSweepError,
+  SupersededImplementationError,
   type FundingAmount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -275,9 +275,9 @@ describe("the route check", () => {
   it.each([
     ["a dead route", "fundingAmount", new RotationRouteNotLiveError("no row")],
     [
-      "a subsidy that would not deploy the address",
+      "a change the factory superseded",
       "buildBackupSweep",
-      new SubsidyWouldNotSweepError(addr(0x5b), SIPA, "the factory's implementation is 0x…"),
+      new SupersededImplementationError(addr(0x5b), SIPA, addr(0xdd)),
     ],
     [
       "a sweep that reverts",

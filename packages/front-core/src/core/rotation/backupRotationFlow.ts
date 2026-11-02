@@ -434,7 +434,8 @@ async function preconditions(
     (patch: Patch): Patch =>
     (c) =>
       unmoved(c, record) ? patch(c) : null
-  switch (await readFundability(deps, rotation)) {
+  const verdict = await readFundability(deps, rotation)
+  switch (verdict) {
     case "fundable":
       return (await deps.route(rotation)) === "ok"
         ? undefined
@@ -448,6 +449,11 @@ async function preconditions(
     case "superseded": {
       const held = (await readDeposit(deps, rotation.sipa, fundingFloor(record.plan))).held
       return { patch: fenced((c) => (held ? attention(c, "stranded") : RESTART)) }
+    }
+    default: {
+      // Returning nothing would publish or fund, so a verdict this switch does not know stops it.
+      const unknown: never = verdict
+      throw new Error(`backup rotation: unknown fundability ${String(unknown)}`)
     }
   }
 }

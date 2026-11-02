@@ -66,10 +66,12 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { RevertingSweepError, UnprofitableSweepError } from "../oxide/tip/l1OperationQuote.js"
 import {
   assertSubsidySweepsSipa,
   readSweepRouteLiveness,
   readUserOpSIPAImplementation,
+  SupersededImplementationError,
 } from "./sipa/sipaIntents.js"
 
 /** The deployment a rotation runs on. A `MetadataDestination` satisfies it. */
@@ -197,6 +199,16 @@ export class RotationRouteNotLiveError extends Error {
     this.name = "RotationRouteNotLiveError"
   }
 }
+
+/**
+ * Whether `err` is the chain refusing a backup rotation's sweep as it stands, not a read that did
+ * not complete: the wallet parks the attempt on the first and retries the second.
+ */
+export const backupSweepRefused = (err: unknown): boolean =>
+  err instanceof RotationRouteNotLiveError ||
+  err instanceof SupersededImplementationError ||
+  err instanceof RevertingSweepError ||
+  err instanceof UnprofitableSweepError
 
 /** A read the structural check needs did not complete. Not a mismatch: the record is unjudged. */
 export class VerificationUnavailableError extends Error {

@@ -22,6 +22,7 @@ import {
 } from "@obsidion/passkey-web"
 import {
   assertBackupSweepProfitable,
+  backupSweepRefused,
   buildBackupSweep,
   ContractService,
   fundingAmount,
@@ -33,10 +34,6 @@ import {
   readRotationFundability,
   readSpendShape,
   readTokenBalanceAt,
-  RevertingSweepError,
-  RotationRouteNotLiveError,
-  SubsidyWouldNotSweepError,
-  UnprofitableSweepError,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
   type FundingAmount,
@@ -122,16 +119,6 @@ export function sweepFunding(live: FundingAmount, saved: string | undefined): bi
   const held = depositedAmount(live, saved === undefined ? live.amount : BigInt(saved))
   return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
 }
-
-/**
- * Whether the chain refuses the rotation's sweep as it stands, which parks the attempt on its route
- * until a check finds it paying again. A read that did not complete is no answer, so it throws.
- */
-const sweepRefused = (err: unknown) =>
-  err instanceof RotationRouteNotLiveError ||
-  err instanceof SubsidyWouldNotSweepError ||
-  err instanceof RevertingSweepError ||
-  err instanceof UnprofitableSweepError
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
 export async function sponsoredTokenService(
@@ -426,7 +413,7 @@ export async function buildBackupFlowDeps(input: {
         assertBackupSweepProfitable(quote)
         return "ok"
       } catch (err) {
-        if (sweepRefused(err)) return "route"
+        if (backupSweepRefused(err)) return "route"
         throw err
       }
     },
