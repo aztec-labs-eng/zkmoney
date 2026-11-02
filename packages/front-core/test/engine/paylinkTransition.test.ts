@@ -176,4 +176,16 @@ describe("paylinkTransition", () => {
     expect(paylinkTransition(unclaimed, EVENTS.byChain!)).toBeUndefined()
     expect(paylinkTransition(unclaimed, at)?.isClaimed).toBe(true)
   })
+
+  it("records the refund's kind, keeps it once refunded, and clears it when the refund drops", () => {
+    const funded = { ...base, ...STATES.funded }
+    const submitted = paylinkTransition(funded, EVENTS.refundSubmitted!)!
+    expect(submitted.refundKind).toBe("cancel")
+    expect(paylinkTransition(submitted, EVENTS.refunded!)?.refundKind).toBe("cancel")
+    expect(paylinkTransition(submitted, EVENTS.refundDropped!)?.refundKind).toBeUndefined()
+  })
+
+  it("stamps a first claim with the time the event saw it", () => {
+    expect(paylinkTransition({ ...base, ...STATES.funded }, EVENTS.byChain!)?.claimedAt).toBe(9)
+  })
 })

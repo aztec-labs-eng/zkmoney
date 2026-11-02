@@ -29,6 +29,8 @@ export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 const PREFIX = "acct/paylinks"
 const ACTIVITY = "acct/activity"
 const OPEN = "open"
+/** Activity's value for a row in escrow, in the index it keeps for builds before this one. */
+const OPEN_ROW = "1"
 
 const lower = (value: string | undefined) =>
   value && !value.includes("/") ? [value.toLowerCase()] : []
@@ -86,7 +88,7 @@ function recordOf(row: PaylinkTransaction & { payToEmailSecret: string }): Payli
   ]
   for (const field of [...carried, ...LINK_FIELDS]) {
     const value = (row as Record<string, unknown>)[field]
-    if (value !== undefined && value !== "") link[field] = value
+    if (value !== undefined) link[field] = value
   }
   return link as PaylinkRecord
 }
@@ -107,14 +109,23 @@ const merged = (kept: PaylinkRecord, other: PaylinkRecord): PaylinkRecord =>
 
 const recordKey = (id: string) => `${PREFIX}/${id}`
 
-/** Stages a record with its index entries, as the store's own put would. */
-function stage(w: Write, link: PaylinkRecord): void {
+const entries = (link: PaylinkRecord) =>
+  (Object.entries(INDEXES) as [PaylinkIndex, typeof INDEXES.hash][]).flatMap(([index, values]) =>
+    values(link).map((value) => `${PREFIX}.i/${index}/${value}/${link.id}`),
+  )
+
+/** Stages a record over `before` with its index entries, as the store's own put would. */
+function stage(w: Write, link: PaylinkRecord, before?: PaylinkRecord): void {
   w.put(recordKey(link.id), encodeRecord(link))
-  for (const [index, values] of Object.entries(INDEXES) as [PaylinkIndex, typeof INDEXES.hash][])
-    for (const value of values(link)) w.put(`${PREFIX}.i/${index}/${value}/${link.id}`, "")
+  const next = new Set(entries(link))
+  for (const key of before ? entries(before) : []) if (!next.has(key)) w.remove(key)
+  for (const key of next) w.put(key, "")
 }
 
-/** Files each link among `rows` under its identity, skipping one already filed. */
+/**
+ * Files each link among `rows` under its identity. A link already filed keeps what it holds and
+ * takes only what it lacks, so no field leaves a row without reaching the record.
+ */
 async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>> {
   const links = new Map<string, PaylinkRecord>()
   for (const row of rows) {
@@ -126,7 +137,10 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
   const ids = [...links.keys()]
   const saved = await w.getMany(ids.map(recordKey))
   ids.forEach((id, i) => {
-    if (saved[i] === undefined) stage(w, links.get(id)!)
+    const raw = saved[i]
+    const before = raw === undefined ? undefined : (decodeRecord(raw) as PaylinkRecord)
+    const link = before ? merged(before, links.get(id)!) : links.get(id)!
+    if (!before || encodeRecord(link) !== raw) stage(w, link, before)
   })
   return new Set(ids)
 }
@@ -141,8 +155,18 @@ export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<vo
   const raws = await w.getMany(ids.map((id) => `${ACTIVITY}/${id}`))
   const rows = raws.flatMap((raw) => (raw === undefined ? [] : [decodeRecord(raw) as Transaction]))
   await file(w, rows)
-  for (const row of rows)
-    if (isCreatedLink(row)) w.put(`${ACTIVITY}/${row.id}`, encodeRecord(fundingOf(row)))
+  for (const row of rows) {
+    if (!isCreatedLink(row)) continue
+    w.put(`${ACTIVITY}/${row.id}`, encodeRecord(fundingOf(row)))
+    // Activity's own entries that name the link: its secret's, its escrow's and its claim's.
+    const index = `${ACTIVITY}.i`
+    w.remove(`${index}/link/${row.payToEmailSecret.toLowerCase()}/${row.id}`)
+    w.remove(`${index}/open/${OPEN_ROW}/${row.id}`)
+    if (row.claimedAt !== undefined)
+      w.remove(`${index}/claimed/${timeKey(row.claimedAt)}/${row.id}`)
+    if (row.refundTxHash && row.refundTxHash.toLowerCase() !== row.txHash.toLowerCase())
+      w.remove(`${index}/hash/${row.refundTxHash.toLowerCase()}/${row.id}`)
+  }
 }
 
 export interface Paylinks {
@@ -172,7 +196,9 @@ export function createPaylinks({ db }: { db: Database }): Paylinks {
     async migrate(from, w) {
       if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
-      if ((await w.get("acct/meta/activity")) === undefined) {
+      const keys = (await db.range(`${ACTIVITY}/`)).map(([key]) => key.slice(ACTIVITY.length + 1))
+      // Activity's open imports the blob in its first write, so its rows hold the blob's once any do.
+      if (keys.length === 0 && (await w.get("acct/meta/activity")) === undefined) {
         const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
         const legacy = new Map([
           [TRANSACTIONS_STORAGE_KEY, own],
@@ -181,7 +207,6 @@ export function createPaylinks({ db }: { db: Database }): Paylinks {
         await file(w, legacyRows((key) => legacy.get(key)).map(legacyRow))
         return
       }
-      const keys = (await db.range(`${ACTIVITY}/`)).map(([key]) => key.slice(ACTIVITY.length + 1))
       await moveLinksOut(w, keys)
     },
   })

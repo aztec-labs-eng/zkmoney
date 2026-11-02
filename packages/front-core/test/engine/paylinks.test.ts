@@ -218,6 +218,62 @@ describe("createPaylinks: the move out of activity", () => {
   })
 })
 
+describe("createPaylinks: the move keeps every copy until it is filed", () => {
+  it("fills what an already filed link lacks before the row loses it", async () => {
+    const backend = seed([linkRow()])
+    await activityMoves(backend, ["op-1"])
+    const id = `${NS}acct/paylinks/${ID}`
+    const filed = decodeRecord(backend.entries.get(id)!) as Record<string, unknown>
+    delete filed.fallbackSecret
+    backend.entries.set(id, encodeRecord(filed))
+    backend.entries.set(`${NS}acct/activity/op-2`, encodeRecord(linkRow({ id: "op-2" })))
+
+    await activityMoves(backend, ["op-2"])
+    expect(decodeRecord(backend.entries.get(id)!)).toHaveProperty("fallbackSecret", "0xfallback")
+    expect(row(backend, "op-2")).not.toHaveProperty("fallbackSecret")
+  })
+
+  it("drops activity's index entries that name the secret, the escrow or the claim", async () => {
+    const backend = seed([linkRow({ refundTxHash: "0xrefund", claimedAt: 5 })])
+    const keys = [
+      `${NS}acct/activity.i/link/${SECRET.toLowerCase()}/op-1`,
+      `${NS}acct/activity.i/open/1/op-1`,
+      `${NS}acct/activity.i/claimed/${String(5).padStart(16, "0")}/op-1`,
+      `${NS}acct/activity.i/hash/0xrefund/op-1`,
+    ]
+    for (const key of keys) backend.entries.set(key, "")
+    backend.entries.set(`${NS}acct/activity.i/hash/0xfund/op-1`, "")
+    await createPaylinks({ db: db(backend) }).ready
+    for (const key of keys) expect(backend.entries.has(key)).toBe(false)
+    expect(backend.entries.has(`${NS}acct/activity.i/hash/0xfund/op-1`)).toBe(true)
+    expect(secretInKeys(backend, SECRET)).toBe(false)
+  })
+
+  it("moves the rows of an activity open still building its indexes", async () => {
+    const backend = seed([linkRow()], null)
+    backend.entries.set(`${NS}acct/meta/activity.build`, JSON.stringify({ to: 3, phase: "build" }))
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toBeDefined()
+    expect(row(backend, "op-1")).not.toHaveProperty("payToEmailSecret")
+  })
+
+  it("carries empty fields as they were", async () => {
+    const backend = seed([linkRow({ memo: "" })])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(ID)).toHaveProperty("memo", "")
+  })
+
+  it("fails the open when the rows cannot be read, and moves nothing", async () => {
+    const backend = seed([linkRow()])
+    backend.failing.reads = true
+    await expect(createPaylinks({ db: db(backend) }).ready).rejects.toThrow()
+    backend.failing.reads = false
+    expect(row(backend, "op-1")).toHaveProperty("payToEmailSecret", SECRET)
+  })
+})
+
 describe("createPaylinks: either store opens first", () => {
   it("paylinks first: the activity migration then finds nothing to move", async () => {
     const backend = seed([linkRow()])
