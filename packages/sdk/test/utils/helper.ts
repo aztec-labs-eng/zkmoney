@@ -27,7 +27,7 @@ import {
   waitForSandboxL1ToL2Message,
   type EmptyTxFeePaymentMethod,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest, pxeDataDirectory } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import type { PXE, PXECreationOptions } from "@aztec-labs/pxe/server"
@@ -77,9 +77,11 @@ const pxeRun = lightNode ? `-${Math.random().toString(16).slice(2, 10)}` : ""
 export const getTestNode = (): AztecNode => lightNode ?? createAztecNodeClient(SANDBOX_URL)
 /** Where this file's `setupTest` PXE keeps its store. */
 export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
-  `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
-    process.env.VITEST_POOL_ID ?? "0"
-  }${pxeRun}`
+  pxeDataDirectory(
+    `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
+      process.env.VITEST_POOL_ID ?? "0"
+    }${pxeRun}`,
+  )
 
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
   // The local network mines a tx in well under a second, but aztec.js polls for its receipt
