@@ -13,12 +13,6 @@ import { opfsBackend } from "../../src/platform/storage/walletStorage"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
-const NO_CONTRACT_SERVICE = resource(
-  "contractService",
-  { from: [], lazy: true, backoff: "manual" },
-  () => new Promise<never>(() => {}),
-)
-
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
 
@@ -64,7 +58,12 @@ export function testPage(auth?: unknown): Page {
     pastUser: createPastUser(tabStash),
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
-    contractService: () => NO_CONTRACT_SERVICE,
+    contractService: () =>
+      resource(
+        "contractService",
+        { from: [], lazy: true, backoff: "manual" },
+        () => new Promise<never>(() => {}),
+      ),
   }
 }
 
