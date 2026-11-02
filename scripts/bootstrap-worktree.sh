@@ -7,7 +7,7 @@
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
 #        OXIDE_PAT=<token>                     check out Oxide over HTTPS with this token (CI has no SSH key)
-#        OXIDE_REFUND_CIRCUITS=required        compile Oxide's refund circuits instead of stubbing them
+#        OXIDE_REFUND_CIRCUITS=required        extract Oxide's pinned refund circuits; fail without the pins
 #        REQUIRE_SOURCE_GENERATIONS=true       fetch the v5 bundle (GH_TOKEN), building it when none is published
 set -euo pipefail
 
