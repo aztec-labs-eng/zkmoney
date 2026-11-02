@@ -40,7 +40,8 @@ function init_oxide {
   fi
 }
 
-# The Aztec toolchain, only when a contract has to be compiled.
+# The Aztec toolchain: a contract cache miss compiles with it, and so does the E2E world's prepare (two oxide test
+# contracts it compiles itself).
 function install_aztec {
   [ "$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)")" = "$AZTEC_VERSION" ] && return
   VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
@@ -56,8 +57,6 @@ function build_contracts {
   restore=$(node .github/scripts/noir-cache.mjs restore --store "$store")
   grep -v "=" <<< "$restore" >&2 || true
   grep -q '^all-hit=true$' <<< "$restore" && return
-  install_aztec
-  export PATH=$HOME/.aztec/current/bin:$PATH NARGO_HOME=$root/.nargo-home
   node .github/scripts/nargo-seed.mjs build
   pnpm build-contracts $(sed -n 's/^exclude-args=//p' <<< "$restore")
   node .github/scripts/noir-cache.mjs save --store "$store"
@@ -68,6 +67,10 @@ function build {
   echo_header "build"
   init_oxide
   "$ci3/npm_install_deps"
+  install_aztec
+  export PATH=$HOME/.aztec/current/bin:$PATH
+  # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
+  [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
   build_contracts
   pnpm build:web-deps
   # The image's Playwright browsers, when it has them, are the ones @playwright/test is pinned to.

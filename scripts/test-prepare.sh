@@ -28,4 +28,11 @@ packages/web-wallet/scripts/e2e-light.sh --prepare > "$OUT/e2e-prepare.log" 2>&1
 # every process at once would delete it under the others. One process checks it first.
 (cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null 2>&1) ||
   { echo "vitest's module cache check failed"; failed=1; }
+# Why, in this output: a CI log is often all there is.
+if [ "$failed" -ne 0 ]; then
+  for log in "$OUT"/*.log; do
+    printf '\n--- last lines of %s\n' "$log"
+    tail -n 40 "$log"
+  done
+fi
 exit $failed
