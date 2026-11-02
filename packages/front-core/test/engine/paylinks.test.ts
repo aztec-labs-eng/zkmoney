@@ -1,3 +1,5 @@
+// @vitest-environment node
+// The link codec's byte checks need one realm, which jsdom splits.
 /**
  * The account's created links and their move out of the activity rows: whichever of the two stores
  * opens first moves every link, in its own write, and the secret is in the new record before the
@@ -6,6 +8,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { encodePaylinkInline } from "@obsidion/sdk"
 import { paylinkIdentity } from "../../src/core/services/paylink/paylinkIdentity"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import { openDatabase } from "../../src/engine/database"
@@ -161,6 +164,31 @@ describe("createPaylinks: the move out of activity", () => {
       expect(backend.entries.get(`${NS}acct/activity/${id}`)).toBe(
         before.get(`${NS}acct/activity/${id}`),
       )
+  })
+
+  it("reads the secret and flavor of a row that saved only its URL", async () => {
+    const fragment = encodePaylinkInline({
+      secret: new Fr(7n),
+      paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+      fallbackKeyHash: new Fr(1n),
+      classId: new Fr(2n),
+      chainId: 1,
+      rollupVersion: 1,
+    })
+    const url = `https://wallet/link#${fragment}`
+    const backend = seed([
+      linkRow({ payToEmailSecret: undefined, flavor: undefined, paylink: url }),
+    ])
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    expect(await paylinks.get(linkIdentity(DEFAULT_CONTRACTS.paylinkEmail, SECRET))).toMatchObject({
+      payToEmailSecret: SECRET,
+      flavor: "email",
+      paylink: url,
+      fallbackSecret: "0xfallback",
+    })
+    expect(row(backend, "op-1")).not.toHaveProperty("paylink")
+    expect(secretInKeys(backend, fragment)).toBe(false)
   })
 
   it("files one link for two rows of the same escrow, keeping what either knew", async () => {

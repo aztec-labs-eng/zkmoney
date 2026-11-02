@@ -1,4 +1,5 @@
 import { DEFAULT_CONTRACTS, PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
+import { decodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
 import { keccak256, toBytes } from "viem"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
@@ -70,14 +71,34 @@ const LINK_FIELDS = [
   "isMigrated",
 ] as const
 
-const isCreatedLink = (
-  row: Transaction,
-): row is PaylinkTransaction & { payToEmailSecret: string } =>
-  (row as PaylinkTransaction).emailPaymentAction === PaylinkActionEnum.PAY &&
-  !!(row as PaylinkTransaction).payToEmailSecret
+type CreatedRow = PaylinkTransaction & { payToEmailSecret: string }
+
+/** The link a stored full URL names, or undefined when it names none. */
+function urlParams(url: string): PaylinkParams | undefined {
+  try {
+    return decodePaylinkInline(url.slice(url.indexOf("#") + 1))
+  } catch {
+    // A row from an older build with a malformed URL holds no link to move.
+    return undefined
+  }
+}
+
+/**
+ * A created link's row, its secret and flavor read from its URL when an older build saved only
+ * the URL. Undefined for any other row.
+ */
+function createdLink(row: Transaction): CreatedRow | undefined {
+  const tx = row as PaylinkTransaction
+  if (tx.emailPaymentAction !== PaylinkActionEnum.PAY) return undefined
+  if (tx.payToEmailSecret) return tx as CreatedRow
+  const params = tx.paylink ? urlParams(tx.paylink) : undefined
+  if (!params) return undefined
+  const flavor = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+  return { ...tx, payToEmailSecret: params.secret.toString(), flavor: tx.flavor ?? flavor }
+}
 
 /** The link a created link's row holds. */
-export function recordOf(row: PaylinkTransaction & { payToEmailSecret: string }): PaylinkRecord {
+export function recordOf(row: CreatedRow): PaylinkRecord {
   const link: Record<string, unknown> = {
     id: linkId(row.flavor, row.payToEmailSecret),
     timestamp: row.timestamp,
@@ -135,8 +156,7 @@ function stage(w: Write, link: PaylinkRecord, before?: PaylinkRecord): void {
  */
 async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>> {
   const links = new Map<string, PaylinkRecord>()
-  for (const row of rows) {
-    if (!isCreatedLink(row)) continue
+  for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
     const link = recordOf(row)
     const seen = links.get(link.id)
     links.set(link.id, seen ? merged(seen, link) : link)
@@ -162,8 +182,7 @@ export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<vo
   const raws = await w.getMany(ids.map((id) => `${ACTIVITY}/${id}`))
   const rows = raws.flatMap((raw) => (raw === undefined ? [] : [decodeRecord(raw) as Transaction]))
   await file(w, rows)
-  for (const row of rows) {
-    if (!isCreatedLink(row)) continue
+  for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
     w.put(`${ACTIVITY}/${row.id}`, encodeRecord(fundingOf(row)))
     // Activity's own entries that name the link: its secret's, its escrow's and its claim's.
     const index = `${ACTIVITY}.i`
