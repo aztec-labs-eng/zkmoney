@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
+import { QueueStatus } from "@obsidion/core/constants"
 import {
   keepOwned,
   activityTransition,
   type ActivityEvent,
 } from "../../src/engine/activityTransition"
-import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
+import type { Transaction } from "../../src/types/transactions"
 
 const base = { id: "r", timestamp: 1, amountAtomic: 0n, action: "send" } as Transaction
 
@@ -162,186 +162,15 @@ describe("activity transition: status", () => {
   })
 })
 
-const link = {
-  ...base,
-  action: PaylinkActionEnum.PAY,
-  emailPaymentAction: PaylinkActionEnum.PAY,
-  flavor: "direct",
-  status: "success",
-  txHash: "0xh",
-  paylink: "url",
-} as PaylinkTransaction
-
-const linkStates: Record<string, Partial<PaylinkTransaction>> = {
-  open: {},
-  claimed: { isClaimed: true },
-  refunding: { refundTxHash: "0xr", refundKind: "cancel" },
-  refunded: { isRefunded: true, refundTxHash: "0xr", paylink: undefined },
-  reorged: { reorgEpoch: 1 },
-  migrated: { isMigrated: true },
-  send: { emailPaymentAction: undefined, action: "send" } as never,
-}
-
-const claimEvents: Record<string, ActivityEvent> = {
-  "claimed": { type: "claimed", at: 5, refundInFlight: false, by: "chain" },
-  "claimed in flight": { type: "claimed", at: 5, refundInFlight: true, by: "chain" },
-  "claimed own": { type: "claimed", at: 5, refundInFlight: false, by: "self" },
-  "claimed@1": { type: "claimed", at: 5, epoch: 1, refundInFlight: false, by: "chain" },
-  "unclaimed": { type: "unclaimed" },
-  "refundSubmitted": { type: "refundSubmitted", refundTxHash: "0xr2", refundKind: "reclaim" },
-  "refunded": { type: "refunded", refundTxHash: "0xr" },
-  "refundDropped": { type: "refundDropped", refundTxHash: "0xr" },
-  "migrated": { type: "migrated" },
-}
-
-// M migrated, C claimed, R refunded, r a refund hash, L the link; then the epoch. "-" leaves the row.
-const claimExpected: Record<string, Record<string, string>> = {
-  "claimed": {
-    open: "CL 0",
-    claimed: "-",
-    refunding: "-",
-    refunded: "-",
-    reorged: "-",
-    migrated: "-",
-    send: "-",
-  },
-  "claimed in flight": {
-    open: "-",
-    claimed: "-",
-    refunding: "-",
-    refunded: "-",
-    reorged: "-",
-    migrated: "-",
-    send: "-",
-  },
-  "claimed own": {
-    open: "C 0",
-    claimed: "C 0",
-    refunding: "-",
-    refunded: "-",
-    reorged: "-",
-    migrated: "-",
-    send: "-",
-  },
-  "claimed@1": {
-    open: "-",
-    claimed: "-",
-    refunding: "-",
-    refunded: "-",
-    reorged: "CL 1",
-    migrated: "-",
-    send: "-",
-  },
-  "unclaimed": {
-    open: "-",
-    claimed: "L 1",
-    refunding: "-",
-    refunded: "-",
-    reorged: "-",
-    migrated: "-",
-    send: "-",
-  },
-  "refundSubmitted": {
-    open: "rL 0",
-    claimed: "CrL 0",
-    refunding: "rL 0",
-    refunded: "-",
-    reorged: "rL 1",
-    migrated: "-",
-    send: "-",
-  },
-  "refunded": {
-    open: "Rr 0",
-    claimed: "Rr 0",
-    refunding: "Rr 0",
-    refunded: "-",
-    reorged: "Rr 1",
-    migrated: "-",
-    send: "-",
-  },
-  "refundDropped": {
-    open: "-",
-    claimed: "-",
-    refunding: "L 0",
-    refunded: "-",
-    reorged: "-",
-    migrated: "-",
-    send: "-",
-  },
-  "migrated": {
-    open: "ML 0",
-    claimed: "-",
-    refunding: "MrL 0",
-    refunded: "-",
-    reorged: "ML 1",
-    migrated: "-",
-    send: "-",
-  },
-}
-
-const claimSummary = (row: Transaction | undefined) => {
-  if (!row) return "-"
-  const l = row as PaylinkTransaction
-  const flags = `${l.isMigrated ? "M" : ""}${l.isClaimed ? "C" : ""}${l.isRefunded ? "R" : ""}${
-    l.refundTxHash ? "r" : ""
-  }`
-  return `${flags}${l.paylink ? "L" : ""} ${l.reorgEpoch ?? 0}`
-}
-
-describe("activity transition: a created link's claim state", () => {
-  for (const [eventName, event] of Object.entries(claimEvents)) {
-    for (const [stateName, state] of Object.entries(linkStates)) {
-      it(`${eventName} on ${stateName}`, () => {
-        const next = activityTransition({ ...link, ...state } as Transaction, event)
-        expect(claimSummary(next)).toBe(claimExpected[eventName][stateName])
-      })
-    }
-  }
-})
-
-describe("activity transition: claimedAt and claimedBy", () => {
-  const claim = (at: number, epoch?: number) =>
-    ({ type: "claimed", at, epoch, refundInFlight: false, by: "chain" } as const)
-
-  it("stamps the first claim and its claimer, and a claim after a reorg keeps both", () => {
-    const own = activityTransition(link, { ...claim(5), by: "self" }) as PaylinkTransaction
-    expect(own).toMatchObject({ claimedAt: 5, claimedBy: "self" })
-    const reverted = activityTransition(own, { type: "unclaimed" }) as PaylinkTransaction
-    expect(activityTransition(reverted, claim(9, 1))).toMatchObject({
-      claimedAt: 5,
-      claimedBy: "self",
-    })
-  })
-
-  it("stamps a claim the chain showed as the chain's", () => {
-    expect(activityTransition(link, claim(5))).toMatchObject({ claimedBy: "chain" })
-  })
-
-  it("lets this account's claim correct one the chain showed first, and never the reverse", () => {
-    const chain = activityTransition(link, claim(5)) as PaylinkTransaction
-    const own = activityTransition(chain, { ...claim(7), by: "self" }) as PaylinkTransaction
-    expect(own).toMatchObject({ isClaimed: true, claimedAt: 5, claimedBy: "self" })
-    expect(own.paylink).toBeUndefined()
-    expect(activityTransition(own, claim(9))).toBeUndefined()
-    expect(activityTransition(own, { ...claim(9), by: "self" })).toBeUndefined()
-    const reverted = activityTransition(chain, { type: "unclaimed" }) as PaylinkTransaction
-    expect(activityTransition(reverted, { ...claim(9, 1), by: "self" })).toMatchObject({
-      claimedAt: 5,
-      claimedBy: "self",
-    })
-  })
-})
-
 describe("keepOwned", () => {
   it("keeps every field a transition owns, and takes the rest", () => {
-    const row = { ...link, isClaimed: true, reorgEpoch: 2, tier: "proposed" } as Transaction
+    const row = { ...base, status: "success", reorgEpoch: 2, tier: "proposed" } as Transaction
     const next = keepOwned(row, {
       ...row,
-      isClaimed: false,
       reorgEpoch: 0,
       status: "failed",
       memo: "hi",
     } as Transaction)
-    expect(next).toMatchObject({ isClaimed: true, reorgEpoch: 2, status: "success", memo: "hi" })
+    expect(next).toMatchObject({ reorgEpoch: 2, status: "success", tier: "proposed", memo: "hi" })
   })
 })

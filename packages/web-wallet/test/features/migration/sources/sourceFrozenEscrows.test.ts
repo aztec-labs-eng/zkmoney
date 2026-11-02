@@ -38,8 +38,9 @@ vi.mock("../../../../src/session/session", () => ({
   }),
 }))
 vi.mock("@obsidion/front-core", () => ({
-  // A database stands for its own rows here.
+  // A database stands for its own rows here, links folded in.
   storedActivity: (rows: unknown[]) => rows,
+  linkedActivity: (activity: { all(): Promise<unknown[]> }) => activity.all(),
   markPaylinkMigrated: (txHash: string) => {
     h.marked.push(txHash)
     return true

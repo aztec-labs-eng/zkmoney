@@ -3,8 +3,8 @@ import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/
 import {
   activityPages,
   createActivity,
-  OPEN,
   PENDING,
+  storedActivity,
   type Activity,
 } from "../../src/engine/activity"
 import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
@@ -179,27 +179,17 @@ describe("activity: rows by hash", () => {
     expect(await ids(activity)).toEqual(["0xbb", "op-1"])
   })
 
-  it("knows a refund's hash, and fills a missing memo", async () => {
+  it("fills a missing memo", async () => {
     const activity = open()
-    await activity.record(link("0xpay", { isRefunded: true, refundTxHash: "0xR" }))
-    expect(await activity.hasTxHash("0xr")).toBe(true)
-    expect((await activity.byHash("0xr"))?.id).toBeUndefined()
+    await activity.record(scanned({ txHash: "0xpay" }))
     expect(await activity.backfillMemo("0xpay", "hi")).toBe(true)
     expect(await activity.backfillMemo("0xpay", "again")).toBe(false)
   })
 
-  it("upgrades a scanned send to a link and a scanned receive to a payout, in place", async () => {
+  it("upgrades a scanned receive to a payout in place, and keeps a scanned send", async () => {
     const activity = open()
     await activity.record(scanned({ action: "send", txHash: "0x01" }))
     await activity.record(scanned({ txHash: "0x02" }))
-    const created = await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })
-    expect(created).toMatchObject({
-      inserted: true,
-      tx: { id: "0x01", action: PaylinkActionEnum.PAY },
-    })
-    expect((await activity.record(link("0x01"), { replaces: TokenActionEnum.SEND })).inserted).toBe(
-      false,
-    )
     const payout = (txHash: string) =>
       payoutRow({
         action: PaylinkActionEnum.CLAIM,
@@ -215,21 +205,28 @@ describe("activity: rows by hash", () => {
     expect((await activity.record(payout("0x02"), replaces)).inserted).toBe(true)
     expect((await activity.record(payout("0x01"), replaces)).inserted).toBe(false)
     const rows = await activity.all()
-    expect(rows.map((r) => r.action).sort()).toEqual([
-      PaylinkActionEnum.CLAIM,
-      PaylinkActionEnum.PAY,
-    ])
+    expect(rows.map((r) => r.action).sort()).toEqual([PaylinkActionEnum.CLAIM, "send"])
   })
 })
 
 describe("activity: indexes", () => {
   it("moves a row's entries when its time or counterparty changes", async () => {
     const activity = open()
-    await activity.record(scanned({ action: "send", txHash: "0x01", to: "0xBob", timestamp: 5 }))
-    await activity.record(link("0x01", { timestamp: 9 }), { replaces: TokenActionEnum.SEND })
+    await activity.record(scanned({ txHash: "0x01", senderL2Address: "0xBob", timestamp: 5 }))
+    const payout = payoutRow({
+      action: PaylinkActionEnum.CLAIM,
+      txHash: "0x01",
+      flavor: "direct",
+      token,
+      amountAtomic: 1n,
+      timestamp: 9,
+      blockNumber: 1,
+      networkId: "net",
+    })
+    await activity.record(payout, { replaces: TokenActionEnum.RECEIVE })
     expect(await loadRecords(activity.query("peer", "0xbob"))).toEqual([])
     expect((await loadRecords(activity.query("time", { before: timeKey(6) }))).length).toBe(0)
-    expect((await loadRecords(activity.query("link", "0xs"))).map((r) => r.id)).toEqual(["0x01"])
+    expect((await loadRecords(activity.query("hash", "0x01"))).map((r) => r.id)).toEqual(["0x01"])
   })
 
   it("reads a contact's rows by address and by tag, and a request's by its id", async () => {
@@ -253,23 +250,6 @@ describe("activity: indexes", () => {
     expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["op-1"])
     await activity.settle("op-1", "0x9")
     expect(await loadRecords(pending)).toEqual([])
-  })
-
-  it("keeps a created link under open while escrowed, and under its claim time once claimed", async () => {
-    const activity = open()
-    await activity.record(link("0xl"))
-    const escrowed = async () => (await loadRecords(activity.query("open", OPEN))).map((r) => r.id)
-    const claimed = async () => (await loadRecords(activity.query("claimed", {}))).map((r) => r.id)
-    expect(await escrowed()).toEqual(["0xl"])
-    await activity.apply("0xl", { type: "claimed", at: 7, refundInFlight: false, by: "chain" })
-    expect(await escrowed()).toEqual([])
-    expect(await claimed()).toEqual(["0xl"])
-    expect(await loadRecords(activity.query("claimed", { after: timeKey(8) }))).toEqual([])
-    // A reorg that undoes the claim keeps its time, so the bell still reads the reversal.
-    await activity.apply("0xl", { type: "unclaimed" })
-    expect(await claimed()).toEqual(["0xl"])
-    await activity.apply("0xl", { type: "refunded" })
-    expect(await escrowed()).toEqual([])
   })
 
   it("holds the newest rows in its view, newest first", async () => {
@@ -363,18 +343,6 @@ describe("activity: lifecycle", () => {
     expect(await activity.get("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
     await activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
     expect(await activity.get("op-1")).toMatchObject({ status: "success", endTime: 5 })
-  })
-
-  it("never lets a field patch move a row's status or claim state", async () => {
-    const activity = open()
-    await activity.insertPending(pendingSend())
-    await activity.patch("op-1", (row) => ({
-      ...row,
-      status: "success",
-      txHash: "0x1",
-      memo: "hi",
-    }))
-    expect(await activity.get("op-1")).toMatchObject({ status: "pending", txHash: "", memo: "hi" })
   })
 
   it("fences a stale settle after a reorg demote", async () => {
@@ -479,7 +447,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/activity")).toBe("3")
+    expect(backend.entries.get("acct/meta/activity")).toBe("4")
     expect((await activity.byHash("0xc"))?.id).toBe("0xc")
   })
 
@@ -516,5 +484,31 @@ describe("activity: migration", () => {
     expect(await activity.importHistoricRows(legacy)).toBe(1)
     expect(await activity.importHistoricRows(legacy)).toBe(0)
     expect((await activity.byHash("0xd"))?.status).toBe("success")
+  })
+
+  it("moves a saved row's link out on open, and a retired rollup's on import", async () => {
+    const backend = memoryBackend()
+    backend.entries.set("acct/meta/activity", "3")
+    backend.entries.set("acct/activity/0xl", encodeRecord(link("0xl")))
+    const activity = open(backend)
+    await activity.ready
+    expect(await activity.get("0xl")).not.toHaveProperty("payToEmailSecret")
+    expect([...backend.entries.keys()].some((k) => k.startsWith("acct/activity.i/link/"))).toBe(
+      false,
+    )
+    expect(
+      await activity.importHistoricRows([
+        link("0xm", { payToEmailSecret: "0xt", paylink: "url2" }),
+      ]),
+    ).toBe(1)
+    expect(await activity.get("0xm")).not.toHaveProperty("paylink")
+    const stored = storedActivity({
+      get: (key) => backend.entries.get(key),
+      keys: (prefix) => [...backend.entries.keys()].filter((k) => k.startsWith(prefix)),
+    }) as PaylinkTransaction[]
+    expect(stored.map((row) => [row.id, row.payToEmailSecret]).sort()).toEqual([
+      ["0xl", "0xs"],
+      ["0xm", "0xt"],
+    ])
   })
 })

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createActivity,
+  createPaylinks,
+  fundingOf,
+  recordOf,
   encodeRecord,
   loadRecords,
   memoryBackend,
@@ -224,8 +227,9 @@ describe("switchSession", () => {
     const { db } = page()
     const now = Date.now()
     const activity = createActivity({ db: db.scoped("a.") })
-    const link = (txHash: string, over: object) =>
-      activity.record({
+    const paylinks = createPaylinks({ db: db.scoped("a.") })
+    const link = async (txHash: string, over: object) => {
+      const row = {
         id: txHash,
         networkId: "0xnet",
         action: "Pay To Email",
@@ -236,8 +240,12 @@ describe("switchSession", () => {
         token,
         amountAtomic: 1n,
         timestamp: now - 90 * 24 * 60 * 60 * 1000,
+        payToEmailSecret: txHash,
         ...over,
-      } as never)
+      } as never
+      await paylinks.put(recordOf(row))
+      await activity.record(fundingOf(row))
+    }
     await link("0xescrowed", {})
     await link("0xclaimed", { isClaimed: true, claimedAt: now - 60 * 24 * 60 * 60 * 1000 })
     for (let i = 0; i < 12; i++) {

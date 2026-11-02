@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { demotePaylinkClaim } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createActivity } from "../../src/engine/activity"
+import { createPaylinks, linkRow } from "../../src/engine/paylinks"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord } from "../../src/engine/persistentStore"
@@ -24,8 +24,7 @@ import {
 } from "../../src/engine/notifications"
 import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
 import { memoryStore, derived } from "../../src/engine/store"
-import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
-import type { OnNetwork } from "../../src/types/networkStamp"
+import type { Transaction } from "../../src/types/transactions"
 
 const NOW = 1_800_000_000_000
 const OLD = NOW - NOTIFICATION_WINDOW_MS - 1
@@ -620,13 +619,10 @@ describe("watchNotifications", () => {
 
   it("reports a claim reversal only once the demote is saved, and only once", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend) })
-    await activity.record({
-      id: "0xp",
+    const paylinks = createPaylinks({ db: openDatabase(backend) })
+    await paylinks.put({
+      id: "link",
       networkId: "net",
-      action: PaylinkActionEnum.PAY,
-      emailPaymentAction: PaylinkActionEnum.PAY,
-      status: "success",
       txHash: "0xp",
       flavor: "direct",
       token,
@@ -635,20 +631,21 @@ describe("watchNotifications", () => {
       payToEmailSecret: "0xs",
       paylink: "url",
       isClaimed: true,
-    } as OnNetwork<PaylinkTransaction>)
+      claimedAt: Date.now(),
+    })
     const n = await open()
     const stop = watchNotifications(
-      derived([activity.view], (rows) => quiet(rows.records)),
+      derived([paylinks.view], (links) => quiet(links.records.map((link) => linkRow(link)))),
       memoryStore(Date.now()).readonly,
       n,
     )
     await vi.waitFor(() => expect(n.state.get().has("paylink:claimed:0xp")).toBe(true))
     const reversal = "paylink:claim-reversed:0xp"
     backend.failing.commits = true
-    await expect(demotePaylinkClaim("0xp", activity)).rejects.toMatchObject({ code: "unknown" })
+    await expect(demotePaylinkClaim("0xp", paylinks)).rejects.toMatchObject({ code: "unknown" })
     expect(n.events.get().has(reversal)).toBe(false)
     backend.failing.commits = false
-    expect(await demotePaylinkClaim("0xp", activity)).toBe(true)
+    expect(await demotePaylinkClaim("0xp", paylinks)).toBe(true)
     await vi.waitFor(() =>
       expect(n.events.get().get(reversal)).toMatchObject({
         kind: "claimReversed",
