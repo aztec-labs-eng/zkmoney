@@ -86,6 +86,43 @@ describe("useCachedRecords", () => {
     expect(read.result.current.failed).toBe(false)
   })
 
+  it("clears failed once another reader's load reads storage", async () => {
+    const { source, write, release } = makeSource()
+    let loaded = false
+    const retrying = { ...source, isLoaded: () => loaded }
+    release()
+
+    const { result } = renderHook(() => useCachedRecords(retrying))
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    // A write before any read landed keeps it failed.
+    act(() => write([{ id: "written" }]))
+    expect(result.current.failed).toBe(true)
+
+    loaded = true
+    act(() => write([{ id: "written" }, { id: "read" }]))
+    expect(result.current.failed).toBe(false)
+  })
+
+  it("reads again on retry, failed until that read answers", async () => {
+    let loaded = false
+    let answer: () => void = () => {}
+    const source: CachedRecordSource<Rec> = {
+      load: () => new Promise<void>((resolve) => (answer = resolve)),
+      isLoaded: () => loaded,
+      list: () => [],
+      onListChanged: () => () => {},
+    }
+    const { result } = renderHook(() => useCachedRecords(source))
+    act(() => answer())
+    await waitFor(() => expect(result.current.failed).toBe(true))
+
+    loaded = true
+    act(() => result.current.retry())
+    expect(result.current.failed).toBe(true)
+    act(() => answer())
+    await waitFor(() => expect(result.current.failed).toBe(false))
+  })
+
   it("stops updating after unmount", async () => {
     const { source, write, release } = makeSource()
     release()

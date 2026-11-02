@@ -180,8 +180,8 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 /**
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
  * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
- * read failed, the Savings moves replay included, since a move it missed would land on the old
- * account; `refresh` also starts a paylink rescan.
+ * read failed, the Savings moves replay included, since a move it missed would land after the
+ * switch, unclaimed; `refresh` also starts a paylink rescan and reads the Savings moves again.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -217,10 +217,12 @@ export function useBackupEntryFacts(
       stale = true
     }
   }, [active, wallet, contractService, synced, run])
+  const retryMoves = savingsMoves.retry
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     rescanPaylinks()
-  }, [])
+    retryMoves()
+  }, [retryMoves])
   if (typeof chain === "string") return { facts: chain, refresh }
   if (links === "unreadable" || replayed === false || savingsMoves.failed)
     return { facts: "unreadable", refresh }

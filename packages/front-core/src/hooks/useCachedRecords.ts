@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 /**
  * The read surface every `RecordStorage`-backed domain store already exposes
@@ -22,21 +22,27 @@ export interface CachedRecordSource<T> {
  * state. A failed load still flips `hydrated` — an empty list beats a
  * placeholder that never resolves — and sets `failed`, for a reader that must
  * not take that list as empty: a load that threw, or one that read nothing.
+ * `failed` clears once a read lands, from `retry` or any other reader's load.
  */
 export function useCachedRecords<T>(source: CachedRecordSource<T>): {
   records: T[]
   hydrated: boolean
   failed: boolean
+  retry: () => void
 } {
   const [records, setRecords] = useState<T[]>(() => source.list())
   const [hydrated, setHydrated] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    const unsubscribe = source.onListChanged(setRecords)
+    const unsubscribe = source.onListChanged((next) => {
+      setRecords(next)
+      if (source.isLoaded?.()) setFailed(false)
+    })
     setRecords(source.list())
-    setFailed(false)
+    // `failed` stands until this load answers: a list that could not be read must not pass for empty.
     void source.load().then(
       () => !cancelled && settle(source.isLoaded?.() === false),
       () => !cancelled && settle(true),
@@ -50,7 +56,8 @@ export function useCachedRecords<T>(source: CachedRecordSource<T>): {
       cancelled = true
       unsubscribe()
     }
-  }, [source])
+  }, [source, attempt])
 
-  return { records, hydrated, failed }
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { records, hydrated, failed, retry }
 }
