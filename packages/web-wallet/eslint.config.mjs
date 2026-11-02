@@ -145,5 +145,11 @@ export default migrated({
     "test/features/onboarding/signupFlow.test.ts",
     "test/features/onboarding/signupTransition.test.ts",
     "test/features/onboarding/createFailure.test.ts",
+    "test/features/onboarding/signInFlow.test.ts",
+    "test/features/onboarding/signInRows.test.ts",
+    "test/features/onboarding/signInResume.test.ts",
+    "test/features/onboarding/signInSettle.test.ts",
+    "test/features/onboarding/signInTransition.test.ts",
+    "test/support/signIn.ts",
   ],
 })

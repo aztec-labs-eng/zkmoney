@@ -7,6 +7,7 @@ import { testCore, testPage } from "./page"
 export interface SessionValues {
   auth?: unknown
   wallet?: unknown
+  contractService?: unknown
   account?: unknown
   token?: unknown
   teeSigner?: unknown
