@@ -134,4 +134,17 @@ describe("fundingTransfers", () => {
     expect(read).toHaveBeenCalledTimes(3)
     reads.close()
   })
+
+  it("reads nothing again when the deposit changes phase and holds the same amount", async () => {
+    const view = deposits("funded")
+    const read = vi.fn(async (): Promise<RegistrationFunding | null> => null)
+    const reads = fundingTransfers(read, { view } as never)
+    reads.of(record).demand()
+    await flush()
+    for (const phase of ["sweeping", "broadcast", "claimed"])
+      view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase }] } as never)
+    await flush()
+    expect(read).toHaveBeenCalledTimes(1)
+    reads.close()
+  })
 })
