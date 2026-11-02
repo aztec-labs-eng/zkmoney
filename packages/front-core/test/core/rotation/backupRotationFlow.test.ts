@@ -96,7 +96,7 @@ interface World {
   hashes: number
   /** The open paylinks the one-key account made. */
   links: string[]
-  refundable: Record<string, "now" | "later" | "spent">
+  refundable: Record<string, "now" | "later" | "spending" | "spent">
 }
 
 function harness(over: Partial<World> = {}) {
@@ -2381,6 +2381,37 @@ describe("taking back paylinks", () => {
     const second = await moveRotation(deps, first.record)
     expect(second.record.refunds?.links[2]).toMatchObject({ state: "submitted" })
     expect(deps.move.refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits on a link spent in a block no checkpoint holds, and takes it back if a reorg reopens it", async () => {
+    const { deps, store, world } = harness({
+      links: ["row-a", "row-b"],
+      refundable: { "row-a": "spending", "row-b": "spending" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("chunk")
+    expect(waiting.record.refunds?.links.map((l) => l.state)).toEqual(["planned", "planned"])
+    expect(deps.move.refund).not.toHaveBeenCalled()
+    world.refundable["row-a"] = "spent"
+    world.refundable["row-b"] = "now"
+    const after = await moveRotation(deps, waiting.record)
+    expect(after.record.refunds?.links).toMatchObject([
+      { link: "row-a", state: "skipped" },
+      { link: "row-b", state: "submitted" },
+    ])
+  })
+
+  it("keeps a link whose refund failed over a spend no checkpoint holds, to read it again", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-a"] = "spending"
+      throw new Error("already spent")
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("chunk")
+    expect(waiting.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
   })
 
   it("leaves a refund that failed over an open link to try again, and throws", async () => {

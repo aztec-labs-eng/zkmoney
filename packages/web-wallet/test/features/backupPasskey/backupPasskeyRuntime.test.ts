@@ -137,6 +137,9 @@ vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn()
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
+  // Found by the link's secret, as the real lookup does.
+  creatorRowFor: async (fragment: string) =>
+    fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
 }))
 vi.mock("../../../src/platform/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/session")>()),
@@ -144,7 +147,6 @@ vi.mock("../../../src/platform/session", async (importOriginal) => ({
     activity: {
       ready: Promise.resolve(),
       all: async () => fakes.rows,
-      byHash: async (txHash: string) => fakes.rows.find((row) => row.txHash === txHash),
     },
   }),
 }))
@@ -354,6 +356,7 @@ describe("the move's paylinks", () => {
     flavor: "direct",
     status: "success",
     txHash: `0x${id}`,
+    secret: id,
     paylink: `https://wallet.example/link#frag-${id}`,
     fallbackSecret: "0x55",
     obsidionAccountAddress: source,
@@ -393,15 +396,27 @@ describe("the move's paylinks", () => {
       link("d", { isRefunded: true }),
     ]
     const deps = await linkDeps()
-    expect(await deps.move.links()).toEqual(["0xa"])
+    expect(await deps.move.links()).toEqual(["frag-a"])
   })
 
-  it("finds a link by its create hash after the history was rebuilt under new row ids", async () => {
+  it("finds a link's row by its secret after the history was rebuilt under new row ids", async () => {
     fakes.rows = [link("a")]
     const deps = await linkDeps()
-    const [hash] = await deps.move.links()
+    const [fragment] = await deps.move.links()
     fakes.rows = [{ ...link("a"), id: "rebuilt-row" }]
-    await deps.move.refund(hash!, vi.fn())
+    await deps.move.refundable(fragment!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+  })
+
+  it("takes a link back again after a reorg dropped its refund, once its row has lost the link", async () => {
+    fakes.rows = [link("a")]
+    const deps = await linkDeps()
+    const [fragment] = await deps.move.links()
+    // An included refund drops the link from its create row.
+    fakes.rows = [{ ...link("a"), paylink: undefined, isRefunded: true }]
+    await deps.move.refundable(fragment!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+    await deps.move.refund(fragment!, vi.fn())
     expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe("frag-a")
   })
 
@@ -422,7 +437,7 @@ describe("the move's paylinks", () => {
       const deps = await linkDeps()
       const onTxHash = vi.fn()
       const screen = new AbortController()
-      await deps.move.refund("0xa", onTxHash, screen.signal)
+      await deps.move.refund("frag-a", onTxHash, screen.signal)
       const [paylinkDeps, fragment, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
         { account: { getAddress(): unknown } },
         ...unknown[],
@@ -431,7 +446,7 @@ describe("the move's paylinks", () => {
       expect([fragment, onStage, passed]).toEqual(["frag-a", undefined, onTxHash])
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
-      expect(await deps.move.refundable("0xa")).toBe("now")
+      expect(await deps.move.refundable("frag-a")).toBe("now")
       expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
     } finally {
       h.auth.providerFor = providerFor

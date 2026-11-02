@@ -162,16 +162,14 @@ export interface MoveDeps {
    * aborts, the root key is not asked and the send rejects with its reason.
    */
   send(token: string, amount: bigint, onTxHash: TxHashCallback, signal?: AbortSignal): Promise<void>
-  /**
-   * The create tx hashes of the open paylinks the one-key account made, which the move takes back
-   * first.
-   */
+  /** The open paylinks the one-key account made, which the move takes back first. */
   links(): Promise<string[]>
   /**
    * Whether the link can be taken back now, only once it expires (too close to its end to cancel),
-   * or not at all because it was spent another way.
+   * or not at all because it was spent another way; `spending` while that spend is in a block no
+   * L1 checkpoint holds yet, which a reorg can still undo.
    */
-  refundable(link: string): Promise<"now" | "later" | "spent">
+  refundable(link: string): Promise<"now" | "later" | "spending" | "spent">
   /** One sponsored refund of the link to the one-key account, signed and aborted as `send` is. */
   refund(link: string, onTxHash: TxHashCallback, signal?: AbortSignal): Promise<void>
   /** Whether `send` or `refund` failed because the user closed the root key's prompt. */
@@ -967,7 +965,8 @@ async function takeBackLinks(
 
 /**
  * The next planned refund, after a link spent another way is skipped and one too close to its
- * expiry waits for it. A refund that fails over a link spent meanwhile is skipped too.
+ * expiry waits for it. A refund that fails over a link spent meanwhile is skipped too. A spend no
+ * checkpoint holds yet waits, since its link reopens if a reorg drops it.
  */
 async function sendNextRefund(
   deps: RotationFlowDeps,
@@ -986,6 +985,7 @@ async function sendNextRefund(
     if (at < 0) return { record: current, wait: "chunk" }
     const refundable = await deps.move.refundable(current.refunds!.links[at]!.link)
     if (refundable === "later") return { record: current, wait: "link" }
+    if (refundable === "spending") return { record: current, wait: "chunk" }
     if (refundable === "now") break
     current = await skip(current, at, current.refunds!.links[at]!.link)
   }

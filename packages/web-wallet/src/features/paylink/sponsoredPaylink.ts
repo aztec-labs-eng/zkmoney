@@ -1582,14 +1582,17 @@ export function recoverSponsoredLink(
 
 /**
  * Whether the creator can take the link back now, only once it expires, or not at all because its
- * escrow is spent. Read from the chain, as `recoverSponsoredLink` decides the same.
+ * escrow is spent: `spending` until an L1 checkpoint holds the spend, since a reorg can reopen the
+ * link. Read from the chain, as `recoverSponsoredLink` decides the same.
  */
 export async function linkRefundable(
   deps: ViewLinkDeps,
   row: PaylinkTransaction | null,
   fragment: string,
-): Promise<"now" | "later" | "spent"> {
-  if (await statusService(deps).isPaylinkClaimed(decodePaylinkInline(fragment))) return "spent"
+): Promise<"now" | "later" | "spending" | "spent"> {
+  const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
+  if (spentAt !== undefined)
+    return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
   const now = await latestChainSeconds(deps.wallet.node)
   if (row?.untilClaimable != null && now > row.untilClaimable) return "now"
   return row?.refundableUntil != null && canCancelAt(row.refundableUntil, now) ? "now" : "later"
