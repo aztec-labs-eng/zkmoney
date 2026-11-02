@@ -15,6 +15,8 @@ import {
   type Operations,
   type NotificationSources,
   type NotificationState,
+  type PaylinkRecord,
+  type Paylinks,
   type ReadonlyStore,
   type PendingRegistrationRecord,
   type RecordSet,
@@ -22,7 +24,7 @@ import {
   type WalletIdentity,
   type Transaction,
 } from "@obsidion/front-core"
-import { mergedRows } from "../../ui/activity/feedSources"
+import { mergedRows, withLinks } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
 import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
@@ -61,13 +63,14 @@ const UNREAD_ROWS: RecordSet<Transaction> = { records: [], loaded: false, failed
 
 /**
  * The activity rows the bell reads: receives and claims from 24 hours before its oldest unread one,
- * which settled within the window of when it first showed, and the escrowed links. The range is set
- * once the unread notifications load.
+ * which settled within the window of when it first showed, and the links claimed since then or
+ * still in escrow. The range is set once the unread notifications load.
  */
 export function bellRows(
   activity: Pick<Activity, "query">,
+  paylinks: Pick<Paylinks, "view" | "query">,
   notifications: Pick<Notifications, "unread">,
-  open: ReadonlyStore<RecordSet<Transaction>>,
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>,
 ): ReadonlyStore<RecordSet<Transaction>> {
   const shown = memoryStore(UNREAD_ROWS)
   let rows: ReadonlyStore<RecordSet<Transaction>> | undefined
@@ -84,11 +87,11 @@ export function bellRows(
         since = Math.min(since, state.firstSeenAt)
     }
     const after = timeKey(since - NOTIFICATION_WINDOW_MS)
-    rows = mergedRows([
+    rows = withLinks(
       activity.query("time", { after }),
-      activity.query("claimed", { after }),
-      open,
-    ])
+      paylinks.view,
+      mergedRows([paylinks.query("claimed", { after }), open]),
+    )
     offs.push(rows.subscribe(settle))
     settle()
   }

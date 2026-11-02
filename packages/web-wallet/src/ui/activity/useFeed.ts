@@ -16,17 +16,22 @@ import { getPreviousAccountWatcher } from "../../features/backupPasskey/previous
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession, type Session } from "../../session/session"
-import { feedSources, mergedRows } from "./feedSources"
+import { feedSources, mergedRows, withLinks } from "./feedSources"
 
-/** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
+/**
+ * The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash, with
+ * each link on its funding row.
+ */
 export function feedRows(
   session: Session,
   rows?: ReadonlyStore<RecordSet<Transaction>>,
   txHash?: string,
 ): ReadonlyStore<FeedSources> {
-  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
-  const opened = session.activity.query("hash", txHash.toLowerCase())
-  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+  if (!txHash && !rows) return session.feed
+  const listed = txHash
+    ? mergedRows([rows ?? session.homeRows, session.activity.query("hash", txHash.toLowerCase())])
+    : rows!
+  return feedSources(session.feedBase, withLinks(listed, session.paylinks.view))
 }
 
 /** The feed, from the stores and what the view knows beside them. */

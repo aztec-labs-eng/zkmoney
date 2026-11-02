@@ -6,6 +6,8 @@ import {
   UpgradeActivity,
   bestEffort,
   derived,
+  linkRows,
+  memoryStore,
   onRefundInFlightChanged,
   OPEN,
   PENDING,
@@ -18,6 +20,8 @@ import {
   type FeedSources,
   type Loaded,
   type OldVersionWithdrawal,
+  type PaylinkRecord,
+  type Paylinks,
   type ReadonlyStore,
   type RecordSet,
   type Requests,
@@ -60,27 +64,49 @@ export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
 /**
- * The activity rows Home reads beside its window: every pending row, every link still in escrow,
- * and every row that pays a request.
+ * What Home reads beside its window: every pending row, every row that pays a request, and the
+ * links still in escrow, as records and as rows with those pending among them.
  */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
   open: ReadonlyStore<RecordSet<Transaction>>
+  openLinks: ReadonlyStore<RecordSet<PaylinkRecord>>
   paying: ReadonlyStore<RecordSet<Transaction>>
 }
 
-export function activityReads(activity: Activity): ActivityReads {
+export function activityReads(activity: Activity, paylinks: Paylinks): ActivityReads {
+  const pending = activity.query("pending", PENDING)
+  const openLinks = paylinks.query("open", OPEN)
   return {
-    pending: activity.query("pending", PENDING),
-    open: activity.query("open", OPEN),
+    pending,
+    open: withLinks(pending, paylinks.view, openLinks),
+    openLinks,
     paying: activity.query("request", {}),
   }
 }
 
-/** Several row reads as one, each row once: loaded once all are, failed if any is. */
-export function mergedRows(
-  sets: readonly ReadonlyStore<RecordSet<Transaction>>[],
+const NO_LINKS = memoryStore<RecordSet<PaylinkRecord>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
+
+/**
+ * `rows` with each link of `links` shown on its funding row, and each of `listed` with no row among
+ * them added.
+ */
+export function withLinks(
+  rows: ReadonlyStore<RecordSet<Transaction>>,
+  links: ReadonlyStore<RecordSet<PaylinkRecord>>,
+  listed: ReadonlyStore<RecordSet<PaylinkRecord>> = NO_LINKS,
 ): ReadonlyStore<RecordSet<Transaction>> {
+  return derived([rows, links, listed] as const, linkRows)
+}
+
+/** Several reads as one, each record once: loaded once all are, failed if any is. */
+export function mergedRows<R extends { id: string } = Transaction>(
+  sets: readonly ReadonlyStore<RecordSet<R>>[],
+): ReadonlyStore<RecordSet<R>> {
   return derived(sets, (...read) => ({
     records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
     loaded: read.every((set) => set.loaded),
