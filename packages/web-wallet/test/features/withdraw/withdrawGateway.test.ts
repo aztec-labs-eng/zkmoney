@@ -83,9 +83,13 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
-// The L1 token a burn pays out; its symbol differs from the L2 token's.
+// The L1 token a burn's amount counts; its symbol differs from the L2 token's.
+const SUSDS = `0x${"5d".repeat(20)}`
 vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
-  tokenMetadata: async () => ({ symbol: "DAI", decimals: 18 }),
+  tokenMetadata: async (_config: unknown, token: string) => ({
+    symbol: token === SUSDS ? "sUSDS" : "DAI",
+    decimals: 18,
+  }),
 }))
 // The escrow's recovery account and salt derive from the passkey secret; an unlocked session
 // answers it.
@@ -475,6 +479,37 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ])
     expect(again).toEqual(rebuilt)
     expect(scannedEvents.mock.calls.length).toBe(scans + 1)
+  })
+
+  it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
+    walletStorage.setItem(
+      "webwallet.identity",
+      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
+    )
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    scannedEvents.mockResolvedValue([
+      {
+        txHash: `0x${"0c".repeat(32)}`,
+        blockNumber: 60,
+        executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+        withdrawalFee: 0n,
+        l1Recipient: RECIPIENT,
+        amount: parseUnits("10", 18),
+        proverTip: 0n,
+        relayerTip: WITHDRAW_RELAYER_TIP,
+      },
+    ])
+
+    const [record] = await rescanWithdrawals(d.wallet, [
+      {
+        tokenService: d.tokenService,
+        tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
+      },
+    ])
+
+    expect(record?.tokenSymbol).toBe("sUSDS")
+    scannedEvents.mockResolvedValue([])
   })
 
   it("scans a token again when its pass could not read a burn's executor", async () => {

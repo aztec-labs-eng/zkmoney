@@ -11,6 +11,7 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
@@ -212,8 +213,8 @@ async function rescanToken(
   const deployment = tuple ?? (await getOxideTuple(getConfig()))
   const wiring = resolveWithdrawalWiring(deployment)
   if (!wiring) return []
-  // The L1 token the burns pay out, not the L2 token's own symbol.
-  const paid = await tokenMetadata(getConfig(), deployment.token as Address)
+  // The L1 token the burned amounts count, not the L2 token's own symbol.
+  const unit = await tokenMetadata(getConfig(), bridgeUnderlying(deployment) as Address)
   // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
@@ -229,7 +230,7 @@ async function rescanToken(
         }),
     }),
     store: session().withdrawals,
-    tokenSymbol: paid.symbol,
+    tokenSymbol: unit.symbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
@@ -557,9 +558,9 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
-  const paid = await tokenMetadata(getConfig(), tuple.token as Address)
+  const unit = await tokenMetadata(getConfig(), bridgeUnderlying(tuple) as Address)
   return {
-    tokenSymbol: paid.symbol,
+    tokenSymbol: unit.symbol,
     tokenDecimals: token.decimals,
     sponsor,
     tuple,
