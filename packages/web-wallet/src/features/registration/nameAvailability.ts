@@ -1,19 +1,10 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
 import { useEffect, useState } from "react"
-import {
-  AccountServiceClient,
-  composeWireNameHash,
-  memoryStore,
-  normalizeTag,
-  useStore,
-  within,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
+import { AccountServiceClient, composeWireNameHash, normalizeTag } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { debouncedLookup } from "../../lib/debouncedLookup"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 export type RouteNameGrant = { handle: string; token: string }
@@ -73,14 +64,18 @@ export async function probeNameAvailability(
   handle: string,
   grantToken?: string,
 ): Promise<NameProbe> {
+  const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // The client's read retries would stretch the per-request timeout to several seconds.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Name availability timed out")), TIMEOUT_MS)
+  })
   try {
-    // The client's read retries would stretch the per-request timeout to several seconds.
-    const { status, blocked, grantValid, grantBound } = await within(
+    const { status, blocked, grantValid, grantBound } = await Promise.race([
       readAvailability(handle, grantToken),
-      "nameAvailability",
-      { ms: TIMEOUT_MS },
-    )
-    if (!isStatus(status)) return UNKNOWN
+      deadline,
+    ])
+    if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
     return {
@@ -89,64 +84,73 @@ export async function probeNameAvailability(
       grantBound: grantBound === true,
     }
   } catch {
-    return UNKNOWN
+    return unknown
+  } finally {
+    clearTimeout(timer)
   }
 }
 
 /** A tag's answer, plus whether one is still being worked out. */
 export type NameCheck = NameProbe & { checking: boolean }
-
-/** What a tag field holds: the typed tag, whether to check it, a tag it already holds, its grant. */
-export interface NameInput {
-  handle: string
-  enabled: boolean
-  held?: string
-  grant?: RouteNameGrant
-}
-
-const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
-
-const checked = ({ handle, enabled, held }: NameInput) => {
-  const tag = normalizeTag(handle)
-  return enabled && tag !== null && tag !== held
-}
-
-/** The field's probe, `DEBOUNCE_MS` after its input settles, under the route grant that names it. */
-export function nameLookup(input: ReadonlyStore<NameInput>, probe = probeNameAvailability) {
-  return debouncedLookup("nameAvailability", input, DEBOUNCE_MS, async (now) => {
-    if (!checked(now)) return undefined
-    const grantToken = now.grant?.handle === normalizeTag(now.handle) ? now.grant.token : undefined
-    return probe(now.handle, grantToken)
-  })
-}
+type StoredNameCheck = NameCheck & { handle: string | null; grantToken?: string }
 
 /**
- * The tag a field types and its availability. `checking` covers the debounce and the request
- * together, so the caller shows one uninterrupted spinner, and `status` stays "unknown" until an
- * answer lands. A tag not checked reads as nothing checked.
+ * Debounced probe of the tag being typed. `checking` covers the debounce and the request together,
+ * so the caller shows one uninterrupted spinner rather than blinking between the two; `status`
+ * stays "unknown" until an answer lands. The cleanup drops both the pending debounce and a reply
+ * that arrives after the tag moved on.
  */
 export function useNameAvailability(
-  initial: string,
-  { enabled = true, held, grant }: Omit<NameInput, "handle" | "enabled"> & { enabled?: boolean },
-) {
-  const [input] = useState(() => memoryStore<NameInput>({ handle: initial, enabled, held, grant }))
-  const [lookup] = useState(() => nameLookup(input.readonly))
-  const now = useStore(input.readonly)
-  const answer = useStore(lookup)
+  handle: string,
+  enabled: boolean,
+  grantToken?: string,
+): NameCheck {
+  const [check, setCheck] = useState<StoredNameCheck>({
+    handle: null,
+    status: "unknown",
+    checking: false,
+    grantValid: false,
+    grantBound: false,
+  })
   useEffect(() => {
-    const was = input.get()
-    const regranted = was.grant?.handle !== grant?.handle || was.grant?.token !== grant?.token
-    if (was.enabled !== enabled || was.held !== held || regranted)
-      input.set({ ...was, enabled, held, grant })
-  }, [input, enabled, held, grant])
-  const check: NameCheck = !checked({ ...now, enabled, held })
-    ? { ...UNKNOWN, checking: false }
-    : answer.status === "ready"
-    ? { ...answer.value, checking: false }
-    : { ...UNKNOWN, checking: true }
+    if (!enabled || normalizeTag(handle) === null) {
+      setCheck({
+        handle: null,
+        status: "unknown",
+        checking: false,
+        grantValid: false,
+        grantBound: false,
+      })
+      return
+    }
+    setCheck({
+      handle,
+      grantToken,
+      status: "unknown",
+      checking: true,
+      grantValid: false,
+      grantBound: false,
+    })
+    let live = true
+    const timer = setTimeout(() => {
+      void probeNameAvailability(handle, grantToken).then((result) => {
+        if (live) setCheck({ handle, grantToken, ...result, checking: false })
+      })
+    }, DEBOUNCE_MS)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [handle, enabled, grantToken])
+  if (!enabled || normalizeTag(handle) === null)
+    return { status: "unknown", checking: false, grantValid: false, grantBound: false }
+  // A seeded tag and a just-edited tag must wait even before the effect schedules their probe.
+  if (check.handle !== handle || check.grantToken !== grantToken)
+    return { status: "unknown", checking: true, grantValid: false, grantBound: false }
   return {
-    typed: now.handle,
-    setTyped: (handle: string) => input.set({ ...input.get(), handle }),
-    ...check,
+    status: check.status,
+    checking: check.checking,
+    grantValid: check.grantValid,
+    grantBound: check.grantBound,
   }
 }

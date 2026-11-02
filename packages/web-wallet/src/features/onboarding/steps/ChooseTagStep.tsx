@@ -65,21 +65,20 @@ export function ChooseTagStep({
   onCancel: () => void
   onClose: () => void
 }) {
+  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   // The phone intro covers the form: it stays out of reach until the intro is opened.
   const [covered, setCovered] = useState(ticketIntroShows)
   const field = useRef<HTMLInputElement>(null)
   // On a phone focusing the field opens the keyboard and scrolls the sheet: the user taps it instead.
   const phone = usePhoneLayout()
+  const valid = normalizeTag(typed) !== null
+  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const {
-    typed,
-    setTyped,
     status: availability,
     checking,
     grantValid,
     grantBound,
-  } = useNameAvailability(normalizeTag(initialHandle ?? "") ?? "", { grant })
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
+  } = useNameAvailability(typed, true, grantToken)
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)

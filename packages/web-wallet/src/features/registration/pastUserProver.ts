@@ -2,9 +2,7 @@ import type { Hex } from "viem"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import type { ReadonlyStore } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { debouncedLookup } from "../../lib/debouncedLookup"
 import { wagmiConfig } from "../../session/wagmi"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
@@ -56,12 +54,3 @@ export async function lookupPastUser(address: Hex): Promise<boolean> {
   const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() })
   return "eligible" in reply && reply.eligible
 }
-
-export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
-const LOOKUP_DEBOUNCE_MS = 350
-
-/** The address field's list check, `LOOKUP_DEBOUNCE_MS` after it settles: true for a past user. */
-export const pastUserLookup = (address: ReadonlyStore<string>, lookup = lookupPastUser) =>
-  debouncedLookup("pastUserLookup", address, LOOKUP_DEBOUNCE_MS, async (typed) =>
-    ADDRESS_RE.test(typed) ? lookup(typed as Hex) : undefined,
-  )

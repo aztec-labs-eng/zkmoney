@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import copy from "./InvitationStep.copy"
@@ -58,19 +58,15 @@ export function InvitationStep({
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
 }) {
+  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
+  const valid = normalizeTag(typed) !== null
+  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const {
-    typed,
-    setTyped,
     status: availability,
     checking,
     grantValid,
     grantBound,
-  } = useNameAvailability(normalizeTag(initialHandle ?? "") ?? "", {
-    enabled: checkAvailability,
-    grant,
-  })
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
+  } = useNameAvailability(typed, checkAvailability, grantToken)
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)

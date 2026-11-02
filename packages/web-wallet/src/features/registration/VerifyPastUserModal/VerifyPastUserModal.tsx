@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Hex } from "viem"
-import { memoryStore, useResource, useStore } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import {
   GradientSpinner,
   GradientText,
@@ -16,10 +16,11 @@ import { shortL1Addr } from "../../../ui/format"
 import { useL1Wallet } from "../../../session/l1Wallet"
 import { chooseOwnName, type ChosenNameClaim } from "../chooseOwnName"
 import {
+  ADDRESS_RE,
   PastUserAddressInput,
   type LookupState,
 } from "../PastUserAddressInput/PastUserAddressInput"
-import { ADDRESS_RE, pastUserLookup } from "../pastUserProver"
+import { lookupPastUser } from "../pastUserProver"
 import { usePastUserCheck } from "../pastUser"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -84,13 +85,12 @@ export function VerifyPastUserModal(props: {
   const check = (account: Hex) => void pastUser.check(account, obsidionAccount ?? undefined)
   const setVerifyOpen = pastUser.setOpen
   const obsidionWallet = useResource(session.wallet)
-  const [typed] = useState(() => memoryStore<string>(state.account ?? ""))
-  const [lookups] = useState(() => pastUserLookup(typed.readonly))
-  const address = useStore(typed.readonly)
-  const looked = useStore(lookups)
-  const setAddress = (next: string) => typed.set(next)
+  const [address, setAddress] = useState<string>(state.account ?? "")
+  const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
+  const [attempt, setAttempt] = useState(0)
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string>()
+  const lookupSeq = useRef(0)
   // What to do once the wallet connects: fill the address, or go on to sign.
   const pending = useRef<"fill" | "sign" | null>(null)
 
@@ -99,13 +99,26 @@ export function VerifyPastUserModal(props: {
     setVerifyOpen(false)
   }
 
-  const lookup: LookupState = !ADDRESS_RE.test(address)
-    ? address && !ADDRESS_PREFIX_RE.test(address)
-      ? { kind: "invalid" }
-      : { kind: "idle" }
-    : looked.status === "ready"
-    ? { kind: looked.value ? "found" : "not-found" }
-    : { kind: looked.status === "failed" ? "error" : "loading" }
+  useEffect(() => {
+    if (!ADDRESS_RE.test(address)) {
+      lookupSeq.current++
+      setLookup(
+        address && !ADDRESS_PREFIX_RE.test(address) ? { kind: "invalid" } : { kind: "idle" },
+      )
+      return
+    }
+    const seq = ++lookupSeq.current
+    setLookup({ kind: "loading" })
+    const timer = setTimeout(async () => {
+      try {
+        const eligible = await lookupPastUser(address as Hex)
+        if (seq === lookupSeq.current) setLookup({ kind: eligible ? "found" : "not-found" })
+      } catch {
+        if (seq === lookupSeq.current) setLookup({ kind: "error" })
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [address, attempt])
 
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
 
@@ -315,7 +328,7 @@ export function VerifyPastUserModal(props: {
         state={lookup}
         connected={same(wallet.account)}
         onAddress={setAddress}
-        onRetry={() => lookups.retry()}
+        onRetry={() => setAttempt((n) => n + 1)}
       />
       {state.error && (
         <p className="ww-invite__error" role="alert">
