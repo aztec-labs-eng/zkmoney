@@ -3,12 +3,14 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  createIdentity,
   createSipaDeposits,
   fixed,
   loadRecords,
   memoryBackend,
   memoryStore,
   openDatabase,
+  stageIdentity,
   startRuntime,
   task,
   type IdentityView,
@@ -245,8 +247,14 @@ describe("the seeding tasks", () => {
 
 describe("registrationRederive", () => {
   const ALICE = { value: { handle: "alice", address: "0xa1", claimedAt: 1 }, loaded: true }
-  const sipaAt = (fee: bigint, salt?: Hex) =>
-    `0x${salt ? "1" : "0"}${fee.toString(16).padStart(39, "0")}` as Hex
+  const at = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex
+  // The derivation's answers, by fee and salt: fixed, never computed from what the task passes.
+  const DERIVED: Record<string, Hex> = {
+    "0:": at(1),
+    "5:": at(2),
+    "0:0x5a": at(3),
+    "5:0x5a": at(4),
+  }
 
   it("seeds every fee under both salts, reading nothing but the derivations", async () => {
     const h = harness()
@@ -257,7 +265,7 @@ describe("registrationRederive", () => {
     })
     const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
     // A tracked address keeps its progress.
-    const tracked = sipaAt(5n)
+    const tracked = DERIVED["5:"]
     await makeRegistrationDepositSeeder(
       deposits,
       ENV,
@@ -273,7 +281,7 @@ describe("registrationRederive", () => {
     const before = await deposits.get(tracked)
     const derive = vi.fn(
       async ({ fee, sharedSecretSalt }: { fee: bigint; sharedSecretSalt?: Hex }) => ({
-        sipaAddress: sipaAt(fee, sharedSecretSalt),
+        sipaAddress: DERIVED[`${fee}:${sharedSecretSalt ?? ""}`],
         sharedSecretSalt: sharedSecretSalt ?? "0x01",
         recipientCommitment: "0x03",
         origin: { protocol: "account" },
@@ -307,9 +315,7 @@ describe("registrationRederive", () => {
     await flush()
     expect(derive).toHaveBeenCalledTimes(4)
     const seeded = await loadRecords(deposits.view)
-    expect(seeded.map((r) => r.sipaAddress).sort()).toEqual(
-      [sipaAt(0n), tracked, sipaAt(0n, "0x5a"), sipaAt(5n, "0x5a")].sort(),
-    )
+    expect(seeded.map((r) => r.sipaAddress).sort()).toEqual([at(1), at(2), at(3), at(4)].sort())
     expect(seeded.every((r) => r.intent === "registration")).toBe(true)
     expect(await deposits.get(tracked)).toEqual(before)
   })
@@ -318,49 +324,60 @@ describe("registrationRederive", () => {
 describe("registrationIdentity", () => {
   function entering(record = pendingRecord({ phase: "funded", fundedAt: 1 }), signedIn = true) {
     const h = harness()
-    const identity = memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
-    const save = vi.fn(async (value: IdentityView["value"]) =>
-      identity.set({ ...identity.get(), value }),
-    )
+    const page = openDatabase(memoryBackend())
+    const identity = createIdentity({
+      db: page.scoped("a."),
+      legacy: page,
+      opened: () => undefined,
+    })
+    const signed = vi.fn(() => signedIn)
     h.tasks.push(
       registrationIdentity({
         registrations: { view: view([record]).readonly },
         sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
-        identity: identity.readonly,
-        signedIn: () => signedIn,
-        save,
+        identity,
+        signedIn: signed,
+        save: (value) => page.write(async (w) => stageIdentity(w, "a.", value)),
       }),
     )
-    h.start()
-    return { save, record }
+    return { h, record, identity, signed }
   }
 
-  it("names a settled record's tag in the identity once, pending until it confirms", async () => {
+  it("runs every 5 s while visible, paused while hidden, from each start", async () => {
+    const r = entering(undefined, false)
+    await r.identity.ready
+    await table(visibleSteps(r.h, 5_000), () => r.signed.mock.calls.length)
+  })
+
+  it("commits a settled record's tag as the identity once, pending until it confirms", async () => {
     const r = entering()
+    r.h.start()
+    await vi.advanceTimersByTimeAsync(5_000)
+    const saved = r.identity.get().value
+    expect(saved).toMatchObject({
+      handle: r.record.tag,
+      address: r.record.l2Address,
+      pending: true,
+    })
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(r.save.mock.calls).toEqual([
-      [
-        expect.objectContaining({
-          handle: r.record.tag,
-          address: r.record.l2Address,
-          pending: true,
-        }),
-      ],
-    ])
+    expect(r.identity.get().value).toEqual(saved)
   })
 
-  it("saves no name for an account that holds another one", async () => {
+  it("commits no name for an account that holds another one", async () => {
     const r = entering(pendingRecord({ phase: "confirmed", notice: { recovery: true } }))
+    r.h.start()
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(r.save).not.toHaveBeenCalled()
+    expect(r.identity.get()).toMatchObject({ loaded: true, value: null })
   })
 
-  it("enters nothing for a record still owed its deposit, or for a signed-out session", async () => {
+  it("commits nothing for a record still owed its deposit, or for a signed-out session", async () => {
     const owed = entering(pendingRecord())
     const out = entering(undefined, false)
+    owed.h.start()
+    out.h.start()
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(owed.save).not.toHaveBeenCalled()
-    expect(out.save).not.toHaveBeenCalled()
+    expect(owed.identity.get().value).toBeNull()
+    expect(out.identity.get().value).toBeNull()
   })
 })
 
