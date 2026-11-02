@@ -7,6 +7,12 @@
 #
 #   make fast    everything CI runs (make full is the same for now)
 #   make build   every build step, no tests queued
+#
+# The graph. Keep this diagram in step with the targets below whenever you change one:
+#
+#   deps ─┬─ contracts ── web-deps ─┬─ unit-tests
+#         │                         ├─ chain-tests (also waits for toolchain)
+#   toolchain (parallel)            └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := fast
