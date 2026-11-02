@@ -1,3 +1,4 @@
+// @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
 import { afterEach, describe, expect, it } from "vitest"
 import {

@@ -157,16 +157,16 @@ export const enterOutcome =
   }
 
 /**
- * `raw` as a path inside this wallet, or undefined: parsed the way the browser will, so `//host`,
- * `/\host` and control characters the parser strips cannot name another origin.
+ * `raw` as a path inside this wallet at `origin`, or undefined: parsed the way the browser will, so
+ * `//host`, `/\host` and control characters the parser strips cannot name another origin.
  */
-export function walletPath(raw: string | undefined): string | undefined {
+export function walletPath(raw: string | undefined, origin: string): string | undefined {
   if (!raw?.startsWith("/")) return undefined
   try {
-    const url = new URL(raw, location.origin)
+    const url = new URL(raw, origin)
     // A normalized path can still start `//` (via `..` or `%2e`), which a later navigation would
     // read as protocol-relative.
-    if (url.origin !== location.origin || url.pathname.startsWith("//")) return undefined
+    if (url.origin !== origin || url.pathname.startsWith("//")) return undefined
     return `${url.pathname}${url.search}${url.hash}`
   } catch {
     return undefined

@@ -140,6 +140,8 @@ export const SIGN_IN_IO = {
 export interface SignInDeps {
   /** The session the screen opened under. */
   own: Session
+  /** The page's origin: a destination outside it is dropped. */
+  origin: string
   io?: Partial<typeof SIGN_IN_IO>
 }
 
@@ -168,7 +170,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
       handle,
       // Router state normally, and the URL when this screen replaced its own document. Only a path
       // inside the wallet counts: as a URL the destination is anyone's to write.
-      next: walletPath(nextRoute ?? params.get("next") ?? undefined),
+      next: walletPath(nextRoute ?? params.get("next") ?? undefined, deps.origin),
       /** The passkey's own name, carried over a reload; it names a reservation but never fills the field. */
       named: params.get("named") ?? undefined,
       grantToken: handle && params.get("bound") === "1" ? own.signup.grantToken(handle) : undefined,
