@@ -5,6 +5,7 @@ import {
   VerificationUnavailableError,
   type PersistedRotationVerdict,
   type SpendShape,
+  type TxHashCallback,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -42,6 +43,7 @@ import {
   type BackupPublish,
   type BackupRotationRecord,
 } from "../../../src/core/storages/BackupRotationStore"
+import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
   addr,
@@ -2387,6 +2389,86 @@ describe("taking back paylinks", () => {
     await store.put(signedRecord("rerooted"))
     await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("proof failed")
     expect((await store.get(OWNER))?.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("keeps a refund whose hash was saved before it failed, and settles it by that hash", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockImplementationOnce(async (_l: string, onTxHash: TxHashCallback) => {
+      world.receipts.set(word(0x1a), receipt(TxStatus.PENDING))
+      await onTxHash(word(0x1a), { expiresAtMs: 5000 })
+      throw new Error("node down")
+    })
+    await store.put(signedRecord("rerooted"))
+    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("node down")
+    const kept = (await store.get(OWNER))!
+    expect(kept.refunds?.links).toMatchObject([
+      { link: "row-a", state: "submitted", txHash: word(0x1a) },
+    ])
+    world.receipts.set(word(0x1a), receipt(TxStatus.CHECKPOINTED))
+    const settled = await moveRotation(deps, kept)
+    expect(settled.record.refunds?.links[0]).toMatchObject({ state: "mined" })
+    expect(refund).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits for the expiry of a link whose cancel window closed under its refund, then reclaims it", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      world.refundable["row-a"] = "later"
+      throw new PaylinkWindowClosedError()
+    })
+    await store.put(signedRecord("rerooted"))
+    const waiting = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(waiting.wait).toBe("link")
+    expect(waiting.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    world.refundable["row-a"] = "now"
+    const reclaimed = await moveRotation(deps, waiting.record)
+    expect(reclaimed.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+  })
+
+  it("stops a refund the transfer's envelope refused as attention, until the user tries again", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const refund = deps.move.refund as ReturnType<typeof vi.fn>
+    refund.mockRejectedValueOnce(new Error("Balance too low"))
+    await store.put(signedRecord("rerooted"))
+    const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
+    expect(parked).toMatchObject({ phase: "attention", attention: "move", suspended: "rerooted" })
+    expect(parked.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+    const retried = await retryMove(deps, parked)
+    expect(retried.record.refunds?.links[0]).toMatchObject({ state: "submitted" })
+    expect(refund).toHaveBeenCalledTimes(2)
+  })
+
+  it("puts a refund back to wait for a tap when its screen closes before the prompt opens", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    const open = new AbortController()
+    ;(deps.move.refund as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      async (_l: string, _h: TxHashCallback, signal?: AbortSignal) => {
+        open.abort()
+        signal?.throwIfAborted()
+      },
+    )
+    await store.put(signedRecord("rerooted"))
+    const closed = await moveRotation(deps, (await store.get(OWNER))!, {
+      prompt: true,
+      signal: open.signal,
+    })
+    expect(closed.wait).toBe("approval")
+    expect(moveDeclined(closed.record)).toBe(false)
+    expect(closed.record.refunds?.links).toEqual([{ link: "row-a", state: "planned" }])
+  })
+
+  it("plans again a refund another session claimed, then skips it once its link is spent", async () => {
+    const { deps, store } = harness({ links: ["row-a"], refundable: { "row-a": "spent" } })
+    const claim = { id: "claim-1", session: "life-0" }
+    await store.put({
+      ...signedRecord("rerooted"),
+      refunds: { links: [{ link: "row-a", state: "claimed", claim }] },
+    })
+    const after = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(after.record.refunds?.links).toEqual([{ link: "row-a", state: "skipped" }])
+    expect(deps.move.links).not.toHaveBeenCalled()
+    expect(deps.move.refund).not.toHaveBeenCalled()
   })
 
   it("waits for a link too close to its expiry to cancel, then reclaims it", async () => {
