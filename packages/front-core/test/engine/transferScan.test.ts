@@ -8,9 +8,19 @@ import type {
   WalletBalanceRead,
 } from "@obsidion/sdk"
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
-import { fixed } from "../../src/engine/resource"
-import { startRuntime } from "../../src/engine/runtime"
-import { savingsLookup, transferScan, SAVINGS_LOOKUP_RETRY_MS } from "../../src/engine/transferScan"
+import { createCatchUp } from "../../src/engine/catchUp"
+import { createMilestones } from "../../src/engine/milestones"
+import { fixed, valueOf } from "../../src/engine/resource"
+import { startRuntime, type Runtime } from "../../src/engine/runtime"
+import {
+  PREVIOUS_ACCOUNT_CHECK_MS,
+  PREVIOUS_ACCOUNT_SCAN_MS,
+  previousAccountCheck,
+  previousAccountScan,
+  savingsLookup,
+  transferScan,
+  SAVINGS_LOOKUP_RETRY_MS,
+} from "../../src/engine/transferScan"
 import { later, onceSteps, periodicSteps, sessions, table } from "./taskTable"
 
 const TOKEN = { address: "0xmain", symbol: "USD", decimals: 18 }
@@ -149,5 +159,236 @@ describe("transferScan task", () => {
     await vi.advanceTimersByTimeAsync(50)
     const { readAt = {} } = await pending
     expect(readAt["0xshares"]! - readAt[TOKEN.address]!).toBe(50)
+  })
+})
+
+describe("previousAccountScan task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  function start(
+    previous: () => string | undefined | Promise<string | undefined>,
+    milestones?: Parameters<typeof sessions>[1],
+  ) {
+    const passes: [string, string | undefined, boolean | undefined][] = []
+    const built: string[] = []
+    const complete = { next: true }
+    const token = later<TokenService>("token")
+    const h = sessions(startRuntime, milestones)
+    h.tasks.push(
+      previousAccountScan({
+        wallet: fixed("wallet", { networkId: "net" } as ObsidionWallet),
+        account: fixed("account", ME),
+        token: token.resource,
+        contractService: fixed("contractService", {} as ContractService),
+        previousAccount: async () => previous(),
+        tag: () => "me",
+        scanner: (_ready, address) => {
+          built.push(address)
+          return {
+            pass: async (context: TransferScanContext, opts) => {
+              passes.push([context.accountAddress, context.ownAccount, opts?.full])
+              return complete.next
+            },
+          }
+        },
+      }),
+    )
+    ends.push(h.end)
+    h.start()
+    token.ready(mainToken())
+    /** Hides the page for `ms`, then shows it. */
+    const away = async (ms: number) => {
+      h.hide()
+      await vi.advanceTimersByTimeAsync(ms)
+      h.show()
+      await flush()
+    }
+    return { passes, built, away, complete, token }
+  }
+
+  it("does nothing while the wallet has no previous account", async () => {
+    const { passes, built } = start(() => undefined)
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect([passes, built]).toEqual([[], []])
+  })
+
+  it("waits for the balance, both replays and the account's own history, as every history reader", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const { passes } = start(() => "0xprev", milestones)
+    milestones.mark("historyAtHead")
+    await flush()
+    expect(passes).toHaveLength(0)
+    // With no boot sync open, the first balance also reaches `movesReplayed`.
+    milestones.mark("firstBalance")
+    await flush()
+    expect(passes).toHaveLength(0)
+    milestones.mark("depositsReplayed")
+    await flush()
+    expect(passes).toHaveLength(1)
+  })
+
+  it("scans the previous account with the session's as its own, building one scanner each", async () => {
+    const found: string[] = []
+    const { passes, built } = start(() => found[0])
+    await flush()
+    found.push("0xprev")
+    await vi.advanceTimersByTimeAsync(2 * PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(built).toEqual(["0xprev"])
+    expect(passes).toEqual([
+      ["0xprev", "0xme", false],
+      ["0xprev", "0xme", false],
+    ])
+  })
+
+  it("skips a show sooner than the cadence after its last pass, but not after a failed one", async () => {
+    const { passes, away, complete } = start(() => "0xprev")
+    await flush()
+    expect(passes).toHaveLength(1)
+
+    await away(60_000)
+    expect(passes).toHaveLength(1)
+    await away(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(passes).toEqual([
+      ["0xprev", "0xme", true],
+      ["0xprev", "0xme", true],
+    ])
+
+    complete.next = false
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect(passes).toHaveLength(3)
+    complete.next = true
+    await away(1_000)
+    expect(passes).toHaveLength(4)
+  })
+
+  it("scans again at once over a replaced token, with a scanner built on it", async () => {
+    const { passes, built, token } = start(() => "0xprev")
+    await flush()
+    token.ready(mainToken())
+    await flush()
+    expect(built).toEqual(["0xprev", "0xprev"])
+    expect(passes).toHaveLength(2)
+  })
+
+  it("retries an answer a session change cut short after a minute, not the cadence", async () => {
+    let calls = 0
+    const { passes } = start(async () => {
+      if (calls++ === 0) throw new Error("the session changed")
+      return "0xprev"
+    })
+    await flush()
+    expect(passes).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(passes).toHaveLength(1)
+  })
+})
+
+describe("previousAccountCheck task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  function start(milestones?: Parameters<typeof sessions>[1]) {
+    const checks: ObsidionAccount[] = []
+    const complete = { next: true as boolean | Error }
+    const account = later<ObsidionAccount>("account")
+    let runtime: Runtime | undefined
+    const h = sessions((tasks, deps) => (runtime = startRuntime(tasks, deps)), milestones)
+    const check = previousAccountCheck({
+      wallet: fixed("wallet", {} as ObsidionWallet),
+      account: account.resource,
+      check: async () => {
+        checks.push(valueOf(account.resource)!)
+        if (complete.next instanceof Error) throw complete.next
+        return complete.next
+      },
+    })
+    h.tasks.push(check.task)
+    ends.push(h.end)
+    h.start()
+    account.ready(ME)
+    const away = async (ms: number) => {
+      h.hide()
+      await vi.advanceTimersByTimeAsync(ms)
+      h.show()
+      await flush()
+    }
+    const now = async () => {
+      check.due()
+      await runtime!.wake(check.task)
+    }
+    return { checks, complete, away, now, account }
+  }
+
+  it("checks once the session starts, then once a day", async () => {
+    const { checks } = start()
+    await flush()
+    expect(checks).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_CHECK_MS - 1)
+    expect(checks).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(checks).toHaveLength(2)
+  })
+
+  it("waits for the balance, both replays and the account's own history, as every history reader", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const { checks } = start(milestones)
+    milestones.mark("historyAtHead")
+    milestones.mark("firstBalance")
+    await flush()
+    expect(checks).toHaveLength(0)
+    milestones.mark("depositsReplayed")
+    await flush()
+    expect(checks).toHaveLength(1)
+  })
+
+  it("skips a show within a day of its last complete check", async () => {
+    const { checks, away } = start()
+    await flush()
+    await away(60 * 60_000)
+    expect(checks).toHaveLength(1)
+  })
+
+  it("retries an incomplete or failed check after a minute, then doubles the wait", async () => {
+    const { checks, complete, away } = start()
+    complete.next = false
+    await flush()
+    expect(checks).toHaveLength(1)
+    complete.next = new Error("rpc down")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(checks).toHaveLength(2)
+    complete.next = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(checks).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(checks).toHaveLength(3)
+    await away(1_000)
+    expect(checks).toHaveLength(3)
+  })
+
+  it("checks now when asked, however recent its last check", async () => {
+    const { checks, now } = start()
+    await flush()
+    await now()
+    expect(checks).toHaveLength(2)
+  })
+
+  it("checks again at once for a new account", async () => {
+    const { checks, account } = start()
+    await flush()
+    const next = { getAddress: () => "0xnext" } as unknown as ObsidionAccount
+    account.ready(next)
+    await flush()
+    expect(checks).toEqual([ME, next])
   })
 })

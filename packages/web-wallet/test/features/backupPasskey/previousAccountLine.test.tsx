@@ -17,23 +17,23 @@ const h = vi.hoisted(() => {
   const listeners = new Set<() => void>()
   const changed = new Set<(records: unknown[]) => void>()
   const h = {
-    state: { signs: false, open: false, moving: false } as PreviousAccountState,
+    state: { signs: false, moving: false } as PreviousAccountState,
     listeners,
     changed,
     hideBal: false,
     list: (async () => []) as () => Promise<unknown[]>,
     move: vi.fn<(opts: MoveOptions) => Promise<PreviousMoveOutcome>>(),
-    refresh: vi.fn(async () => {}),
     watcher: {
-      subscribe: (listener: () => void) => {
-        listeners.add(listener)
-        return () => {
-          listeners.delete(listener)
-        }
+      state: {
+        get: () => h.state,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener)
+          return () => {
+            listeners.delete(listener)
+          }
+        },
       },
-      getSnapshot: () => h.state,
       move: (opts: MoveOptions) => h.move(opts),
-      refresh: () => h.refresh(),
     },
   }
   return h
@@ -78,7 +78,6 @@ const ROOT: PreviousAccountState = {
   amount: 1234n * CENT,
   dust: CENT,
   signs: true,
-  open: true,
   moving: false,
 }
 
@@ -130,7 +129,6 @@ beforeEach(() => {
   h.listeners.clear()
   h.changed.clear()
   h.move.mockReset()
-  h.refresh.mockClear()
   resetPreviousAccountLineForTests()
   resetBackupRotationStoreForTests()
 })
@@ -150,7 +148,6 @@ describe("PreviousAccountLine", () => {
       })
     })
     await mount()
-    expect(h.refresh).toHaveBeenCalledTimes(1)
     expect(line()).toContain("$12.34 arrived at your previous account")
     expect(buttons()).toEqual(["Move them"])
 

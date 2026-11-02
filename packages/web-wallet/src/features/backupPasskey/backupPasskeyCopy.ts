@@ -299,3 +299,13 @@ export const balanceMovingCopy = {
   message:
     "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
 }
+
+/** The Passkeys panel's row for the previous account, `amount` as shown. */
+export const previousAccountCheckCopy = {
+  label: "Previous account",
+  unread: "Funds sent to the account you used before your backup passkey are checked once a day.",
+  empty: "Nothing is on your previous account.",
+  held: (amount: string) => `${amount} is on your previous account. Move it from Home.`,
+  action: "Check previous account",
+  checking: "Checking…",
+}

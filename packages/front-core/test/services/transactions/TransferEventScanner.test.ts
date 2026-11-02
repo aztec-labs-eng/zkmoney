@@ -98,8 +98,10 @@ function harness(opts: {
   })
   const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
   /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
-  const pass = (o: TransferScanPass = {}, c: typeof ctx & { endpointScope?: string } = ctx) =>
-    scanner.pass(c, { full: true, ...o })
+  const pass = (
+    o: TransferScanPass = {},
+    c: typeof ctx & { endpointScope?: string; ownAccount?: string } = ctx,
+  ) => scanner.pass(c, { full: true, ...o })
   return { scanner, ctx, pass, adds, payouts, activity, registered, listIncoming, cursor, backend }
 }
 
@@ -224,6 +226,20 @@ describe("TransferEventScanner", () => {
     })
     await h.pass()
     expect(h.adds).toHaveLength(1)
+  })
+
+  it("skips transfers with the wallet's other account, either way", async () => {
+    const h = harness({
+      events: [
+        event({ txHash: "0x" + "02".repeat(32) }),
+        event({ from: ME, to: ALICE, txHash: "0x" + "03".repeat(32) }),
+        event({ from: MALLORY, senderTag: undefined, txHash: "0x" + "04".repeat(32) }),
+      ],
+    })
+    await h.pass({}, { ...h.ctx, ownAccount: "0x" + "BB".repeat(32) })
+    expect(h.adds.map((row) => (row as { senderL2Address?: string }).senderL2Address)).toEqual([
+      MALLORY,
+    ])
   })
 
   it("adopts a send's recipient tag as a contact once the registry resolves it to the recipient", async () => {
@@ -368,6 +384,20 @@ describe("TransferEventScanner", () => {
     expect(h.adds).toHaveLength(0)
     // Still retrying the same range from block 1 — the event was never abandoned.
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+  })
+
+  it("reads the anchor before the list, so a sync while it lists never moves the cursor", async () => {
+    let anchor = 40
+    const h = harness({
+      head: 1_000,
+      anchor: () => anchor,
+      list: () => {
+        anchor = 900
+        return []
+      },
+    })
+    await h.pass()
+    expect(await h.cursor()).toBe(40)
   })
 
   it("never persists the cursor past the PXE anchor, and ingests the gap once it catches up", async () => {

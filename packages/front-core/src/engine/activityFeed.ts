@@ -57,6 +57,7 @@ import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   bridgeItemTime,
   depositExitOffer,
+  isMoveFromPrevious,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -131,7 +132,10 @@ export interface FeedContext {
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  /**
+   * A rotated wallet's previous account. Transfers from it leave the feed; deposits still waiting
+   * there show on its own Home line.
+   */
   previousAccount?: string
 }
 
@@ -329,7 +333,7 @@ function txItems(
   requests: readonly PaymentRequest[],
   directory: TxContactDirectory,
   sources: Pick<FeedSources, "refunding" | "now">,
-  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
+  ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account" | "previousAccount">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
   // A receive that paid a request link shows as the paid link.
@@ -345,6 +349,7 @@ function txItems(
   return rows
     .filter(isVisible)
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
+    .filter((tx) => !isMoveFromPrevious(tx, ctx.previousAccount))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       const create = tx.action === PaylinkActionEnum.PAY

@@ -489,6 +489,22 @@ describe("selectFeed", () => {
     ).toBe(0n)
   })
 
+  it("leaves out a transfer from a rotated wallet's previous account, whatever its tag", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [
+      tx({ action: "receive", txHash: "0xm", from: previous }),
+      tx({ action: "receive", txHash: "0xt", from: "ada", senderL2Address: previous }),
+      tx({ action: "receive", txHash: "0xo", from: "ada", senderL2Address: addr("0a") }),
+      tx({ action: "send", txHash: "0xs", to: previous }),
+    ]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ rows }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: `0x${"0D".repeat(32)}` })).toEqual(["0xo", "0xs"])
+    expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
+  })
+
   it("holds the skeleton while a chain scan rebuilds history", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { entryBlock, type EntryConditions } from "../../../src/features/backupPasskey/backupPasskeyEntry"
+import {
+  entryBlock,
+  type EntryConditions,
+} from "../../../src/features/backupPasskey/backupPasskeyEntry"
 
 const DAI = 10n ** 18n
 const amount = (atomic: bigint) => `${atomic / DAI} DAI`

@@ -10,7 +10,10 @@ import {
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import {
+  DepositReadError,
+  EmptyDepositError,
+} from "../../../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
   PLAN,

@@ -22,6 +22,7 @@ import {
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
 import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
+import { previousAccountAddress } from "../backupPasskey/previousAccountAddress"
 import type { WalletIdentity } from "../identity/walletIdentity"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -130,8 +131,9 @@ export function notificationSources(
       endedOperations,
       runningOperations,
       waitsOver(milestones, BELL_AFTER),
+      previousAccountAddress,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started) => ({
+    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
       rows: rows.records,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
@@ -140,6 +142,7 @@ export function notificationSources(
       processing: feed.processing,
       registrations: registrations.records,
       account: identity.value?.address,
+      previousAccount,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.

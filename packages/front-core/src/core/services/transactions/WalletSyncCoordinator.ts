@@ -1,9 +1,9 @@
 /**
  * WalletSyncCoordinator — the one owner of the wallet's chain view. Each pass of its
- * `TransferEventScanner` (the only reader that syncs PXE) reads the private balances at the same
- * anchor and writes them to `BalanceStorage`: Main's token, and any other the source reads
- * (Savings' shares). The UI renders from that store; nothing else in the app syncs PXE to read a
- * balance. The `transferScan` runtime task runs the passes.
+ * `TransferEventScanner` reads the private balances at the same anchor and writes them to
+ * `BalanceStorage`: Main's token, and any other the source reads (Savings' shares). The UI renders
+ * from that store; nothing else in the app syncs PXE to read a balance. The `transferScan` runtime
+ * task runs the passes.
  *
  * Every "refresh now" in the app wakes that task: pull-to-refresh and `loadAssets` through the
  * static `refresh()`, a send or withdrawal terminalising through the store watches below. The

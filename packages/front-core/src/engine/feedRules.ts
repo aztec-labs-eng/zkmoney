@@ -27,6 +27,18 @@ import {
 import type { PendingRegistrationRecord } from "../core/services/registration/PendingRegistrationStore"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
+import type { TokenTransaction, Transaction } from "../types/transactions"
+
+/**
+ * A receive from a rotated wallet's previous account: the wallet moving its own funds, which
+ * arrived earlier under their own row, so neither the feed nor the bell lists it.
+ */
+export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): boolean {
+  if (!previousAccount || tx.action !== "receive") return false
+  const previous = previousAccount.toLowerCase()
+  const { from, senderL2Address } = tx as TokenTransaction
+  return from?.toLowerCase() === previous || senderL2Address?.toLowerCase() === previous
+}
 
 export type BridgeActivityItem =
   /**

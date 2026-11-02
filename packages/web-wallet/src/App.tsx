@@ -76,7 +76,6 @@ import { CutoverLogoutMount } from "./features/cutover/account"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./platform/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
-import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
@@ -282,7 +281,6 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
-      <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
+import { isDust, useStore, type BackupRotationRecord } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { usdAtomicFloor } from "../../ui/format"
 import { PasskeysModal } from "../../ui/PasskeysModal"
@@ -44,7 +44,7 @@ function viewOf(
 ): PreviousAccountView | undefined {
   if (state.moving) return "moving"
   const { amount, dust, address } = state
-  if (!state.open || !address || amount === undefined || dust === undefined) return undefined
+  if (!address || amount === undefined || dust === undefined) return undefined
   if (isDust(amount, dust)) return undefined
   if (!state.signs) return "backupSession"
   if (typeof rotations === "string") return "unchecked"
@@ -65,7 +65,7 @@ function viewOf(
  */
 export function PreviousAccountLine() {
   const watcher = getPreviousAccountWatcher()
-  const state = useSyncExternalStore(watcher.subscribe, watcher.getSnapshot)
+  const state = useStore(watcher.state)
   const tries = useSyncExternalStore(streak.subscribe, streak.get)
   const rotations = useBackupRotations()
   const [hideBal] = useHideBalances()
@@ -74,9 +74,8 @@ export function PreviousAccountLine() {
   useEffect(() => {
     const controller = new AbortController()
     leave.current = controller
-    void watcher.refresh()
     return () => controller.abort()
-  }, [watcher])
+  }, [])
 
   const view = viewOf(state, rotations, tries)
   const amount = hideBal ? HIDDEN : usdAtomicFloor(state.amount ?? 0n)
