@@ -11,8 +11,6 @@ import { memoryStore, type ReadonlyStore } from "./store"
 export interface Backoff {
   baseMs: number
   maxMs: number
-  /** Retries after a failure before it waits for `retry()`; unbounded when unset. */
-  retries?: number
 }
 
 export type ResourceState<T> =
@@ -100,7 +98,6 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
   let built: unknown[] | undefined
   let run: AbortController | undefined
   let failures = 0
-  let retriesLeft = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const inputs = (): unknown[] | undefined => {
@@ -141,8 +138,7 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
       (error: unknown) => {
         if (signal.aborted) return
         logger.warn(`[resource] ${name} failed:`, error)
-        if (spec.backoff === "manual" || retriesLeft-- <= 0)
-          return state.set({ status: "failed", error })
+        if (spec.backoff === "manual") return state.set({ status: "failed", error })
         failures++
         const delay = Math.min(spec.backoff.baseMs * 2 ** (failures - 1), spec.backoff.maxMs)
         state.set({ status: "failed", error, retryAt: Date.now() + delay })
@@ -157,9 +153,7 @@ export function resource<const From extends readonly Resource<unknown>[], T>(
     const values = inputs()
     if (!values) return release()
     const same = built?.length === values.length && values.every((v, i) => Object.is(v, built?.[i]))
-    if (!force && same) return
-    if (spec.backoff !== "manual") retriesLeft = spec.backoff.retries ?? Infinity
-    start(values)
+    if (force || !same) start(values)
   }
 
   const offs = spec.from.map((r) => r.subscribe(() => follows()))

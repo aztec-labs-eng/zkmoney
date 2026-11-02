@@ -69,20 +69,6 @@ describe("resource", () => {
     expect(valueOf(r)).toBe("up")
   })
 
-  it("stops after its retries until `retry`, which restores them", async () => {
-    const build = vi.fn(async () => {
-      throw new Error("down")
-    })
-    const backoff = { baseMs: 1_000, maxMs: 1_000, retries: 2 }
-    const r = resource("r", { from: [], backoff }, build)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(build).toHaveBeenCalledTimes(3)
-    expect(r.get()).not.toHaveProperty("retryAt")
-    r.retry()
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(build).toHaveBeenCalledTimes(6)
-  })
-
   it("waits for `retry` after a failure when manual", async () => {
     let fail = true
     const r = resource("r", { from: [], backoff: "manual" }, async () => {

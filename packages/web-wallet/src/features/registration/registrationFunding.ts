@@ -55,8 +55,8 @@ export function registrationFunding(
   }
 }
 
-/** Five retries, 24 s apart so a struggling RPC rests, then the read waits for `retry()`. */
-const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 24_000, retries: 5 }
+/** A failed read retries 24 s later, doubling to 5 minutes, until it lands. */
+const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 300_000 }
 
 /** One address's funding read, retried on `FUNDING_BACKOFF`; its owner closes it. */
 export function fundingTransferRead(

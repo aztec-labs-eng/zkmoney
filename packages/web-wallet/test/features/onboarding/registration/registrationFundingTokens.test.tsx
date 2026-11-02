@@ -55,7 +55,7 @@ describe("registrationFunding", () => {
 describe("fundingTransferRead", () => {
   fakeClock()
 
-  it("retries a failed read five times, 24 s apart, then waits for retry", async () => {
+  it("retries a failed read from 24 s, doubling to 5 minutes, until it recovers", async () => {
     const read = vi.fn(async (): Promise<null> => {
       throw new Error("rpc down")
     })
@@ -66,14 +66,11 @@ describe("fundingTransferRead", () => {
     expect(read).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(read).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(4 * 24_000)
+    // 48 s, 96 s, 192 s, then the 5-minute cap.
+    await vi.advanceTimersByTimeAsync(48_000 + 96_000 + 192_000 + 300_000)
     expect(read).toHaveBeenCalledTimes(6)
-    await vi.advanceTimersByTimeAsync(10 * 60_000)
-    expect(read).toHaveBeenCalledTimes(6)
-    expect(r.get().status).toBe("failed")
-    read.mockResolvedValueOnce(null)
-    r.retry()
-    await flush()
+    read.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(300_000)
     expect(read).toHaveBeenCalledTimes(7)
     expect(r.get()).toEqual({ status: "ready", value: null })
     r.close()
