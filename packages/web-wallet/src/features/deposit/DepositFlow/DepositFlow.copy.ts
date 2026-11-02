@@ -17,6 +17,14 @@ export default {
     l1: "One-time address · no bridge",
     bridge: "Bridge in · ~{minutes} min",
   },
+  networkPicker: {
+    title: "Select origin chain",
+    search: "Search chains",
+  },
+  coinPicker: {
+    title: "Select token",
+    search: "Search tokens",
+  },
   method: {
     title: "How are you sending it?",
     subtitle: "{coin} on {network}",

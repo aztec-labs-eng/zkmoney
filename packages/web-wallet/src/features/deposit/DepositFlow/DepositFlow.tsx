@@ -11,6 +11,7 @@ import {
 import { fmt } from "../../../lib/fmt"
 import { ChainIcon } from "../../../ui/ChainIcon"
 import { Modal, ModalSteps } from "../../../ui/Modal"
+import { PickerList } from "../../../ui/PickerList"
 import { shortL1Addr } from "../../../ui/format"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import type { SavedL1Wallet } from "../../withdraw/WithdrawScreen"
@@ -23,7 +24,7 @@ import type { DepositTokenOption } from "../loadDepositFacts"
 import copy from "./DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
 
-type Step = "select" | "method" | "privacy" | "connect"
+type Step = "select" | "network" | "coin" | "method" | "privacy" | "connect"
 export type DepositFlowStep = Step
 
 export type WalletKind = "fund" | "bridge"
@@ -303,6 +304,54 @@ export function DepositFlow({
           onClose={onClose}
         />
       )
+    if (step === "network")
+      return card(
+        copy.networkPicker.title,
+        <>
+          <GradientText size={20} weight={700}>
+            {copy.networkPicker.title}
+          </GradientText>
+          <PickerList
+            searchLabel={copy.networkPicker.search}
+            selected={String(network.chainId)}
+            items={networks.map((n) => ({
+              id: String(n.chainId),
+              icon: <ChainIcon chainId={n.chainId} name={n.name} />,
+              title: n.name,
+              detail: n.detail,
+            }))}
+            onPick={(id) => {
+              pick(Number(id), coin.symbol)
+              back()
+            }}
+          />
+        </>,
+      )
+    if (step === "coin")
+      return card(
+        copy.coinPicker.title,
+        <>
+          <GradientText size={20} weight={700}>
+            {copy.coinPicker.title}
+          </GradientText>
+          <PickerList
+            searchLabel={copy.coinPicker.search}
+            selected={coin.symbol}
+            items={offered.map((c) => ({
+              id: c.symbol,
+              icon: c.icon,
+              title: c.name,
+              tag: c.symbol,
+              detail: network.name,
+              comingSoon: c.comingSoon,
+            }))}
+            onPick={(next) => {
+              pick(network.chainId, next)
+              back()
+            }}
+          />
+        </>,
+      )
     if (step === "method")
       return card(
         copy.method.title,
@@ -389,37 +438,38 @@ export function DepositFlow({
         {status ?? (
           <>
             <div className="ww-deposit-coin__fields">
-              <SelectField
-                label={copy.select.network}
-                testId="deposit-network-select"
-                icon={<ChainIcon chainId={network.chainId} name={network.name} size={44} />}
-                title={network.name}
-                detail={network.detail}
-                selected={String(network.chainId)}
-                options={networks.map((n) => ({
-                  id: String(n.chainId),
-                  icon: <ChainIcon chainId={n.chainId} name={n.name} size={32} />,
-                  title: n.name,
-                  detail: n.detail,
-                }))}
-                onPick={(id) => pick(Number(id), coin.symbol)}
-              />
-              <SelectField
-                label={copy.select.coin}
-                testId="deposit-coin-select"
-                icon={coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
-                title={coin.symbol}
-                detail={fmt(copy.select.coinDetail, { name: coin.name, network: network.name })}
-                selected={coin.symbol}
-                options={offered.map((c) => ({
-                  id: c.symbol,
-                  icon: c.icon,
-                  title: c.symbol,
-                  detail: fmt(copy.select.coinDetail, { name: c.name, network: network.name }),
-                  disabled: c.comingSoon,
-                }))}
-                onPick={(id) => pick(network.chainId, id)}
-              />
+              <div className="ww-deposit-coin__field">
+                <span>{copy.select.network}</span>
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit-coin__select"
+                  data-testid="deposit-network-select"
+                  onClick={() => go("network")}
+                >
+                  <ChainIcon chainId={network.chainId} name={network.name} size={44} />
+                  <span className="ww-deposit__coin-name">
+                    {network.name}
+                    <small>{network.detail}</small>
+                  </span>
+                </button>
+              </div>
+              <div className="ww-deposit-coin__field">
+                <span>{copy.select.coin}</span>
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit-coin__select"
+                  data-testid="deposit-coin-select"
+                  onClick={() => go("coin")}
+                >
+                  {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
+                  <span className="ww-deposit__coin-name">
+                    {coin.symbol}
+                    <small>
+                      {fmt(copy.select.coinDetail, { name: coin.name, network: network.name })}
+                    </small>
+                  </span>
+                </button>
+              </div>
               <p className="ww-deposit-coin__note">
                 {onL1
                   ? fmt(copy.select.noteL1, { coin: coin.symbol, settlement: settlementSymbol })
@@ -545,78 +595,6 @@ function Crumb({
               </button>
             ))}
           </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** A first-step field that opens its options as a list under it. */
-function SelectField({
-  label,
-  testId,
-  icon,
-  title,
-  detail,
-  selected,
-  options,
-  onPick,
-}: {
-  label: string
-  testId: string
-  icon: ReactNode
-  title: string
-  detail: string
-  selected: string
-  options: { id: string; icon: ReactNode; title: string; detail: string; disabled?: boolean }[]
-  onPick: (id: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const anchor = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  usePickerDismiss(open, setOpen, anchor, trigger)
-  return (
-    <div className="ww-deposit-coin__field" ref={anchor}>
-      <span>{label}</span>
-      <button
-        ref={trigger}
-        type="button"
-        className="zkm-btn-reset ww-deposit-coin__select"
-        data-testid={testId}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {icon}
-        <span className="ww-deposit__coin-name">
-          {title}
-          <small>{detail}</small>
-        </span>
-        <Icon name="chevron-down" size={16} />
-      </button>
-      {open && (
-        <div className="ww-deposit__picker ww-deposit-coin__list" role="listbox" aria-label={label}>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="option"
-              className="zkm-btn-reset ww-deposit__picker-row"
-              data-testid={`picker-${o.id}`}
-              aria-selected={o.id === selected}
-              disabled={o.disabled}
-              onClick={() => {
-                setOpen(false)
-                if (o.id !== selected) onPick(o.id)
-              }}
-            >
-              {o.icon}
-              <span>
-                <b>{o.title}</b>
-                <small>{o.detail}</small>
-              </span>
-            </button>
-          ))}
         </div>
       )}
     </div>
