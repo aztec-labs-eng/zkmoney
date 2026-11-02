@@ -403,7 +403,9 @@ Steps 1–6 are the shape `createRequests` and the scan take on the async storag
 
 `memoryStore` or `persistentStore`? If losing it on reload would be wrong, it is persistent. If it is rebuilt every session anyway (a running flag, sync progress, the clock), it is a memory store.
 
-Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers in the engine. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
+Derived values are selectors (`select*`), never state: the activity feed, arriving funds, balance plus arriving, notification text, the contact chat. They work in bigint end to end. Multi-step flows (onboarding, sign-in, deposit, withdraw, claim) are typed reducers; the screen flows below hold onboarding's and sign-in's. One shared clock store replaces the per-component `setNow(Date.now())` intervals. There is no event bus: "something happened" is a record in a store. Hooks never return JSX.
+
+**Screen flows.** A screen whose steps span several async commands (signup, sign-in) builds one flow per mount with `useScreenFlow` (`ui/useScreenFlow.ts`): a `memoryStore` of the screen's state, one pure `<screen>Transition` over it, and the commands, which read the latest render's inputs through `live()`. The flow starts once the screen shows and aborts when it goes, so a command that ends after that commits nothing. The screen reads the state with `useStore` and calls the commands. The reducers (`signupTransition`, `signInTransition`) live beside their screens in `web-wallet`, not in the engine, because they classify `passkey-web` errors, which front-core does not import.
 
 ### 4.5 Task runtime
 
@@ -758,7 +760,7 @@ What the code still holds that the design above does not. A change that resolves
 |---|---|
 | Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
 | Page-wide legacy singletons (`ContactStorage.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
-| `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
+| `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting that store. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
@@ -783,4 +785,5 @@ What the code still holds that the design above does not. A change that resolves
 | `PaylinkClaimMount` has no owner | ZKM-1670. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
+| Each identity save also writes the legacy `webwallet.identity` key, so a rollback build reads it | One release after ZKM-1631 ships: `stageIdentity` stops writing it. |
 | A submitted funding transfer's hash lives only in memory | ZKM-1705. |
