@@ -146,6 +146,7 @@ const KNOWN_KEYS_V3 = new Set<number>([
   KEY_SIPA_PREIMAGE,
 ])
 
+// Unknown keys fail closed, so a build that predates a key rejects every code that carries it.
 const KNOWN_KEYS_CODE = new Set<number>([
   KEY_FORMAT,
   KEY_REQUEST_ID,

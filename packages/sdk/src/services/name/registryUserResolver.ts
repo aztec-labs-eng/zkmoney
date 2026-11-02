@@ -11,13 +11,8 @@
  * `RegistryTagResolver`.
  */
 
-import {
-  BaseError,
-  ContractFunctionZeroDataError,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { BaseError, ContractFunctionZeroDataError } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import {
   AccountMetadataRegistryAbi,
   getBootstrapOwner,
