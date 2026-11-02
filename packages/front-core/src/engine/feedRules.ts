@@ -41,6 +41,16 @@ export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): b
   return from?.toLowerCase() === previous || senderL2Address?.toLowerCase() === previous
 }
 
+/**
+ * A transfer a rotated wallet's previous account received from someone else. Activity lists it,
+ * but the funds stay off the balance until a move, so the bell leaves it out.
+ */
+export function isReceiveAtPrevious(tx: Transaction, previousAccount?: string): boolean {
+  if (!previousAccount || tx.action !== "receive") return false
+  const { recipientL2Address } = tx as TokenTransaction
+  return recipientL2Address?.toLowerCase() === previousAccount.toLowerCase()
+}
+
 /** A deposit to a rotated wallet's previous account. */
 export function isDepositToPrevious(
   record: Pick<SipaDeposit, "recipientL2Address">,

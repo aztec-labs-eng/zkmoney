@@ -381,6 +381,21 @@ describe("row entries", () => {
     expect(ids(sources({ rows }))).toEqual(["transfer:receive:0xr1", "transfer:receive:0xr2"])
   })
 
+  it("leaves out a transfer someone sent to a rotated wallet's previous account", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [
+      receive({ from: "ada", recipientL2Address: previous } as Partial<Transaction>),
+      receive({
+        id: "0xr2",
+        txHash: "0xR2",
+        recipientL2Address: addr("0a"),
+      } as Partial<Transaction>),
+    ]
+    expect(ids(sources({ rows, previousAccount: `0x${"0D".repeat(32)}` }))).toEqual([
+      "transfer:receive:0xr2",
+    ])
+  })
+
   it("leaves out the creator's own claim, and counts a claim without a claimer as the chain's", () => {
     const claimed = (claimedBy?: "self" | "chain") =>
       ids(sources({ rows: [paylink({ isClaimed: true, claimedBy } as never)] }))

@@ -237,8 +237,8 @@ describe("TransferEventScanner", () => {
       ],
     })
     await h.pass({}, { ...h.ctx, ownAccount: "0x" + "BB".repeat(32) })
-    expect(h.adds.map((row) => (row as { senderL2Address?: string }).senderL2Address)).toEqual([
-      MALLORY,
+    expect(h.adds).toEqual([
+      expect.objectContaining({ senderL2Address: MALLORY, recipientL2Address: ME }),
     ])
   })
 
