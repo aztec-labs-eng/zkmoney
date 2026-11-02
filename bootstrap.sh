@@ -25,6 +25,10 @@ export DENOISE=${DENOISE:-1}
 export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- "--newVersion [0-9a-zA-Z.-]*" |
   awk '{print $2}' | sed 's/^v//')
 export test_cmds_file=/tmp/test_cmds
+# The toolchain's bin, for the build and for every test command (the test engine starts before the build installs it).
+export PATH=$HOME/.aztec/current/bin:$PATH
+# On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
+[ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
 
 function init_oxide {
   [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
@@ -68,9 +72,6 @@ function build {
   init_oxide
   "$ci3/npm_install_deps"
   install_aztec
-  export PATH=$HOME/.aztec/current/bin:$PATH
-  # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
-  [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
   build_contracts
   pnpm build:web-deps
   # The image's Playwright browsers, when it has them, are the ones @playwright/test is pinned to.
