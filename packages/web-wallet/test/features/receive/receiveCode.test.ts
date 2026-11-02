@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import type { MintedRequestLink } from "@obsidion/front-core"
+import { encodeRequestInline, type MintedRequestLink } from "@obsidion/front-core"
 import {
   CODE_LIFETIME_MS,
   currentCode,
@@ -16,20 +16,32 @@ const TODAY = Math.floor(NOW / DAY_MS)
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 
 let seq = 0
-function harness(ready: Array<ReadyAddress | null> = []) {
+/** With `requester`, each code is minted as a real one pinned to the account's address then. */
+function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
   const key = `webwallet.receiveCode.test.${++seq}`
   const cancelled: string[] = []
   const minted: Array<{ amountInput: string; sipaAddress?: Address }> = []
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
     key,
+    requester,
     readyAddress: async () => ready.shift() ?? null,
     mint: async (args) => {
       minted.push(args)
       const id = `0x${seq}${minted.length}`
       const amount = Number(args.amountInput) || 0
+      const fragment = deps.requester
+        ? encodeRequestInline({
+            requestId: `0x${"00".repeat(16)}${minted.length.toString(16).padStart(32, "0")}`,
+            requesterTag: "river",
+            requesterAddress: deps.requester,
+            amountAtomic: 0n,
+            networkId: "",
+            compact: true,
+          })
+        : id
       return {
-        url: `https://wallet.test/pay/river#${id}`,
+        url: `https://wallet.test/pay/river#${fragment}`,
         row: { id, amount, expiresAt: args.now + args.durationMs },
         note: args.noteInput || undefined,
       } as MintedRequestLink
@@ -62,6 +74,24 @@ describe("receive code", () => {
     const old = await currentCode(deps, NOW)
     const fresh = await currentCode(deps, later)
     expect(fresh.address).toBe(addr(4))
+    expect(cancelled).toEqual([old.requestId])
+  })
+
+  it("replaces a code pinned to an L2 address the account has left, and cancels it", async () => {
+    const before = `0x${"0a".repeat(32)}`
+    const { deps, cancelled } = harness(
+      [
+        { address: addr(9), day: TODAY },
+        { address: addr(10), day: TODAY },
+      ],
+      before,
+    )
+    const old = await currentCode(deps, NOW)
+    expect(await openCode(deps, NOW)).toEqual(old)
+    // A backup passkey moves the account to a new L2 address.
+    deps.requester = `0x${"0b".repeat(32)}`
+    const fresh = await openCode(deps, NOW)
+    expect(fresh.address).toBe(addr(10))
     expect(cancelled).toEqual([old.requestId])
   })
 

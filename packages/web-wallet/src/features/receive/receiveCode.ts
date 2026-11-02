@@ -3,7 +3,7 @@
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
 import type { Address } from "viem"
-import type { MintedRequestLink } from "@obsidion/front-core"
+import { decodeRequestInline, type MintedRequestLink } from "@obsidion/front-core"
 import { walletStorage } from "../../platform/storage/walletStorage"
 
 const DAY_MS = 86_400_000
@@ -38,6 +38,8 @@ export interface CodeForm {
 
 export interface CodeDeps {
   key: string
+  /** The account's L2 address now; a code pinned to another one is replaced. */
+  requester?: string
   readyAddress(): Promise<ReadyAddress | null>
   /** Mints and stores the request for the code. */
   mint(
@@ -67,10 +69,22 @@ export function readReceiveCode(key: string): ReceiveCode | null {
   }
 }
 
-/** Expired, or its address is too old to be swept. */
-export function codeIsStale(code: ReceiveCode, now: number): boolean {
+/** Expired, its address is too old to be swept, or it pins an L2 address the account has left. */
+export function codeIsStale(code: ReceiveCode, now: number, requester?: string): boolean {
   if (code.expiresAt <= now) return true
+  if (requester && pinsOtherAccount(code, requester)) return true
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS
+}
+
+/** A backup passkey moves the account to a new L2 address, and payers refuse a code pinned to the old one. */
+function pinsOtherAccount(code: ReceiveCode, requester: string): boolean {
+  let pin: string | undefined
+  try {
+    pin = decodeRequestInline(code.url.slice(code.url.indexOf("#") + 1)).requesterPin
+  } catch {
+    return false
+  }
+  return !!pin && !requester.toLowerCase().startsWith(pin.toLowerCase())
 }
 
 /**
@@ -118,7 +132,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
   const code = readReceiveCode(deps.key)
   // Paid while Receive was closed: its address is spent.
   if (code && (await deps.paid(code))) return nextCode(deps, code, now)
-  const good = code && !codeIsStale(code, now) ? code : null
+  const good = code && !codeIsStale(code, now, deps.requester) ? code : null
   if (good?.address) return good
   const ready = await deps.readyAddress()
   if (good && !ready) return good
@@ -128,7 +142,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
 export async function openCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
   const code = readReceiveCode(deps.key)
-  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now))
+  if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
     return currentCode(deps, now)
   if (await deps.paid(code)) return nextCode(deps, code, now)
   return clearCode(deps, now)
