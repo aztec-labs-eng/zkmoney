@@ -64,21 +64,21 @@ export function ChooseTagStep({
   onCancel: () => void
   onClose: () => void
 }) {
-  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   // The phone intro covers the form: it stays out of reach until the intro is opened.
   const [covered, setCovered] = useState(ticketIntroShows)
   const field = useRef<HTMLInputElement>(null)
   // On a phone focusing the field opens the keyboard and scrolls the sheet: the user taps it instead.
   const phone = usePhoneLayout()
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const {
+    typed,
+    setTyped,
     status: availability,
     checking,
     grantValid,
     grantBound,
-    typed: checkName,
-  } = useNameAvailability(typed, true, grant)
+  } = useNameAvailability(normalizeTag(initialHandle ?? "") ?? "", { grant })
+  const valid = normalizeTag(typed) !== null
+  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
@@ -116,11 +116,7 @@ export function ChooseTagStep({
                 ref={field}
                 autoFocus={!phone && !initialHandle && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
-                onChange={(e) => {
-                  const next = e.target.value.replace(/^@/, "").toLowerCase()
-                  setTyped(next)
-                  checkName(next)
-                }}
+                onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
                 disabled={busy}
               />
               <span>.zk.money</span>

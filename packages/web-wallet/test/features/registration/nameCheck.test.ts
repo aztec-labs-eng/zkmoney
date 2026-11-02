@@ -1,9 +1,14 @@
 // @vitest-environment node
-// The name check's flow, as `useScreenFlow` runs it: a typed tag is probed once after the debounce,
-// a newer tag drops an older probe, and the screen leaving drops the one in flight.
+// The tag and address lookups over a field's input: each reads once its input settles, a newer
+// input drops an older read, and a disabled check reads nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { openNameCheck, type NameProbe } from "../../../src/features/registration/nameAvailability"
-import { openPastUserLookup } from "../../../src/features/registration/VerifyPastUserModal/pastUserLookup"
+import { memoryStore } from "@obsidion/front-core"
+import {
+  nameLookup,
+  type NameInput,
+  type NameProbe,
+} from "../../../src/features/registration/nameAvailability"
+import { pastUserLookup } from "../../../src/features/registration/pastUserProver"
 
 const AVAILABLE: NameProbe = { status: "available", grantValid: false, grantBound: false }
 const ADDRESS = `0x${"ab".repeat(20)}`
@@ -11,67 +16,76 @@ const ADDRESS = `0x${"ab".repeat(20)}`
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-function nameCheck(handle = "") {
+function field(input: Partial<NameInput> = {}) {
   const answers = new Map<string, (probe: NameProbe) => void>()
   const probe = vi.fn(
-    (tag: string) => new Promise<NameProbe>((resolve) => answers.set(tag, resolve)),
+    (tag: string, _grant?: string) =>
+      new Promise<NameProbe>((resolve) => answers.set(tag, resolve)),
   )
-  const flow = openNameCheck(() => ({ handle }), probe)
-  const ended = new AbortController()
-  flow.start(ended.signal)
-  return { flow, probe, answers, ended }
+  const store = memoryStore<NameInput>({ handle: "", enabled: true, ...input })
+  const lookup = nameLookup(store.readonly, probe)
+  const type = (handle: string) => store.set({ ...store.get(), handle })
+  return { store, lookup, probe, answers, type }
 }
 
-describe("openNameCheck", () => {
+describe("nameLookup", () => {
   it("probes a typed tag once, after the debounce", async () => {
-    const { flow, probe, answers } = nameCheck()
-    flow.typed("alice")
-    flow.typed("alice")
-    expect(flow.state.get()).toMatchObject({ handle: "alice", checking: true })
-    await vi.advanceTimersByTimeAsync(400)
-    expect(probe).toHaveBeenCalledTimes(1)
-    answers.get("alice")!(AVAILABLE)
+    const f = field()
+    f.type("al")
+    f.type("alice")
+    await vi.advanceTimersByTimeAsync(349)
+    expect(f.probe).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.probe.mock.calls).toEqual([["alice", undefined]])
+    f.answers.get("alice")!(AVAILABLE)
     await vi.advanceTimersByTimeAsync(0)
-    expect(flow.state.get()).toMatchObject({
-      handle: "alice",
-      status: "available",
-      checking: false,
-    })
+    expect(f.lookup.get()).toEqual({ status: "ready", value: AVAILABLE })
   })
 
   it("lets a newer tag supersede a probe in flight, whose answer is dropped", async () => {
-    const { flow, probe, answers } = nameCheck()
-    flow.typed("alice")
-    await vi.advanceTimersByTimeAsync(400)
-    flow.typed("bob")
-    answers.get("alice")!(AVAILABLE)
+    const f = field({ handle: "alice" })
+    await vi.advanceTimersByTimeAsync(350)
+    f.type("bob")
+    f.answers.get("alice")!(AVAILABLE)
     await vi.advanceTimersByTimeAsync(0)
-    expect(flow.state.get()).toMatchObject({ handle: "bob", checking: true })
-    await vi.advanceTimersByTimeAsync(400)
-    expect(probe.mock.calls.map(([tag]) => tag)).toEqual(["alice", "bob"])
+    expect(f.lookup.get().status).toBe("pending")
+    await vi.advanceTimersByTimeAsync(350)
+    expect(f.probe.mock.calls.map(([tag]) => tag)).toEqual(["alice", "bob"])
   })
 
-  it("probes the tag it opened on, and leaving drops the probe it waits on", async () => {
-    const { flow, probe, ended } = nameCheck("carol")
-    expect(flow.state.get()).toMatchObject({ handle: "carol", checking: true })
-    ended.abort()
+  it("probes nothing while disabled, or for the tag the field already holds", async () => {
+    const f = field({ handle: "alice", enabled: false })
     await vi.advanceTimersByTimeAsync(1_000)
-    expect(probe).not.toHaveBeenCalled()
+    f.store.set({ handle: "bob", enabled: true, held: "bob" })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(f.probe).not.toHaveBeenCalled()
+    f.store.set({ ...f.store.get(), held: undefined })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(f.probe).toHaveBeenCalledTimes(1)
+  })
+
+  it("probes again under a grant that arrives with no keystroke", async () => {
+    const f = field({ handle: "alice" })
+    await vi.advanceTimersByTimeAsync(350)
+    f.store.set({ ...f.store.get(), grant: { handle: "alice", token: "t" } })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(f.probe.mock.calls).toEqual([
+      ["alice", undefined],
+      ["alice", "t"],
+    ])
   })
 })
 
-describe("openPastUserLookup", () => {
+describe("pastUserLookup", () => {
   it("looks an address up after the debounce, and a retry looks it up again", async () => {
     const lookup = vi.fn(async () => true)
-    const flow = openPastUserLookup(() => ({ address: ADDRESS }), lookup)
-    flow.start(new AbortController().signal)
-    expect(flow.state.get()).toEqual({ address: ADDRESS, kind: "loading" })
-    await vi.advanceTimersByTimeAsync(400)
-    expect(flow.state.get()).toEqual({ address: ADDRESS, kind: "found" })
+    const read = pastUserLookup(memoryStore(ADDRESS).readonly, lookup)
+    await vi.advanceTimersByTimeAsync(350)
+    expect(read.get()).toEqual({ status: "ready", value: true })
     lookup.mockRejectedValueOnce(new Error("down"))
-    flow.retry()
-    await vi.advanceTimersByTimeAsync(400)
-    expect(flow.state.get()).toEqual({ address: ADDRESS, kind: "error" })
+    read.retry()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(read.get().status).toBe("failed")
     expect(lookup).toHaveBeenCalledTimes(2)
   })
 })

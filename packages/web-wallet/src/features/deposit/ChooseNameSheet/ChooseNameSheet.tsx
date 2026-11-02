@@ -71,16 +71,15 @@ export function ChooseNameSheet({
   const session = useSession()
   const obsidionAccount = useResource(session.account)
   const obsidionWallet = useResource(session.wallet)
-  const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const verified = usePastUserCheck().state.step === "confirmed"
   const verifying = useStore(session.pastUser.state, (s) => s.open)
   const invite = useInvite()
+  const { typed, setTyped, status, checking } = useNameAvailability("", { held: tag })
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
-  const { status, checking, typed: checkName } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
   useEffect(() => {
     fireOnboardingEvent("name_sheet_opened", {
@@ -136,11 +135,7 @@ export function ChooseNameSheet({
             value={typed}
             autoFocus
             disabled={busy}
-            onChange={(e) => {
-              const next = e.target.value.replace(/^@/, "").toLowerCase()
-              setTyped(next)
-              checkName(next)
-            }}
+            onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
           />
         </span>
         {available ? (

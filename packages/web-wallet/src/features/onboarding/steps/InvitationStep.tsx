@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import {
@@ -57,16 +57,19 @@ export function InvitationStep({
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
 }) {
-  const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
-  const valid = normalizeTag(typed) !== null
-  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const {
+    typed,
+    setTyped,
     status: availability,
     checking,
     grantValid,
     grantBound,
-    typed: checkName,
-  } = useNameAvailability(typed, checkAvailability, grant)
+  } = useNameAvailability(normalizeTag(initialHandle ?? "") ?? "", {
+    enabled: checkAvailability,
+    grant,
+  })
+  const valid = normalizeTag(typed) !== null
+  const grantToken = grant?.handle === normalizeTag(typed) ? grant.token : undefined
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
@@ -114,11 +117,7 @@ export function InvitationStep({
               placeholder="tag"
               value={typed}
               autoFocus={!initialHandle}
-              onChange={(e) => {
-                const next = e.target.value.replace(/^@/, "").toLowerCase()
-                setTyped(next)
-                checkName(next)
-              }}
+              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
               disabled={busy}
             />
             <span>.zk.money</span>
@@ -171,11 +170,7 @@ export function InvitationStep({
           placeholder="Your tag"
           value={typed}
           autoFocus={!initialHandle}
-          onChange={(e) => {
-            const next = e.target.value.replace(/^@/, "").toLowerCase()
-            setTyped(next)
-            checkName(next)
-          }}
+          onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
           disabled={busy}
         />
         {checking ? (
