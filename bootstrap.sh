@@ -288,20 +288,9 @@ function test {
   test_cmds | filter_test_cmds | parallelize
 }
 
-# CPU, IO and memory stall percentages over the last 10s (some task waiting), and the dirty and writeback pages.
-function pressure_line {
-  local r=""
-  for p in cpu io memory; do
-    r+="$p=$(awk '/^some/ { sub("avg10=", "", $2); print $2 }' /proc/pressure/$p 2>/dev/null) "
-  done
-  echo "$r$(awk '/^(Dirty|Writeback):/ { sub(":", "", $1); printf "%s=%dM ", $1, $2 / 1024 }' /proc/meminfo)"
-}
-export -f pressure_line
-
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {
   set +e
-  [ -n "${pressure_pid:-}" ] && kill -- -$pressure_pid &>/dev/null
   if [ -n "${test_engine_pid:-}" ]; then
     kill -SIGTERM -- -$test_engine_pid &>/dev/null
     wait $test_engine_pid
@@ -325,10 +314,6 @@ function build_and_test {
   # Every hash, before any test runs.
   export TEST_HASH=$(cache_content_hash '^')
   export_build_hashes
-  # The host's pressure stall times and unwritten pages through the run, a line every 5s: a test that slows shows
-  # what it waited on.
-  setsid color_prefix "pressure" "while sleep 5; do pressure_line; done" &
-  pressure_pid=$!
   # In its own process group, which cleanup terminates.
   setsid color_prefix "test-engine" "denoise \"test_engine $test_cmds_file\"" &
   test_engine_pid=$!
