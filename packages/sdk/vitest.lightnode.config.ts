@@ -7,7 +7,7 @@ export default defineConfig({
   ...parallel,
   test: {
     ...parallel.test,
-    globalSetup: [],
+    globalSetup: ["test/lightnode/snapshot-dir.ts"],
     setupFiles: ["test/lightnode/setup.ts"],
     // With proving off, the PXE takes the kernels' outputs from its simulator instead of running the kernel circuits.
     env: { ...parallel.test?.env, LIGHT_NODE: "1", PXE_SIMULATED_KERNELS: "1" },

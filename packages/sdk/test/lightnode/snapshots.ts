@@ -18,7 +18,7 @@ export interface LightWorld {
 
 export const lightWorld = () => (globalThis as { __lightWorld?: LightWorld }).__lightWorld
 
-/** Per vitest run (the workers' parent), unless LN_SNAPSHOT_DIR keeps snapshots across runs. */
+/** The run's directory from snapshot-dir.ts, or the caller's LN_SNAPSHOT_DIR to keep snapshots across runs. */
 const root = () =>
   process.env.LN_SNAPSHOT_DIR ?? join(tmpdir(), `obsidion-lightnode-${process.ppid}`)
 
