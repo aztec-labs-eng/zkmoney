@@ -10,9 +10,13 @@
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
-#   deps ── contracts ── web-deps ─┬─ unit-tests
-#                                  ├─ chain-tests
-#                                  └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
+#   deps ─┬─ contracts ── web-deps ─┬─ unit-tests (also waits for desktop-deps)
+#         │                         ├─ chain-tests
+#         │                         └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
+#         └─ desktop-deps
+#
+# Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
+# built and never rebuilds or deletes it.
 #
 # The Aztec toolchain is no target: contracts and e2e-runtime install it only to compile what their cache lacks.
 
@@ -52,15 +56,19 @@ fast: unit-tests chain-tests e2e-tests
 
 full: fast
 
-build: web-deps e2e-runtime e2e-world wallet-dist
+build: web-deps desktop-deps e2e-runtime e2e-world wallet-dist
 
 #==============================================================================
 # BUILD STEPS
 #==============================================================================
 
-# vendor/oxide, node_modules, the Terraform pin and the vitest module cache check.
+# vendor/oxide, node_modules, the Terraform pin, Playwright's browser and the vitest module cache check.
 deps:
 	$(call build,$@,deps)
+
+# The desktop app's own npm install.
+desktop-deps: deps
+	$(call build,$@,desktop_deps)
 
 contracts: deps
 	$(call build,$@,contracts)
@@ -86,7 +94,7 @@ wallet-dist: e2e-world
 #==============================================================================
 
 # Unit test files, typechecks, the Postgres suites and the repository checks.
-unit-tests: web-deps
+unit-tests: web-deps desktop-deps
 	$(call test,$@,unit)
 
 # The suites on a light node or an L1 sim.
@@ -97,5 +105,5 @@ chain-tests: web-deps
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
-.PHONY: fast full build deps contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
+.PHONY: fast full build deps desktop-deps contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
 	e2e-tests

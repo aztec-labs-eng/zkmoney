@@ -8,8 +8,8 @@
 #   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
 #   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
 #
-# Assumes an installed and built checkout (pnpm build:web-deps); the E2E lines also need
-# `packages/web-wallet/scripts/e2e-light.sh --prepare`. Listing a kind needs only what that kind needs.
+# Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
+# before that kind's -tests target, and so does listing them.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -40,13 +40,14 @@ async function vitestFiles(dir, args = []) {
 
 /**
  * The package's own vitest, with one worker (an `npx` in front costs a process tree of its own), and the module cache
- * every process shares: a file is transformed once, not once per test file that imports it. 60s per test and per hook:
+ * every process shares: a file is transformed once, not once per test file that imports it. No results cache
+ * (--no-cache): every process would rewrite its package's one file of test durations. 60s per test and per hook:
  * vitest's defaults (5s, 10s) measure the host, not the code, when every core runs a test, and a file's first test
  * also loads what it imports. A chain suite's hooks deploy contracts and take seconds even alone: 120s.
  */
 const vitest = (dir, args, timeoutMs = 60_000) =>
   `cd ${dir} && ${existsSync(`${root}/${dir}/node_modules/.bin/vitest`) ? "node_modules/.bin/vitest" : "npx vitest"} ` +
-  `run --maxWorkers=1 --experimental.fsModuleCache --testTimeout=${timeoutMs} --hookTimeout=${timeoutMs} ${args}`.trimEnd()
+  `run --maxWorkers=1 --experimental.fsModuleCache --no-cache --testTimeout=${timeoutMs} --hookTimeout=${timeoutMs} ${args}`.trimEnd()
 
 const slow = [] // E2E tests and chain suites: minutes each
 const medium = [] // typechecks, suites, checks
@@ -99,10 +100,13 @@ medium.push(
     "'iac/modules/app-tier/**/*.test.mjs'",
 )
 medium.push(
-  "cd packages/web-wallet-desktop && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --workspaces=false --no-audit --no-fund " +
-    ">/dev/null && npm run check && npm test",
+  "cd packages/web-wallet-desktop && npm run check && npm test",
 )
-medium.push("PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH .github/scripts/tf-check.sh")
+// terraform init's working data in a directory of the command's own, not in each root under iac/.
+medium.push(
+  "d=$(mktemp -d) && PATH=$PWD/.test-all/bin/terraform-1.10.5:$PATH TF_DATA_DIR=$d .github/scripts/tf-check.sh; " +
+    "s=$?; rm -r $d; exit $s",
+)
 }
 
 if (want("e2e")) {
@@ -114,7 +118,7 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
   slow.push(
-    `cd packages/web-wallet && E2E_PREPARED=1 scripts/e2e-light.sh e2e/${m[1]}:${m[2]} --workers=1 ` +
+    `cd packages/web-wallet && scripts/e2e-light.sh e2e/${m[1]}:${m[2]} --workers=1 ` +
       // Each run clears its output directory at start: one per test, so runs side by side keep theirs. No HTML
       // report: every run writes the same playwright-report/, and two at once fail on each other's.
       `--output=test-results/${m[1].replace(/\W+/g, "-")}-${m[2]} --reporter=list`,

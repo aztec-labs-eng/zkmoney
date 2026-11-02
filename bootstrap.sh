@@ -32,12 +32,13 @@ export test_cmds_file=/tmp/test_cmds
 export PATH=$HOME/.aztec/current/bin:$PATH
 # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
 [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
-# The image's Playwright browsers, when it has them, are the ones @playwright/test is pinned to.
-[ -d /opt/ms-playwright ] && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+# Playwright's browsers: the image's, when it has them (the ones @playwright/test is pinned to), else the checkout's.
+if [ -d /opt/ms-playwright ]; then
+  export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+else
+  export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$root/.pw-browsers}
+fi
 export E2E_WORLD_SNAPSHOT=$root/.test-all/e2e-world
-# Set for the steps after web-deps (the Makefile orders them after it): its dists are current, so the E2E scripts
-# leave them alone instead of rebuilding them under running tests.
-export WEB_DEPS_BUILT=1
 
 ### CACHE ##############################################################################################################
 # A build step's output: restored from CI3's cache entry <name>-<hash>, else built by the build function and uploaded
@@ -100,7 +101,8 @@ function hash_of {
 # Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
-  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH
+  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH
+  DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
   E2E_HASH=$(hash_of e2e_world_patterns)
   WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
@@ -121,11 +123,41 @@ function init_oxide {
   fi
 }
 
-# The workspace: vendor/oxide, node_modules (CI3's cache, by the lockfile), and what the tests run against.
+# The workspace and the tools the tests run: vendor/oxide, node_modules (CI3's cache, by the lockfile), the Terraform CI
+# pin, Playwright's browser, and vitest's module cache checked once.
 function deps {
   init_oxide
   "$ci3/npm_install_deps"
-  scripts/test-prepare.sh tools vitest-cache
+  # The Terraform pin ci-infra.yml uses, for the repository's Terraform check.
+  local tf_version=1.10.5 tf_bin=$root/.test-all/bin/terraform-1.10.5
+  if [ ! -x "$tf_bin/terraform" ]; then
+    mkdir -p "$tf_bin"
+    curl -fsSL "https://releases.hashicorp.com/terraform/$tf_version/terraform_${tf_version}_linux_amd64.zip" \
+      -o "$tf_bin/tf.zip"
+    (cd "$tf_bin" && unzip -oq tf.zip && rm tf.zip)
+  fi
+  # A browsers directory this user cannot write (an image's) holds the pinned browsers already.
+  if [ -w "$PLAYWRIGHT_BROWSERS_PATH" ] || [ ! -e "$PLAYWRIGHT_BROWSERS_PATH" ]; then
+    (cd packages/web-wallet && npx playwright install chromium)
+  fi
+  # Vitest's shared module cache clears itself when the lockfile changes, in whichever process sees the change first:
+  # every test process at once would delete it under the others. One process checks it first.
+  (cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null)
+}
+
+# The desktop app's own npm install (not a workspace member), which its check and tests run against.
+function desktop_deps_patterns {
+  printf '%s\n' '^bootstrap\.sh$' '^packages/web-wallet-desktop/package(-lock)?\.json$'
+}
+function build_desktop_deps {
+  (cd packages/web-wallet-desktop &&
+    ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --workspaces=false --no-audit --no-fund)
+}
+function desktop_deps_outputs {
+  echo packages/web-wallet-desktop/node_modules
+}
+function desktop_deps {
+  cached desktop-deps "${DESKTOP_DEPS_HASH:-$(hash_of desktop_deps_patterns)}" build_desktop_deps desktop_deps_outputs
 }
 
 # The Aztec toolchain, only to compile what a cache lacks: a contract (contracts) or the two oxide test contracts (an
@@ -198,8 +230,13 @@ function e2e_runtime {
 
 # The E2E world snapshot every E2E test restores (scripts/e2e-world/generate.ts).
 function build_e2e_world {
+  local state
+  state=$(mktemp -d)
   rm -rf "$E2E_WORLD_SNAPSHOT"
-  (cd packages/tooling/sandbox-env && pnpm exec tsx scripts/e2e-world/generate.ts "$E2E_WORLD_SNAPSHOT")
+  # The deploys' own generated files (.env.sandbox, manifest, deployer state), apart from a developer's sandbox.
+  (cd packages/tooling/sandbox-env &&
+    SANDBOX_STATE_ROOT=$state pnpm exec tsx scripts/e2e-world/generate.ts "$E2E_WORLD_SNAPSHOT")
+  rm -rf "$state"
 }
 function e2e_world_outputs {
   echo .test-all/e2e-world
@@ -208,17 +245,28 @@ function e2e_world {
   cached e2e-world "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_world e2e_world_outputs
 }
 
-# The web wallet built against the world's placeholder profile, and the E2E harness the specs import.
+# The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every
+# world. Read from its workspace packages' dists (web-deps).
 function build_wallet_dist {
-  scripts/test-prepare.sh e2e
+  local env_sh
+  env_sh=$(mktemp)
+  (cd packages/web-wallet && node --input-type=module -e '
+    import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
+    for (const [k, v] of Object.entries(e2eBuildEnv)) console.log(`export ${k}=${JSON.stringify(v)}`)' > "$env_sh")
+  # shellcheck disable=SC1090
+  local bake_route=$root/packages/tooling/sandbox-env/scripts/e2e-world/bake-route.mjs
+  (. "$env_sh" && cd packages/web-wallet &&
+    export VITE_CONFIG_PROFILE_URL=http://config.e2e.invalid/profiles/sandbox.json \
+      E2E_BAKED_PROFILE_FILE="$E2E_WORLD_SNAPSHOT/profile-placeholder.json" VITE_PROVER_ENABLED=false &&
+    # As `pnpm build`, whose own NODE_OPTIONS would drop the preload.
+    NODE_OPTIONS="--max-old-space-size=8192 --import $bake_route" npx vite build --sourcemap hidden)
+  rm -f "$env_sh"
 }
 function wallet_dist_outputs {
   echo packages/web-wallet/dist
 }
 function wallet_dist {
   cached wallet-dist "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist wallet_dist_outputs
-  # Over a restored dist, e2e-light.sh's --prepare finds its stamp current and only installs the browser, when it can.
-  scripts/test-prepare.sh e2e
 }
 
 ### TESTS ##############################################################################################################

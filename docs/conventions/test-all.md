@@ -10,8 +10,7 @@ in its own process, so tests share no sandbox, chain, port or database, and noth
 anything else to start.
 
 ```sh
-pnpm install && pnpm build:sdk && pnpm build:web-deps
-scripts/test-all.sh               # every test (scripts/test-prepare.sh first)
+scripts/test-all.sh               # build (./bootstrap.sh, make build), then every test
 scripts/test-all.sh sdk e2e       # only the commands containing one of these words
 ```
 
@@ -24,7 +23,8 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 
 | Target | Builds | Cached by |
 | --- | --- | --- |
-| `deps` | `vendor/oxide` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules` | the lockfile |
+| `deps` | `vendor/oxide` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules`, Playwright's browser | the lockfile |
+| `desktop-deps` | the desktop app's own `npm ci` | its lockfile |
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
 | `web-deps` | `pnpm build:web-deps`, the oxide packages included | its closure's sources |
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | every package but the wallet |
@@ -34,10 +34,15 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
 file or a doc); a hit restores it, a miss builds and uploads it. The Aztec toolchain is installed
 only to compile what the `contracts` or `e2e-runtime` cache lacks: the zkJWT suites execute the
-cached circuit with `noir_js`. `unit-tests`, `chain-tests` and
-`e2e-tests` queue `./bootstrap.sh test_cmds --kind unit|chain|e2e` (`scripts/test-cmds.sh` behind
-a hash of the repository) as soon as what they need is built, and the test engine skips a command
-that already passed at the same hash.
+cached circuit with `noir_js`.
+
+Only the target that owns an output writes it, and nothing after it rebuilds or deletes it. A test
+writes nothing another test or step reads: its PXE stores, proofs and reports go to directories of
+its own (the light-node configs give each run one under the system's temporary directory).
+
+`unit-tests`, `chain-tests` and `e2e-tests` queue `./bootstrap.sh test_cmds --kind
+unit|chain|e2e` (`scripts/test-cmds.sh` behind a hash of the repository) as soon as what they need
+is built, and the test engine skips a command that already passed at the same hash.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
@@ -71,8 +76,9 @@ process that imports it, not once per test file.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
   around a light node, all in the Playwright worker at placeholder origins (`*.e2e.invalid`).
-  `scripts/e2e-light.sh --prepare` generates its snapshot once; each test restores it. The worker
-  also serves the built wallet from `dist/` on a port of its own.
+  The `e2e-world` target generates its snapshot once (its deploys write their files under a
+  directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
+  it. The worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of its own.
 
 The PXE and kv-store patches these rely on change nothing unless a test sets their switches; see
 [Local patches to dependencies](./dependency-patches.md).
@@ -84,6 +90,8 @@ polls wait for the world's signal, sent whenever its chains move, instead of a l
 interval; on a live network every poll keeps its interval.
 
 ## One test on its own
+
+After `./bootstrap.sh` (or the one `make` target a test needs):
 
 ```sh
 cd packages/sdk && vitest run -c vitest.lightnode.config.ts test/token/token.sandbox.test.ts

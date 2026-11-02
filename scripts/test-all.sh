@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
 # Every test in the repo at once on this host. scripts/test-cmds.sh lists each test as a bash command; GNU
 # parallel runs them all, as many at a time as there are cores, each in its own process with its own in-process or
-# throwaway environment: no shared sandbox, anvil, ports or databases. CI runs the same commands through CI3 (./bootstrap.sh).
+# throwaway environment: no shared sandbox, anvil, ports or databases. CI runs the same commands through CI3
+# (./bootstrap.sh ci-fast).
 #
 #   scripts/test-all.sh            every test
 #   scripts/test-all.sh sdk e2e    only the commands containing one of these words
 #
-# Assumes an installed and built checkout (pnpm install, pnpm build). Each job's output is kept in
-# $OUT/results/<job>/; $OUT/joblog has every command with its exit code and wall time.
+# Builds first through the repository's Makefile (./bootstrap.sh, make build), which alone builds what the tests run
+# against. Each job's output is kept in $OUT/results/<job>/; $OUT/joblog has every command with its exit code and
+# wall time.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${TEST_ALL_OUT:-$ROOT/.test-all/$(date +%Y%m%d-%H%M%S)}
 JOBS=${TEST_JOBS:-$(nproc)}
 mkdir -p "$OUT"
 cd "$ROOT"
-export CI=true
-source scripts/test-env.sh
 T0=$(date +%s.%N)
 
-# What the tests import or run against, once.
-TEST_PREPARE_LOGS="$OUT" scripts/test-prepare.sh
+# What the tests import or run against, once. Before CI=true: CI3's scripts read CI as 0 or 1.
+./bootstrap.sh > "$OUT/build.log" 2>&1 || {
+  echo "build failed: $OUT/build.log"
+  tail -n 40 "$OUT/build.log"
+  exit 1
+}
+export CI=true
+source scripts/test-env.sh
 T1=$(date +%s.%N)
 
 scripts/test-cmds.sh "$@" > "$OUT/commands" 2> "$OUT/commands.log" || {

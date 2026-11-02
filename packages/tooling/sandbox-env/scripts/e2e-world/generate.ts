@@ -96,8 +96,13 @@ const env = {
   ADMIN_SECRET_KEY: (await import("@aztec-labs/foundation/curves/bn254")).Fr.random().toString(),
 }
 mkdirSync(out, { recursive: true })
-// The deployer resumes from its last sandbox run's state, which names a chain this world never had.
-rmSync(dirname(SANDBOX_DEPLOY_STATE_PATH), { recursive: true, force: true })
+// The deploys write the sandbox's generated files (its .env.sandbox files, manifest and deployer state): under their
+// own root, never over a developer's sandbox, and fresh, as the deployer resumes from any state it finds.
+const stateRoot = process.env.SANDBOX_STATE_ROOT
+if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
+  throw new Error(
+    "generate.ts needs SANDBOX_STATE_ROOT, a fresh directory for the deploys' files (bootstrap.sh's e2e_world)",
+  )
 const manifestPath = join(out, "oxide-sandbox.json")
 try {
   await run(
