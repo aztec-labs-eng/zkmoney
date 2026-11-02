@@ -3,7 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SIPADepositPhase, SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
   selectActivity,
@@ -487,6 +487,37 @@ describe("selectFeed", () => {
     expect(
       feedOf({ deposits: [swept] }, { previousAccount: `0x${"0D".repeat(32)}` }).arriving.main,
     ).toBe(0n)
+  })
+
+  it("lists a deposit to a rotated wallet's previous account only once it landed there", () => {
+    const previous = `0x${"0D".repeat(32)}`
+    const to = (phase: SIPADepositPhase, sipaAddress: string) =>
+      deposit({ phase, sipaAddress, recipientL2Address: previous.toLowerCase() })
+    const deposits = [
+      to("pendingClaim", addr("01")),
+      to("funded", addr("02")),
+      to("claimed", addr("03")),
+      to("recoverable", addr("04")),
+      deposit({ phase: "pendingClaim", sipaAddress: addr("05") }),
+    ]
+    const ids = (ctx?: Partial<FeedContext>) =>
+      feedOf({ deposits }, ctx)
+        .items.map((i) => i.id)
+        .sort()
+    expect(ids({ previousAccount: previous })).toEqual([addr("03"), addr("04"), addr("05")])
+    expect(ids()).toHaveLength(5)
+  })
+
+  it("lists a stuck deposit to a rotated wallet's previous account, with its exit", () => {
+    const stuck = deposit({
+      phase: "sweeping",
+      recipientL2Address: `0x${"0d".repeat(32)}`,
+      messageSecret: `0x${"01".repeat(32)}`,
+      recipientHash: `0x${"02".repeat(32)}`,
+      recoveryAddress: addr("b0"),
+    })
+    const [item] = feedOf({ deposits: [stuck] }, { previousAccount: `0x${"0D".repeat(32)}` }).items
+    expect(item).toMatchObject({ id: stuck.sipaAddress, offer: { reason: "stuck" } })
   })
 
   it("leaves out a transfer from a rotated wallet's previous account, whatever its tag", () => {

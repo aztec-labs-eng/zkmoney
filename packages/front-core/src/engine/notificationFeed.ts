@@ -29,7 +29,7 @@ import {
   type Stampable,
 } from "./notifications"
 import { bestEffort } from "./errors"
-import { isMoveFromPrevious } from "./feedRules"
+import { isMoveFromPrevious, isReceiveAtPrevious } from "./feedRules"
 import { derived, type ReadonlyStore } from "./store"
 
 export type NotificationSeverity = "info" | "success" | "error"
@@ -89,8 +89,6 @@ export interface NotificationSources extends BridgeSources {
   registrations: readonly PendingRegistrationRecord[]
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
-  /** A rotated wallet's previous account. */
-  previousAccount?: string
   /**
    * Ended operations, dismissed ones included, and the ones still running. An entry another one
    * covers stays hidden whatever the user did with the cover.
@@ -195,6 +193,10 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
+/** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
+const quietReceive = (tx: Transaction, previousAccount?: string) =>
+  isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
+
 function rowEntries(
   sources: NotificationSources,
   reversed: ReadonlySet<string>,
@@ -204,7 +206,7 @@ function rowEntries(
     if (!tx.txHash) continue
     if (
       (tx as TokenTransaction).action === "receive" &&
-      !isMoveFromPrevious(tx, sources.previousAccount)
+      !quietReceive(tx, sources.previousAccount)
     ) {
       out.push({
         id: `transfer:receive:${lower(tx.txHash)}`,
@@ -296,10 +298,10 @@ export function deriveNotifications(
   const reversed = new Set(
     [...events.values()].flatMap((e) => (e.kind === "claimReversed" ? [lower(e.data.txHash)] : [])),
   )
-  // A reorg of a move the bell leaves out is no news either.
-  const moves = new Set(
+  // A reorg of a receive the bell leaves out is no news either.
+  const quiet = new Set(
     sources.rows.flatMap((tx) =>
-      tx.txHash && isMoveFromPrevious(tx, sources.previousAccount) ? [lower(tx.txHash)] : [],
+      tx.txHash && quietReceive(tx, sources.previousAccount) ? [lower(tx.txHash)] : [],
     ),
   )
   const all: (DerivedNotification | BridgeEntry)[] = [
@@ -308,7 +310,7 @@ export function deriveNotifications(
     ...oldVersionWithdrawalEntries(sources),
     ...rowEntries(sources, reversed),
     ...[...events.values()]
-      .filter((event) => event.kind !== "reorg" || !moves.has(lower(event.data.txHash)))
+      .filter((event) => event.kind !== "reorg" || !quiet.has(lower(event.data.txHash)))
       .map((event) => eventEntry(event, sources.rows)),
   ]
   const seen = new Set<string>()

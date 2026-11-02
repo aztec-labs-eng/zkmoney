@@ -4,7 +4,6 @@ import { createExternalState } from "../../lib/externalState"
 /** The latest paylink rescan on this page: the account it ran for and whether it read every link. */
 const latest = createExternalState<{ account: string; complete: boolean } | undefined>(undefined)
 let rerun: (() => void) | undefined
-let previousFilings = 0
 
 /** Records a finished pass. One that failed or deferred a link is not complete. */
 export function markPaylinksRescanned(account: string, complete: boolean): void {
@@ -17,19 +16,6 @@ export function providePaylinkRescan(run: () => void): () => void {
   return () => {
     if (rerun === run) rerun = undefined
   }
-}
-
-/**
- * A rotated wallet's previous account's scan filed a transfer, maybe a payout one of its links waits
- * on: the next pass reads that account's links again.
- */
-export function markPreviousAccountFiled(): void {
-  previousFilings++
-}
-
-/** How many times this page's scan of the previous account has filed transfers. */
-export function previousAccountFilings(): number {
-  return previousFilings
 }
 
 /** Starts a rescan pass now, for a user who asked to check again. */

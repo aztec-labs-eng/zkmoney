@@ -91,7 +91,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   }),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({
-  webStorage: { getItem: h.getItem, getItemNow: () => null },
+  webStorage: { getItem: h.getItem },
 }))
 vi.mock("../../../src/features/migration/upgradeLock", () => ({
   retiredSourceSettled: h.settled,

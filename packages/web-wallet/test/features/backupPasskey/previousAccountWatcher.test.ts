@@ -13,7 +13,7 @@ import {
   type AlphaAuthProvider,
   type TxHashCallback,
 } from "@obsidion/sdk"
-import { previousAccountAddress } from "../../../src/features/backupPasskey/previousAccountAddress"
+import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
@@ -34,12 +34,13 @@ const h = vi.hoisted(() => {
   }
   return {
     storage: new MemoryStorage(),
+    saved: undefined as string | undefined,
     now: 0,
     auth: {} as Record<string, unknown>,
     providerFor: vi.fn(),
     unlocked: undefined as unknown,
     record: undefined as unknown,
-    pipeline: { passFor: vi.fn() },
+    pipeline: { passFor: vi.fn(), historyFor: vi.fn() },
     balance: 0n,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
@@ -51,6 +52,7 @@ const h = vi.hoisted(() => {
     l2TokenService: vi.fn(),
     feeTuple: {} as Record<string, string>,
     savingsTuple: undefined as Record<string, string> | undefined,
+    savings: vi.fn(),
     savingsBalance: 0n,
     savingsService: {} as Record<string, ReturnType<typeof vi.fn>>,
     savingsSource: undefined as { quote: ReturnType<typeof vi.fn> } | undefined,
@@ -73,6 +75,9 @@ vi.mock("../../../src/platform/session", async () => {
           : {
               wallet: fixed("wallet", h.wallet),
               sipaPipeline: h.pipeline,
+              savedPreviousAccount: {
+                save: async (address: string | undefined) => void (h.saved = address),
+              },
               savings: h.savingsSource ? fixed("savings", h.savingsSource) : null,
             },
       subscribe: () => () => {},
@@ -96,9 +101,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getFeeTokenBridgeTuple: async () => h.feeTuple,
   l1PublicClient: () => ({ client: true }),
 }))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => h.savingsTuple,
-}))
+vi.mock("../../../src/features/savings/savingsGateway", () => ({ getSavingsTuple: h.savings })) // slice-check-ignore: the Savings tuple sits behind L1 reads this legacy file never stubs
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
@@ -251,6 +254,8 @@ beforeEach(() => {
   h.now = T0
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
   h.storage.map.clear()
+  h.saved = undefined
+  h.savings.mockReset().mockImplementation(async () => h.savingsTuple)
   resetPreviousAccountWatcherForTests()
   h.balance = 0n
   h.txStatus = TxStatus.PENDING
@@ -280,6 +285,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
+  h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -351,7 +357,7 @@ describe("finding and registering the previous account", () => {
     expect(refusing).toBeInstanceOf(WebAuthnAlphaAuthProvider)
     await expect(refusing!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
     expect(watcher.state.get()).toMatchObject({ address: PREVIOUS_KEY, signs: false })
-    expect(previousAccountAddress.get()).toBe(PREVIOUS_KEY)
+    expect(h.saved).toBe(PREVIOUS_KEY)
   })
 
   it("names the previous account to its history scan once registered, and none without a session", async () => {
@@ -385,7 +391,7 @@ describe("finding and registering the previous account", () => {
     void watcher.check(pxe.wallet)
     await idle()
     gate.resolve()
-    await expect(answer).rejects.toThrow("the session changed")
+    await expect(answer).rejects.toBeInstanceOf(SessionChangedError)
   })
 
   it("finds nothing while the wallet is locked, and has nothing to read", async () => {
@@ -411,11 +417,10 @@ describe("finding and registering the previous account", () => {
     try {
       const pxe = fakeWallet()
       signIn(ROOT)
-      ;(h.auth.accountRecord as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-        new Error("records unreadable"),
-      )
+      const unreadable = new Error("records unreadable")
+      ;(h.auth.accountRecord as ReturnType<typeof vi.fn>).mockRejectedValueOnce(unreadable)
       const watcher = getPreviousAccountWatcher()
-      await expect(watcher.check(pxe.wallet)).rejects.toThrow("records unreadable")
+      await expect(watcher.check(pxe.wallet)).rejects.toBe(unreadable)
       expect(watcher.state.get().address).toBeUndefined()
 
       expect(await watcher.check(pxe.wallet)).toBe(true)
@@ -456,7 +461,7 @@ describe("finding and registering the previous account", () => {
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
     await watcher.check(pxe.wallet)
-    expect(previousAccountAddress.get()).toBe(PREVIOUS_KEY)
+    expect(h.saved).toBe(PREVIOUS_KEY)
 
     signIn(ROOT, rootRecord({ passkeySet: undefined }))
     expect(await watcher.check(pxe.wallet)).toBe(true)
@@ -466,7 +471,7 @@ describe("finding and registering the previous account", () => {
       refusals: 0,
       check: "complete",
     })
-    expect(previousAccountAddress.get()).toBeUndefined()
+    expect(h.saved).toBeUndefined()
   })
 
   it("clears the state when the session ends", async () => {
@@ -637,6 +642,44 @@ describe("the check", () => {
       await watcher.check(pxe.wallet)
       expect(watcher.state.get().holdings?.[1]?.value).toBeUndefined()
     })
+  })
+})
+
+describe("the history read", () => {
+  it("records the account's deposits after registering it, claiming nothing", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+
+    expect(await watcher.readHistory()).toBe(true)
+    expect(pxe.created).toHaveLength(1)
+    expect(h.pipeline.historyFor).toHaveBeenCalledWith(PREVIOUS)
+    const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
+      .createObsidionAccount
+    expect(create.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.pipeline.historyFor.mock.invocationCallOrder[0]!,
+    )
+    expect(h.pipeline.passFor).not.toHaveBeenCalled()
+    expect(h.tokenService.getBalance).not.toHaveBeenCalled()
+  })
+
+  it("answers incomplete when the scan fell short or no session is open", async () => {
+    fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    h.pipeline.historyFor.mockResolvedValueOnce({ completed: false })
+    expect(await watcher.readHistory()).toBe(false)
+
+    h.noSession = true
+    expect(await watcher.readHistory()).toBe(false)
+  })
+
+  it("has nothing to read on a wallet with no previous account", async () => {
+    fakeWallet()
+    signIn(ROOT, rootRecord({ passkeySet: undefined }))
+
+    expect(await getPreviousAccountWatcher().readHistory()).toBe(true)
+    expect(h.pipeline.historyFor).not.toHaveBeenCalled()
   })
 })
 

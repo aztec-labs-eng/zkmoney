@@ -178,13 +178,18 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> }
   tag(): string | undefined
   endpointScope?(): string | undefined
   scanner(ready: Ready, previousAccount: string): Scanner
+  /**
+   * Rebuilds the paylinks the account made, from its cursor on: a device signed in later lacks
+   * them, and a refund's payout lands there. Answers whether it read every link.
+   */
+  links(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
 }
 
 /**
- * A rotated wallet's previous account's transfers, filed into the account's history like its own:
- * a transfer sent there after the rotation keeps its sender, and a device signed in later gets the
- * history from before it. The moves between the two accounts stay out. Showing the page wakes every
- * task, so a show sooner than the cadence after the last pass skips it.
+ * A rotated wallet's previous account's transfers and paylinks, filed into the account's history
+ * like its own: a transfer sent there after the rotation keeps its sender, and a device signed in
+ * later gets the history from before it. The moves between the two accounts stay out. Showing the
+ * page wakes every task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   let built: { previous: string; token: TokenService; scanner: Scanner } | undefined
@@ -215,7 +220,34 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
       }
       if (!(await built.scanner.pass(context, { full: woken, signal })))
         throw new WalletError("scan.incomplete")
+      if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
+        throw new WalletError("scan.incomplete")
       passedAt = Date.now()
+    },
+  })
+}
+
+export interface PreviousAccountHistoryDeps {
+  wallet: Resource<ObsidionWallet>
+  account: Resource<ObsidionAccount>
+  /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
+  read(): Promise<boolean>
+}
+
+/**
+ * A rotated wallet's previous account's deposits, found once a session so a device signed in after
+ * the rotation lists the history from before it. Funds still waiting there are left to the
+ * Passkeys panel's check.
+ */
+export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
+  const { wallet, account } = deps
+  return task("previousAccountHistory", {
+    needs: { wallet, account },
+    after: PREVIOUS_ACCOUNT_SCAN_AFTER,
+    every: "once",
+    backoff: { baseMs: 60_000, maxMs: 60 * 60_000 },
+    async run() {
+      if (!(await deps.read())) throw new WalletError("scan.incomplete")
     },
   })
 }

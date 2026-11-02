@@ -58,6 +58,7 @@ import {
   bridgeItemTime,
   depositExitOffer,
   isMoveFromPrevious,
+  isWaitingAtPrevious,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -576,6 +577,7 @@ function depositItems(
     registration: registrationFor(ctx.registrations, record.sipaAddress),
     now: sources.now,
   })
+  if (isWaitingAtPrevious(record, ctx.previousAccount, offer)) return []
   const subline = sipaReasonShown(processing, record, sources.now)
     ? { reason: processing.reason.kind }
     : offer?.waiting

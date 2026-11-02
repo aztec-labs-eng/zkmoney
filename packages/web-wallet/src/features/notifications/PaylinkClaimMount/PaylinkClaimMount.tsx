@@ -1,8 +1,7 @@
 /**
  * Creator-side paylink upkeep: rebuilds the sent paylink rows this browser never had from the
- * account's own funding `Transfer` copies, and a rotated wallet's previous account's, then sweeps
- * sent rows against the on-chain nullifier — once the wallet is live, whenever the tab becomes
- * visible, and on a timer while it stays visible.
+ * account's own funding `Transfer` copies, then sweeps sent rows against the on-chain nullifier —
+ * once the wallet is live, whenever the tab becomes visible, and on a timer while it stays visible.
  * The reconciler flips sent rows to claimed, which stamps the `claimedAt` the bell's entry reads,
  * and fires the `paylinkClaimed` event an open detail sheet listens to.
  */
@@ -21,12 +20,7 @@ import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import { useSession } from "../../../platform/session"
-import { getPreviousAccountWatcher } from "../../backupPasskey/previousAccountWatcher"
-import {
-  markPaylinksRescanned,
-  previousAccountFilings,
-  providePaylinkRescan,
-} from "../../paylink/paylinkRescanState"
+import { markPaylinksRescanned, providePaylinkRescan } from "../../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -61,8 +55,6 @@ export function PaylinkClaimMount(): null {
       getActiveAccount: () => accountAddress,
     })
     active = reconciler
-    /** The previous account a pass read every link of, and its scan's filings at that pass. */
-    let previousRead: { account: string; filings: number } | undefined
     /** Whether the pass read every link the account made. */
     const rescan = async (): Promise<boolean> => {
       if (!(await milestones.after(RESCAN_AFTER, controller.signal))) return false
@@ -72,41 +64,24 @@ export function PaylinkClaimMount(): null {
       // The rows this rebuild writes are scoped to the wallet's network.
       const { networkId } = obsidionWallet
       const token = await tokenService.fetchTokenInformation()
-      const rebuild = (creator: string) =>
-        rebuildPaylinks({
-          source: createTransferEventSource({
-            wallet: obsidionWallet,
-            tokenAddress: token.address,
-            accountAddress: creator,
-            contractService,
-          }),
-          accountAddress: creator,
-          masterSecret,
-          networkId,
-          endpointScope: getConfig().nodeEndpointDigest,
-          signal: controller.signal,
-          paylinkService,
-          linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-          store: activity,
-          db,
-          token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-        })
-      const { complete } = await rebuild(accountAddress)
-      // A rotated wallet's previous account made links too; a device signed in later lacks them.
-      // It makes none now, so once every link is read only a transfer its scan files, such as a
-      // refund's payout, can change them.
-      try {
-        const previous = await getPreviousAccountWatcher().registeredAddress()
-        const filings = previousAccountFilings()
-        const read =
-          previousRead && previousRead.account === previous && previousRead.filings === filings
-        if (previous && !read && !controller.signal.aborted) {
-          const { complete: all } = await rebuild(previous)
-          previousRead = all ? { account: previous, filings } : undefined
-        }
-      } catch (err) {
-        console.warn("[PaylinkClaimMount] previous account's paylink rebuild failed", err)
-      }
+      const { complete } = await rebuildPaylinks({
+        source: createTransferEventSource({
+          wallet: obsidionWallet,
+          tokenAddress: token.address,
+          accountAddress,
+          contractService,
+        }),
+        accountAddress,
+        masterSecret,
+        networkId,
+        endpointScope: getConfig().nodeEndpointDigest,
+        signal: controller.signal,
+        paylinkService,
+        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+        store: activity,
+        db,
+        token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+      })
       return complete
     }
     const run = () => {

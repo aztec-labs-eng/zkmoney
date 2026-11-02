@@ -7,6 +7,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import {
+  bestEffort,
   deriveBootstrapKey,
   memoryStore,
   movePreviousBalance,
@@ -43,7 +44,6 @@ import { getSavingsTuple } from "../savings/savingsGateway"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
-import { savePreviousAccountAddress } from "./previousAccountAddress"
 
 /** How a move ended, or the error that ended it. */
 export type PreviousMoveOutcome = PreviousMoveResult | { kind: "failed"; error: unknown }
@@ -156,8 +156,23 @@ export class PreviousAccountWatcher {
     const previous = await life.found
     if (!previous) return undefined
     await this.registered(previous)
-    if (life !== this.life) throw new Error("the session changed")
+    if (life !== this.life) throw new SessionChangedError()
     return previous.address.toString()
+  }
+
+  /**
+   * The deposits the account was paid, recorded for Activity with nothing claimed or published;
+   * answers whether the scan read all. A wallet with no previous account has nothing to read.
+   */
+  async readHistory(): Promise<boolean> {
+    const resource = openedSession.get()?.wallet
+    const wallet = resource && valueOf(resource)
+    if (!wallet) return false
+    const previous = await (await this.current(wallet)).found
+    if (!previous) return true
+    await this.registered(previous)
+    const history = await openedSession.get()?.sipaPipeline?.historyFor(previous.address)
+    return !!history?.completed
   }
 
   /**
@@ -230,7 +245,9 @@ export class PreviousAccountWatcher {
         }
         const moving = !!this.running
         this.patch(
-          stale ? { moving } : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
+          stale
+            ? { moving }
+            : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
         )
         void this.refresh()
         return outcome
@@ -270,7 +287,7 @@ export class PreviousAccountWatcher {
   private forget(life: Life): void {
     if (life !== this.life) return
     if (this.state.get() !== NONE) this.store.set(NONE)
-    savePreviousAccountAddress(undefined)
+    saveFound(undefined)
   }
 
   /** The previous account of the session's record. */
@@ -303,7 +320,7 @@ export class PreviousAccountWatcher {
     }
     if (life === this.life) {
       const key = address.toString()
-      savePreviousAccountAddress(key)
+      saveFound(key)
       const state = this.state.get()
       const same = state.address === key
       const { refusals, cap }: Streak = same ? state : this.kept?.address === key ? this.kept : NONE
@@ -397,6 +414,12 @@ function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Stre
     return { refusals: state.refusals + 1, cap: outcome.amount / 2n }
   }
   return { refusals: state.refusals, cap: state.cap }
+}
+
+/** Saves what the session's search found, so the next session's feed and bell know it at once. */
+function saveFound(address: string | undefined): void {
+  const saved = openedSession.get()?.savedPreviousAccount
+  if (saved) void bestEffort("unknown", saved.save(address))
 }
 
 /** Main's token, then Savings' shares where the deployment has Savings. */

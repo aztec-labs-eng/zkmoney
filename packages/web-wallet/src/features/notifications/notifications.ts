@@ -22,7 +22,6 @@ import {
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
 import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
-import { previousAccountAddress } from "../backupPasskey/previousAccountAddress"
 import type { WalletIdentity } from "../identity/walletIdentity"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
@@ -121,6 +120,7 @@ export function notificationSources(
   rows: ReadonlyStore<RecordSet<Transaction>>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
   milestones: Pick<Milestones, "after">,
+  previousAccount: ReadonlyStore<string | undefined>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -131,7 +131,7 @@ export function notificationSources(
       endedOperations,
       runningOperations,
       waitsOver(milestones, BELL_AFTER),
-      previousAccountAddress,
+      previousAccount,
     ] as const,
     (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
       rows: rows.records,

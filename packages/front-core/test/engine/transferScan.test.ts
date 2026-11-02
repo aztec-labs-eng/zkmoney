@@ -14,6 +14,7 @@ import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
+  previousAccountHistory,
   previousAccountScan,
   savingsLookup,
   transferScan,
@@ -174,7 +175,8 @@ describe("previousAccountScan task", () => {
   ) {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
-    const complete = { next: true }
+    const links: string[] = []
+    const complete = { next: true, links: true }
     const token = later<TokenService>("token")
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
@@ -194,6 +196,10 @@ describe("previousAccountScan task", () => {
             },
           }
         },
+        links: async (_ready, address) => {
+          links.push(address)
+          return complete.links
+        },
       }),
     )
     ends.push(h.end)
@@ -206,7 +212,7 @@ describe("previousAccountScan task", () => {
       h.show()
       await flush()
     }
-    return { passes, built, away, complete, token }
+    return { passes, built, links, away, complete, token }
   }
 
   it("does nothing while the wallet has no previous account", async () => {
@@ -265,6 +271,18 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(4)
   })
 
+  it("rebuilds the account's paylinks after each pass, and retries a short rebuild after a minute", async () => {
+    const { passes, links, complete } = start(() => "0xprev")
+    await flush()
+    expect(links).toEqual(["0xprev"])
+    complete.links = false
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect([passes.length, links.length]).toEqual([2, 2])
+    complete.links = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([passes.length, links.length]).toEqual([3, 3])
+  })
+
   it("scans again at once over a replaced token, with a scanner built on it", async () => {
     const { passes, built, token } = start(() => "0xprev")
     await flush()
@@ -284,5 +302,64 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(passes).toHaveLength(1)
+  })
+})
+
+describe("previousAccountHistory task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  function start(milestones?: Parameters<typeof sessions>[1]) {
+    const complete = { next: true }
+    let reads = 0
+    const h = sessions(startRuntime, milestones)
+    h.tasks.push(
+      previousAccountHistory({
+        wallet: fixed("wallet", {} as ObsidionWallet),
+        account: fixed("account", ME),
+        read: async () => {
+          reads++
+          return complete.next
+        },
+      }),
+    )
+    ends.push(h.end)
+    h.start()
+    return { reads: () => reads, complete, h }
+  }
+
+  it("reads once a session, after the balance, both replays and the account's own history", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const { reads, h } = start(milestones)
+    milestones.mark("historyAtHead")
+    milestones.mark("firstBalance")
+    await flush()
+    expect(reads()).toBe(0)
+    milestones.mark("depositsReplayed")
+    await flush()
+    expect(reads()).toBe(1)
+
+    h.hide()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    h.show()
+    await flush()
+    expect(reads()).toBe(1)
+  })
+
+  it("reads again after a minute when the scan fell short", async () => {
+    const { reads, complete } = start()
+    complete.next = false
+    await flush()
+    expect(reads()).toBe(1)
+    complete.next = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads()).toBe(2)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(reads()).toBe(2)
   })
 })

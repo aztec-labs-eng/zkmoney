@@ -31,11 +31,6 @@ export class WebStorageAdapter implements IStorageAdapter {
   }
 
   async getItem(key: string): Promise<string | null> {
-    return this.getItemNow(key)
-  }
-
-  /** The value from the database's in-memory copy, for a reader that cannot wait. */
-  getItemNow(key: string): string | null {
     return walletStorage.getItem(this.scoped(key))
   }
 

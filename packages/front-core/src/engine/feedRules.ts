@@ -20,6 +20,7 @@ import {
 import { isStuckSweep } from "../core/services/deposits/sipaStuck"
 import {
   isAccountMoveSipa,
+  isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SipaDeposit,
@@ -38,6 +39,44 @@ export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): b
   const previous = previousAccount.toLowerCase()
   const { from, senderL2Address } = tx as TokenTransaction
   return from?.toLowerCase() === previous || senderL2Address?.toLowerCase() === previous
+}
+
+/**
+ * A transfer a rotated wallet's previous account received from someone else. Activity lists it,
+ * but the funds stay off the balance until a move, so the bell leaves it out.
+ */
+export function isReceiveAtPrevious(tx: Transaction, previousAccount?: string): boolean {
+  if (!previousAccount || tx.action !== "receive") return false
+  const { recipientL2Address } = tx as TokenTransaction
+  return recipientL2Address?.toLowerCase() === previousAccount.toLowerCase()
+}
+
+/** A deposit to a rotated wallet's previous account. */
+export function isDepositToPrevious(
+  record: Pick<SipaDeposit, "recipientL2Address">,
+  previousAccount?: string,
+): boolean {
+  return (
+    !!previousAccount && record.recipientL2Address?.toLowerCase() === previousAccount.toLowerCase()
+  )
+}
+
+/**
+ * A deposit still on its way to a rotated wallet's previous account: the feed leaves it out until
+ * it lands, because only the Passkeys panel's check claims it and moves it on. One with an exit
+ * stays listed, since its row offers that exit: the sweep of a stuck one, or an L1 recovery.
+ */
+export function isWaitingAtPrevious(
+  record: SipaDeposit,
+  previousAccount: string | undefined,
+  offer: DepositOffer | null,
+): boolean {
+  return (
+    isDepositToPrevious(record, previousAccount) &&
+    !isSettledSipaPhase(record.phase) &&
+    record.phase !== "recoverable" &&
+    !offer
+  )
 }
 
 export type BridgeActivityItem =

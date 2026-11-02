@@ -15,7 +15,6 @@ import {
   type CheckStatus,
 } from "../../features/backupPasskey/accountHistory"
 import { useBackupRotations } from "../../features/backupPasskey/backupRotationStore"
-import { previousAccountAddress } from "../../features/backupPasskey/previousAccountAddress"
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useSession } from "../../platform/session"
 import { shortAddr, usdAtomicFloor } from "../format"
@@ -27,7 +26,7 @@ import styles from "./AccountHistorySheet.module.css"
 /** Account history as the session knows it now. */
 export function useAccountHistory(): AccountHistory {
   const state = useStore(getPreviousAccountWatcher().state)
-  const saved = useStore(previousAccountAddress)
+  const saved = useStore(useSession().savedPreviousAccount.address)
   return accountHistory(state, saved, useBackupRotations())
 }
 

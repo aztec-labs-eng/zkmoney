@@ -9,7 +9,6 @@ export default migrated({
     "src/dev/seedDemo.ts",
     "src/errors/catalog.ts",
     "src/features/backupPasskey/accountHistory.ts",
-    "src/features/backupPasskey/previousAccountAddress.ts",
     "src/features/contacts/contactChat.ts",
     "src/features/contacts/contactPay.ts",
     "src/features/contacts/requestActions.ts",

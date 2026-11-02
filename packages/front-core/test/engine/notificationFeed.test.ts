@@ -175,6 +175,15 @@ describe("bridge entries", () => {
     expect(ids(s)).toEqual([])
   })
 
+  it("rings for no deposit to a rotated wallet's previous account, landed or not", () => {
+    const previous = `0x${"0D".repeat(32)}`
+    const to = (over: Partial<SipaDeposit>) =>
+      deposit({ recipientL2Address: previous.toLowerCase(), ...over })
+    const deposits = loaded([to({}), to({ phase: "sweeping", sipaAddress: addr("d2") })])
+    expect(ids(sources({ deposits, previousAccount: previous }))).toEqual([])
+    expect(ids(sources({ deposits }))).toHaveLength(2)
+  })
+
   it("reports a withdrawal of old-version funds pending while it sends, then its outcome", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({
@@ -370,6 +379,21 @@ describe("row entries", () => {
       "transfer:receive:0xr2",
     ])
     expect(ids(sources({ rows }))).toEqual(["transfer:receive:0xr1", "transfer:receive:0xr2"])
+  })
+
+  it("leaves out a transfer someone sent to a rotated wallet's previous account", () => {
+    const previous = `0x${"0d".repeat(32)}`
+    const rows = [
+      receive({ from: "ada", recipientL2Address: previous } as Partial<Transaction>),
+      receive({
+        id: "0xr2",
+        txHash: "0xR2",
+        recipientL2Address: addr("0a"),
+      } as Partial<Transaction>),
+    ]
+    expect(ids(sources({ rows, previousAccount: `0x${"0D".repeat(32)}` }))).toEqual([
+      "transfer:receive:0xr2",
+    ])
   })
 
   it("leaves out the creator's own claim, and counts a claim without a claimer as the chain's", () => {

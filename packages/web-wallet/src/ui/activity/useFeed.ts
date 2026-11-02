@@ -12,7 +12,6 @@ import {
   type Transaction,
   useResource,
 } from "@obsidion/front-core"
-import { previousAccountAddress } from "../../features/backupPasskey/previousAccountAddress"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession, type Session } from "../../platform/session"
@@ -64,7 +63,7 @@ export function useFeed({
   const savingsToken = savings?.assetAddress
   const savingsUnknown = savings === undefined
   const { main: oldMain, savings: oldSavings } = useOldVersionHoldings()
-  const previousAccount = useStore(previousAccountAddress)
+  const previousAccount = useStore(session.savedPreviousAccount.address)
   const activeNetworkId = useResource(useSession().wallet)?.networkId
   const regSipa = registration?.sipaAddress
   const regTs = registration?.ts
