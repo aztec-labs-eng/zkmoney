@@ -557,6 +557,12 @@ export function ExternalWalletPayModal({
         startChainId={mock?.seed?.origin?.chainId}
         startSymbol={mock?.seed?.origin?.symbol}
         heading={summary}
+        labels={{
+          from: "Pay from",
+          address: "Payment address",
+          l1Detail: "Send on Ethereum · no bridge",
+          walletBlocked: over ? OVER_LIMIT_COPY[over] : undefined,
+        }}
         l1Note={`Send ${token.symbol} to @${packet.requesterTag}'s address from any exchange, or from a wallet you connect.`}
         fundReady={!over}
         bridgeReady={!over}

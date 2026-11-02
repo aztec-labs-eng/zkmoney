@@ -208,10 +208,10 @@ const settle = async () => {
 
 /** The flow's first step on (the L1 and the request's token), then the method. */
 const toMethod = () => click(document.querySelector("[data-testid='deposit-select-continue']")!)
-/** The method step's "Deposit address": the payee's address. */
+/** The method step's "Payment address": the payee's address. */
 const toAddress = async () => {
   await toMethod()
-  await click(buttonNamed("Deposit address")!)
+  await click(buttonNamed("Payment address")!)
 }
 const connectWallet = () => buttonNamed("Connect wallet")
 
@@ -454,7 +454,7 @@ describe("ExternalWalletPayModal limits", () => {
       await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
       await click(document.querySelector("[data-testid='picker-USDC']")!)
       // The method step: the address is Ethereum only.
-      expect(buttonNamed("Deposit address")?.disabled).toBe(true)
+      expect(buttonNamed("Payment address")?.disabled).toBe(true)
       await click(connectWallet()!)
       expect(bridgeSend.props).toMatchObject({
         toLabel: "alice",

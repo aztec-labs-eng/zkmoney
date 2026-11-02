@@ -5300,18 +5300,11 @@
 /* Pay sheet: the deposit sheet's stack, tightened. The sheet scrolls, so nothing in it may be
    shrunk to fit, and the cards the deposit screen stretches have to be widened here. */
 .ww-deposit-warning.ww-reqpay {
-  width: min(440px, calc(100vw - 32px));
   gap: 16px;
-  padding: 32px 24px 24px;
-  border-radius: var(--radius-32);
 }
 /* Keep the sheet's scrollbar clear of its rounded corners. */
 .ww-reqpay::-webkit-scrollbar-track {
-  margin-block: var(--radius-32);
-}
-.ww-reqpay .ww-deposit-warning__close {
-  top: 16px;
-  right: 16px;
+  margin-block: 24px;
 }
 .ww-reqpay .ww-paylink-summary {
   padding: 16px;

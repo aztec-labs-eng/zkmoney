@@ -187,7 +187,7 @@ export function DepositAddressSheet({
   onOpenActivity?: () => void
   /** How much to send, when the address asks for a set amount. */
   ask?: ReactNode
-  /** The step before the address; offered only while the address is ready to copy. */
+  /** The step before the address; offered while the address is ready or waiting. */
   onBack?: () => void
   onClose: () => void
 }) {
@@ -309,7 +309,7 @@ export function DepositAddressSheet({
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
-      {onBack && phase === "ready" && (
+      {onBack && (phase === "ready" || phase === "waiting") && (
         <div className="ww-deposit-warning__back">
           <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={onBack} />
         </div>

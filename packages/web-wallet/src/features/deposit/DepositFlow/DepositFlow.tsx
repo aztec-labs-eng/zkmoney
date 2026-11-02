@@ -53,6 +53,18 @@ export interface DepositFlowSheet {
   onOrigin?: (next: DepositOrigin) => "kept" | "closed"
 }
 
+/** Wording a payment flow swaps in for the deposit copy. */
+export interface DepositFlowLabels {
+  /** The first step's field and the picker's title. */
+  from?: string
+  /** The method row that leads to the address. */
+  address?: string
+  /** The L1's line in the picker. */
+  l1Detail?: string
+  /** Why the wallet row is off, shown in its place while it is. */
+  walletBlocked?: string
+}
+
 /** The networks the picker shows as chips before "All networks". */
 const POPULAR_NETWORKS = 6
 
@@ -80,6 +92,7 @@ export function DepositFlow({
   startChainId,
   startSymbol,
   heading,
+  labels,
   l1Note,
   fundReady,
   bridgeReady = true,
@@ -108,6 +121,8 @@ export function DepositFlow({
   startChainId?: number
   /** The coin the first step starts on, where that network offers it. */
   startSymbol?: string
+  /** Wording for a flow that pays rather than deposits; each falls back to the deposit copy. */
+  labels?: DepositFlowLabels
   /** Replaces the first step's title. */
   heading?: ReactNode
   /** Replaces the first step's note on the L1. */
@@ -144,7 +159,7 @@ export function DepositFlow({
   const [swapped, setSwapped] = useState(false)
 
   const networks = [
-    { chainId: l1ChainId, name: chainName, detail: copy.networkDetail.l1 },
+    { chainId: l1ChainId, name: chainName, detail: labels?.l1Detail ?? copy.networkDetail.l1 },
     ...routes.map(({ chain }) => ({
       chainId: chain.chainId,
       name: chain.name,
@@ -319,10 +334,11 @@ export function DepositFlow({
     const shownNetwork = networks.find((n) => n.chainId === shownChain) ?? network
     const chips = networks.slice(0, POPULAR_NETWORKS)
     if (!chips.some((n) => n.chainId === shownChain)) chips.push(shownNetwork)
+    const title = labels?.from ?? copy.picker.title
     return card(
-      copy.picker.title,
+      title,
       <>
-        {head(copy.picker.title)}
+        {head(title)}
         <div className={styles.chips} role="group" aria-label={copy.picker.network}>
           {chips.map((n) => (
             <button
@@ -422,7 +438,7 @@ export function DepositFlow({
             {row(
               {
                 icon: <Icon name="qr-code" size={22} color="#fff" />,
-                title: copy.method.address,
+                title: labels?.address ?? copy.method.address,
                 detail: onL1 ? copy.method.addressDetail : copy.method.addressL1Only,
                 comingSoon: !onL1,
                 onClick: () => (privacyRows ? go("privacy") : onAddress()),
@@ -433,7 +449,10 @@ export function DepositFlow({
               {
                 icon: <Icon name="wallet" size={22} color="#fff" />,
                 title: copy.method.wallet,
-                detail: copy.method.walletDetail,
+                detail:
+                  (onL1 ? !fundReady : !bridgeReady) && labels?.walletBlocked
+                    ? labels.walletBlocked
+                    : copy.method.walletDetail,
                 onClick: () => toWallet(),
               },
               onL1 ? !fundReady : !bridgeReady,
@@ -450,7 +469,7 @@ export function DepositFlow({
           <>
             <div className="ww-deposit-coin__fields">
               <div className="ww-deposit-coin__field">
-                <span>{copy.select.from}</span>
+                <span>{labels?.from ?? copy.select.from}</span>
                 <button
                   type="button"
                   className="zkm-btn-reset ww-deposit-coin__select"
