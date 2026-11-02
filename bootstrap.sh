@@ -28,7 +28,7 @@ export MAKEFLAGS="-j${MAKE_JOBS:-$(get_num_cpus)}"
 export AZTEC_VERSION=$(grep -m 1 '"update-versions":' package.json | grep -o -- "--newVersion [0-9a-zA-Z.-]*" |
   awk '{print $2}' | sed 's/^v//')
 export test_cmds_file=/tmp/test_cmds
-# The toolchain's bin, for the build and for every test command (the test engine starts before the build installs it).
+# The toolchain's bin, for a cache miss's compile.
 export PATH=$HOME/.aztec/current/bin:$PATH
 # On CI, nargo's git dependencies are seeded into the checkout (nargo-seed.mjs); here they stay in ~/.nargo.
 [ "${CI:-0}" -eq 1 ] && export NARGO_HOME=$root/.nargo-home
@@ -42,6 +42,16 @@ export E2E_WORLD_SNAPSHOT=$root/.test-all/e2e-world
 # Usage: cached <name> <hash> <build function> <outputs function>
 function cached {
   local name=$1 hash=$2 build=$3 outputs=$4
+  # Uncommitted changes to an input (here, never on CI): build, and leave the cache alone.
+  if [ "$hash" = disabled-cache ]; then
+    $build
+    return
+  fi
+  # A hash that failed (CI3 refuses one whose inputs changed during the run) names no entry: never use it.
+  if [[ ! "$hash" =~ ^[0-9a-f]{16}$ ]]; then
+    echo_stderr "$name: no content hash ('$hash'); refusing the cache."
+    exit 1
+  fi
   if cache_download "$name-$hash.zst" "$root"; then
     echo "$name: restored $name-$hash"
     return
@@ -52,7 +62,8 @@ function cached {
 
 # Hash patterns (ci3/cache_content_hash: last match wins). What every build reads: the lockfile, the workspace, the
 # patches, the root tsconfig, the vendored oxide pin and AZTEC_VERSION (package.json). Never a test file or a doc.
-roots=('^bootstrap\.sh$' '^package\.json$' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^patches/' '^tsconfig\.json$' '^vendor/oxide$')
+roots=('^bootstrap\.sh$' '^package\.json$' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^patches/' '^tsconfig\.json$'
+  '^vendor/oxide$')
 not_inputs=('!^.*\.(test|spec)\.[cm]?[jt]sx?$' '!^.*\.md$')
 
 # The packages pnpm build:web-deps builds, from its own --filter arguments: the web wallet's dependency closure.
@@ -83,6 +94,14 @@ function hash_of {
   mapfile -t patterns < <("$1")
   cache_content_hash "${patterns[@]}"
 }
+# Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
+# pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
+function export_build_hashes {
+  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH
+  WEB_DEPS_HASH=$(hash_of web_deps_patterns)
+  E2E_HASH=$(hash_of e2e_world_patterns)
+  WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
+}
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
 function init_oxide {
@@ -106,8 +125,8 @@ function deps {
   scripts/test-prepare.sh tools vitest-cache
 }
 
-# The Aztec toolchain: the chain suites compile a circuit with it, and a cache miss of the contracts or the E2E
-# runtime compiles with it. Under a lock, as those steps run side by side.
+# The Aztec toolchain, only to compile what a cache lacks: a contract (contracts) or the two oxide test contracts (an
+# E2E runtime miss). No test needs it. Under a lock, as those steps run side by side.
 function toolchain {
   (
     flock 9
@@ -139,7 +158,8 @@ function contracts {
 function web_deps_outputs {
   local d
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
-  echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts vendor/oxide/yarn-project/l1-contracts/src/abis
+  echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
+  echo vendor/oxide/yarn-project/l1-contracts/src/abis
   for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
     migration-lib; do
     echo "vendor/oxide/yarn-project/$d/dest"
@@ -152,7 +172,7 @@ function build_web_deps {
   pnpm build:web-deps
 }
 function web_deps {
-  cached web-deps "$(hash_of web_deps_patterns)" build_web_deps web_deps_outputs
+  cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
 }
 
 # What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the two oxide test contracts it
@@ -170,7 +190,7 @@ function build_e2e_runtime {
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
 }
 function e2e_runtime {
-  cached e2e-runtime "$(hash_of e2e_world_patterns)" build_e2e_runtime e2e_runtime_outputs
+  cached e2e-runtime "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_runtime e2e_runtime_outputs
 }
 
 # The E2E world snapshot every E2E test restores (scripts/e2e-world/generate.ts).
@@ -182,7 +202,7 @@ function e2e_world_outputs {
   echo .test-all/e2e-world
 }
 function e2e_world {
-  cached e2e-world "$(hash_of e2e_world_patterns)" build_e2e_world e2e_world_outputs
+  cached e2e-world "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_world e2e_world_outputs
 }
 
 # The web wallet built against the world's placeholder profile, and the E2E harness the specs import.
@@ -193,7 +213,7 @@ function wallet_dist_outputs {
   echo packages/web-wallet/dist
 }
 function wallet_dist {
-  cached wallet-dist "$(hash_of wallet_dist_patterns)" build_wallet_dist wallet_dist_outputs
+  cached wallet-dist "${WALLET_DIST_HASH:-$(hash_of wallet_dist_patterns)}" build_wallet_dist wallet_dist_outputs
   # Over a restored dist, e2e-light.sh's --prepare finds its stamp current and only installs the browser, when it can.
   scripts/test-prepare.sh e2e
 }
@@ -217,9 +237,20 @@ function test {
   test_cmds | filter_test_cmds | parallelize
 }
 
+# CPU, IO and memory stall percentages over the last 10s (some task waiting), and the dirty and writeback pages.
+function pressure_line {
+  local r=""
+  for p in cpu io memory; do
+    r+="$p=$(awk '/^some/ { sub("avg10=", "", $2); print $2 }' /proc/pressure/$p 2>/dev/null) "
+  done
+  echo "$r$(awk '/^(Dirty|Writeback):/ { sub(":", "", $1); printf "%s=%dM ", $1, $2 / 1024 }' /proc/meminfo)"
+}
+export -f pressure_line
+
 ### CLEANUP ON EXIT ####################################################################################################
 function cleanup {
   set +e
+  [ -n "${pressure_pid:-}" ] && kill -- -$pressure_pid &>/dev/null
   if [ -n "${test_engine_pid:-}" ]; then
     kill -SIGTERM -- -$test_engine_pid &>/dev/null
     wait $test_engine_pid
@@ -240,8 +271,13 @@ function build_and_test {
   rm -f $test_cmds_file
   touch $test_cmds_file
   source scripts/test-env.sh
-  # The tests' hash, before any test runs.
+  # Every hash, before any test runs.
   export TEST_HASH=$(cache_content_hash '^')
+  export_build_hashes
+  # The host's pressure stall times and unwritten pages through the run, a line every 5s: a test that slows shows
+  # what it waited on.
+  setsid color_prefix "pressure" "while sleep 5; do pressure_line; done" &
+  pressure_pid=$!
   # In its own process group, which cleanup terminates.
   setsid color_prefix "test-engine" "denoise \"test_engine $test_cmds_file\"" &
   test_engine_pid=$!

@@ -25,7 +25,6 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | Target | Builds | Cached by |
 | --- | --- | --- |
 | `deps` | `vendor/oxide` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules` | the lockfile |
-| `toolchain` | the Aztec toolchain, beside `deps` | |
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
 | `web-deps` | `pnpm build:web-deps`, the oxide packages included | its closure's sources |
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | every package but the wallet |
@@ -33,7 +32,9 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
 
 Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
-file or a doc); a hit restores it, a miss builds and uploads it. `unit-tests`, `chain-tests` and
+file or a doc); a hit restores it, a miss builds and uploads it. The Aztec toolchain is installed
+only to compile what the `contracts` or `e2e-runtime` cache lacks: the zkJWT suites execute the
+cached circuit with `noir_js`. `unit-tests`, `chain-tests` and
 `e2e-tests` queue `./bootstrap.sh test_cmds --kind unit|chain|e2e` (`scripts/test-cmds.sh` behind
 a hash of the repository) as soon as what they need is built, and the test engine skips a command
 that already passed at the same hash.

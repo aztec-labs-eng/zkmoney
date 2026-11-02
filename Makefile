@@ -10,9 +10,11 @@
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
-#   deps ─┬─ contracts ── web-deps ─┬─ unit-tests
-#         │                         ├─ chain-tests (also waits for toolchain)
-#   toolchain (parallel)            └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
+#   deps ── contracts ── web-deps ─┬─ unit-tests
+#                                  ├─ chain-tests
+#                                  └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
+#
+# The Aztec toolchain is no target: contracts and e2e-runtime install it only to compile what their cache lacks.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := fast
@@ -50,7 +52,7 @@ fast: unit-tests chain-tests e2e-tests
 
 full: fast
 
-build: web-deps toolchain e2e-runtime e2e-world wallet-dist
+build: web-deps e2e-runtime e2e-world wallet-dist
 
 #==============================================================================
 # BUILD STEPS
@@ -59,10 +61,6 @@ build: web-deps toolchain e2e-runtime e2e-world wallet-dist
 # vendor/oxide, node_modules, the Terraform pin and the vitest module cache check.
 deps:
 	$(call build,$@,deps)
-
-# The Aztec toolchain, beside deps: nothing before the chain suites needs it unless a cache misses.
-toolchain:
-	$(call build,$@,toolchain)
 
 contracts: deps
 	$(call build,$@,contracts)
@@ -91,13 +89,13 @@ wallet-dist: e2e-world
 unit-tests: web-deps
 	$(call test,$@,unit)
 
-# The suites on a light node or an L1 sim; a zkJWT fixture compiles its circuit with the toolchain.
-chain-tests: web-deps toolchain
+# The suites on a light node or an L1 sim.
+chain-tests: web-deps
 	$(call test,$@,chain)
 
 # The web wallet E2E tests, each in its own world.
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
-.PHONY: fast full build deps toolchain contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
+.PHONY: fast full build deps contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
 	e2e-tests
