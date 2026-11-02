@@ -508,6 +508,18 @@ describe("selectFeed", () => {
     expect(ids()).toHaveLength(5)
   })
 
+  it("lists a stuck deposit to a rotated wallet's previous account, with its exit", () => {
+    const stuck = deposit({
+      phase: "sweeping",
+      recipientL2Address: `0x${"0d".repeat(32)}`,
+      messageSecret: `0x${"01".repeat(32)}`,
+      recipientHash: `0x${"02".repeat(32)}`,
+      recoveryAddress: addr("b0"),
+    })
+    const [item] = feedOf({ deposits: [stuck] }, { previousAccount: `0x${"0D".repeat(32)}` }).items
+    expect(item).toMatchObject({ id: stuck.sipaAddress, offer: { reason: "stuck" } })
+  })
+
   it("leaves out a transfer from a rotated wallet's previous account, whatever its tag", () => {
     const previous = `0x${"0d".repeat(32)}`
     const rows = [

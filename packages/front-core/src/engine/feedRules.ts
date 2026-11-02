@@ -53,14 +53,19 @@ export function isDepositToPrevious(
 
 /**
  * A deposit still on its way to a rotated wallet's previous account: the feed leaves it out until
- * it lands, because only the Passkeys panel's check claims it and moves it on. One only an L1
- * recovery moves stays listed, since its row offers that recovery.
+ * it lands, because only the Passkeys panel's check claims it and moves it on. One with an exit
+ * stays listed, since its row offers that exit: the sweep of a stuck one, or an L1 recovery.
  */
-export function isWaitingAtPrevious(record: SipaDeposit, previousAccount?: string): boolean {
+export function isWaitingAtPrevious(
+  record: SipaDeposit,
+  previousAccount: string | undefined,
+  offer: DepositOffer | null,
+): boolean {
   return (
     isDepositToPrevious(record, previousAccount) &&
     !isSettledSipaPhase(record.phase) &&
-    record.phase !== "recoverable"
+    record.phase !== "recoverable" &&
+    !offer
   )
 }
 

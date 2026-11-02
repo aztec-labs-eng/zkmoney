@@ -564,7 +564,6 @@ function depositItems(
   const unfunded = isUnfundedSipaDeposit(record)
   // A migration's arrival shows from its exit on; unfunded behind a failed burn it never fills.
   if (((!burn || burn.phase === "failed") && unfunded) || hide.linked.has(address)) return []
-  if (isWaitingAtPrevious(record, ctx.previousAccount)) return []
   const arriving = !!burn && unfunded
   const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
   // A migration's arrival sits directly above its exit.
@@ -578,6 +577,7 @@ function depositItems(
     registration: registrationFor(ctx.registrations, record.sipaAddress),
     now: sources.now,
   })
+  if (isWaitingAtPrevious(record, ctx.previousAccount, offer)) return []
   const subline = sipaReasonShown(processing, record, sources.now)
     ? { reason: processing.reason.kind }
     : offer?.waiting
