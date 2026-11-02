@@ -1,38 +1,64 @@
 #!/usr/bin/env bash
-# What every test command imports or runs against, made once before any runs (scripts/test-all.sh, the CI3
-# bootstrap.sh): an installed checkout with the web dependency packages built (pnpm build:web-deps) goes in.
+# What every test command imports or runs against, made once before any runs: an installed checkout with the web
+# dependency packages built (pnpm build:web-deps) goes in. scripts/test-all.sh runs every step; the CI3 Makefile runs
+# tools and vitest-cache in its deps target and builds the E2E prerequisites as targets of their own.
 #
-#   scripts/test-prepare.sh [log dir]    each step's log in the log dir (default .test-all/prepare)
+#   scripts/test-prepare.sh [step...]   these steps in order (default: dist tools vitest-cache e2e)
+#
+# Each step's log goes to TEST_PREPARE_LOGS (default .test-all/prepare), and its last lines to this output when it
+# fails: a CI log is often all there is.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$ROOT/.test-all/prepare}
+OUT=${TEST_PREPARE_LOGS:-$ROOT/.test-all/prepare}
 mkdir -p "$OUT"
 cd "$ROOT"
 failed=0
-for pkg in front-core passkey-web; do
-  [ -d "packages/$pkg/dist" ] || pnpm --dir "packages/$pkg" run build > "$OUT/build-$pkg.log" 2>&1 ||
-    { echo "build of $pkg failed: $OUT/build-$pkg.log"; failed=1; }
-done
+
+# A step's command, with its output in $OUT/<name>.log.
+step() {
+  local name=$1
+  shift
+  "$@" > "$OUT/$name.log" 2>&1 && return
+  failed=1
+  printf '%s failed: %s\n--- last lines\n' "$name" "$OUT/$name.log"
+  tail -n 40 "$OUT/$name.log"
+}
+
+# The packages the unit tests import from their dist, when pnpm build:web-deps has not built them.
+dist() {
+  local pkg
+  for pkg in front-core passkey-web; do
+    [ -d "packages/$pkg/dist" ] || pnpm --dir "packages/$pkg" run build || return
+  done
+}
+
 # The Terraform CI pins (ci-infra.yml), fetched once into the checkout's cache.
-TF_VERSION=1.10.5
-TF_BIN="$ROOT/.test-all/bin/terraform-$TF_VERSION"
-if [ ! -x "$TF_BIN/terraform" ]; then
-  mkdir -p "$TF_BIN"
-  curl -fsSL "https://releases.hashicorp.com/terraform/$TF_VERSION/terraform_${TF_VERSION}_linux_amd64.zip" -o "$TF_BIN/tf.zip" &&
-    (cd "$TF_BIN" && unzip -oq tf.zip && rm tf.zip)
-fi
-# The web wallet E2E world snapshot and wallet build.
-packages/web-wallet/scripts/e2e-light.sh --prepare > "$OUT/e2e-prepare.log" 2>&1 ||
-  { echo "E2E prepare failed: $OUT/e2e-prepare.log"; failed=1; }
+tools() {
+  local version=1.10.5 bin="$ROOT/.test-all/bin/terraform-1.10.5"
+  [ -x "$bin/terraform" ] && return
+  mkdir -p "$bin"
+  curl -fsSL "https://releases.hashicorp.com/terraform/$version/terraform_${version}_linux_amd64.zip" -o "$bin/tf.zip" &&
+    (cd "$bin" && unzip -oq tf.zip && rm tf.zip)
+}
+
 # Vitest's shared module cache clears itself when the lockfile changes, in whichever process sees the change first:
 # every process at once would delete it under the others. One process checks it first.
-(cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null 2>&1) ||
-  { echo "vitest's module cache check failed"; failed=1; }
-# Why, in this output: a CI log is often all there is.
-if [ "$failed" -ne 0 ]; then
-  for log in "$OUT"/*.log; do
-    printf '\n--- last lines of %s\n' "$log"
-    tail -n 40 "$log"
-  done
-fi
+vitest_cache() {
+  (cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null)
+}
+
+# The web wallet E2E world snapshot and wallet build.
+e2e() {
+  packages/web-wallet/scripts/e2e-light.sh --prepare
+}
+
+for s in ${*:-dist tools vitest-cache e2e}; do
+  case "$s" in
+    dist) step dist dist ;;
+    tools) step tools tools ;;
+    vitest-cache) step vitest-cache vitest_cache ;;
+    e2e) step e2e-prepare e2e ;;
+    *) echo "unknown step: $s" >&2; exit 1 ;;
+  esac
+done
 exit $failed

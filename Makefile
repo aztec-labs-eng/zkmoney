@@ -1,0 +1,96 @@
+# The CI3 build graph, as aztec-node's: bootstrap.sh's build and build_and_test call it, each target runs one
+# bootstrap.sh function with its output prefixed and denoised, and the build logic stays in bootstrap.sh. Each build
+# step restores its output from CI3's cache by a hash of its inputs, or builds it.
+#
+# "-tests" targets don't run tests: they append their test commands to /tmp/test_cmds, which CI3's test engine runs
+# as they arrive, so each kind starts as soon as what it needs is built.
+#
+#   make fast    everything CI runs (make full is the same for now)
+#   make build   every build step, no tests queued
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := fast
+
+export DENOISE := 1
+
+ROOT := $(shell git rev-parse --show-toplevel)
+
+# A shell command with prefixed, coloured output (ci3/color_prefix picks the colour from the label).
+# Usage: $(call run_command,label,command)
+define run_command
+	@cd $(ROOT) && $(ROOT)/ci3/color_prefix $(1) "$(2)"
+endef
+
+# A bootstrap.sh function, denoised: dots while it runs, its whole output if it fails.
+# Usage: $(call build,label,function)
+define build
+	$(call run_command,$(1),$(ROOT)/ci3/denoise './bootstrap.sh $(2)')
+endef
+
+# A kind of test command, through CI3's filter (skips from .test_patterns.yml, tests already passed at this hash),
+# appended atomically to /tmp/test_cmds for the running test engine.
+# Usage: $(call test,label,kind)
+define test
+	$(call run_command,$(1),export MAKEFILE_TARGET=$(1) && ./bootstrap.sh test_cmds --kind $(2) | \
+	  $(ROOT)/ci3/filter_test_cmds | $(ROOT)/ci3/atomic_append /tmp/test_cmds)
+endef
+
+#==============================================================================
+# BOOTSTRAP TARGETS
+#==============================================================================
+
+fast: unit-tests chain-tests e2e-tests
+
+full: fast
+
+build: web-deps toolchain e2e-runtime e2e-world wallet-dist
+
+#==============================================================================
+# BUILD STEPS
+#==============================================================================
+
+# vendor/oxide, node_modules, the Terraform pin and the vitest module cache check.
+deps:
+	$(call build,$@,deps)
+
+# The Aztec toolchain, beside deps: nothing before the chain suites needs it unless a cache misses.
+toolchain:
+	$(call build,$@,toolchain)
+
+contracts: deps
+	$(call build,$@,contracts)
+
+# The web wallet's dependency closure, pnpm build:web-deps.
+web-deps: contracts
+	$(call build,$@,web_deps)
+
+# @oxide/noir-contracts.js and the resolver's and relayer's runtime copies.
+e2e-runtime: web-deps
+	$(call build,$@,e2e_runtime)
+
+# The snapshot every E2E test restores.
+e2e-world: e2e-runtime
+	$(call build,$@,e2e_world)
+
+# The web wallet built against the world's placeholder profile.
+wallet-dist: e2e-world
+	$(call build,$@,wallet_dist)
+
+#==============================================================================
+# TESTS
+#==============================================================================
+
+# Unit test files, typechecks, the Postgres suites and the repository checks.
+unit-tests: web-deps
+	$(call test,$@,unit)
+
+# The suites on a light node or an L1 sim; a zkJWT fixture compiles its circuit with the toolchain.
+chain-tests: web-deps toolchain
+	$(call test,$@,chain)
+
+# The web wallet E2E tests, each in its own world.
+e2e-tests: wallet-dist
+	$(call test,$@,e2e)
+
+.PHONY: fast full build deps toolchain contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
+	e2e-tests

@@ -19,7 +19,7 @@ source scripts/test-env.sh
 T0=$(date +%s.%N)
 
 # What the tests import or run against, once.
-scripts/test-prepare.sh "$OUT"
+TEST_PREPARE_LOGS="$OUT" scripts/test-prepare.sh
 T1=$(date +%s.%N)
 
 scripts/test-cmds.sh "$@" > "$OUT/commands" 2> "$OUT/commands.log" || {

@@ -20,20 +20,27 @@ scripts/test-all.sh sdk e2e       # only the commands containing one of these wo
 The `CI3` workflow (`.github/workflows/ci3.yml`) runs the same commands through
 [CI3](https://github.com/aztec-labs-eng/ci3), a submodule at `ci3/`, on one EC2 spot instance in
 CI3's devbox image. `.github/ci3.sh` skips a tree that already passed, then `ci.sh fast` starts the
-instance, which runs `./bootstrap.sh ci-fast`:
+instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's test engine at once.
 
-- `vendor/oxide` is fetched with the `OXIDE_SUBMODULE_PAT` secret, passed into the build container
-  through `CI3_PASS_ENV`;
-- the workspace's `node_modules` and the compiled contracts (keyed as
-  `.github/scripts/noir-cache.mjs` keys them) come from CI3's cache, and the Aztec toolchain is
-  installed only to compile a miss;
-- `pnpm build:web-deps` and `scripts/test-prepare.sh` build what the tests import;
-- CI3's test engine runs every line of `./bootstrap.sh test_cmds`, `scripts/test-cmds.sh` behind a
-  hash of the repository, and skips a command that already passed at the same hash.
+| Target | Builds | Cached by |
+| --- | --- | --- |
+| `deps` | `vendor/oxide` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules` | the lockfile |
+| `toolchain` | the Aztec toolchain, beside `deps` | |
+| `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
+| `web-deps` | `pnpm build:web-deps`, the oxide packages included | its closure's sources |
+| `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | every package but the wallet |
+| `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
+| `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
+
+Each step's output is a CI3 cache entry named by a hash of its inputs (`bootstrap.sh`, never a test
+file or a doc); a hit restores it, a miss builds and uploads it. `unit-tests`, `chain-tests` and
+`e2e-tests` queue `./bootstrap.sh test_cmds --kind unit|chain|e2e` (`scripts/test-cmds.sh` behind
+a hash of the repository) as soon as what they need is built, and the test engine skips a command
+that already passed at the same hash.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
-this machine: `./bootstrap.sh && ./bootstrap.sh test`.
+this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
 ## The commands
 
