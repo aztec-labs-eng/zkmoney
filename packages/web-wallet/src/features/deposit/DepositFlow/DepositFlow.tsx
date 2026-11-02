@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 import {
   ComingSoonPill,
   GradientText,
@@ -128,6 +128,8 @@ export function DepositFlow({
   )
   const [pickChain, setPickChain] = useState<number | null>(null)
   const [allNetworks, setAllNetworks] = useState(false)
+  // A list swapped inside the open picker fades; the first one arrives with the picker.
+  const [swapped, setSwapped] = useState(false)
 
   const networks = [
     { chainId: l1ChainId, name: chainName, detail: copy.networkDetail.l1 },
@@ -188,6 +190,7 @@ export function DepositFlow({
   const openPicker = (mode: "start" | "change") => {
     setPickChain(null)
     setAllNetworks(false)
+    setSwapped(false)
     setPicking(mode)
   }
   const crumb = (locked: boolean) => (
@@ -212,7 +215,8 @@ export function DepositFlow({
   const blocked = !!status && !open
   const step = blocked ? "select" : history.at(-1) ?? "select"
 
-  // Steps slide sideways by direction; the picker rises from below and drops away.
+  // Steps slide sideways by direction; the picker rises from below, and what a pick in it leads to
+  // fades in.
   const key = picking ? "picker" : open?.key ?? step
   const depth = history.length + (open ? 1 : 0) + (picking ? 1 : 0)
   const [seen, setSeen] = useState({ key, depth, dir: "" })
@@ -221,18 +225,12 @@ export function DepositFlow({
       key === "picker"
         ? styles.up!
         : seen.key === "picker"
-        ? styles.down!
+        ? styles.settle!
         : depth < seen.depth
         ? styles.back!
         : styles.fwd!
     setSeen({ key, depth, dir })
   }
-  // Only a step's arrival slides; a list swapped inside it (the picker's) does not.
-  useEffect(() => {
-    if (!seen.dir) return
-    const t = setTimeout(() => setSeen((s) => ({ ...s, dir: "" })), 300)
-    return () => clearTimeout(t)
-  }, [seen.key, seen.dir])
 
   /** Every step goes back; the first one closes the flow. */
   const back = () => {
@@ -322,6 +320,7 @@ export function DepositFlow({
               data-testid={`deposit-chain-${n.chainId}`}
               aria-pressed={!allNetworks && n.chainId === shownChain}
               onClick={() => {
+                setSwapped(true)
                 setPickChain(n.chainId)
                 setAllNetworks(false)
               }}
@@ -336,13 +335,19 @@ export function DepositFlow({
               className={`zkm-btn-reset ${styles.chip} ${styles.more}`}
               data-testid="deposit-all-networks"
               aria-pressed={allNetworks}
-              onClick={() => setAllNetworks(!allNetworks)}
+              onClick={() => {
+                setSwapped(true)
+                setAllNetworks(!allNetworks)
+              }}
             >
               {fmt(copy.picker.all, { count: networks.length })}
             </button>
           )}
         </div>
-        <div key={allNetworks ? "networks" : shownChain} className={styles.fade}>
+        <div
+          key={allNetworks ? "networks" : shownChain}
+          className={swapped ? styles.fade : undefined}
+        >
           {allNetworks ? (
             <PickerList
               key="networks"
@@ -355,6 +360,7 @@ export function DepositFlow({
                 detail: n.detail,
               }))}
               onPick={(id) => {
+                setSwapped(true)
                 setPickChain(Number(id))
                 setAllNetworks(false)
               }}

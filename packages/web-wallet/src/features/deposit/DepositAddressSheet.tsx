@@ -15,6 +15,9 @@ import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { tokenAmountLabel } from "./AddressLimits"
 import type { DepositTokenOption } from "./loadDepositFacts"
+import ethLogo from "../../assets/deposit/eth.svg"
+import wethLogo from "../../assets/deposit/weth.svg"
+import wbtcLogo from "../../assets/deposit/wbtc.svg"
 import { WaitingBlock } from "./WaitingBlock"
 import { L1AddressText } from "../../ui/L1AddressText"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
@@ -55,10 +58,9 @@ export function CoinIcon({
   )
 }
 
-/**
- * A bridge-in token's icon: a listed coin's own, Ethereum's for ETH and WETH, else its initial.
- * Never another coin's logo.
- */
+const ORIGIN_LOGOS: Record<string, string> = { ETH: ethLogo, WETH: wethLogo, WBTC: wbtcLogo }
+
+/** A bridge-in token's icon: a listed coin's own, else its logo, else its initial; never another coin's. */
 export function OriginTokenIcon({
   symbol,
   coins,
@@ -70,7 +72,12 @@ export function OriginTokenIcon({
 }) {
   const coin = coins.find((c) => c.symbol === symbol)
   if (coin) return <CoinIcon token={coin} size={size} badge={false} />
-  return <ChainIcon chainId={/^W?ETH$/.test(symbol) ? 1 : 0} name={symbol} size={size} />
+  const logo = ORIGIN_LOGOS[symbol]
+  return logo ? (
+    <CoinIcon token={{ icon: logo }} size={size} badge={false} />
+  ) : (
+    <ChainIcon chainId={0} name={symbol} size={size} />
+  )
 }
 
 /** One label and value line of the limits drawer. */

@@ -20,7 +20,6 @@ import {
   GradientText,
   Icon,
   PrimaryGradientButton,
-  RowChevron,
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
@@ -189,6 +188,10 @@ export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
  * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
  * registration's address takes the place of a fresh deposit address.
  */
+/** "A", "A or B", "A, B or C". */
+const listPhrase = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`
+
 export function DepositScreen(props: { onClose?: () => void } = {}) {
   const owed = useOwedRegistration() !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
@@ -1503,57 +1506,58 @@ function DepositScreenBody({
         <h1>Deposit</h1>
         {claimingBlock || holdBlock || (
           <section className="ww-move-landing__wallets">
-            {bridgeStart && (
-              <button
-                type="button"
-                className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--contact"
-                data-testid="deposit-bridge-in"
-                onClick={() => setEntry({ chainId: bridgeStart.chainId })}
-              >
-                <span className="ww-move-landing__plus">
-                  <Icon name="wallet" size={22} color="#fff" />
-                </span>
-                <span>
-                  <b>Bridge in</b>
-                  <small>
+            <div className="ww-deposit-banners">
+              {bridgeStart && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-deposit-banner ww-deposit-banner--bridge"
+                  data-testid="deposit-bridge-in"
+                  onClick={() => setEntry({ chainId: bridgeStart.chainId })}
+                >
+                  <span className="ww-deposit-banner__text">
+                    <b>Bridge in privately</b>
+                    <small>
+                      Connect your wallet and bridge funds from available chains into your private
+                      balance.
+                    </small>
+                  </span>
+                  <span className="ww-deposit-banner__icons">
                     <IconStack>
                       {bridgeChains.slice(0, 4).map((chain) => (
                         <ChainIcon
                           key={chain.chainId}
                           chainId={chain.chainId}
                           name={chain.name}
-                          size={16}
+                          size={26}
                         />
                       ))}
                     </IconStack>
-                    {bridgeChains.length > 4
-                      ? `+${bridgeChains.length - 4} more`
-                      : `${bridgeChains.length} ${
-                          bridgeChains.length > 1 ? "networks" : "network"
-                        }`}
+                    {bridgeChains.length > 4 && <small>+{bridgeChains.length - 4} more</small>}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit-banner ww-deposit-banner--address"
+                data-testid="deposit-new-address"
+                onClick={() => setEntry({ chainId: l1ChainId })}
+              >
+                <span className="ww-deposit-banner__text">
+                  <b>Show deposit address</b>
+                  <small>
+                    Get a one-time unique address to deposit{" "}
+                    {listPhrase(coins.map((coin) => coin.symbol))} on {chainName}.
                   </small>
                 </span>
-                <RowChevron />
+                <span className="ww-deposit-banner__icons">
+                  <IconStack>
+                    {coins.map((coin) => (
+                      <CoinIcon key={coin.symbol} token={coin} size={26} badge={false} />
+                    ))}
+                  </IconStack>
+                </span>
               </button>
-            )}
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--contact"
-              data-testid="deposit-new-address"
-              onClick={() => setEntry({ chainId: l1ChainId })}
-            >
-              <span className="ww-move-landing__plus">
-                <Icon name="qr-code" size={22} color="#fff" />
-              </span>
-              <span>
-                <b>Deposit address</b>
-                <small>
-                  <ChainIcon chainId={l1ChainId} name={chainName} size={16} />
-                  {coins.map((coin) => coin.symbol).join(", ")} on {chainName}
-                </small>
-              </span>
-              <RowChevron />
-            </button>
+            </div>
             {landingRows && (
               <div className="ww-move-landing__list">
                 {savedWallets.map((wallet) => (
