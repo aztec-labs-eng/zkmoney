@@ -48,14 +48,15 @@ export async function openDepositCoinStep(page: Page): Promise<Locator> {
 }
 
 /**
- * From the coin pick to the address sheet: Continue over Home; on the page, Continue, the address
- * method, then the privacy step.
+ * From the coin pick to the address sheet: Continue over Home; on the page, Continue unless a
+ * picker pick already moved on, the address method, then the privacy step.
  */
 export async function continueToAddress(page: Page, coinStep: Locator, timeout = 60_000) {
   const direct = coinStep.getByTestId("deposit-coin-continue")
   if (await direct.isVisible()) return direct.click({ timeout })
-  await coinStep.getByTestId("deposit-select-continue").click()
-  await page.getByRole("button", { name: /^Deposit address/ }).click({ timeout })
+  const method = page.getByRole("button", { name: /^Deposit address/ })
+  if (!(await method.isVisible())) await coinStep.getByTestId("deposit-select-continue").click()
+  await method.click({ timeout })
   await page.getByTestId("deposit-privacy-continue").click({ timeout })
 }
 

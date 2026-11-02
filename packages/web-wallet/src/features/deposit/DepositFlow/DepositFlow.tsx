@@ -1,7 +1,5 @@
-import { Fragment, useRef, useState, type ReactNode } from "react"
-import type { Hex } from "viem"
+import { Fragment, useState, type ReactNode } from "react"
 import {
-  ContactRow,
   GradientText,
   Icon,
   PrimaryGradientButton,
@@ -12,8 +10,6 @@ import { fmt } from "../../../lib/fmt"
 import { ChainIcon } from "../../../ui/ChainIcon"
 import { Modal, ModalSteps } from "../../../ui/Modal"
 import { PickerList } from "../../../ui/PickerList"
-import { shortL1Addr } from "../../../ui/format"
-import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import type { SavedL1Wallet } from "../../withdraw/WithdrawScreen"
 import { tokenName } from "../../withdraw/withdrawAssets"
 import type { BridgeRoute } from "../bridgeChains"
@@ -24,7 +20,7 @@ import type { DepositTokenOption } from "../loadDepositFacts"
 import copy from "./DepositFlow.copy"
 import styles from "./DepositFlow.module.css"
 
-type Step = "select" | "network" | "coin" | "method" | "privacy" | "connect"
+type Step = "select" | "method" | "privacy"
 export type DepositFlowStep = Step
 
 export type WalletKind = "fund" | "bridge"
@@ -44,7 +40,7 @@ export interface DepositFlowNav {
   toWallet: () => void
   /** The network and coin over the sheet; `locked` while a send or an address is in flight. */
   crumb: (locked: boolean) => ReactNode
-  /** Opens the crumb's network and coin menu. */
+  /** Opens the network and coin picker; a pick there changes the open step in place. */
   change: () => void
 }
 
@@ -56,6 +52,9 @@ export interface DepositFlowSheet {
   onOrigin?: (next: DepositOrigin) => "kept" | "closed"
 }
 
+/** The networks the picker shows as chips before "All networks". */
+const POPULAR_NETWORKS = 6
+
 interface Coin {
   symbol: string
   name: string
@@ -64,8 +63,8 @@ interface Coin {
 }
 
 /**
- * One modal for every deposit: network and coin, then how to send, then the address or the
- * wallet. The address, funding and bridge sheets belong to the screen; it hands back the one that
+ * One modal for every deposit: network and coin from one picker, then how to send, then the
+ * address or the wallet. The address, funding and bridge sheets belong to the screen; it hands back the one that
  * is open through `sheet`, and closing it returns to the step under it.
  */
 export function DepositFlow({
@@ -77,17 +76,12 @@ export function DepositFlow({
   onPickToken,
   routes,
   saved,
-  savedWallets,
-  account,
-  walletName,
-  desktop,
   fundReady,
   addressReady,
   status,
   privacyRows,
   onAddress,
   onWallet,
-  onConnectAnother,
   sheet,
   onClose,
 }: {
@@ -104,11 +98,6 @@ export function DepositFlow({
   routes: BridgeRoute[]
   /** The saved wallet the flow was opened from. */
   saved?: SavedL1Wallet
-  savedWallets: SavedL1Wallet[]
-  account: Hex | null
-  walletName: string | null
-  /** The transfer is approved in the browser: there is no wallet to pick on the L1. */
-  desktop: boolean
   /** The L1 fee is known, so a wallet can fund. */
   fundReady: boolean
   /** An address can be handed out now. */
@@ -120,8 +109,6 @@ export function DepositFlow({
   onAddress: () => void
   /** Sends from the connected wallet, connecting one first when there is none. */
   onWallet: (kind: WalletKind, saved?: SavedL1Wallet) => void
-  /** Connects a wallet in place of the connected one, then sends from it as `onWallet` would. */
-  onConnectAnother: (kind: WalletKind) => void
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
   onClose: () => void
 }) {
@@ -131,7 +118,12 @@ export function DepositFlow({
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? ["select"])
   const [chainId, setChainId] = useState(seeded?.origin.chainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? token.symbol)
-  const [menu, setMenu] = useState(seeded?.seed?.menu ?? false)
+  // "start" picks for the first step and moves on; "change" changes the open step in place.
+  const [picking, setPicking] = useState<"start" | "change" | null>(
+    seeded?.seed?.picker ? "start" : null,
+  )
+  const [pickChain, setPickChain] = useState<number | null>(null)
+  const [allNetworks, setAllNetworks] = useState(false)
 
   const networks = [
     { chainId: l1ChainId, name: chainName, detail: copy.networkDetail.l1 },
@@ -178,22 +170,11 @@ export function DepositFlow({
     return { chainId: nextChain, symbol: kept.symbol }
   }
   const go = (next: Step) => setHistory((h) => [...h, next])
-  const back = () => setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h))
-  const kind: WalletKind = onL1 ? "fund" : "bridge"
-  const others = savedWallets.filter(
-    (w) => !account || w.address.toLowerCase() !== account.toLowerCase(),
-  )
   /** `l1` is the network about to be picked, where it is not yet the shown one. */
-  const toWallet = (l1 = onL1) => {
-    const as: WalletKind = l1 ? "fund" : "bridge"
-    if (saved || (l1 && desktop)) return onWallet(as, saved)
-    if (!account && others.length === 0) return onWallet(as)
-    go("connect")
-  }
+  const toWallet = (l1 = onL1) => onWallet(l1 ? "fund" : "bridge", saved)
 
   /** A pick from the crumb: the open step follows it, or the flow re-plans from the method. */
   const change = (nextChain: number, nextSymbol: string) => {
-    setMenu(false)
     if (nextChain === network.chainId && nextSymbol === coin.symbol) return
     const next = pick(nextChain, nextSymbol)
     if (!next) return
@@ -205,19 +186,18 @@ export function DepositFlow({
     setHistory(["select", "method"])
     toWallet(next.chainId === l1ChainId)
   }
-  const small = coinsOn(network.chainId, 20)
+  const openPicker = (mode: "start" | "change") => {
+    setPickChain(null)
+    setAllNetworks(false)
+    setPicking(mode)
+  }
   const crumb = (locked: boolean) => (
     <Crumb
       network={network}
       coin={coin.symbol}
-      coinIcon={small.find((c) => c.symbol === coin.symbol)?.icon}
-      networks={networks}
-      coins={small}
-      l1ChainId={l1ChainId}
+      coinIcon={coinsOn(network.chainId, 20).find((c) => c.symbol === coin.symbol)?.icon}
       locked={locked}
-      open={menu}
-      setOpen={setMenu}
-      onPick={change}
+      onOpen={() => openPicker("change")}
     />
   )
 
@@ -226,7 +206,7 @@ export function DepositFlow({
     restart: () => setHistory(["select"]),
     toWallet: () => toWallet(),
     crumb,
-    change: () => setMenu(true),
+    change: () => openPicker("change"),
   }
   const open = sheet(nav)
   // A deposit that cannot start now says why in place of the first step.
@@ -234,21 +214,32 @@ export function DepositFlow({
   const step = blocked ? "select" : history.at(-1) ?? "select"
 
   // Forward slides in from the right, back from the left.
-  const key = open?.key ?? step
-  const depth = history.length + (open ? 1 : 0)
+  const key = picking ? "picker" : open?.key ?? step
+  const depth = history.length + (open ? 1 : 0) + (picking ? 1 : 0)
   const [seen, setSeen] = useState({ key, depth, dir: "" })
-  if (seen.key !== key) {
+  if (seen.key !== key)
     setSeen({ key, depth, dir: depth < seen.depth ? styles.back! : styles.fwd! })
-    setMenu(false)
+
+  /** Every step goes back; the first one closes the flow. */
+  const back = () => {
+    if (picking) return setPicking(null)
+    if (history.length > 1) return setHistory((h) => h.slice(0, -1))
+    onClose()
+  }
+  /** A coin from the picker: the first step moves on to the method, a change returns to its step. */
+  const choose = (chain: number, symbol: string) => {
+    const mode = picking
+    setPicking(null)
+    if (mode === "change") return change(chain, symbol)
+    pick(chain, symbol)
+    go("method")
   }
 
   const chrome = (
     <>
-      {step !== "select" && (
-        <div className="ww-deposit-warning__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
-        </div>
-      )}
+      <div className="ww-deposit-warning__back">
+        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+      </div>
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
@@ -293,6 +284,81 @@ export function DepositFlow({
     </button>
   )
 
+  const picker = () => {
+    const shownChain = pickChain ?? network.chainId
+    const shownNetwork = networks.find((n) => n.chainId === shownChain) ?? network
+    const chips = networks.slice(0, POPULAR_NETWORKS)
+    if (!chips.some((n) => n.chainId === shownChain)) chips.push(shownNetwork)
+    return card(
+      copy.picker.title,
+      <>
+        {head(copy.picker.title)}
+        <div className={styles.chips} role="group" aria-label={copy.picker.network}>
+          {chips.map((n) => (
+            <button
+              key={n.chainId}
+              type="button"
+              className={`zkm-btn-reset ${styles.chip}`}
+              data-testid={`deposit-chain-${n.chainId}`}
+              aria-pressed={!allNetworks && n.chainId === shownChain}
+              onClick={() => {
+                setPickChain(n.chainId)
+                setAllNetworks(false)
+              }}
+            >
+              <ChainIcon chainId={n.chainId} name={n.name} size={24} />
+              {n.name}
+            </button>
+          ))}
+          {networks.length > chips.length && (
+            <button
+              type="button"
+              className={`zkm-btn-reset ${styles.chip} ${styles.more}`}
+              data-testid="deposit-all-networks"
+              aria-pressed={allNetworks}
+              onClick={() => setAllNetworks(!allNetworks)}
+            >
+              {fmt(copy.picker.all, { count: networks.length })}
+            </button>
+          )}
+        </div>
+        {allNetworks ? (
+          <PickerList
+            key="networks"
+            searchLabel={copy.picker.searchNetworks}
+            selected={String(shownChain)}
+            items={networks.map((n) => ({
+              id: String(n.chainId),
+              icon: <ChainIcon chainId={n.chainId} name={n.name} />,
+              title: n.name,
+              detail: n.detail,
+            }))}
+            onPick={(id) => {
+              setPickChain(Number(id))
+              setAllNetworks(false)
+            }}
+          />
+        ) : (
+          <PickerList
+            key={shownChain}
+            searchLabel={copy.picker.searchCoins}
+            section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
+            selected={shownChain === network.chainId ? coin.symbol : undefined}
+            items={coinsOn(shownChain).map((c) => ({
+              id: c.symbol,
+              icon: c.icon,
+              title: c.name,
+              tag: c.symbol,
+              detail: shownNetwork.detail,
+              comingSoon: c.comingSoon,
+            }))}
+            onPick={(symbol) => choose(shownChain, symbol)}
+          />
+        )}
+      </>,
+    )
+  }
+
   const own = () => {
     if (step === "privacy")
       return (
@@ -303,54 +369,6 @@ export function DepositFlow({
           onBack={back}
           onClose={onClose}
         />
-      )
-    if (step === "network")
-      return card(
-        copy.networkPicker.title,
-        <>
-          <GradientText size={20} weight={700}>
-            {copy.networkPicker.title}
-          </GradientText>
-          <PickerList
-            searchLabel={copy.networkPicker.search}
-            selected={String(network.chainId)}
-            items={networks.map((n) => ({
-              id: String(n.chainId),
-              icon: <ChainIcon chainId={n.chainId} name={n.name} />,
-              title: n.name,
-              detail: n.detail,
-            }))}
-            onPick={(id) => {
-              pick(Number(id), coin.symbol)
-              back()
-            }}
-          />
-        </>,
-      )
-    if (step === "coin")
-      return card(
-        copy.coinPicker.title,
-        <>
-          <GradientText size={20} weight={700}>
-            {copy.coinPicker.title}
-          </GradientText>
-          <PickerList
-            searchLabel={copy.coinPicker.search}
-            selected={coin.symbol}
-            items={offered.map((c) => ({
-              id: c.symbol,
-              icon: c.icon,
-              title: c.name,
-              tag: c.symbol,
-              detail: network.name,
-              comingSoon: c.comingSoon,
-            }))}
-            onPick={(next) => {
-              pick(network.chainId, next)
-              back()
-            }}
-          />
-        </>,
       )
     if (step === "method")
       return card(
@@ -383,54 +401,6 @@ export function DepositFlow({
         </>,
         true,
       )
-    if (step === "connect") {
-      return card(
-        copy.connect.title,
-        <>
-          {head(
-            copy.connect.title,
-            fmt(copy.connect.subtitle, { coin: coin.symbol, network: network.name }),
-          )}
-          {account && (
-            <section className={styles.group}>
-              <span className={styles.groupHead}>{copy.connect.connected}</span>
-              <div className="ww-move-landing__list">
-                <ContactRow
-                  name={walletName ?? copy.connect.walletFallback}
-                  tag={shortL1Addr(account)}
-                  isL1
-                  onClick={() => onWallet(kind)}
-                />
-              </div>
-            </section>
-          )}
-          {others.length > 0 && (
-            <section className={styles.group}>
-              <span className={styles.groupHead}>{copy.connect.saved}</span>
-              <div className="ww-move-landing__list">
-                {others.map((w) => (
-                  <ContactRow
-                    key={w.address}
-                    name={w.name}
-                    tag={shortL1Addr(w.address)}
-                    isL1
-                    onClick={() => onWallet(kind, w)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-          <div className={styles.rows}>
-            {row({
-              icon: <Icon name="plus" size={24} color="#fff" />,
-              title: copy.connect.another,
-              onClick: () => onConnectAnother(kind),
-            })}
-          </div>
-        </>,
-        true,
-      )
-    }
     return card(
       copy.select.title,
       <>
@@ -439,35 +409,20 @@ export function DepositFlow({
           <>
             <div className="ww-deposit-coin__fields">
               <div className="ww-deposit-coin__field">
-                <span>{copy.select.network}</span>
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-deposit-coin__select"
-                  data-testid="deposit-network-select"
-                  onClick={() => go("network")}
-                >
-                  <ChainIcon chainId={network.chainId} name={network.name} size={44} />
-                  <span className="ww-deposit__coin-name">
-                    {network.name}
-                    <small>{network.detail}</small>
-                  </span>
-                </button>
-              </div>
-              <div className="ww-deposit-coin__field">
-                <span>{copy.select.coin}</span>
+                <span>{copy.select.from}</span>
                 <button
                   type="button"
                   className="zkm-btn-reset ww-deposit-coin__select"
                   data-testid="deposit-coin-select"
-                  onClick={() => go("coin")}
+                  aria-haspopup="dialog"
+                  onClick={() => openPicker("start")}
                 >
                   {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
                   <span className="ww-deposit__coin-name">
-                    {coin.symbol}
-                    <small>
-                      {fmt(copy.select.coinDetail, { name: coin.name, network: network.name })}
-                    </small>
+                    {fmt(copy.crumb.label, { coin: coin.symbol, network: network.name })}
+                    <small>{network.detail}</small>
                   </span>
+                  <Icon name="chevron-down" size={12} color="#fdfdfd" />
                 </button>
               </div>
               <p className="ww-deposit-coin__note">
@@ -490,42 +445,25 @@ export function DepositFlow({
 
   return (
     <ModalSteps label={copy.label} className={[styles.card, seen.dir].join(" ")}>
-      <Fragment key={key}>{open ? open.node : own()}</Fragment>
+      <Fragment key={key}>{picking ? picker() : open ? open.node : own()}</Fragment>
     </ModalSteps>
   )
 }
 
-/**
- * The picked network and coin over a step. Unlocked it opens a menu that changes either in place;
- * locked it only names them.
- */
+/** The picked network and coin over a step. Unlocked it opens the picker; locked it only names them. */
 function Crumb({
   network,
   coin,
   coinIcon,
-  networks,
-  coins,
-  l1ChainId,
   locked,
-  open,
-  setOpen,
-  onPick,
+  onOpen,
 }: {
   network: { chainId: number; name: string }
   coin: string
   coinIcon: ReactNode
-  networks: { chainId: number; name: string }[]
-  /** The coins `network` offers. */
-  coins: Coin[]
-  l1ChainId: number
   locked: boolean
-  open: boolean
-  setOpen: (open: boolean) => void
-  onPick: (chainId: number, symbol: string) => void
+  onOpen: () => void
 }) {
-  const anchor = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  usePickerDismiss(open && !locked, setOpen, anchor, trigger)
   if (locked)
     return (
       <div className={styles.crumbBar}>
@@ -535,15 +473,14 @@ function Crumb({
       </div>
     )
   return (
-    <div className={styles.crumbBar} ref={anchor}>
+    <div className={styles.crumbBar}>
       <button
-        ref={trigger}
         type="button"
         className={`zkm-btn-reset ${styles.crumb}`}
         data-testid="deposit-crumb"
         aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-label={copy.crumb.change}
+        onClick={onOpen}
       >
         <span className={styles.crumbCoin}>
           {coinIcon}
@@ -556,47 +493,6 @@ function Crumb({
         </span>
         <Icon name="chevron-down" size={12} color="var(--text-secondary)" />
       </button>
-      {open && (
-        <div role="dialog" aria-label={copy.crumb.menu} className={styles.menu}>
-          <p className={styles.menuHead}>{copy.crumb.coin}</p>
-          <div className={styles.menuCoins}>
-            {coins.map((c) => (
-              <button
-                key={c.symbol}
-                type="button"
-                className={`zkm-btn-reset ${styles.menuCoin}`}
-                aria-pressed={c.symbol === coin}
-                disabled={c.comingSoon}
-                onClick={() => onPick(network.chainId, c.symbol)}
-              >
-                {c.icon}
-                {c.symbol}
-              </button>
-            ))}
-          </div>
-          <p className={styles.menuHead}>{copy.crumb.network}</p>
-          <div className={styles.menuNets}>
-            {networks.map((n) => (
-              <button
-                key={n.chainId}
-                type="button"
-                className={`zkm-btn-reset ${styles.menuNet}`}
-                aria-pressed={n.chainId === network.chainId}
-                onClick={() => onPick(n.chainId, coin)}
-              >
-                <ChainIcon chainId={n.chainId} name={n.name} size={24} />
-                <b>{n.name}</b>
-                <small>{n.chainId === l1ChainId ? copy.crumb.address : copy.crumb.bridge}</small>
-                {n.chainId === network.chainId && (
-                  <span className="ww-picker-list__check">
-                    <Icon name="check" size={10} color="#212121" />
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

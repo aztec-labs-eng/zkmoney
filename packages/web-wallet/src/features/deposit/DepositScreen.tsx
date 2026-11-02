@@ -1572,10 +1572,6 @@ function DepositScreenBody({
             onPickToken={setToken}
             routes={canBridge && bridge ? bridgeRoutes(bridge, bridgeLanding(coins)) : []}
             saved={entry.saved}
-            savedWallets={savedWallets}
-            account={l1.account}
-            walletName={l1.walletName}
-            desktop={bridgeMode}
             fundReady={fee != null && !(claiming && !target)}
             addressReady={!(busy && !shown)}
             status={claimingBlock || holdBlock || undefined}
@@ -1588,10 +1584,6 @@ function DepositScreenBody({
             }
             onAddress={() => openSheet(token)}
             onWallet={beginWallet}
-            onConnectAnother={(kind) => {
-              setOnConnect({ kind })
-              l1.connectAnother()
-            }}
             sheet={entrySheet}
             onClose={closeEntry}
           />

@@ -71,10 +71,6 @@
 .card.card:has(> .crumbBar) {
   padding-top: 68px;
 }
-/* The menu reaches past a short step. */
-.card.card:has(.menu) {
-  overflow: visible;
-}
 .crumbBar {
   position: absolute;
   z-index: 3;
@@ -97,9 +93,6 @@
   background: rgba(255, 255, 255, 0.07);
   color: #fdfdfd;
   white-space: nowrap;
-}
-.crumb[aria-expanded="true"] {
-  box-shadow: 0 0 0 1px rgba(207, 167, 255, 0.6);
 }
 .crumbCoin {
   position: relative;
@@ -127,115 +120,49 @@
   text-transform: uppercase;
   color: var(--text-secondary);
 }
-.menu {
-  position: absolute;
-  top: 37px;
-  left: 50%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(340px, calc(100vw - 64px));
-  box-sizing: border-box;
-  padding: 12px;
-  border: 1px solid #303030;
-  border-radius: 12px;
-  background: #2c2c2c;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
-  text-align: left;
-  transform: translateX(-50%);
-}
-.menuHead {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.5;
-  color: var(--text-primary);
-}
-.menuNets {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 228px;
-  overflow-y: auto;
-}
-.menuHead:not(:first-child) {
-  margin-top: 12px;
-}
-.menuNet.menuNet {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border-radius: 10px;
-  color: #fdfdfd;
-}
-.menuNet[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.06);
-}
-.menuNet b {
-  flex: 1;
-  font-size: 14px;
-  font-weight: 600;
-}
-.menuNet small {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.menuNet :global(.ww-picker-list__check) {
-  width: 16px;
-  height: 16px;
-}
-.menuCoins {
+/* The picker's network chips; the selected one carries the accent ring. */
+.chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  width: 100%;
 }
-.menuCoin.menuCoin {
+.chip.chip {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px 6px 6px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 12px 0 5px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   font-size: 13px;
   font-weight: 600;
   color: #fdfdfd;
+  white-space: nowrap;
 }
-.menuCoin[aria-pressed="true"] {
+.chip[aria-pressed="true"] {
   border-color: rgba(207, 167, 255, 0.7);
+  background: rgba(207, 167, 255, 0.12);
 }
-.menuCoin:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.more.more {
+  padding: 0 12px;
+  color: #cfa7ff;
 }
 @media (hover: hover) {
   .crumb:hover,
-  .menuNet:hover {
+  .chip:hover {
     background: rgba(255, 255, 255, 0.1);
   }
 }
 
-.rows,
-.group {
+.rows {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-16);
   width: 100%;
   text-align: left;
-}
-.rows {
-  gap: var(--space-16);
-}
-/* Padded like the Another wallet row under it. */
-.group :global(.ww-move-landing__list) {
-  padding: 12px;
-}
-.groupHead {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
 }
 .row:disabled {
   opacity: 0.4;

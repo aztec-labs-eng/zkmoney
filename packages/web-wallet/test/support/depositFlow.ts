@@ -36,7 +36,8 @@ export async function openDepositSheet(symbol: string) {
   await press("deposit-coin-select")
   await press(`picker-${symbol}`)
   if (byTestId("deposit-coin-continue")) return press("deposit-coin-continue")
-  await press("deposit-select-continue")
+  // A pick in the flow's picker moves on to the method.
+  if (!addressMethod()) await press("deposit-select-continue")
   await act(async () => {
     const row = addressMethod()
     if (!row) throw new Error("no deposit address method")

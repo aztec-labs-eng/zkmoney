@@ -74,8 +74,8 @@ export interface DepositSeed {
   /** The deposit modal is open, from a saved wallet when set. */
   entry?: { saved?: SavedL1Wallet }
   flow?: DepositFlowStep[]
-  /** The crumb's network and coin menu. */
-  menu?: boolean
+  /** The network and coin picker over the first step. */
+  picker?: boolean
   address?: AddressPhase
   aboutLimits?: LimitsTopic
   /** A desktop send that may still land holds new deposits. */
@@ -170,37 +170,20 @@ const MOCKS: Record<string, MockDef> = {
     about: "Network and coin",
     seed: { entry: {}, flow: ["select"] },
   },
-  "network-picker": {
+  "picker": {
     group: "Flow steps",
-    about: "Network picker",
-    seed: { entry: {}, flow: ["select", "network"] },
-  },
-  "coin-picker": {
-    group: "Flow steps",
-    about: "Coin picker (try &network=base for the coming-soon row)",
-    seed: { entry: {}, flow: ["select", "coin"] },
+    about: "Network and coin picker (try All networks, and &network=base)",
+    seed: { entry: {}, flow: ["select"], picker: true },
   },
   "method": {
     group: "Flow steps",
     about: "Address or wallet (try &network=base: address is Ethereum only)",
     seed: { entry: {}, flow: METHOD },
   },
-  "crumb-menu": {
-    group: "Flow steps",
-    about: "Method step with the network and coin menu open",
-    seed: { entry: {}, flow: METHOD, menu: true },
-  },
   "privacy": {
     group: "Flow steps",
     about: "Privacy notice with minimum, fee and limit",
     seed: { entry: {}, flow: ADDRESS_FLOW },
-  },
-  "connect": {
-    group: "Flow steps",
-    about: "Pick a wallet: the connected one and the saved ones",
-    connected: true,
-    saved: true,
-    seed: { entry: {}, flow: [...METHOD, "connect"] },
   },
   "about-limits": {
     group: "Flow steps",

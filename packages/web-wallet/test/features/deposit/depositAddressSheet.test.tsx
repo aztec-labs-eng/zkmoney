@@ -168,7 +168,7 @@ describe("DepositScreen with the address sheet", () => {
     container.remove()
   })
 
-  it("lands on New address, then asks for the coin, the method and privacy before any address", async () => {
+  it("lands on New address, then picks the coin, which moves on to the method, then privacy before any address", async () => {
     await render()
     await act(async () => byTestId("deposit-new-address")!.click())
     await act(async () => byTestId("deposit-coin-select")!.click())
@@ -180,7 +180,6 @@ describe("DepositScreen with the address sheet", () => {
     ])
     expect(sheet()).toBeNull()
     await act(async () => byTestId("picker-USDC")!.click())
-    await act(async () => byTestId("deposit-select-continue")!.click())
     await act(async () => button("Deposit addressSend from any exchange or wallet")!.click())
     // The privacy step needs no agreement to continue.
     const proceed = byTestId("deposit-privacy-continue") as HTMLButtonElement

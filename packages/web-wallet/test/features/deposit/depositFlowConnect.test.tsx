@@ -88,8 +88,6 @@ const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession({ wallet: {} }))
 afterEach(closeSession)
 
-const OTHER = `0x${"b2".repeat(20)}` as Hex
-
 describe("DepositFlow — connecting the wallet that sends", () => {
   beforeAll(seedBootConfig)
 
@@ -150,7 +148,6 @@ describe("DepositFlow — connecting the wallet that sends", () => {
     await render()
     await chooseWallet()
     expect(l1.connect).toHaveBeenCalledOnce()
-    expect(buttonContaining("Another wallet")).toBeUndefined()
     expect(sheets()).toBe(0)
 
     walletLands(ACCOUNT)
@@ -158,19 +155,11 @@ describe("DepositFlow — connecting the wallet that sends", () => {
     expect(sheets()).toBe(1)
   })
 
-  it("swaps the connected wallet for another through RainbowKit's modal", async () => {
+  it("sends from the connected wallet with no wallet list in between", async () => {
     walletLands(ACCOUNT)
     await render()
     await chooseWallet()
     expect(l1.connect).not.toHaveBeenCalled()
-
-    await press("Another wallet")
-    expect(l1.connectAnother).toHaveBeenCalledOnce()
-    await render()
-    expect(sheets()).toBe(0)
-
-    walletLands(OTHER)
-    await render()
     expect(sheets()).toBe(1)
   })
 })
