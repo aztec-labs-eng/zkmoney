@@ -285,7 +285,7 @@ export function WithdrawalDetailModal({
             <hr className="ww-divider" />
             <DepositFact label="Recipient receives">
               <b>
-                {tokenAmount(amounts.netDisplay)} {tokenOption?.symbol ?? record.tokenSymbol}
+                {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
               </b>
             </DepositFact>
           </>
