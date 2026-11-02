@@ -297,11 +297,10 @@ function DepositScreenBody({
   const bridgeIn = import.meta.env.DEV && mock ? mockBridgeIn() : bridgeInProvider()
   const realSaved = useSavedL1WalletList(Infinity)
   const savedWallets = import.meta.env.DEV && mock ? mock.saved : realSaved.wallets
-  const savedLoaded = (import.meta.env.DEV && !!mock) || realSaved.loaded
   const [bridging, setBridging] = useState<{ saved?: SavedL1Wallet }>()
   const [switching, setSwitching] = useState<{ kind: WalletKind; saved: SavedL1Wallet }>()
   // The landing's deposit modal, and the saved wallet it was opened from.
-  const [entry, setEntry] = useState<{ saved?: SavedL1Wallet }>()
+  const [entry, setEntry] = useState<{ saved?: SavedL1Wallet; chainId?: number }>()
   const resolvedAddress = useRef<Address>(undefined)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
@@ -1153,7 +1152,6 @@ function DepositScreenBody({
       limitLabel={formatPublicLimit()}
       onOpenActivity={() => navigate("/activity")}
       ask={owed && <RegistrationAskLine />}
-      crumb={flow?.crumb}
       onBack={flow?.onBack}
       onClose={() => {
         setSheetOpen(false)
@@ -1496,14 +1494,8 @@ function DepositScreenBody({
   }
 
   const landingRows = canBridge && savedWallets.length > 0
-  const landingBlocked = !!(claimingBlock || holdBlock)
-  // The page opens on its first step, once, when it has no saved wallet to offer.
-  const autoOpened = useRef(false)
-  useEffect(() => {
-    if (autoOpened.current || onClose || owed || !savedLoaded) return
-    autoOpened.current = true
-    if (!entry && !landingRows && !landingBlocked) setEntry({})
-  }, [onClose, owed, savedLoaded, entry, landingRows, landingBlocked])
+  // Bridging starts on Hyperliquid where the profile offers it.
+  const bridgeStart = bridgeChains.find((chain) => /hyper/i.test(chain.name)) ?? bridgeChains[0]
 
   if (!owed)
     return (
@@ -1511,30 +1503,49 @@ function DepositScreenBody({
         <h1>Deposit</h1>
         {claimingBlock || holdBlock || (
           <section className="ww-move-landing__wallets">
+            {bridgeStart && (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--contact"
+                data-testid="deposit-bridge-in"
+                onClick={() => setEntry({ chainId: bridgeStart.chainId })}
+              >
+                <span className="ww-move-landing__plus">
+                  <Icon name="wallet" size={22} color="#fff" />
+                </span>
+                <span>
+                  <b>Bridge in</b>
+                  <small>
+                    <IconStack>
+                      {bridgeChains.map((chain) => (
+                        <ChainIcon
+                          key={chain.chainId}
+                          chainId={chain.chainId}
+                          name={chain.name}
+                          size={16}
+                        />
+                      ))}
+                    </IconStack>
+                    From {bridgeChains.length} {bridgeChains.length > 1 ? "networks" : "network"}
+                  </small>
+                </span>
+                <RowChevron />
+              </button>
+            )}
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--contact"
               data-testid="deposit-new-address"
-              onClick={() => setEntry({})}
+              onClick={() => setEntry({ chainId: l1ChainId })}
             >
               <span className="ww-move-landing__plus">
-                <Icon name="plus" size={24} color="#fff" />
+                <Icon name="qr-code" size={22} color="#fff" />
               </span>
               <span>
-                <b>New address</b>
+                <b>Deposit address</b>
                 <small>
-                  <IconStack>
-                    <ChainIcon chainId={l1ChainId} name={chainName} size={16} />
-                    {bridgeChains.map((chain) => (
-                      <ChainIcon
-                        key={chain.chainId}
-                        chainId={chain.chainId}
-                        name={chain.name}
-                        size={16}
-                      />
-                    ))}
-                  </IconStack>
-                  {bridgeChains.length + 1} {bridgeChains.length > 0 ? "networks" : "network"}
+                  <ChainIcon chainId={l1ChainId} name={chainName} size={16} />
+                  {coins.map((coin) => coin.symbol).join(", ")} on {chainName}
                 </small>
               </span>
               <RowChevron />
@@ -1564,6 +1575,7 @@ function DepositScreenBody({
             onPickToken={setToken}
             routes={canBridge && bridge ? bridgeRoutes(bridge, bridgeLanding(coins)) : []}
             saved={entry.saved}
+            startChainId={entry.chainId}
             fundReady={fee != null && !(claiming && !target)}
             addressReady={!(busy && !shown)}
             status={claimingBlock || holdBlock || undefined}

@@ -182,6 +182,16 @@
   border-color: rgba(207, 167, 255, 0.7);
   background: rgba(207, 167, 255, 0.12);
 }
+/* A network or list swapped inside the picker fades in; only a step's arrival slides. */
+.fade {
+  width: 100%;
+  animation: fade-in 0.18s ease both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
 .more.more {
   padding: 0 12px;
   color: #cfa7ff;

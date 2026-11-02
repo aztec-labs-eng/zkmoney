@@ -9,17 +9,18 @@ const press = (id: string) =>
     el.click()
   })
 
+/** A button inside the deposit flow's dialog, not on the landing under it. */
+const flowButtons = () => [
+  ...document.querySelectorAll<HTMLButtonElement>(".ww-deposit-sheet button"),
+]
+
 /** The deposit flow's method row that leads to the address. */
 const addressMethod = () =>
-  [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-    b.querySelector("b")?.textContent?.startsWith("Deposit address"),
-  )
+  flowButtons().find((b) => b.querySelector("b")?.textContent?.startsWith("Deposit address"))
 
 /** The method step's row that sends from a wallet. */
 export const walletMethod = () =>
-  [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (b) => b.querySelector("b")?.textContent === "Connect wallet",
-  )
+  flowButtons().find((b) => b.querySelector("b")?.textContent === "Connect wallet")
 
 /**
  * Walks the deposit flow from wherever it stands to the method step and returns its wallet row:

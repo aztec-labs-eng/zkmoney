@@ -138,10 +138,11 @@ describe("DepositScreen landing", () => {
     closeSession()
   })
 
-  it("opens the first step itself, and not a bridge-in still bridging, with no saved wallet", async () => {
+  it("offers Deposit address with no saved wallet, and opens no bridge-in still bridging", async () => {
     await render()
     await settle()
-    expect(byTestId("deposit-select-continue")).not.toBeNull()
+    expect(byTestId("deposit-new-address")).not.toBeNull()
+    expect(byTestId("deposit-select-continue")).toBeNull()
     expect(byTestId("bridge-sheet")).toBeNull()
   })
 

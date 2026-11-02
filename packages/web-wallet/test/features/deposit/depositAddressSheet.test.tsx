@@ -231,7 +231,7 @@ describe("DepositScreen with the address sheet", () => {
 
     await tick(2000)
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
-    expect(sheet()!.textContent).toContain("Send USDC on Ethereum to the address below.")
+    expect(sheet()!.textContent).toMatch(/Send USDC on .+ to the address below\./)
     expect(sheet()!.textContent).toContain("Waiting for deposit")
     expect(byTestId("deposit-balance")!.textContent).toBe(
       "Balance at this address: $0 USDC · Last checked 2s ago",
@@ -385,7 +385,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(navigate).toHaveBeenCalledWith("/activity")
   })
 
-  it("on a phone the card is the fact card: Chain, the address on one row shortened in the middle, Status", async () => {
+  it("on a phone the card is the fact card: the address on one row shortened in the middle, Status", async () => {
     layout.phone = true
     let land: (next: {
       address: string
@@ -406,7 +406,7 @@ describe("DepositScreen with the address sheet", () => {
     const rows = [...sheet()!.querySelectorAll(".ww-sheet__fact > span:first-child")].map(
       (n) => n.textContent,
     )
-    expect(rows).toEqual(["Chain", "Address", "Status"])
+    expect(rows).toEqual(["Address", "Status"])
     // An unpublished address reads as any other until funds wait on its broadcast.
     expect(byTestId("deposit-status")!.textContent).toBe("Awaiting deposit")
     expect(byTestId("broadcast-status")).toBeNull()

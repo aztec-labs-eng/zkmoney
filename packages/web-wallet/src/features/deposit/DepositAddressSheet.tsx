@@ -116,7 +116,6 @@ export function DepositAddressSheet({
   limitLabel,
   onOpenActivity,
   ask,
-  crumb,
   onBack,
   onClose,
 }: {
@@ -163,8 +162,6 @@ export function DepositAddressSheet({
   onOpenActivity?: () => void
   /** How much to send, when the address asks for a set amount. */
   ask?: ReactNode
-  /** A flow's network and coin over the sheet; changeable only while the address is ready. */
-  crumb?: (locked: boolean) => ReactNode
   /** The step before the address; offered only while the address is ready to copy. */
   onBack?: () => void
   onClose: () => void
@@ -189,9 +186,9 @@ export function DepositAddressSheet({
     phase === "creating"
       ? creatingNote ?? "Just a moment. You'll copy it into your exchange or wallet next."
       : phase === "ready"
-      ? `Copy it into your exchange or wallet and send ${symbol} on Ethereum. Then wait, we'll tell you when it lands.`
+      ? `Copy it into your exchange or wallet and send ${symbol} on ${chainName}. Then wait, we'll tell you when it lands.`
       : phase === "waiting"
-      ? `Send ${symbol} on Ethereum to the address below. It shows up here as soon as the network sees it.`
+      ? `Send ${symbol} on ${chainName} to the address below. It shows up here as soon as the network sees it.`
       : problem === "limit"
       ? `This deposit is over the ${
           limitLabel ?? "deposit"
@@ -238,9 +235,6 @@ export function DepositAddressSheet({
   const card = (live?: ReactNode) =>
     phone ? (
       <div className="ww-sheet__facts ww-deposit-sheet__rows">
-        <DepositFact label="Chain">
-          <b>{chainName}</b>
-        </DepositFact>
         <DepositFact label="Address">
           {copyButton(
             "zkm-btn-reset ww-deposit-sheet__addr ww-deposit-sheet__addr--row",
@@ -275,10 +269,6 @@ export function DepositAddressSheet({
             </div>
           )
         )}
-        <span className="ww-deposit-sheet__pill">
-          <span>Chain</span>
-          <b>{chainName}</b>
-        </span>
         {copyButton(
           "zkm-btn-reset ww-deposit-sheet__addr",
           address && <L1AddressText address={address} />,
@@ -302,7 +292,6 @@ export function DepositAddressSheet({
       <div className="ww-deposit-warning__close">
         <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
       </div>
-      {phase !== "spotted" && crumb?.(phase !== "ready")}
       <div className="ww-deposit-sheet__head">
         {phase === "waiting" || phase === "creating" ? (
           <span className="ww-deposit-sheet__coin-spin" aria-busy="true">

@@ -76,6 +76,7 @@ export function DepositFlow({
   onPickToken,
   routes,
   saved,
+  startChainId,
   fundReady,
   addressReady,
   status,
@@ -98,6 +99,8 @@ export function DepositFlow({
   routes: BridgeRoute[]
   /** The saved wallet the flow was opened from. */
   saved?: SavedL1Wallet
+  /** The network the first step starts on; the L1 when unset. */
+  startChainId?: number
   /** The L1 fee is known, so a wallet can fund. */
   fundReady: boolean
   /** An address can be handed out now. */
@@ -116,7 +119,7 @@ export function DepositFlow({
   const mock = import.meta.env.DEV ? mockDeposit() : undefined
   const seeded = mock?.seed?.entry && mock
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? ["select"])
-  const [chainId, setChainId] = useState(seeded?.origin.chainId ?? l1ChainId)
+  const [chainId, setChainId] = useState(seeded?.origin.chainId ?? startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? token.symbol)
   // "start" picks for the first step and moves on; "change" changes the open step in place.
   const [picking, setPicking] = useState<"start" | "change" | null>(
@@ -337,39 +340,41 @@ export function DepositFlow({
             </button>
           )}
         </div>
-        {allNetworks ? (
-          <PickerList
-            key="networks"
-            searchLabel={copy.picker.searchNetworks}
-            selected={String(shownChain)}
-            items={networks.map((n) => ({
-              id: String(n.chainId),
-              icon: <ChainIcon chainId={n.chainId} name={n.name} />,
-              title: n.name,
-              detail: n.detail,
-            }))}
-            onPick={(id) => {
-              setPickChain(Number(id))
-              setAllNetworks(false)
-            }}
-          />
-        ) : (
-          <PickerList
-            key="coins"
-            searchLabel={copy.picker.searchCoins}
-            section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
-            selected={shownChain === network.chainId ? coin.symbol : undefined}
-            items={coinsOn(shownChain).map((c) => ({
-              id: c.symbol,
-              icon: c.icon,
-              title: c.name,
-              tag: c.symbol,
-              detail: shownNetwork.detail,
-              comingSoon: c.comingSoon,
-            }))}
-            onPick={(symbol) => choose(shownChain, symbol)}
-          />
-        )}
+        <div key={allNetworks ? "networks" : shownChain} className={styles.fade}>
+          {allNetworks ? (
+            <PickerList
+              key="networks"
+              searchLabel={copy.picker.searchNetworks}
+              selected={String(shownChain)}
+              items={networks.map((n) => ({
+                id: String(n.chainId),
+                icon: <ChainIcon chainId={n.chainId} name={n.name} />,
+                title: n.name,
+                detail: n.detail,
+              }))}
+              onPick={(id) => {
+                setPickChain(Number(id))
+                setAllNetworks(false)
+              }}
+            />
+          ) : (
+            <PickerList
+              key="coins"
+              searchLabel={copy.picker.searchCoins}
+              section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
+              selected={shownChain === network.chainId ? coin.symbol : undefined}
+              items={coinsOn(shownChain).map((c) => ({
+                id: c.symbol,
+                icon: c.icon,
+                title: c.name,
+                tag: c.symbol,
+                detail: shownNetwork.detail,
+                comingSoon: c.comingSoon,
+              }))}
+              onPick={(symbol) => choose(shownChain, symbol)}
+            />
+          )}
+        </div>
       </>,
     )
   }
