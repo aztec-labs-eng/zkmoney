@@ -440,6 +440,26 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         return { completed: scanned.complete && claimed.complete, scanned, claimed }
       })
     },
+    /**
+     * One scan over `recipient`, another account of the session's key, that records the deposits it
+     * finds and claims or publishes nothing: that account's history, for Activity.
+     */
+    async historyFor(recipient: AztecAddress): Promise<{ completed: boolean }> {
+      const wallet = deps.wallet.get()
+      const keys = deps.keys.get()
+      if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
+      await readyValue(deps.discovery)
+      return oneAtATime("historyFor", undefined, async () => {
+        const inputs = await railInputs(store, wallet.value.networkId)
+        const scanned = await scanSipaDeposits({
+          ...scanDeps(wallet.value, keys.value, recipient, inputs),
+          onSweptAddressFunded: undefined,
+          onSweepOverdue: undefined,
+          discover: true,
+        })
+        return { completed: scanned.complete }
+      })
+    },
   }
 }
 

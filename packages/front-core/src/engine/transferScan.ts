@@ -219,3 +219,28 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
     },
   })
 }
+
+export interface PreviousAccountHistoryDeps {
+  wallet: Resource<ObsidionWallet>
+  account: Resource<ObsidionAccount>
+  /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
+  read(): Promise<boolean>
+}
+
+/**
+ * A rotated wallet's previous account's deposits, found once a session so a device signed in after
+ * the rotation lists the history from before it. Funds still waiting there are left to the
+ * Passkeys panel's check.
+ */
+export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
+  const { wallet, account } = deps
+  return task("previousAccountHistory", {
+    needs: { wallet, account },
+    after: PREVIOUS_ACCOUNT_SCAN_AFTER,
+    every: "once",
+    backoff: { baseMs: 60_000, maxMs: 60 * 60_000 },
+    async run() {
+      if (!(await deps.read())) throw new WalletError("scan.incomplete")
+    },
+  })
+}

@@ -14,6 +14,7 @@ import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
+  previousAccountHistory,
   previousAccountScan,
   savingsLookup,
   transferScan,
@@ -284,5 +285,64 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(passes).toHaveLength(1)
+  })
+})
+
+describe("previousAccountHistory task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  function start(milestones?: Parameters<typeof sessions>[1]) {
+    const complete = { next: true }
+    let reads = 0
+    const h = sessions(startRuntime, milestones)
+    h.tasks.push(
+      previousAccountHistory({
+        wallet: fixed("wallet", {} as ObsidionWallet),
+        account: fixed("account", ME),
+        read: async () => {
+          reads++
+          return complete.next
+        },
+      }),
+    )
+    ends.push(h.end)
+    h.start()
+    return { reads: () => reads, complete, h }
+  }
+
+  it("reads once a session, after the balance, both replays and the account's own history", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const { reads, h } = start(milestones)
+    milestones.mark("historyAtHead")
+    milestones.mark("firstBalance")
+    await flush()
+    expect(reads()).toBe(0)
+    milestones.mark("depositsReplayed")
+    await flush()
+    expect(reads()).toBe(1)
+
+    h.hide()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    h.show()
+    await flush()
+    expect(reads()).toBe(1)
+  })
+
+  it("reads again after a minute when the scan fell short", async () => {
+    const { reads, complete } = start()
+    complete.next = false
+    await flush()
+    expect(reads()).toBe(1)
+    complete.next = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads()).toBe(2)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(reads()).toBe(2)
   })
 })

@@ -20,6 +20,7 @@ import {
 import { isStuckSweep } from "../core/services/deposits/sipaStuck"
 import {
   isAccountMoveSipa,
+  isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SipaDeposit,
@@ -38,6 +39,29 @@ export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): b
   const previous = previousAccount.toLowerCase()
   const { from, senderL2Address } = tx as TokenTransaction
   return from?.toLowerCase() === previous || senderL2Address?.toLowerCase() === previous
+}
+
+/** A deposit to a rotated wallet's previous account. */
+export function isDepositToPrevious(
+  record: Pick<SipaDeposit, "recipientL2Address">,
+  previousAccount?: string,
+): boolean {
+  return (
+    !!previousAccount && record.recipientL2Address?.toLowerCase() === previousAccount.toLowerCase()
+  )
+}
+
+/**
+ * A deposit still on its way to a rotated wallet's previous account: the feed leaves it out until
+ * it lands, because only the Passkeys panel's check claims it and moves it on. One only an L1
+ * recovery moves stays listed, since its row offers that recovery.
+ */
+export function isWaitingAtPrevious(record: SipaDeposit, previousAccount?: string): boolean {
+  return (
+    isDepositToPrevious(record, previousAccount) &&
+    !isSettledSipaPhase(record.phase) &&
+    record.phase !== "recoverable"
+  )
 }
 
 export type BridgeActivityItem =

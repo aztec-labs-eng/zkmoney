@@ -89,8 +89,6 @@ export interface NotificationSources extends BridgeSources {
   registrations: readonly PendingRegistrationRecord[]
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
-  /** A rotated wallet's previous account. */
-  previousAccount?: string
   /**
    * Ended operations, dismissed ones included, and the ones still running. An entry another one
    * covers stays hidden whatever the user did with the cover.

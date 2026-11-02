@@ -23,6 +23,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  previousAccountHistory,
   previousAccountScan,
   reorg,
   sipaBroadcasts,
@@ -146,10 +147,12 @@ export interface SignInDeps {
   createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
-  /** A rotated wallet's previous account, which its own history scan reads. */
+  /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
     /** The account once the PXE can read its events; undefined while there is none. */
     registeredAddress(): Promise<string | undefined>
+    /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
+    readHistory(): Promise<boolean>
     /** Lets go of the session: a running move stops before its next prompt. */
     stop(): void
   }
@@ -379,6 +382,7 @@ export function openSession(deps: SessionDeps) {
     if (previous) {
       stops.push(() => previous.stop())
       tasks.push(
+        previousAccountHistory({ wallet, account, read: () => previous.readHistory() }),
         previousAccountScan({
           wallet,
           account,

@@ -4,7 +4,12 @@
  * funding burn are the registration's story; an upgrade's deposits are its run's.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { hiddenBehindOwnWithdrawal, type ActivityItem, type BridgeActivityItem } from "./feedRules"
+import {
+  hiddenBehindOwnWithdrawal,
+  isDepositToPrevious,
+  type ActivityItem,
+  type BridgeActivityItem,
+} from "./feedRules"
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
 import {
   isWithdrawalGroupTerminal,
@@ -100,6 +105,8 @@ export interface BridgeSources {
     loaded: boolean
   }
   processing: ReadonlyMap<string, SipaProcessingState>
+  /** A rotated wallet's previous account. */
+  previousAccount?: string
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
@@ -296,7 +303,11 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
         i.record.intent !== "registration" &&
         !(i.kind === "bridge.withdrawal" && i.record.groupId) &&
         !(i.kind === "bridge.withdrawal" && i.record.intent === "backup") &&
-        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op"),
+        !(i.kind === "bridge.sipaDeposit" && i.record.intent === "user-op") &&
+        // Funds there never reach the balance on their own; Activity keeps their history.
+        !(
+          i.kind === "bridge.sipaDeposit" && isDepositToPrevious(i.record, sources.previousAccount)
+        ),
     )
     .concat(withdrawalGroupsOf(withdrawals).map(groupAsItem))
   const runs = upgradeRunsOf(items)

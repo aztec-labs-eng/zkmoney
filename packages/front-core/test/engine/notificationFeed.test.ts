@@ -175,6 +175,15 @@ describe("bridge entries", () => {
     expect(ids(s)).toEqual([])
   })
 
+  it("rings for no deposit to a rotated wallet's previous account, landed or not", () => {
+    const previous = `0x${"0D".repeat(32)}`
+    const to = (over: Partial<SipaDeposit>) =>
+      deposit({ recipientL2Address: previous.toLowerCase(), ...over })
+    const deposits = loaded([to({}), to({ phase: "sweeping", sipaAddress: addr("d2") })])
+    expect(ids(sources({ deposits, previousAccount: previous }))).toEqual([])
+    expect(ids(sources({ deposits }))).toHaveLength(2)
+  })
+
   it("reports a withdrawal of old-version funds pending while it sends, then its outcome", () => {
     const run = (phase: OldVersionWithdrawal["phase"]) =>
       ({

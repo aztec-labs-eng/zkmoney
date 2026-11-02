@@ -39,7 +39,7 @@ const h = vi.hoisted(() => {
     providerFor: vi.fn(),
     unlocked: undefined as unknown,
     record: undefined as unknown,
-    pipeline: { passFor: vi.fn() },
+    pipeline: { passFor: vi.fn(), historyFor: vi.fn() },
     balance: 0n,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
@@ -280,6 +280,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
+  h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -571,6 +572,44 @@ describe("the check", () => {
       await watcher.check(pxe.wallet)
       expect(watcher.state.get().holdings?.[1]?.value).toBeUndefined()
     })
+  })
+})
+
+describe("the history read", () => {
+  it("records the account's deposits after registering it, claiming nothing", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+
+    expect(await watcher.readHistory()).toBe(true)
+    expect(pxe.created).toHaveLength(1)
+    expect(h.pipeline.historyFor).toHaveBeenCalledWith(PREVIOUS)
+    const create = (pxe.wallet as { createObsidionAccount: ReturnType<typeof vi.fn> })
+      .createObsidionAccount
+    expect(create.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.pipeline.historyFor.mock.invocationCallOrder[0]!,
+    )
+    expect(h.pipeline.passFor).not.toHaveBeenCalled()
+    expect(h.tokenService.getBalance).not.toHaveBeenCalled()
+  })
+
+  it("answers incomplete when the scan fell short or no session is open", async () => {
+    fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    h.pipeline.historyFor.mockResolvedValueOnce({ completed: false })
+    expect(await watcher.readHistory()).toBe(false)
+
+    h.noSession = true
+    expect(await watcher.readHistory()).toBe(false)
+  })
+
+  it("has nothing to read on a wallet with no previous account", async () => {
+    fakeWallet()
+    signIn(ROOT, rootRecord({ passkeySet: undefined }))
+
+    expect(await getPreviousAccountWatcher().readHistory()).toBe(true)
+    expect(h.pipeline.historyFor).not.toHaveBeenCalled()
   })
 })
 

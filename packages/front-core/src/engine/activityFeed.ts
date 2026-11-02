@@ -58,6 +58,7 @@ import {
   bridgeItemTime,
   depositExitOffer,
   isMoveFromPrevious,
+  isWaitingAtPrevious,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -563,6 +564,7 @@ function depositItems(
   const unfunded = isUnfundedSipaDeposit(record)
   // A migration's arrival shows from its exit on; unfunded behind a failed burn it never fills.
   if (((!burn || burn.phase === "failed") && unfunded) || hide.linked.has(address)) return []
+  if (isWaitingAtPrevious(record, ctx.previousAccount)) return []
   const arriving = !!burn && unfunded
   const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
   // A migration's arrival sits directly above its exit.

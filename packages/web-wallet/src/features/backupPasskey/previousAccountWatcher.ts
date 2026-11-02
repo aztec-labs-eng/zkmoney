@@ -147,6 +147,21 @@ export class PreviousAccountWatcher {
   }
 
   /**
+   * The deposits the account was paid, recorded for Activity with nothing claimed or published;
+   * answers whether the scan read all. A wallet with no previous account has nothing to read.
+   */
+  async readHistory(): Promise<boolean> {
+    const resource = openedSession.get()?.wallet
+    const wallet = resource && valueOf(resource)
+    if (!wallet) return false
+    const previous = await (await this.current(wallet)).found
+    if (!previous) return true
+    await this.registered(previous)
+    const history = await openedSession.get()?.sipaPipeline?.historyFor(previous.address)
+    return !!history?.completed
+  }
+
+  /**
    * The claims pass for the account's deposit addresses, then what it holds; answers whether both
    * read all. A wallet with no previous account has nothing to read.
    */
