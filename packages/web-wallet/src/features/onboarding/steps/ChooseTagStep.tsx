@@ -77,7 +77,8 @@ export function ChooseTagStep({
     checking,
     grantValid,
     grantBound,
-  } = useNameAvailability(typed, true, grantToken)
+    typed: checkName,
+  } = useNameAvailability(typed, true, grant)
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
@@ -115,7 +116,11 @@ export function ChooseTagStep({
                 ref={field}
                 autoFocus={!phone && !initialHandle && !covered}
                 data-autofocus={(!phone && !covered) || undefined}
-                onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/^@/, "").toLowerCase()
+                  setTyped(next)
+                  checkName(next)
+                }}
                 disabled={busy}
               />
               <span>.zk.money</span>

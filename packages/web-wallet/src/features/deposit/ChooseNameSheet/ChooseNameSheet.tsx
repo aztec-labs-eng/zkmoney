@@ -80,7 +80,7 @@ export function ChooseNameSheet({
   const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
-  const { status, checking } = useNameAvailability(typed, fresh)
+  const { status, checking, typed: checkName } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
   useEffect(() => {
     fireOnboardingEvent("name_sheet_opened", {
@@ -136,7 +136,11 @@ export function ChooseNameSheet({
             value={typed}
             autoFocus
             disabled={busy}
-            onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+            onChange={(e) => {
+              const next = e.target.value.replace(/^@/, "").toLowerCase()
+              setTyped(next)
+              checkName(next)
+            }}
           />
         </span>
         {available ? (

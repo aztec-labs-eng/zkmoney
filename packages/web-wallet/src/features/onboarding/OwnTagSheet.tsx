@@ -30,7 +30,7 @@ export function OwnTagSheet(props: {
   const [error, setError] = useState<string>()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== props.current
-  const { status, checking } = useNameAvailability(typed, fresh)
+  const { status, checking, typed: checkName } = useNameAvailability(typed, fresh)
   const available = fresh && !checking && status === "available"
   useReportHandleCheck(name, fresh, checking, status)
   useEffect(() => {
@@ -71,6 +71,7 @@ export function OwnTagSheet(props: {
             onChange={(e) => {
               const next = e.target.value.replace(/^@/, "").toLowerCase()
               setTyped(next)
+              checkName(next)
               signup.setTagDraft(next)
             }}
           />

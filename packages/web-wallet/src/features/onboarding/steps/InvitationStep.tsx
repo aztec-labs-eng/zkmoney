@@ -65,7 +65,8 @@ export function InvitationStep({
     checking,
     grantValid,
     grantBound,
-  } = useNameAvailability(typed, checkAvailability, grantToken)
+    typed: checkName,
+  } = useNameAvailability(typed, checkAvailability, grant)
   const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
   const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
   const grantUnverified = Boolean(grantToken && availability === "unknown" && !checking)
@@ -113,7 +114,11 @@ export function InvitationStep({
               placeholder="tag"
               value={typed}
               autoFocus={!initialHandle}
-              onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+              onChange={(e) => {
+                const next = e.target.value.replace(/^@/, "").toLowerCase()
+                setTyped(next)
+                checkName(next)
+              }}
               disabled={busy}
             />
             <span>.zk.money</span>
@@ -166,7 +171,11 @@ export function InvitationStep({
           placeholder="Your tag"
           value={typed}
           autoFocus={!initialHandle}
-          onChange={(e) => setTyped(e.target.value.replace(/^@/, "").toLowerCase())}
+          onChange={(e) => {
+            const next = e.target.value.replace(/^@/, "").toLowerCase()
+            setTyped(next)
+            checkName(next)
+          }}
           disabled={busy}
         />
         {checking ? (

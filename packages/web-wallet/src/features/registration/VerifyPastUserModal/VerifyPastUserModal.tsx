@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Hex } from "viem"
-import { memoryStore, useResource, useStore, type ResourceState } from "@obsidion/front-core"
+import { useResource, useStore } from "@obsidion/front-core"
 import {
   GradientSpinner,
   GradientText,
@@ -20,19 +20,17 @@ import {
   PastUserAddressInput,
   type LookupState,
 } from "../PastUserAddressInput/PastUserAddressInput"
-import { lookupPastUser } from "../pastUserProver"
 import { usePastUserCheck } from "../pastUser"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import { typeAhead } from "../../../lib/typeAhead"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { openPastUserLookup } from "./pastUserLookup"
 import copy from "./VerifyPastUserModal.copy"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 
 /** Text that can still become an address as the user types. */
 const ADDRESS_PREFIX_RE = /^0(x[0-9a-fA-F]{0,40})?$/
-const LOOKUP_DEBOUNCE_MS = 350
-const NOT_READ = memoryStore<ResourceState<boolean>>({ status: "pending" }).readonly
 
 function Close({ onClick }: { onClick: () => void }) {
   return (
@@ -88,8 +86,13 @@ export function VerifyPastUserModal(props: {
   const check = (account: Hex) => void pastUser.check(account, obsidionAccount ?? undefined)
   const setVerifyOpen = pastUser.setOpen
   const obsidionWallet = useResource(session.wallet)
-  const [address, setAddress] = useState<string>(state.account ?? "")
-  const [attempt, setAttempt] = useState(0)
+  const [address, setTypedAddress] = useState<string>(state.account ?? "")
+  const lookups = useScreenFlow({ address }, openPastUserLookup)
+  const looked = useStore(lookups.state)
+  const setAddress = (next: string) => {
+    setTypedAddress(next)
+    lookups.typed(next)
+  }
   const [claiming, setClaiming] = useState(false)
   const [claimError, setClaimError] = useState<string>()
   // What to do once the wallet connects: fill the address, or go on to sign.
@@ -100,22 +103,11 @@ export function VerifyPastUserModal(props: {
     setVerifyOpen(false)
   }
 
-  // A retry is a new read of the same address.
-  const key = ADDRESS_RE.test(address) ? `${address}#${attempt}` : null
-  const read = useMemo(
-    () => (key ? typeAhead(LOOKUP_DEBOUNCE_MS, () => lookupPastUser(address as Hex)) : null),
-    [key, address],
-  )
-  const answer = useStore(read ?? NOT_READ)
-  const lookup: LookupState = !read
+  const lookup: LookupState = !ADDRESS_RE.test(address)
     ? address && !ADDRESS_PREFIX_RE.test(address)
       ? { kind: "invalid" }
       : { kind: "idle" }
-    : answer.status === "pending"
-    ? { kind: "loading" }
-    : answer.status === "failed"
-    ? { kind: "error" }
-    : { kind: answer.value ? "found" : "not-found" }
+    : { kind: looked?.address === address ? looked.kind : "loading" }
 
   const same = (account: string | null) => account?.toLowerCase() === address.toLowerCase()
 
@@ -325,7 +317,7 @@ export function VerifyPastUserModal(props: {
         state={lookup}
         connected={same(wallet.account)}
         onAddress={setAddress}
-        onRetry={() => setAttempt((n) => n + 1)}
+        onRetry={lookups.retry}
       />
       {state.error && (
         <p className="ww-invite__error" role="alert">

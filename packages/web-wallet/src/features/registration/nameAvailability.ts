@@ -1,5 +1,4 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import { useMemo } from "react"
 import {
   AccountServiceClient,
   composeWireNameHash,
@@ -7,13 +6,12 @@ import {
   normalizeTag,
   useStore,
   within,
-  type ResourceState,
 } from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { typeAhead } from "../../lib/typeAhead"
+import { useScreenFlow } from "../../ui/useScreenFlow"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 export type RouteNameGrant = { handle: string; token: string }
@@ -95,34 +93,69 @@ export async function probeNameAvailability(
 
 /** A tag's answer, plus whether one is still being worked out. */
 export type NameCheck = NameProbe & { checking: boolean }
+type Checked = NameCheck & { handle: string | null; grantToken?: string }
 
 const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
-const NOT_PROBED = memoryStore<ResourceState<NameProbe>>({
-  status: "ready",
-  value: UNKNOWN,
-}).readonly
+const IDLE: Checked = { ...UNKNOWN, handle: null, checking: false }
+
+const grantFor = (grant: RouteNameGrant | undefined, handle: string) =>
+  grant && grant.handle === normalizeTag(handle) ? grant.token : undefined
 
 /**
- * Debounced probe of the tag being typed. `checking` covers the debounce and the request together,
- * so the caller shows one uninterrupted spinner rather than blinking between the two; `status`
- * stays "unknown" until an answer lands. A tag that moves on drops the pending debounce and a reply
+ * The name check's flow: `typed` probes a tag `DEBOUNCE_MS` after it settles, under the route
+ * grant that names it. A newer tag, or the screen leaving, drops the pending debounce and a reply
  * that arrives after.
  */
-export function useNameAvailability(
-  handle: string,
-  enabled: boolean,
-  grantToken?: string,
-): NameCheck {
-  const probing = enabled && normalizeTag(handle) !== null
-  const probe = useMemo(
-    () =>
-      probing
-        ? typeAhead(DEBOUNCE_MS, () => probeNameAvailability(handle, grantToken))
-        : NOT_PROBED,
-    [probing, handle, grantToken],
-  )
-  const answer = useStore(probe)
-  return answer.status === "ready"
-    ? { ...answer.value, checking: false }
-    : { ...UNKNOWN, checking: true }
+export function openNameCheck(
+  live: () => { handle: string; grant?: RouteNameGrant },
+  probe = probeNameAvailability,
+) {
+  const state = memoryStore<Checked>(IDLE)
+  let pending = new AbortController()
+  const typed = (handle: string) => {
+    pending.abort()
+    pending = new AbortController()
+    if (normalizeTag(handle) === null) return state.set(IDLE)
+    const grantToken = grantFor(live().grant, handle)
+    state.set({ ...UNKNOWN, handle, grantToken, checking: true })
+    const { signal } = pending
+    const timer = setTimeout(() => {
+      void probe(handle, grantToken).then((answer) => {
+        if (!signal.aborted) state.set({ ...answer, handle, grantToken, checking: false })
+      })
+    }, DEBOUNCE_MS)
+    signal.addEventListener("abort", () => clearTimeout(timer))
+  }
+  return {
+    state: state.readonly,
+    typed,
+    start(signal: AbortSignal) {
+      typed(live().handle)
+      signal.addEventListener("abort", () => pending.abort())
+    },
+  }
+}
+
+/**
+ * The typed tag's availability, from a name-check flow per mount; the field's `onChange` passes
+ * each edit to `typed`. `checking` covers the debounce and the request together, so the caller
+ * shows one uninterrupted spinner, and `status` stays "unknown" until an answer lands. A
+ * disabled check reads as nothing checked.
+ */
+export function useNameAvailability(handle: string, enabled: boolean, grant?: RouteNameGrant) {
+  const flow = useScreenFlow({ handle, grant }, openNameCheck)
+  const checked = useStore(flow.state)
+  const current = checked.handle === handle && checked.grantToken === grantFor(grant, handle)
+  const check: NameCheck =
+    !enabled || normalizeTag(handle) === null
+      ? { ...UNKNOWN, checking: false }
+      : current
+      ? {
+          status: checked.status,
+          checking: checked.checking,
+          grantValid: checked.grantValid,
+          grantBound: checked.grantBound,
+        }
+      : { ...UNKNOWN, checking: true }
+  return { ...check, typed: flow.typed }
 }
