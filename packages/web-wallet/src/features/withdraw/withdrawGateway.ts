@@ -14,7 +14,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   type ContractService,
   createWithdrawEventSource,
@@ -226,7 +226,7 @@ async function rescanToken(
         }),
     }),
     store: session().withdrawals,
-    tokenSymbol: token.symbol,
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
@@ -555,7 +555,7 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
 
   const tuple = await getOxideTuple(getConfig())
   return {
-    tokenSymbol: token.symbol,
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
     tokenDecimals: token.decimals,
     sponsor,
     tuple,
