@@ -49,8 +49,8 @@ import {
   RequesterMismatchError,
   RequesterNotUpgradedError,
   resolveAccountlessRequest,
-  type AccountlessResolveResult,
 } from "./accountlessRequest"
+import type { AccountlessResolveResult, RequesterMismatch } from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { loadDepositTokens } from "../deposit/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
@@ -61,8 +61,9 @@ import { useShortLinkLookup } from "../shortLinks"
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
  * `notUpgraded`: the payee's tag is still on a retired rollup.
- * `requesterMoved` / `requesterChanged`: the tag names another L2 account than the link pins, the
- * requester's own new one or another owner's.
+ * `requesterMoved` / `requesterChanged` / `requesterMismatch`: the tag names another L2 account
+ * than the link pins: the requester's own new one, another owner's, or one whose history could not
+ * be read.
  */
 type PayProblem =
   | RequestLinkProblem
@@ -70,12 +71,23 @@ type PayProblem =
   | "notUpgraded"
   | "requesterMoved"
   | "requesterChanged"
+  | "requesterMismatch"
+
+const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
+  moved: "requesterMoved",
+  otherOwner: "requesterChanged",
+  unknown: "requesterMismatch",
+}
+
+/** A refused link offers no way on to pay, since the send sheet refuses it too. */
+const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
 
 const PROBLEM_COPY: Record<PayProblem, string | ((tag: string) => string)> = {
   unknownPayee: "There's no zk.money account with this name.",
   notUpgraded: recipientNotUpgradedCopy.payPageHint,
   requesterMoved: (tag) => `@${tag} moved to a new account. Ask them for a new request link.`,
   requesterChanged: (tag) => `@${tag} now belongs to a different account. Don't pay this link.`,
+  requesterMismatch: (tag) => `@${tag} no longer matches this payment request.`,
   expired: "This payment request has expired.",
   wrongNetwork: "This payment request is for a different network.",
   wrongToken: "This payment request is for a token this wallet doesn't support.",
@@ -262,7 +274,7 @@ function SignedInRequest({
               tag: packet.requesterTag,
               amount: amountDisplay ? Number(amountDisplay) : 0,
               source: "link",
-              requesterAddress: packet.requesterAddress,
+              requesterPin: packet.requesterAddress ?? packet.requesterPin,
               note: packet.note,
               link: `${pathname}${hash}`,
               standing,
@@ -418,7 +430,7 @@ function AccountlessRequest({
             return { kind: "problem", problem: "notUpgraded" }
           }
           if (e instanceof RequesterMismatchError) {
-            return { kind: "problem", problem: e.rotated ? "requesterMoved" : "requesterChanged" }
+            return { kind: "problem", problem: MISMATCH_PROBLEM[e.reason] }
           }
           const message = e instanceof Error ? e.message : String(e)
           // Registry identity failures are final and worded for the payer; anything else retries and
@@ -443,6 +455,7 @@ function AccountlessRequest({
   }, [packet, standing, attempt])
 
   const result = state.kind === "resolved" ? state.result : undefined
+  const refused = state.kind === "problem" && refusesRequester(state.problem)
   // Signup returns here, where the identity branch hands the request to the send flow.
   const startSignup = () => {
     setSignup(true)
@@ -590,7 +603,7 @@ function AccountlessRequest({
           </>
         )}
 
-        {own ? (
+        {refused ? null : own ? (
           <>
             <p className="ww-invite-modal-foot">
               This is a preview of your pay page. Share it to get paid.

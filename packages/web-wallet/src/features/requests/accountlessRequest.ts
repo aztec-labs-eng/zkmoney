@@ -121,17 +121,15 @@ export class RequesterNotUpgradedError extends Error {
 }
 
 /**
- * The requester's tag names another L2 account than the link pins. `rotated`: the tag's account
- * recorded the pinned address before, as when a backup passkey moves the account to a new address;
- * otherwise the tag has another owner.
+ * Why the tag names another L2 account than the link pins. `moved`: the tag's account recorded the
+ * pinned address before, as when a backup passkey moves the account to a new address. `otherOwner`:
+ * it never did. `unknown`: its history could not be read.
  */
+export type RequesterMismatch = "moved" | "otherOwner" | "unknown"
+
 export class RequesterMismatchError extends Error {
-  constructor(readonly tag: string, readonly rotated: boolean) {
-    super(
-      rotated
-        ? `@${tag} moved to a new account since this request was made`
-        : `@${tag} now belongs to another account than this request was made for`,
-    )
+  constructor(readonly tag: string, readonly reason: RequesterMismatch) {
+    super(`@${tag} names another account than this request was made for (${reason})`)
     this.name = "RequesterMismatchError"
   }
 }
@@ -300,7 +298,7 @@ async function pinRequester(
   if (pin && !pins(pin, resolution.l2Address)) {
     throw new RequesterMismatchError(
       packet.requesterTag,
-      await recordedBefore(deps, resolution.account as Address, pin),
+      await mismatchReason(deps, resolution.account as Address, pin),
     )
   }
   return {}
@@ -313,18 +311,23 @@ function pins(pin: string, l2Address: string): boolean {
 
 /**
  * Whether `account`'s record named the pinned address at any point in the active deployment's life.
- * A failed read throws, so the screen retries rather than guess which refusal to show.
+ * A failed read still refuses: the mismatch is known, only its cause is not.
  */
-async function recordedBefore(
+async function mismatchReason(
   deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
   account: Address,
   pin: string,
-): Promise<boolean> {
-  const history = await readUserL2AddressHistory(
-    deps.publicClient,
-    requireTupleField(deps.tuple, "accountMetadataRegistry") as Address,
-    account,
-    await deploymentScanRange(deps.publicClient, deps.tuple),
-  )
-  return history.some((recorded) => pins(pin, recorded))
+): Promise<RequesterMismatch> {
+  try {
+    const history = await readUserL2AddressHistory(
+      deps.publicClient,
+      requireTupleField(deps.tuple, "accountMetadataRegistry") as Address,
+      account,
+      await deploymentScanRange(deps.publicClient, deps.tuple),
+    )
+    return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"
+  } catch (err) {
+    console.warn("[request] could not read the requester's address history", err)
+    return "unknown"
+  }
 }

@@ -253,7 +253,7 @@ describe("resolveAccountlessRequest", () => {
       ])
       const refusal = resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved())
       await expect(refusal).rejects.toBeInstanceOf(RequesterMismatchError)
-      await expect(refusal).rejects.toMatchObject({ tag: "alice", rotated: true })
+      await expect(refusal).rejects.toMatchObject({ tag: "alice", reason: "moved" })
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
@@ -261,7 +261,7 @@ describe("resolveAccountlessRequest", () => {
       readUserL2AddressHistoryMock.mockResolvedValueOnce([MOVED])
       await expect(
         resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
-      ).rejects.toMatchObject({ name: "RequesterMismatchError", rotated: false })
+      ).rejects.toMatchObject({ name: "RequesterMismatchError", reason: "otherOwner" })
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
@@ -285,7 +285,7 @@ describe("resolveAccountlessRequest", () => {
       })
       await expect(resolveAccountlessRequest(code, moved())).rejects.toMatchObject({
         name: "RequesterMismatchError",
-        rotated: true,
+        reason: "moved",
       })
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
@@ -297,11 +297,11 @@ describe("resolveAccountlessRequest", () => {
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
-    it("names no payee when the history cannot be read", async () => {
+    it("refuses without a cause, and names no payee, when the history cannot be read", async () => {
       readUserL2AddressHistoryMock.mockRejectedValueOnce(new Error("RPC down"))
       await expect(
         resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
-      ).rejects.toThrow(/RPC down/)
+      ).rejects.toMatchObject({ name: "RequesterMismatchError", reason: "unknown" })
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
   })

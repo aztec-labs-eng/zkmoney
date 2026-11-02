@@ -143,12 +143,14 @@ describe("RequestLandingScreen accountless landing", () => {
   function SendProbe() {
     const { state } = useLocation()
     const request = (
-      state as { request?: { amount: number; link?: string; standing?: boolean } } | null
+      state as {
+        request?: { amount: number; link?: string; standing?: boolean; requesterPin?: string }
+      } | null
     )?.request
     return (
-      <div data-testid="send">{`send-sheet ${request?.amount} ${request?.link}${
-        request?.standing ? " standing" : ""
-      }`}</div>
+      <div data-testid="send" data-pin={request?.requesterPin}>{`send-sheet ${request?.amount} ${
+        request?.link
+      }${request?.standing ? " standing" : ""}`}</div>
     )
   }
   function EnterProbe() {
@@ -243,17 +245,31 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it.each([
-    [true, "@alice moved to a new account. Ask them for a new request link."],
-    [false, "@alice now belongs to a different account. Don't pay this link."],
-  ])("refuses a link whose @tag names another account (moved: %s)", async (rotated, copy) => {
+    ["moved", "@alice moved to a new account. Ask them for a new request link."],
+    ["otherOwner", "@alice now belongs to a different account. Don't pay this link."],
+    ["unknown", "@alice no longer matches this payment request."],
+  ] as const)("refuses a link whose @tag names another account (%s)", async (reason, copy) => {
     const { RequesterMismatchError } = await import(
       "../../../src/features/requests/accountlessRequest"
     )
-    resolve.mockRejectedValue(new RequesterMismatchError("alice", rotated))
+    resolve.mockRejectedValue(new RequesterMismatchError("alice", reason))
     await render(fragmentFor())
     expect(container.textContent).toContain(copy)
     expect(container.textContent).not.toContain("Try again")
     expect(button("Pay with an Ethereum wallet")).toBeUndefined()
+    // Logging in leads only to the send sheet, which refuses it too.
+    expect(button("Log in")).toBeUndefined()
+  })
+
+  it("offers a signed-in payer no way back to the send sheet from a refused link", async () => {
+    const { RequesterMismatchError } = await import(
+      "../../../src/features/requests/accountlessRequest"
+    )
+    identity.value = {}
+    resolve.mockRejectedValue(new RequesterMismatchError("alice", "moved"))
+    await render(fragmentFor(), false, { external: true })
+    expect(container.textContent).toContain("@alice moved to a new account.")
+    expect(button("Pay with zk.money instead")).toBeUndefined()
   })
 
   it("validates the packet against the portal's rollup, with no identity pinned", async () => {
@@ -293,6 +309,18 @@ describe("RequestLandingScreen accountless landing", () => {
 
     expect(portal).toHaveBeenCalledWith("l1-client", PORTAL, CHAIN_ID)
     expect(container.textContent).toContain("send-sheet")
+    expect(container.querySelector('[data-testid="send"]')?.getAttribute("data-pin")).toBe(
+      `0x${"2c".repeat(32)}`,
+    )
+  })
+
+  it("hands the send sheet a Receive code's pin, so the send checks the @tag against it", async () => {
+    identity.value = {}
+    const code = { compact: true, requestId: `0x${"0a".repeat(16)}`, sipaDeployment: "0x01020304" }
+    await render(fragmentFor(code))
+    expect(container.querySelector('[data-testid="send"]')?.getAttribute("data-pin")).toBe(
+      `0x${"2c".repeat(8)}`,
+    )
   })
 
   it("falls back to the default node when L1 gives no answer, as boot does", async () => {

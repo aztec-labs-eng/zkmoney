@@ -48,15 +48,15 @@ import { fmt } from "../../../lib/fmt"
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
- *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
- *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
+ *  (no local row — the fulfilled signal must not require one), the packet's requester pin, and
+ *  the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
     tag?: string
     amount: number
     source?: "link"
-    requesterAddress?: string
+    requesterPin?: string
     note?: string
     /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
     link?: string
