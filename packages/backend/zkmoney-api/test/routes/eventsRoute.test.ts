@@ -1544,6 +1544,35 @@ describe("POST /events", () => {
         for (const params of insertParams()) expect(params[4]).toBeNull()
         expect(capture).not.toHaveBeenCalled()
       })
+
+      it("stores the upgrade counts with no ids, keeping only a stop's stage and code", async () => {
+        await postHandoff({
+          event: "migration_count_shown",
+          platform: "web-signup",
+          session_id: sid,
+          props: { legs: 2, trigger: "auto" },
+        })
+        await postHandoff({
+          event: "migration_count_failed",
+          platform: "web-signup",
+          props: { stage: "broadcasting", code: "reverted", duration_ms: 9 },
+        })
+        await postHandoff({
+          event: "migration_count_failed",
+          platform: "web-signup",
+          props: { stage: "minting", code: "tag_taken" },
+        })
+        expect(insertParams().map((params) => JSON.parse(params[5] as string))).toEqual([
+          {},
+          { stage: "broadcasting", code: "reverted" },
+          {},
+        ])
+        for (const params of insertParams()) {
+          expect(params[1]).toBeNull()
+          expect(params[4]).toBeNull()
+        }
+        expect(capture).not.toHaveBeenCalled()
+      })
     })
   })
 

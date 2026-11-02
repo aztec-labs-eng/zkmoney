@@ -79,6 +79,14 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
   "backup_passkey_add",
   "backup_passkey_sign_in",
+  // The v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts).
+  "migration_prompt_shown",
+  "migration_prompt_dismissed",
+  "migration_started",
+  "migration_stage",
+  "migration_completed",
+  "migration_needs_attention",
+  "migration_resumed",
 ])
 
 /**
@@ -182,6 +190,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The upgrade funnel's identifier-free counts: prompts shown, starts, completions and stops.
+  "migration_count_shown",
+  "migration_count_started",
+  "migration_count_completed",
+  "migration_count_failed",
 ])
 
 type ForwardedPropSpec =
@@ -336,6 +349,13 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unreachable",
     "corrupt",
     "other",
+    // migration_needs_attention (migrationFunnel.ts MigrationStopCode).
+    "approval_needed",
+    "wrong_account",
+    "reverted",
+    "recipient",
+    "stale_plan",
+    "check_failed",
   ),
   choice: enumOf("account", "ethereum"),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
@@ -359,6 +379,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   deposit_intent: BOOL,
   email_locked: BOOL,
   enclave_ms: INT,
+  // migration_prompt_dismissed: withdraw chosen instead, or the approval sheet closed.
+  exit: enumOf("withdraw", "closed"),
   fee_waived: BOOL,
   flavor: enumOf("direct", "email", "zk"),
   flow: enumOf(
@@ -380,6 +402,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "migration-arrival",
   ),
   fresh: BOOL,
+  // migration_resumed: time since the stopped upgrade's last activity in this browser.
+  gap_ms: INT,
   fulfills_request: BOOL,
   // Connected-wallet send vs an external transfer detected by the funding poll.
   funding: enumOf("wallet", "external"),
@@ -395,6 +419,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: which route the hand-off carries; the withdraw exit modals: which
   // flow the record belongs to.
   kind: enumOf("standard", "earned_tag", "withdraw", "savings", "paylink"),
+  // migration_prompt_shown / migration_started: old versions whose funds the upgrade moves; 0 is
+  // an account update alone.
+  legs: INT,
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
@@ -465,6 +492,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   registration: BOOL,
   // campaign_wallet_handoff: the campaign screen the user left from.
   screen: enumOf("tag_reserved", "granted", "verified", "tag_claimed", "landing", "name_sheet"),
+  // migration_completed: page loads that saw the upgrade between its start and its end.
+  sessions: INT,
   // campaign_phone_help_*: how long the passkey request was open before it closed.
   sheet_open: enumOf("under_10s", "10s_plus"),
   // campaign_phone_help_*: the route chosen in the app before the sheet closed.
@@ -473,6 +502,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // Time from a withdrawal's start, before its proof, to its L1 leg becoming finalizable
   // (withdrawFunnel).
   since_confirm_ms: INT,
+  // migration_stage: time from the upgrade's start to its first entry into the stage.
+  since_start_ms: INT,
   // request events (contact|link|pay_page) + the campaign acquisition-channel taxonomy (ULT-775;
   // launch-campaign-web lib/traffic-source/constants.ts is the minting rule).
   source: enumOf("contact", "link", "pay_page", "direct", "email", "x-post", "x-ads", "invite"),
@@ -503,6 +534,15 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "link_opened",
     "claimed",
     "refunded",
+    // migration_stage / migration_needs_attention (migrationFunnel.ts MigrationStage); `check` is a
+    // stop before any run.
+    "preparing",
+    "awaiting_messages",
+    "subscribing",
+    "recovering",
+    "arriving",
+    "waiting",
+    "check",
   ),
   // tx_timing outcomes + campaign_name_checked verdicts.
   status: enumOf("ok", "incomplete", "failed", "available", "taken", "blocked"),
@@ -981,6 +1021,33 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       in_app: FORWARDED_PROPS.in_app,
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
+    },
+    // The upgrade funnel's counts, whatever the consent answer: the prompt once per tab, each start,
+    // each end, and each stop with where it stopped and why. Never a duration, amount or account.
+    migration_count_shown: {},
+    migration_count_started: {},
+    migration_count_completed: {},
+    migration_count_failed: {
+      stage: enumOf(
+        "check",
+        "preparing",
+        "broadcasting",
+        "awaiting_messages",
+        "subscribing",
+        "recovering",
+        "arriving",
+        "waiting",
+      ),
+      code: enumOf(
+        "approval_needed",
+        "wrong_account",
+        "reverted",
+        "recipient",
+        "passkey_refused",
+        "stale_plan",
+        "check_failed",
+        "unknown",
+      ),
     },
   }),
 )

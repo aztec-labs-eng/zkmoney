@@ -203,7 +203,7 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../../src/db/migrations/019_acquisition_forward_index.sql", import.meta.url),
+        new URL("../../src/db/migrations/020_migration_count_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)

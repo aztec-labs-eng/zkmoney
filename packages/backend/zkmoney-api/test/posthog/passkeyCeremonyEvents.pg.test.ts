@@ -367,4 +367,18 @@ describe("hand-off diagnostics", () => {
     expect(rows[0].indexdef).toContain("onboarding_in_app_exit")
     expect(rows[0].indexdef).toContain("passkey_ceremony")
   })
+
+  it("has a valid index on created_at covering the upgrade funnel's counts", async () => {
+    const { rows } = await pool.query(
+      `SELECT i.indexdef, x.indisvalid
+       FROM pg_indexes i JOIN pg_class c ON c.relname = i.indexname JOIN pg_index x ON x.indexrelid = c.oid
+       WHERE i.indexname = 'events_migration_count_forward_idx'`,
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0].indisvalid).toBe(true)
+    expect(rows[0].indexdef).toContain("(created_at)")
+    expect(rows[0].indexdef).toContain("migration_count_shown")
+    expect(rows[0].indexdef).toContain("migration_count_failed")
+    expect(rows[0].indexdef).toContain("passkey_ceremony")
+  })
 })

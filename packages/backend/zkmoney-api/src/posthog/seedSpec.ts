@@ -161,6 +161,18 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The v5 to v6 upgrade funnel: consented events, and the identifier-free counts beside them.
+  "migration_prompt_shown",
+  "migration_prompt_dismissed",
+  "migration_started",
+  "migration_stage",
+  "migration_completed",
+  "migration_needs_attention",
+  "migration_resumed",
+  "migration_count_shown",
+  "migration_count_started",
+  "migration_count_completed",
+  "migration_count_failed",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -255,6 +267,11 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "sheet_open",
   "sheet_route",
   "close_answer",
+  "exit",
+  "gap_ms",
+  "legs",
+  "sessions",
+  "since_start_ms",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -2998,6 +3015,137 @@ from (
             label: "Funded to registered, median ms",
           }),
         ]),
+      },
+    ],
+  },
+  {
+    name: "Upgrade",
+    description:
+      "The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). The counts come from every user, identifier-free and at the hour; the funnel, times and stops come from users who consented, with the per-device id.",
+    insights: [
+      {
+        name: "Upgrade conversion",
+        description:
+          "Every user, whatever the consent answer: upgrade prompts shown (once per tab), upgrades started, completed and stopped in the range, with started as a percent of shown and completed as a percent of started. Counts, not people: a user who sees the prompt in three tabs counts three times.",
+        query: hogql(
+          `
+select shown, started, completed, stopped,
+  round(100 * started / nullIf(shown, 0), 1) as started_pct,
+  round(100 * completed / nullIf(started, 0), 1) as completed_pct
+from (
+  select countIf(event = 'migration_count_shown') as shown,
+    countIf(event = 'migration_count_started') as started,
+    countIf(event = 'migration_count_completed') as completed,
+    countIf(event = 'migration_count_failed') as stopped
+  from (
+    select distinct uuid, event
+    from events
+    where event in ('migration_count_shown', 'migration_count_started',
+        'migration_count_completed', 'migration_count_failed')
+      and {filters}
+  )
+)`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Upgrades by day",
+        description:
+          "Every user, whatever the consent answer: daily counts of upgrade prompts shown, upgrades started, completed and stopped. Rows are counted once by uuid.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(event = 'migration_count_shown') as shown,
+  countIf(event = 'migration_count_started') as started,
+  countIf(event = 'migration_count_completed') as completed,
+  countIf(event = 'migration_count_failed') as stopped
+from (
+  select distinct uuid, event, timestamp
+  from events
+  where event in ('migration_count_shown', 'migration_count_started',
+      'migration_count_completed', 'migration_count_failed')
+    and {filters}
+)
+group by day order by day desc`,
+          "-30d",
+          { display: "table" },
+        ),
+      },
+      {
+        name: "Upgrade stops",
+        description:
+          "Every user, whatever the consent answer: upgrades that stopped for the user, by the stage they reached and the stop's code. check is the check that offers the upgrade failing.",
+        query: trends([ev("migration_count_failed", { label: "Stops" })], {
+          breakdown: ["stage", "code"],
+        }),
+      },
+      {
+        name: "Upgrade funnel",
+        description:
+          "Consenting devices only: the upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days. Compare its rates with Upgrade conversion, which counts every user, to see whether consenting users upgrade like everyone else.",
+        query: funnel([
+          ev("migration_prompt_shown", { label: "Prompt shown" }),
+          ev("migration_started", { label: "Started" }),
+          ev("migration_completed", { label: "Completed" }),
+        ]),
+      },
+      {
+        name: "Time to upgrade",
+        description:
+          "Consenting devices only: the median and p90 time from the first start to the end, in this browser, across page loads.",
+        query: trends([
+          ev("migration_completed", {
+            math: "median",
+            mathProperty: "duration_ms",
+            label: "Start to end, median ms",
+          }),
+          ev("migration_completed", {
+            math: "p90",
+            mathProperty: "duration_ms",
+            label: "Start to end, p90 ms",
+          }),
+        ]),
+      },
+      {
+        name: "Time to each upgrade stage",
+        description:
+          "Consenting devices only: the median time from the start to the first entry into each stage of the run.",
+        query: trends(
+          [
+            ev("migration_stage", {
+              math: "median",
+              mathProperty: "since_start_ms",
+              label: "Start to stage, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
+      },
+      {
+        name: "Upgrade prompt exits",
+        description:
+          "Consenting devices only: Withdraw chosen instead of the upgrade (withdraw), and the approval sheet closed before the start (closed).",
+        query: trends([ev("migration_prompt_dismissed", { label: "Exits" })], {
+          breakdown: ["exit"],
+        }),
+      },
+      {
+        name: "Upgrade stops and restarts",
+        description:
+          "Consenting devices only: stops by stage and code, and restarts after a stop with the median time since the upgrade last moved.",
+        query: trends(
+          [
+            ev("migration_needs_attention", { label: "Stops" }),
+            ev("migration_resumed", { label: "Restarts" }),
+            ev("migration_resumed", {
+              math: "median",
+              mathProperty: "gap_ms",
+              label: "Restart gap, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
       },
     ],
   },
