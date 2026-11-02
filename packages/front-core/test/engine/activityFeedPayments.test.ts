@@ -34,9 +34,13 @@ describe("a past payment split out of its record", () => {
     expect(ids.filter((id) => id.startsWith("tagPurchase:"))).toHaveLength(1)
     const past = feed.items.find((i) => i.id.endsWith(":7"))
     expect(past).toMatchObject({ payment: "7", record: { phase: "claimed", amount: "4" } })
-    // The tag's price came out of the first payment.
-    const purchase = feed.items.find((i) => i.kind === "tagPurchase")
+    // The tag's price came out of the first payment, and its sheet opens on it.
+    const purchase = feed.items.find(
+      (i): i is Extract<FeedItem, { kind: "tagPurchase" }> => i.kind === "tagPurchase",
+    )!
     expect(purchase).toMatchObject({ record: { inboxIndex: "7" } })
+    const opened = depositDetailItem(feed.bridge, depositDetailId(purchase))
+    expect(opened?.record).toMatchObject({ inboxIndex: "7", amount: "4" })
   })
 
   it("opens each payment's row on that payment's detail, and keeps it when the address is paid again", () => {
