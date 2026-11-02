@@ -217,6 +217,16 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 
+**Slice size**
+- A slice has at most about 8 PRs. Split a larger scope into two slices.
+- App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
+
+**Before a PR opens**
+- Audit its diff against this preamble twice: your own pass, then a read-only Codex pass. Fix each real finding, or record in the PR why it stands.
+- The PR body is short: what changes in plain sentences, `### Behavior changes` if any, `### Leaves` (the debt it leaves and what removes it), a one-sentence `### Verified`, and a collapsed Terms block copied from the refactor glossary. It has no size tables.
+- Each PR has a diagram and its own Linear sub-issue of the slice issue.
+- The slice keeps a debt ledger (what each PR leaves and which PR removes it), synced to the slice's Linear plan on the day it changes.
+
 ## Report back with
 
 1. What changed, per PR.
