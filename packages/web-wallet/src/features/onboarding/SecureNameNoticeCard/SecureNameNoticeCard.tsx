@@ -145,9 +145,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
-  // The shared clock re-renders the card; the time it reads is the wall's, not the tick's floor.
-  useStore(wallClock)
-  const nowMs = Date.now()
+  const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
   const own = useSession()
