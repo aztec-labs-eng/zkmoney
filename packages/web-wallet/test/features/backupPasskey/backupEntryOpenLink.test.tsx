@@ -47,8 +47,16 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 }))
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
-vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
-  backupMoveTokens: async () => moving,
+vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/features/backupPasskey/backupMoveTokens")
+  >()),
+  readMoveBalances: async () =>
+    moving.map(({ token, cap }) => ({
+      token,
+      cap,
+      shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
+    })),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),

@@ -6,7 +6,6 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   observeSipas,
-  planMove,
   pubkeyToR1KeyArg,
   signAccountUserOp,
   unreadDeposits,
@@ -83,7 +82,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import { backupMoveTokens, moveCap } from "./backupMoveTokens"
+import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
@@ -255,10 +254,9 @@ export async function buildBackupFlowDeps(input: {
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const [tuple, env, moving] = await Promise.all([
+  const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
     oxideEnvFor(config),
-    backupMoveTokens(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
@@ -492,7 +490,7 @@ export async function buildBackupFlowDeps(input: {
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, session, record.backup.pubkeyHex)
-      const [prepared, funding, shapes, head] = await Promise.all([
+      const [prepared, funding, balances, head] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
           owner,
@@ -505,16 +503,7 @@ export async function buildBackupFlowDeps(input: {
           recipient,
         }),
         liveFunding(),
-        Promise.all(
-          moving.map(async ({ token, cap }) => ({
-            shape: await readSpendShape(
-              wallet,
-              await getWebOxideToken(wallet, contractService, token),
-              keys.account.getAddress(),
-            ),
-            cap,
-          })),
-        ),
+        readMoveBalances(wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
       ])
       const { rotation } = prepared
@@ -537,10 +526,7 @@ export async function buildBackupFlowDeps(input: {
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
           approvals: 1,
-          moves: shapes.reduce(
-            (n, { shape, cap }) => n + planMove(shape, cap, unreadDeposits(shape)).m,
-            0,
-          ),
+          moves: moveCount(balances),
         },
         fromBlock: Number(head),
       }
@@ -671,7 +657,7 @@ export async function buildBackupFlowDeps(input: {
         checkpoint,
       ),
     move: {
-      tokens: async () => moving.map((t) => t.token),
+      tokens: backupMoveTokens,
       shape: async (token) => {
         const { source } = await signedChange()
         return readSpendShape(
@@ -682,7 +668,7 @@ export async function buildBackupFlowDeps(input: {
       },
       // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
       deposits: async (_token, shape) => unreadDeposits(shape),
-      cap: async (token) => moveCap(moving, token),
+      cap: moveCap,
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
       send: async (token, amount, onTxHash, signal) => {

@@ -3,7 +3,6 @@ import {
   fundingFits,
   isOpenCreatorLink,
   isSavingsMoveSettled,
-  planMove,
   unreadDeposits,
   useAfter,
   useCachedRecords,
@@ -20,7 +19,6 @@ import {
   type ContractService,
   fundingAmount,
   readBridgeDestination,
-  readSpendShape,
   RotationRouteNotLiveError,
   type FundingAmount,
   type ObsidionWallet,
@@ -28,7 +26,6 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
-import { getWebOxideToken } from "../../config/classArtifacts"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -38,7 +35,7 @@ import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { backupMoveTokens, type MoveToken } from "./backupMoveTokens"
+import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -60,7 +57,7 @@ export function chainFacts(input: {
   shape: SpendShape
   cap: bigint
   /** The other balances the add moves: Savings' shares. */
-  others?: readonly { shape: SpendShape; cap: bigint }[]
+  others?: readonly Pick<MoveBalance, "shape" | "cap">[]
 }): ChainFacts {
   const { funding, shape, cap, others = [] } = input
   const amount = funding?.amount ?? 0n
@@ -68,9 +65,7 @@ export function chainFacts(input: {
   let moves = 0
   let plan = false
   try {
-    moves = planMove(shape, cap, deposits).m
-    for (const other of others)
-      moves += planMove(other.shape, other.cap, unreadDeposits(other.shape)).m
+    moves = moveCount([{ shape, cap }, ...others])
     plan = true
   } catch {
     // No plan over this balance and cap; the entry says so.
@@ -94,15 +89,6 @@ export async function readChainFacts(
   const config = getConfig()
   const client = l1PublicClient(config)
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const owner = keys.account.getAddress()
-  const balance = async ({ token, cap }: MoveToken) => ({
-    shape: await readSpendShape(
-      wallet,
-      await getWebOxideToken(wallet, contractService, token),
-      owner,
-    ),
-    cap,
-  })
   const [funding, [main, ...others]] = await Promise.all([
     readBridgeDestination(client, envTuple).then((tuple) =>
       fundingAmount(client, {
@@ -114,9 +100,9 @@ export async function readChainFacts(
         throw err
       }),
     ),
-    backupMoveTokens().then((tokens) => Promise.all(tokens.map(balance))),
+    readMoveBalances(wallet, contractService, keys.account.getAddress()),
   ])
-  return chainFacts({ funding, ...main!, others })
+  return chainFacts({ funding, shape: main!.shape, cap: main!.cap, others })
 }
 
 /**
