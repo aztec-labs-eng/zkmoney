@@ -1,6 +1,4 @@
 import { memoryStore } from "@obsidion/front-core"
-import { peekClaimStash } from "./claimStash"
-import { ticketSignupCommitted } from "./ticketContinuation"
 
 /**
  * What Home's automatic claim of a ticket link waits for before it starts: the claim window, with
@@ -108,13 +106,3 @@ export function createClaims() {
 
 export type Claims = ReturnType<typeof createClaims>
 
-/**
- * The review of the link that pays for this account's name, with the claim's step and status:
- * what the bell's row and the hero open. False when the bound link is not on this tab.
- */
-export function openTicketClaimReview(claims: Pick<Claims, "request">): boolean {
-  const stash = peekClaimStash()
-  if (!stash || !ticketSignupCommitted(stash)) return false
-  claims.request(stash)
-  return true
-}

@@ -23,6 +23,7 @@ import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
+import type { Claims } from "./claims"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -319,4 +320,15 @@ export function ticketHoldNotice(
     default:
       return undefined
   }
+}
+
+/**
+ * The review of the link that pays for this account's name, with the claim's step and status:
+ * what the bell's row and the hero open. False when the bound link is not on this tab.
+ */
+export function openTicketClaimReview(claims: Pick<Claims, "request">): boolean {
+  const stash = peekClaimStash()
+  if (!stash || !ticketSignupCommitted(stash)) return false
+  claims.request(stash)
+  return true
 }
