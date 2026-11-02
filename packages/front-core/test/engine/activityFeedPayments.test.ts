@@ -1,0 +1,225 @@
+/** Each payment to an address paid more than once, and the request links at it. */
+import { describe, expect, it } from "vitest"
+import type { FeedItem } from "../../src/engine/activityFeed"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import {
+  bridgeDetailTarget,
+  depositDetailId,
+  depositDetailItem,
+  findBridgeItem,
+} from "../../src/engine/feedRules"
+import { resolveRequests } from "../../src/engine/requests"
+import { addr, deposit, E18, feedOf, HOUR, kinds, NOW, request } from "./feedFixtures"
+
+describe("a past payment split out of its record", () => {
+  it("splits a past payment in another token into a row of its own, under its address's one tag purchase", () => {
+    const record = deposit({
+      tokenAddress: addr("a1"),
+      inboxIndex: "8",
+      registrationFee: (3n * E18).toString(),
+      sweeps: [
+        { tokenAddress: addr("b2"), netAmount: "4000000", tokenDecimals: 6, inboxIndex: "7" },
+      ],
+    } as never)
+    const feed = feedOf(
+      { deposits: [record] },
+      {
+        registrations: {
+          records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
+        },
+      },
+    )
+    const ids = kinds(feed.items)
+    expect(ids).toContain(`deposit:${record.sipaAddress}:7`)
+    expect(ids.filter((id) => id.startsWith("tagPurchase:"))).toHaveLength(1)
+    const past = feed.items.find((i) => i.id.endsWith(":7"))
+    expect(past).toMatchObject({ payment: "7", record: { phase: "claimed", amount: "4" } })
+    // The tag's price came out of the first payment.
+    const purchase = feed.items.find((i) => i.kind === "tagPurchase")
+    expect(purchase).toMatchObject({ record: { inboxIndex: "7" } })
+  })
+
+  it("opens each payment's row on that payment's detail, and keeps it when the address is paid again", () => {
+    const DAI = addr("da")
+    const SUSDS = addr("5d")
+    const sweep = (inboxIndex: string, tokenAddress: string, tokenSymbol: string, net: bigint) => ({
+      inboxIndex,
+      sweepTxHash: `0x${inboxIndex.repeat(64)}`,
+      netAmount: net.toString(),
+      tokenAddress,
+      tokenSymbol,
+      tokenDecimals: 18,
+    })
+    const twice = deposit({
+      tokenAddress: SUSDS,
+      tokenSymbol: "sUSDS",
+      tokenDecimals: 18,
+      amount: "2",
+      netAmount: (2n * E18).toString(),
+      inboxIndex: "8",
+      sweeps: [sweep("7", DAI, "DAI", 5n * E18), sweep("8", SUSDS, "sUSDS", 2n * E18)],
+    } as never)
+    const feed = feedOf({ deposits: [twice] })
+    const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
+    const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
+    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
+      ["DAI", "5"],
+      ["sUSDS", "2"],
+    ])
+
+    const ids = rows.map(depositDetailId)
+    const later = deposit({
+      ...twice,
+      tokenAddress: DAI,
+      tokenSymbol: "DAI",
+      amount: "3",
+      netAmount: (3n * E18).toString(),
+      inboxIndex: "9",
+      sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
+    } as never)
+    const bridge = feedOf({ deposits: [later] }).bridge
+    const reopened = ids.map((id) => depositDetailItem(bridge, id)?.record)
+    expect(reopened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
+      ["DAI", "5"],
+      ["sUSDS", "2"],
+    ])
+    expect(depositDetailItem(bridge, twice.sipaAddress)?.record.amount).toBe("3")
+  })
+})
+
+describe("an address paid twice", () => {
+  const SIPA = addr("5a")
+  const DAI = addr("da")
+  const FIRST_AT = NOW - 5 * HOUR
+  const SECOND_AT = NOW - HOUR
+  const sweep = (inboxIndex: string, net: bigint, settledAt: number) => ({
+    inboxIndex,
+    sweepTxHash: `0x${inboxIndex.repeat(64)}`,
+    netAmount: net.toString(),
+    fee: (E18 / 4n).toString(),
+    settledAt,
+    tokenAddress: DAI,
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+  })
+  const NET_1 = (975n * E18) / 100n
+  const NET_2 = (675n * E18) / 100n
+  const first = sweep("7", NET_1, FIRST_AT)
+  const second = sweep("8", NET_2, SECOND_AT)
+  // 10 DAI in, 9.75 credited.
+  const once = deposit({
+    sipaAddress: SIPA,
+    tokenAddress: DAI,
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    amount: "9.75",
+    netAmount: first.netAmount,
+    fee: first.fee,
+    inboxIndex: "7",
+    claimedInboxIndexes: ["7"],
+    sweepTxHash: first.sweepTxHash,
+    sweeps: [first],
+    startTime: FIRST_AT - 60_000,
+    endTime: FIRST_AT,
+  } as never)
+  // 7 DAI in again: the record reopened on the new payment, whose sweep is not seen yet.
+  const paidAgain = deposit({
+    ...once,
+    phase: "sweeping",
+    amount: "7",
+    netAmount: undefined,
+    sweepTxHash: undefined,
+    startTime: SECOND_AT - 60_000,
+    endTime: undefined,
+  } as never)
+  const swept = deposit({
+    ...paidAgain,
+    phase: "pendingClaim",
+    amount: "6.75",
+    netAmount: second.netAmount,
+    inboxIndex: "8",
+    sweepTxHash: second.sweepTxHash,
+  } as never)
+  const twice = deposit({
+    ...swept,
+    phase: "claimed",
+    claimedInboxIndexes: ["7", "8"],
+    sweeps: [first, second],
+    endTime: SECOND_AT + 1_000,
+  } as never)
+  // As a fresh device replays it: dated by the first funding, ended at the last sweep.
+  const replayed = deposit({
+    ...twice,
+    startTime: FIRST_AT - 60_000,
+    endTime: SECOND_AT,
+    replayed: true,
+  } as never)
+
+  const rows = (record: SipaDeposit) =>
+    feedOf({ deposits: [record] }).items.flatMap((i) =>
+      i.kind === "deposit" ? [[i.id, i.record.amount, i.pending]] : [],
+    )
+
+  it("keeps the first payment's row through the second's sweep and claim", () => {
+    expect(rows(once)).toEqual([[SIPA, "9.75", false]])
+    expect(rows(paidAgain)).toEqual([
+      [SIPA, "7", true],
+      [`${SIPA}:7`, "9.75", false],
+    ])
+    expect(rows(swept)).toEqual([
+      [SIPA, "6.75", true],
+      [`${SIPA}:7`, "9.75", false],
+    ])
+    expect(rows(twice)).toEqual([
+      [SIPA, "6.75", false],
+      [`${SIPA}:7`, "9.75", false],
+    ])
+  })
+
+  it("rebuilds both rows on a fresh device, each at its own sweep", () => {
+    const items = feedOf({ deposits: [replayed] }).items
+    expect(items.map((i) => [i.id, i.ts])).toEqual([
+      [SIPA, SECOND_AT],
+      [`${SIPA}:7`, FIRST_AT],
+    ])
+    expect(rows(replayed)).toEqual(rows(twice))
+  })
+
+  it("counts only the payment on its way in as arriving", () => {
+    expect(feedOf({ deposits: [paidAgain] }).arriving.main).toBe(0n)
+    expect(feedOf({ deposits: [swept] }).arriving.main).toBe(NET_2)
+    expect(feedOf({ deposits: [twice] }).arriving.main).toBe(0n)
+  })
+
+  it("opens a past payment's detail from its row and from the bell", () => {
+    const feed = feedOf({ deposits: [twice] })
+    const past = feed.items.find((i): i is Extract<FeedItem, { kind: "deposit" }> =>
+      i.id.endsWith(":7"),
+    )!
+    expect(depositDetailItem(feed.bridge, depositDetailId(past))?.record.amount).toBe("9.75")
+    const hit = findBridgeItem(feed.bridge, { openDepositAddress: `${SIPA.toLowerCase()}:7` })!
+    const target = bridgeDetailTarget(hit) as { address: string }
+    expect(depositDetailItem(feed.bridge, target.address)?.record.amount).toBe("9.75")
+    expect(findBridgeItem(feed.bridge, { openDepositAddress: SIPA })?.record.amount).toBe("6.75")
+  })
+
+  it("shows a paid link as the payment that paid it, and a later payment there as a deposit", () => {
+    const link = request({
+      id: "link",
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      sipaAddress: SIPA,
+      amountAtomic: (9n * E18).toString(),
+    })
+    const code = { ...link, unlisted: true, amountAtomic: "0" }
+    for (const stored of [link, code]) {
+      for (const record of [paidAgain, twice]) {
+        const requests = resolveRequests([stored as never], { rows: [], deposits: [record] })
+        const items = feedOf({ requests, deposits: [record] }).items
+        expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual([`deposit:${SIPA}`, "paidLink:link"])
+        expect(items[1]).toMatchObject({ amount: { atomic: NET_1 }, ts: FIRST_AT })
+      }
+    }
+  })
+})
