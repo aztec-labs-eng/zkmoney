@@ -48,7 +48,8 @@ function init_oxide {
 # contracts it compiles itself).
 function install_aztec {
   [ "$(basename "$(readlink -f "$HOME/.aztec/current" 2>/dev/null)")" = "$AZTEC_VERSION" ] && return
-  VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
+  # Without NARGO_HOME: the installer's noirup step installs under it, then runs noirup from ~/.nargo.
+  env -u NARGO_HOME VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
 }
 
 # The compiled contracts. Each Noir package has its own key (.github/scripts/noir-cache.mjs); the store of every
