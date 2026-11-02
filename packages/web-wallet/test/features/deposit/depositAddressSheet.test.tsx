@@ -64,6 +64,11 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   fireEvent,
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => layout.phone }))
+// The suite boots a sandbox profile; Peer's own gate is tested on the chain id in its suite.
+vi.mock("../../../src/features/peer/peer", async (importOriginal) => {
+  const peer = await importOriginal<typeof import("../../../src/features/peer/peer")>()
+  return { ...peer, peerBuysToken: (_: number, token: string) => peer.peerBuysToken(1, token) }
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => contracts,
@@ -226,6 +231,38 @@ describe("DepositScreen with the address sheet", () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
     expect(button("Address copied!")).toBeDefined()
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
+  })
+
+  it("opens Peer for USDC at the shown address, waits for the purchase, and credits it to Peer", async () => {
+    vi.useFakeTimers()
+    await render()
+    await openCoin("USDC")
+    const link = byTestId("deposit-buy-peer") as HTMLAnchorElement
+    const url = new URL(link.href)
+    expect(url.origin + url.pathname).toBe("https://app.peer.xyz/buy")
+    expect(url.searchParams.get("recipientAddress")).toBe(ADDRESS)
+    expect(url.searchParams.get("toToken")).toBe(`1:${USDC}`)
+    expect(link.target).toBe("_blank")
+
+    link.addEventListener("click", (e) => e.preventDefault())
+    await act(async () => link.click())
+    expect(fireEvent).toHaveBeenCalledWith("deposit_peer_opened")
+    expect(sheet()!.textContent).toContain("Waiting for your USDC")
+    expect(byTestId("deposit-buy-peer")).not.toBeNull()
+
+    held.mockResolvedValue(50n * 10n ** 18n)
+    await act(async () => byTestId("deposit-check-again")!.click())
+    expect(fireEvent).toHaveBeenCalledWith(
+      "deposit_funded",
+      expect.objectContaining({ funding: "peer" }),
+    )
+  })
+
+  it("offers Peer for USDC only", async () => {
+    await render()
+    await openCoin("DAI")
+    expect(sheet()!.textContent).toContain("Send DAI to this address")
+    expect(byTestId("deposit-buy-peer")).toBeNull()
   })
 
   it("stays on the address when the clipboard refuses the copy", async () => {

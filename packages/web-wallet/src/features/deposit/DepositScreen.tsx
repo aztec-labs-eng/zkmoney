@@ -96,6 +96,7 @@ import {
 import { depositValuation } from "./depositValuation"
 import { useDepositArrivalMinutes } from "./depositArrival"
 import { useSession } from "../../platform/session"
+import { peerBuysToken, peerBuyUrl } from "../peer/peer"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -662,13 +663,15 @@ function DepositScreenBody({
 
   // Terminal: overlapping slow reads can both settle funded in the same tick.
   const fundedSeen = useRef(false)
+  // The user opened Peer for the shown address, so funds that reach it most likely came from Peer.
+  const peerOpened = useRef(false)
   const markFunded = useCallback(
     (next: bigint) => {
       if (fundedSeen.current) return
       fundedSeen.current = true
       const funded = targetRef.current
       fireEvent("deposit_funded", {
-        funding: "external",
+        funding: peerOpened.current ? "peer" : "external",
         amount_bucket: amountBucket(next, token.decimals),
         ...(funded?.kind === "registration" && { registration: true }),
       })
@@ -780,8 +783,20 @@ function DepositScreenBody({
     if (shown) return
     void resolveAddress()
   }
+  /** Peer delivers any amount it sells, so a registration's set ask is left to the other paths. */
+  const peerUrl =
+    ready && shown && !target && peerBuysToken(l1ChainId, token.address)
+      ? peerBuyUrl({ recipient: shown.address, returnUrl: window.location.origin })
+      : undefined
+  const openPeer = () => {
+    peerOpened.current = true
+    fireEvent("deposit_peer_opened")
+    clearTimeout(waitTimer.current)
+    setStep("awaiting")
+  }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
+    peerOpened.current = false
     setDeposit(undefined)
     setSheetOpen(false)
     showAddress()
@@ -979,6 +994,8 @@ function DepositScreenBody({
             beginFunding()
           }}
           walletLabel={walletLabel}
+          peerUrl={peerUrl}
+          onPeerOpen={openPeer}
           readError={readError}
           problem={spottedProblem}
           limitLabel={formatPublicLimit()}

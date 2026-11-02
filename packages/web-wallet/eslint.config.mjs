@@ -21,6 +21,7 @@ export default migrated({
     "src/features/migration/residualNotes.ts",
     "src/features/migration/sourceFrozenEscrows.ts",
     "src/features/notifications/notifications.ts",
+    "src/features/peer/peer.ts",
     "src/features/onboarding/sessionReload.ts",
     "src/features/onboarding/webRegistration.ts",
     "src/features/operations/operationEntries.ts",
@@ -67,6 +68,7 @@ export default migrated({
     "src/features/savings/SavingsProvider/SavingsProvider.tsx",
     "src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.tsx",
     "src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal.tsx",
+    "src/features/withdraw/WithdrawPeerScreen/WithdrawPeerScreen.tsx",
     "src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
     "src/ui/AppShell/AppShell.tsx",
     "src/ui/NotificationsBell/NotificationsBell.tsx",
@@ -102,5 +104,6 @@ export default migrated({
     "test/features/deposit/sipa/sipaSlots.test.ts",
     "test/features/deposit/sipa/sipaPoolRefill.test.ts",
     "test/features/broadcasts/slotExecutorLanded.test.ts",
+    "test/features/peer/peer.test.ts",
   ],
 })
