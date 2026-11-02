@@ -3,7 +3,7 @@
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
 import type { Address } from "viem"
-import { decodeRequestInline, type MintedRequestLink } from "@obsidion/front-core"
+import type { MintedRequestLink } from "@obsidion/front-core"
 import { walletStorage } from "../../platform/storage/walletStorage"
 
 const DAY_MS = 86_400_000
@@ -29,6 +29,8 @@ export interface ReceiveCode {
   address?: Address
   day?: number
   expiresAt: number
+  /** The L2 address the code pins. */
+  requester?: string
 }
 
 export interface CodeForm {
@@ -69,22 +71,15 @@ export function readReceiveCode(key: string): ReceiveCode | null {
   }
 }
 
-/** Expired, its address is too old to be swept, or it pins an L2 address the account has left. */
+/**
+ * Expired, its address is too old to be swept, or it pins another L2 address than the account's
+ * now: a backup passkey moves the account to a new one, and payers refuse a code pinned to the old.
+ * A code that records no requester may carry no pin, so it is replaced as well.
+ */
 export function codeIsStale(code: ReceiveCode, now: number, requester?: string): boolean {
   if (code.expiresAt <= now) return true
-  if (requester && pinsOtherAccount(code, requester)) return true
+  if (requester && code.requester?.toLowerCase() !== requester.toLowerCase()) return true
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS
-}
-
-/** A backup passkey moves the account to a new L2 address, and payers refuse a code pinned to the old one. */
-function pinsOtherAccount(code: ReceiveCode, requester: string): boolean {
-  let pin: string | undefined
-  try {
-    pin = decodeRequestInline(code.url.slice(code.url.indexOf("#") + 1)).requesterPin
-  } catch {
-    return false
-  }
-  return !!pin && !requester.toLowerCase().startsWith(pin.toLowerCase())
 }
 
 /**
@@ -111,6 +106,7 @@ export async function replaceCode(
     address: next.ready?.address,
     day: next.ready?.day,
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
+    requester: minted.row.requesterAddress,
   }
   await walletStorage.commitItem(deps.key, JSON.stringify(code))
   if (previous && !next.previousPaid) await deps.cancel(previous.requestId)

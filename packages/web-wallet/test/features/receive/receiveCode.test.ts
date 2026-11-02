@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import { encodeRequestInline, type MintedRequestLink } from "@obsidion/front-core"
+import type { MintedRequestLink } from "@obsidion/front-core"
 import {
   CODE_LIFETIME_MS,
   currentCode,
@@ -16,7 +16,7 @@ const TODAY = Math.floor(NOW / DAY_MS)
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 
 let seq = 0
-/** With `requester`, each code is minted as a real one pinned to the account's address then. */
+/** With `requester`, each code is minted for the account's address then. */
 function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
   const key = `webwallet.receiveCode.test.${++seq}`
   const cancelled: string[] = []
@@ -30,19 +30,14 @@ function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
       minted.push(args)
       const id = `0x${seq}${minted.length}`
       const amount = Number(args.amountInput) || 0
-      const fragment = deps.requester
-        ? encodeRequestInline({
-            requestId: `0x${"00".repeat(16)}${minted.length.toString(16).padStart(32, "0")}`,
-            requesterTag: "river",
-            requesterAddress: deps.requester,
-            amountAtomic: 0n,
-            networkId: "",
-            compact: true,
-          })
-        : id
       return {
-        url: `https://wallet.test/pay/river#${fragment}`,
-        row: { id, amount, expiresAt: args.now + args.durationMs },
+        url: `https://wallet.test/pay/river#${id}`,
+        row: {
+          id,
+          amount,
+          expiresAt: args.now + args.durationMs,
+          requesterAddress: deps.requester,
+        },
         note: args.noteInput || undefined,
       } as MintedRequestLink
     },
@@ -93,6 +88,19 @@ describe("receive code", () => {
     const fresh = await openCode(deps, NOW)
     expect(fresh.address).toBe(addr(10))
     expect(cancelled).toEqual([old.requestId])
+  })
+
+  it("replaces a code that records no requester once the account's address is known", async () => {
+    const { deps, cancelled } = harness([
+      { address: addr(11), day: TODAY },
+      { address: addr(12), day: TODAY },
+    ])
+    const old = await currentCode(deps, NOW)
+    deps.requester = `0x${"0a".repeat(32)}`
+    const fresh = await openCode(deps, NOW)
+    expect(fresh).toMatchObject({ address: addr(12), requester: deps.requester })
+    expect(cancelled).toEqual([old.requestId])
+    expect(await openCode(deps, NOW)).toEqual(fresh)
   })
 
   it("puts an amount on the code, then opens on a plain code with the same address", async () => {
