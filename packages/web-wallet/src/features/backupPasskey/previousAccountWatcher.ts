@@ -2,7 +2,7 @@
  * The page's one owner of a rotated wallet's previous one-key account: it finds the account from
  * the session's record, registers it, keeps its watch, runs its claims pass, reads its balances,
  * settles a stored move chunk and runs the move, and publishes one state for Home's line. It reads
- * and moves every token a backup add moves, so Savings shares that land late are moved too.
+ * and moves every token a backup add moves, so Savings shares a reorg returns are moved too.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
