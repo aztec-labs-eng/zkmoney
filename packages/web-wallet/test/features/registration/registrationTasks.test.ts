@@ -13,6 +13,7 @@ import {
   task,
   type IdentityView,
   type PendingRegistrationRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type {
   ContractService,
@@ -30,6 +31,7 @@ import {
 import {
   detectionCadence,
   registrationDetection,
+  registrationFundsLanded,
   registrationHeal,
   registrationIdentity,
   registrationRederive,
@@ -164,6 +166,16 @@ describe("a session's detection", () => {
     await own.registrations.apply(record.sipaAddress, { type: "funded" })
     await flush()
     expect(runs).toBe(2)
+  })
+})
+
+describe("the first funds at a registration address", () => {
+  it("wake detection once, and only a registration's", () => {
+    const at = (heldBalance?: string, intent = "registration") =>
+      ({ sipaAddress: "0xa", intent, heldBalance } as unknown as SipaDeposit)
+    expect(registrationFundsLanded([at()], [at("5")])).toBe(true)
+    expect(registrationFundsLanded([at("5")], [at("6")])).toBe(false)
+    expect(registrationFundsLanded([at(undefined, "deposit")], [at("5", "deposit")])).toBe(false)
   })
 })
 

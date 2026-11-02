@@ -275,6 +275,7 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
             wakeBroadcasts()
             return !!reopened
           },
+          registrationFunded: () => void wake(detection),
         })
       : null
   const railPending = memoryStore<RailPending>(undefined)
