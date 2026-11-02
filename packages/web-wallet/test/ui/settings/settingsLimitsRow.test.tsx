@@ -65,6 +65,10 @@ vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
 }))
 vi.mock("../../../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
 vi.mock("../../../src/ui/PasskeysModal", () => ({ PasskeysModal: () => null }))
+vi.mock("../../../src/ui/AccountHistorySheet/AccountHistorySheet", () => ({ // slice-check-ignore: this suite stubs every Settings sheet, as it does PasskeysModal
+  AccountHistorySheet: () => null,
+  useAccountHistory: () => ({ kind: "none" }),
+}))
 vi.mock("../../../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../../../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,

@@ -6181,9 +6181,13 @@ details[open] .ww-withdraw__warning-chevron {
   white-space: normal;
   text-align: right;
 }
-/* A row value never squeezes the chevron beside it. */
-.ww-panel--settings .zkm-settings-row > svg {
+/* A row value never squeezes the chevron beside it, and a status badge keeps to one line. */
+.ww-panel--settings .zkm-settings-row > svg,
+.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
   flex: none;
+}
+.ww-panel--settings .zkm-settings-row > .zkm-status-badge {
+  white-space: nowrap;
 }
 .ww-settings__domain {
   font-size: 16px;

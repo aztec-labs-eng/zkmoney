@@ -66,11 +66,16 @@ export interface PreviousAccountState {
   holdings?: readonly PreviousHolding[]
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
+  /** The last check: running, read in full, or cut short; absent before one. */
+  check?: "running" | "complete" | "incomplete"
   moving: boolean
   lastResult?: PreviousMoveOutcome
+  /** Spend refusals in a row this session, and the chunk cap the next move takes after one. */
+  refusals: number
+  cap?: bigint
 }
 
-const NONE: PreviousAccountState = { signs: false, moving: false }
+const NONE: PreviousAccountState = { signs: false, moving: false, refusals: 0 }
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -117,6 +122,7 @@ export class PreviousAccountWatcher {
   /** What the Passkeys panel shows. */
   readonly state = this.store.readonly
   private life?: Life
+  private checking?: Promise<boolean>
   /** The move run, held until all its work settled, across a stop and the next session. */
   private running?: Promise<PreviousMoveOutcome>
   /** The running move once its session ended: waited out, never joined or shown. */
@@ -126,6 +132,7 @@ export class PreviousAccountWatcher {
   /** Lets go of the session: a running move stops before its next prompt. */
   stop(): void {
     this.life = undefined
+    this.checking = undefined
     this.endRun()
     this.store.set(NONE)
   }
@@ -148,9 +155,32 @@ export class PreviousAccountWatcher {
 
   /**
    * The claims pass for the account's deposit addresses, then what it holds; answers whether both
-   * read all. A wallet with no previous account has nothing to read.
+   * read all, and publishes it as `check`. A check already running is joined. A wallet with no
+   * previous account has nothing to read.
    */
-  async check(wallet: ObsidionWallet): Promise<boolean> {
+  check(wallet: ObsidionWallet): Promise<boolean> {
+    if (this.checking) return this.checking
+    const settle = (complete: boolean) => {
+      if (this.checking !== run) return
+      this.checking = undefined
+      this.patch({ check: complete ? "complete" : "incomplete" })
+    }
+    const run: Promise<boolean> = this.checkOnce(wallet).then(
+      (complete) => {
+        settle(complete)
+        return complete
+      },
+      (err: unknown) => {
+        settle(false)
+        throw err
+      },
+    )
+    this.checking = run
+    this.patch({ check: "running" })
+    return run
+  }
+
+  private async checkOnce(wallet: ObsidionWallet): Promise<boolean> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return true
@@ -166,13 +196,10 @@ export class PreviousAccountWatcher {
   /**
    * Moves what the previous account holds to the session's account, Main's token first. A move
    * already running is joined, so a second call never starts another; one an earlier session
-   * started is waited out, then this one starts. `signal` stops it before its next prompt; `cap`
-   * bounds each chunk.
+   * started is waited out, then this one starts. `signal` stops it before its next prompt. After a
+   * spend refusal each chunk stays under the state's `cap`.
    */
-  move(opts: { cap?: bigint; signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
-    if (opts.cap !== undefined && opts.cap < 1n) {
-      return Promise.reject(new RangeError("a move's chunk cap must be at least 1"))
-    }
+  move(opts: { signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
     if (this.running) {
       if (this.running !== this.stale) return this.running
       const again = () => this.move(opts)
@@ -181,7 +208,8 @@ export class PreviousAccountWatcher {
     const controller = new AbortController()
     if (opts.signal?.aborted) controller.abort()
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true })
-    const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, opts.cap, controller.signal)
+    const { cap } = this.state.get()
+    const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then((outcome) => {
         const stale = this.stale === run
@@ -191,7 +219,9 @@ export class PreviousAccountWatcher {
           this.abortRun = undefined
         }
         const moving = !!this.running
-        this.patch(stale ? { moving } : { lastResult: outcome, moving })
+        this.patch(
+          stale ? { moving } : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
+        )
         void this.refresh()
         return outcome
       })
@@ -341,6 +371,18 @@ export class PreviousAccountWatcher {
   private patch(fields: Partial<PreviousAccountState>): void {
     this.store.set({ ...this.store.get(), ...fields })
   }
+}
+
+/** The refusal streak after a move: a spend refusal halves the next cap, a finished move resets it. */
+function streak(
+  state: PreviousAccountState,
+  outcome: PreviousMoveOutcome,
+): Pick<PreviousAccountState, "refusals" | "cap"> {
+  if (outcome.kind === "done") return { refusals: 0, cap: undefined }
+  if (outcome.kind === "refused" && outcome.reason === "spend") {
+    return { refusals: state.refusals + 1, cap: outcome.amount / 2n }
+  }
+  return { refusals: state.refusals, cap: state.cap }
 }
 
 /** Main's token, then Savings' shares where the deployment has Savings. */

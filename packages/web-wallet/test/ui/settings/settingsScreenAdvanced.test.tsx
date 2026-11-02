@@ -81,6 +81,10 @@ vi.mock("../../../src/ui/PasskeysModal", () => ({
     </div>
   ),
 }))
+vi.mock("../../../src/ui/AccountHistorySheet/AccountHistorySheet", () => ({ // slice-check-ignore: this suite stubs every Settings sheet, as it does PasskeysModal
+  AccountHistorySheet: () => null,
+  useAccountHistory: () => ({ kind: "none" }),
+}))
 vi.mock("../../../src/ui/EndpointsModal", async (original) => ({
   ...(await original<typeof import("../../../src/ui/EndpointsModal")>()),
   EndpointsModal: ({ onClose }: { onClose: () => void }) => (

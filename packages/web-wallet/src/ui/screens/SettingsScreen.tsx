@@ -34,6 +34,8 @@ import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
+import { AccountHistorySheet, useAccountHistory } from "../AccountHistorySheet/AccountHistorySheet"
+import historyCopy from "../AccountHistorySheet/AccountHistorySheet.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -85,10 +87,12 @@ export function SettingsScreen() {
     | "config"
     | "name"
     | "passkeys"
+    | "history"
   >()
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
+  const history = useAccountHistory()
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
@@ -176,6 +180,23 @@ export function SettingsScreen() {
               <>
                 {backupRotation && typeof backupRotation === "object" && (
                   <StatusBadge label="Pending" badgeStyle="pending" />
+                )}
+                <RowChevron />
+              </>
+            }
+          />
+          <SettingsRow
+            icon="history-clock"
+            label={historyCopy.title}
+            onClick={() => setModal("history")}
+            trailing={
+              <>
+                {history.kind === "rotation" && history.status.kind === "found" ? (
+                  <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+                ) : (
+                  <Trailing>
+                    {history.kind === "none" ? historyCopy.row.none : historyCopy.row.one}
+                  </Trailing>
                 )}
                 <RowChevron />
               </>
@@ -314,6 +335,7 @@ export function SettingsScreen() {
           }}
         />
       )}
+      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

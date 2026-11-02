@@ -53,7 +53,6 @@ import {
   warnFailure,
 } from "../features/backupPasskey/BackupPasskeyPanel"
 import { useBackupEntryFacts, type EntryFacts } from "../features/backupPasskey/backupPasskeyFacts"
-import { PreviousAccountCheckRow } from "../features/backupPasskey/PreviousAccountCheckRow"
 import {
   buildBackupAddDeps,
   buildBackupFlowDeps,
@@ -639,7 +638,6 @@ export function PasskeysModal({
             )}
           </section>
         )}
-        <PreviousAccountCheckRow />
         {obsidionWallet && record && panelDeps && (
           <BackupPasskeyPanel
             record={record}

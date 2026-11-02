@@ -393,7 +393,12 @@ describe("finding and registering the previous account", () => {
     const watcher = getPreviousAccountWatcher()
 
     expect(await watcher.check(pxe.wallet)).toBe(true)
-    expect(watcher.state.get()).toEqual({ signs: false, moving: false })
+    expect(watcher.state.get()).toEqual({
+      signs: false,
+      moving: false,
+      refusals: 0,
+      check: "complete",
+    })
     expect(pxe.derive).not.toHaveBeenCalled()
     expect(pxe.created).toHaveLength(0)
     expect(h.pipeline.passFor).not.toHaveBeenCalled()
@@ -455,7 +460,12 @@ describe("finding and registering the previous account", () => {
 
     signIn(ROOT, rootRecord({ passkeySet: undefined }))
     expect(await watcher.check(pxe.wallet)).toBe(true)
-    expect(watcher.state.get()).toEqual({ signs: false, moving: false })
+    expect(watcher.state.get()).toEqual({
+      signs: false,
+      moving: false,
+      refusals: 0,
+      check: "complete",
+    })
     expect(previousAccountAddress.get()).toBeUndefined()
   })
 
@@ -467,7 +477,7 @@ describe("finding and registering the previous account", () => {
     await watcher.check(pxe.wallet)
 
     watcher.stop()
-    expect(watcher.state.get()).toEqual({ signs: false, moving: false })
+    expect(watcher.state.get()).toEqual({ signs: false, moving: false, refusals: 0 })
   })
 })
 
@@ -499,7 +509,21 @@ describe("the check", () => {
     const watcher = getPreviousAccountWatcher()
 
     expect(await watcher.check(pxe.wallet)).toBe(false)
-    expect(watcher.state.get().holdings).toEqual([main(ONE)])
+    expect(watcher.state.get()).toMatchObject({ holdings: [main(ONE)], check: "incomplete" })
+  })
+
+  it("publishes a check while it runs, and joins a second one to it", async () => {
+    h.balance = ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+
+    const first = watcher.check(pxe.wallet)
+    expect(watcher.state.get().check).toBe("running")
+    expect(watcher.check(pxe.wallet)).toBe(first)
+    expect(await first).toBe(true)
+    expect(watcher.state.get().check).toBe("complete")
+    expect(h.pipeline.passFor).toHaveBeenCalledTimes(1)
   })
 
   it("answers incomplete when the balance read fails, keeping the last holdings", async () => {
@@ -515,12 +539,15 @@ describe("the check", () => {
     expect(watcher.state.get().holdings).toEqual([main(ONE)])
   })
 
-  it("throws when the claims pass throws", async () => {
-    h.pipeline.passFor.mockRejectedValue(new Error("rpc down"))
+  it("throws when the claims pass throws, publishing the check as incomplete", async () => {
+    const down = new Error("rpc down")
+    h.pipeline.passFor.mockRejectedValue(down)
     const pxe = fakeWallet()
     signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
 
-    await expect(getPreviousAccountWatcher().check(pxe.wallet)).rejects.toThrow("rpc down")
+    await expect(watcher.check(pxe.wallet)).rejects.toBe(down)
+    expect(watcher.state.get().check).toBe("incomplete")
   })
 
   it("registers the account once across checks", async () => {
@@ -626,8 +653,9 @@ describe("moving", () => {
     const watcher = getPreviousAccountWatcher()
     await watcher.check(pxe.wallet)
     pxe.derive.mockClear()
+    h.caps = { [h.feeTuple.portal]: 3n * ONE }
 
-    expect(await watcher.move({ cap: 3n * ONE })).toEqual({ kind: "done" })
+    expect(await watcher.move()).toEqual({ kind: "done" })
     const sent = h.tokenService.sendTokenSponsored.mock.calls.map(([, amount]) => amount)
     expect(sent).toEqual([(3n * ONE).toString(), (2n * ONE).toString()])
     expect(pxe.derive.mock.calls.map(([, keys]) => keys)).toEqual([
@@ -654,9 +682,10 @@ describe("moving", () => {
         h.balance -= BigInt(amount)
       },
     )
+    h.caps = { [h.feeTuple.portal]: 3n * ONE }
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     try {
-      const run = watcher.move({ cap: 3n * ONE })
+      const run = watcher.move()
       await vi.waitFor(() => expect(pxe.receipts).toHaveBeenCalled())
       expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(1)
 
@@ -748,15 +777,24 @@ describe("moving", () => {
     expect(h.tokenService.sendTokenSponsored).not.toHaveBeenCalled()
   })
 
-  it("refuses a chunk cap below 1 without running", async () => {
+  it("keeps the next move under half a spend-refused chunk, until a move finishes", async () => {
+    h.balance = 4n * ONE
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
     await watcher.check(pxe.wallet)
+    h.tokenService.sendTokenSponsored!.mockRejectedValueOnce(
+      new Error("simulation failed", { cause: new Error("Balance too low") }),
+    )
 
-    await expect(watcher.move({ cap: 0n })).rejects.toBeInstanceOf(RangeError)
-    expect(watcher.state.get().moving).toBe(false)
-    expect(h.shape).not.toHaveBeenCalled()
+    expect(await watcher.move()).toEqual({ kind: "refused", reason: "spend", amount: 4n * ONE })
+    expect(watcher.state.get()).toMatchObject({ refusals: 1, cap: 2n * ONE })
+
+    h.tokenService.sendTokenSponsored!.mockClear()
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const sent = h.tokenService.sendTokenSponsored!.mock.calls.map(([, amount]) => amount)
+    expect(sent).toEqual([(2n * ONE).toString(), (2n * ONE).toString()])
+    expect(watcher.state.get()).toMatchObject({ refusals: 0, cap: undefined })
   })
 
   it("fails a move on a session signed with the backup passkey without asking to sign", async () => {
