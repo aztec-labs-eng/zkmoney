@@ -10,12 +10,10 @@ import type {
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { createCatchUp } from "../../src/engine/catchUp"
 import { createMilestones } from "../../src/engine/milestones"
-import { fixed, valueOf } from "../../src/engine/resource"
-import { startRuntime, type Runtime } from "../../src/engine/runtime"
+import { fixed } from "../../src/engine/resource"
+import { startRuntime } from "../../src/engine/runtime"
 import {
-  PREVIOUS_ACCOUNT_CHECK_MS,
   PREVIOUS_ACCOUNT_SCAN_MS,
-  previousAccountCheck,
   previousAccountScan,
   savingsLookup,
   transferScan,
@@ -286,109 +284,5 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(passes).toHaveLength(1)
-  })
-})
-
-describe("previousAccountCheck task", () => {
-  const ends: (() => void)[] = []
-  beforeEach(() => vi.useFakeTimers())
-  afterEach(() => {
-    for (const end of ends.splice(0)) end()
-    vi.useRealTimers()
-  })
-
-  function start(milestones?: Parameters<typeof sessions>[1]) {
-    const checks: ObsidionAccount[] = []
-    const complete = { next: true as boolean | Error }
-    const account = later<ObsidionAccount>("account")
-    let runtime: Runtime | undefined
-    const h = sessions((tasks, deps) => (runtime = startRuntime(tasks, deps)), milestones)
-    const check = previousAccountCheck({
-      wallet: fixed("wallet", {} as ObsidionWallet),
-      account: account.resource,
-      check: async () => {
-        checks.push(valueOf(account.resource)!)
-        if (complete.next instanceof Error) throw complete.next
-        return complete.next
-      },
-    })
-    h.tasks.push(check.task)
-    ends.push(h.end)
-    h.start()
-    account.ready(ME)
-    const away = async (ms: number) => {
-      h.hide()
-      await vi.advanceTimersByTimeAsync(ms)
-      h.show()
-      await flush()
-    }
-    const now = async () => {
-      check.due()
-      await runtime!.wake(check.task)
-    }
-    return { checks, complete, away, now, account }
-  }
-
-  it("checks once the session starts, then once a day", async () => {
-    const { checks } = start()
-    await flush()
-    expect(checks).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_CHECK_MS - 1)
-    expect(checks).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(checks).toHaveLength(2)
-  })
-
-  it("waits for the balance, both replays and the account's own history, as every history reader", async () => {
-    const milestones = createMilestones({ catchUp: createCatchUp() })
-    ends.push(() => milestones.stop())
-    const { checks } = start(milestones)
-    milestones.mark("historyAtHead")
-    milestones.mark("firstBalance")
-    await flush()
-    expect(checks).toHaveLength(0)
-    milestones.mark("depositsReplayed")
-    await flush()
-    expect(checks).toHaveLength(1)
-  })
-
-  it("skips a show within a day of its last complete check", async () => {
-    const { checks, away } = start()
-    await flush()
-    await away(60 * 60_000)
-    expect(checks).toHaveLength(1)
-  })
-
-  it("retries an incomplete or failed check after a minute, then doubles the wait", async () => {
-    const { checks, complete, away } = start()
-    complete.next = false
-    await flush()
-    expect(checks).toHaveLength(1)
-    complete.next = new Error("rpc down")
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(checks).toHaveLength(2)
-    complete.next = true
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(checks).toHaveLength(2)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(checks).toHaveLength(3)
-    await away(1_000)
-    expect(checks).toHaveLength(3)
-  })
-
-  it("checks now when asked, however recent its last check", async () => {
-    const { checks, now } = start()
-    await flush()
-    await now()
-    expect(checks).toHaveLength(2)
-  })
-
-  it("checks again at once for a new account", async () => {
-    const { checks, account } = start()
-    await flush()
-    const next = { getAddress: () => "0xnext" } as unknown as ObsidionAccount
-    account.ready(next)
-    await flush()
-    expect(checks).toEqual([ME, next])
   })
 })

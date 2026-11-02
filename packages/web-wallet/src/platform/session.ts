@@ -23,7 +23,6 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
-  previousAccountCheck,
   previousAccountScan,
   reorg,
   sipaBroadcasts,
@@ -75,7 +74,6 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
-import { TokenActionEnum } from "@obsidion/core/constants"
 import { getConfig } from "../config/env"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
@@ -148,12 +146,10 @@ export interface SignInDeps {
   createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
-  /** A rotated wallet's previous account, which its own history scan and its check read. */
+  /** A rotated wallet's previous account, which its own history scan reads. */
   previousAccount?: {
     /** The account once the PXE can read its events; undefined while there is none. */
     registeredAddress(): Promise<string | undefined>
-    /** The claims pass for its deposit addresses, then its balance; answers whether both read all. */
-    check(wallet: ObsidionWallet): Promise<boolean>
     /** Lets go of the session: a running move stops before its next prompt. */
     stop(): void
   }
@@ -380,13 +376,9 @@ export function openSession(deps: SessionDeps) {
       ...historicImports(wallet, signIn),
     ]
     const previous = signIn.previousAccount
-    const previousCheck =
-      previous &&
-      previousAccountCheck({ wallet, account, check: (wallet) => previous.check(wallet) })
-    if (previous && previousCheck) {
+    if (previous) {
       stops.push(() => previous.stop())
       tasks.push(
-        previousCheck.task,
         previousAccountScan({
           wallet,
           account,
@@ -410,20 +402,13 @@ export function openSession(deps: SessionDeps) {
               token: token.metadata,
               // Its rows land live: the account's own scan holds the activity skeleton.
               catchUp: createCatchUp(),
-              // A filed row may be a payout one of the account's links waits on, or funds Home's
-              // line should offer to move now rather than at the next daily check.
-              onFiled: (rows) => {
-                markPreviousAccountFiled()
-                if (rows.some((row) => row.action === TokenActionEnum.RECEIVE)) {
-                  previousCheck.due()
-                  void runtime.wake(previousCheck.task)
-                }
-              },
+              // A filed row may be a payout one of the account's links waits on.
+              onFiled: () => markPreviousAccountFiled(),
             }),
         }),
       )
     }
-    return { scan, savings, tasks, previousCheck }
+    return { scan, savings, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -575,13 +560,6 @@ export function openSession(deps: SessionDeps) {
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     wake: (task: Task) => runtime.wake(task),
-    /** Checks a rotated wallet's previous account now, whenever it was last checked. */
-    checkPreviousAccount: async (): Promise<void> => {
-      const check = work?.previousCheck
-      if (!check) return
-      check.due()
-      await runtime.wake(check.task)
-    },
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */

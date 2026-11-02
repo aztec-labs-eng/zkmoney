@@ -162,7 +162,7 @@ export function savingsLookup<W, A>(deps: {
 export const PREVIOUS_ACCOUNT_SCAN_MS = 5 * 60_000
 
 /** As every history reader: its PXE syncs wait for the balance, the replays and the history. */
-const PREVIOUS_ACCOUNT_AFTER: After = {
+const PREVIOUS_ACCOUNT_SCAN_AFTER: After = {
   firstBalance: true,
   depositsReplayed: true,
   movesReplayed: true,
@@ -192,7 +192,7 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   const { wallet, account, token, contractService } = deps
   return task("previousAccountScan", {
     needs: { wallet, account, token, contractService },
-    after: PREVIOUS_ACCOUNT_AFTER,
+    after: PREVIOUS_ACCOUNT_SCAN_AFTER,
     every: PREVIOUS_ACCOUNT_SCAN_MS,
     backoff: { baseMs: 60_000, maxMs: PREVIOUS_ACCOUNT_SCAN_MS },
     async run(ctx) {
@@ -218,51 +218,4 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
       passedAt = Date.now()
     },
   })
-}
-
-/**
- * How often a rotated wallet's previous account is checked. Only payments from outside the app
- * still reach it: an old deposit address someone saved, or its raw address.
- */
-export const PREVIOUS_ACCOUNT_CHECK_MS = 24 * 60 * 60_000
-
-export interface PreviousAccountCheckDeps {
-  wallet: Resource<ObsidionWallet>
-  account: Resource<ObsidionAccount>
-  /** The claims pass for its deposit addresses, then its balance; answers whether both read all. */
-  check(wallet: ObsidionWallet, signal: AbortSignal): Promise<boolean>
-}
-
-export interface PreviousAccountCheck {
-  readonly task: Task
-  /** The next run checks whenever the last one did; a wake runs it. */
-  due(): void
-}
-
-/**
- * A rotated wallet's previous account, checked once a day for funds Home offers to move. Showing
- * the page wakes every task, so a show within a day of the account's last complete check skips it.
- */
-export function previousAccountCheck(deps: PreviousAccountCheckDeps): PreviousAccountCheck {
-  let checked: { at: number; account: ObsidionAccount } | undefined
-  const { wallet, account } = deps
-  return {
-    task: task("previousAccountCheck", {
-      needs: { wallet, account },
-      after: PREVIOUS_ACCOUNT_AFTER,
-      every: PREVIOUS_ACCOUNT_CHECK_MS,
-      backoff: { baseMs: 60_000, maxMs: 60 * 60_000 },
-      async run(ctx) {
-        const fresh =
-          checked?.account === ctx.account && Date.now() - checked.at < PREVIOUS_ACCOUNT_CHECK_MS
-        if (ctx.woken && fresh) return
-        checked = undefined
-        if (!(await deps.check(ctx.wallet, ctx.signal))) throw new WalletError("scan.incomplete")
-        checked = { at: Date.now(), account: ctx.account }
-      },
-    }),
-    due: () => {
-      checked = undefined
-    },
-  }
 }

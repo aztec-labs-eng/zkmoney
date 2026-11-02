@@ -1,10 +1,11 @@
 /**
  * The page's one owner of a rotated wallet's previous one-key account: it finds the account from
- * the session's record, registers it, runs its check and the move, and publishes one state for
- * Home's line.
+ * the session's record, registers it, runs the check and the move the Passkeys panel asks for, and
+ * publishes one state for that panel.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Address } from "viem"
 import {
   deriveBootstrapKey,
   memoryStore,
@@ -27,7 +28,7 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
-import { getFeeTokenBridgeTuple, requireTupleField } from "../../config/oxideTuple"
+import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { openedSession } from "../../platform/session"
@@ -38,21 +39,31 @@ import { loadOxideGenerations } from "../onboarding/oxideGenerations"
 import { RAIL_REGISTERED } from "../onboarding/rails"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { singleKeyAccount } from "../onboarding/sponsorAccounts"
+import { getSavingsTuple } from "../savings/savingsGateway"
 import { l2TokenService } from "../token/l2TokenService"
-import { currentTxAmountCap } from "../token/oxideToken"
+import { txAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 import { savePreviousAccountAddress } from "./previousAccountAddress"
 
 /** How a move ended, or the error that ended it. */
 export type PreviousMoveOutcome = PreviousMoveResult | { kind: "failed"; error: unknown }
 
+/** A token the previous account held at the last check. */
+export interface PreviousHolding {
+  kind: "main" | "savings"
+  /** Atomic units of Main's token, or Savings' shares. */
+  amount: bigint
+  /** The smallest amount worth a move. */
+  dust: bigint
+  /** Savings' shares priced in Main's unit; absent when no price could be read. */
+  value?: bigint
+}
+
 export interface PreviousAccountState {
   /** The previous account; absent while none is found. */
   address?: string
-  /** Its balance of the moved token at the last read, atomic units. */
-  amount?: bigint
-  /** The smallest amount Home shows of that token; known once the account is registered. */
-  dust?: bigint
+  /** What the last complete read found, Main first; absent before one. */
+  holdings?: readonly PreviousHolding[]
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
@@ -78,13 +89,20 @@ interface Previous {
   root: string
   address: AztecAddress
   signs: boolean
-  l2Token: string
-  registered?: Promise<Registered>
+  registered?: Promise<ObsidionAccount>
+  tokens?: Promise<HeldToken[]>
+  dust: Map<string, Promise<bigint>>
 }
 
-interface Registered {
-  account: ObsidionAccount
-  dust: bigint
+/**
+ * A token a rotated wallet's previous account can hold: Main's, and Savings' shares, which a
+ * payment to one of its old Savings deposit addresses lands as.
+ */
+interface HeldToken {
+  kind: PreviousHolding["kind"]
+  l2Token: string
+  /** Its portal, which caps one transfer of it. */
+  portal: Address
 }
 
 /** One session signer on a wallet, and the previous account it found. */
@@ -96,7 +114,7 @@ interface Life {
 
 export class PreviousAccountWatcher {
   private readonly store = memoryStore(NONE)
-  /** What Home's line and the Passkeys panel show. */
+  /** What the Passkeys panel shows. */
   readonly state = this.store.readonly
   private life?: Life
   /** The move run, held until all its work settled, across a stop and the next session. */
@@ -129,26 +147,27 @@ export class PreviousAccountWatcher {
   }
 
   /**
-   * The claims pass for the account's deposit addresses, then its balance; answers whether both
+   * The claims pass for the account's deposit addresses, then what it holds; answers whether both
    * read all. A wallet with no previous account has nothing to read.
    */
   async check(wallet: ObsidionWallet): Promise<boolean> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return true
-    const registered = await this.registered(previous)
+    const account = await this.registered(previous)
     const claims = await openedSession
       .get()
       ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
-        l2TokenService(wallet, registered.account, l2Token),
+        l2TokenService(wallet, account, l2Token),
       )
-    return (await this.read(life, previous, registered)) && !!claims?.completed
+    return (await this.read(life, previous, account)) && !!claims?.completed
   }
 
   /**
-   * Moves the previous account's balance to the session's account. A move already running is
-   * joined, so a second call never starts another; one an earlier session started is waited out,
-   * then this one starts. `signal` stops it before its next prompt; `cap` bounds each chunk.
+   * Moves what the previous account holds to the session's account, Main's token first. A move
+   * already running is joined, so a second call never starts another; one an earlier session
+   * started is waited out, then this one starts. `signal` stops it before its next prompt; `cap`
+   * bounds each chunk.
    */
   move(opts: { cap?: bigint; signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
     if (opts.cap !== undefined && opts.cap < 1n) {
@@ -203,7 +222,7 @@ export class PreviousAccountWatcher {
     this.abortRun?.abort()
   }
 
-  /** Clears the line and the saved address: the session's record names no previous account. */
+  /** Clears the state and the saved address: the session's record names no previous account. */
   private forget(life: Life): void {
     if (life !== this.life) return
     if (this.state.get() !== NONE) this.store.set(NONE)
@@ -229,7 +248,6 @@ export class PreviousAccountWatcher {
       this.forget(life)
       return undefined
     }
-    const fee = await getFeeTokenBridgeTuple(getConfig())
     const previous: Previous = {
       wallet: life.wallet,
       signer: keys.authProvider,
@@ -237,19 +255,19 @@ export class PreviousAccountWatcher {
       root,
       address,
       signs: normalizePubkeyHex(keys.pubkeyHex) === root,
-      l2Token: requireTupleField(fee, "l2Token"),
+      dust: new Map(),
     }
     if (life === this.life) {
       const key = address.toString()
       savePreviousAccountAddress(key)
-      const { amount, dust } = this.state.get().address === key ? this.state.get() : NONE
-      this.patch({ amount, dust, address: key, signs: previous.signs })
+      const { holdings } = this.state.get().address === key ? this.state.get() : NONE
+      this.patch({ holdings, address: key, signs: previous.signs })
     }
     return previous
   }
 
-  /** The previous account registered under the session's key, and its token's dust floor. */
-  private registered(previous: Previous): Promise<Registered> {
+  /** The previous account registered under the session's key. */
+  private registered(previous: Previous): Promise<ObsidionAccount> {
     previous.registered ??= this.register(previous).catch((err: unknown) => {
       previous.registered = undefined
       throw err
@@ -257,26 +275,32 @@ export class PreviousAccountWatcher {
     return previous.registered
   }
 
-  private async register(previous: Previous): Promise<Registered> {
-    const account = await singleKeyAccount(
+  private register(previous: Previous): Promise<ObsidionAccount> {
+    return singleKeyAccount(
       { wallet: previous.wallet, session: getAuthService() },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
     )
-    const service = await l2TokenService(previous.wallet, account, previous.l2Token)
-    const dust = dustFloor((await service.fetchTokenInformation()).decimals)
-    if (this.state.get().address === previous.address.toString()) this.patch({ dust })
-    return { account, dust }
   }
 
-  /** Reads the balance, which syncs the account's notes; answers whether it was read. */
-  private async read(life: Life, previous: Previous, { account }: Registered): Promise<boolean> {
+  /** What the account holds of each token, which syncs its notes; answers whether all was read. */
+  private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<boolean> {
     try {
-      const amount = await (
-        await l2TokenService(previous.wallet, account, previous.l2Token)
-      ).getBalance()
-      if (life === this.life) this.patch({ amount })
+      const holdings = await Promise.all(
+        (
+          await tokensOf(previous)
+        ).map(async (token): Promise<PreviousHolding> => {
+          const service = await l2TokenService(previous.wallet, account, token.l2Token)
+          const [amount, dust] = await Promise.all([
+            service.getBalance(),
+            dustOf(previous, account, token),
+          ])
+          const value = token.kind === "savings" ? await savingsValue(amount) : undefined
+          return { kind: token.kind, amount, dust, ...(value === undefined ? {} : { value }) }
+        }),
+      )
+      if (life === this.life) this.patch({ holdings })
       return true
     } catch (err) {
       console.warn("[previousAccount] balance read failed", err)
@@ -284,7 +308,7 @@ export class PreviousAccountWatcher {
     }
   }
 
-  /** Reads the balance again once a move ends. */
+  /** Reads the holdings again once a move ends. */
   private async refresh(): Promise<void> {
     const life = this.life
     if (!life) return
@@ -305,8 +329,13 @@ export class PreviousAccountWatcher {
     const previous = await life.found
     if (!previous) throw new Error("no previous account to move from")
     if (!previous.signs) throw new Error("the first passkey must be signed in to move the balance")
-    const registered = await this.registered(previous)
-    return movePreviousBalance(await moveDeps(previous, registered, cap, signal), signal)
+    const account = await this.registered(previous)
+    for (const token of await tokensOf(previous)) {
+      const deps = await moveDeps(previous, account, token, cap, signal)
+      const result = await movePreviousBalance(deps, signal)
+      if (result.kind !== "done") return result
+    }
+    return { kind: "done" }
   }
 
   private patch(fields: Partial<PreviousAccountState>): void {
@@ -314,14 +343,65 @@ export class PreviousAccountWatcher {
   }
 }
 
+/** Main's token, then Savings' shares where the deployment has Savings. */
+function tokensOf(previous: Previous): Promise<HeldToken[]> {
+  previous.tokens ??= heldTokens().catch((err: unknown) => {
+    previous.tokens = undefined
+    throw err
+  })
+  return previous.tokens
+}
+
+async function heldTokens(): Promise<HeldToken[]> {
+  const config = getConfig()
+  const [main, savings] = await Promise.all([
+    getFeeTokenBridgeTuple(config),
+    getSavingsTuple(config),
+  ])
+  const token = (kind: HeldToken["kind"], tuple: typeof main): HeldToken => ({
+    kind,
+    l2Token: requireTupleField(tuple, "l2Token"),
+    portal: requireTupleField(tuple, "portal") as Address,
+  })
+  return savings ? [token("main", main), token("savings", savings)] : [token("main", main)]
+}
+
+/** `token`'s dust floor, read once per account. */
+function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken): Promise<bigint> {
+  const key = token.l2Token.toLowerCase()
+  let dust = previous.dust.get(key)
+  if (!dust) {
+    dust = l2TokenService(previous.wallet, account, token.l2Token).then(async (service) =>
+      dustFloor((await service.fetchTokenInformation()).decimals),
+    )
+    dust.catch(() => previous.dust.delete(key))
+    previous.dust.set(key, dust)
+  }
+  return dust
+}
+
+/** Savings' `shares` priced through the session's Savings; undefined where it has no price. */
+async function savingsValue(shares: bigint): Promise<bigint | undefined> {
+  if (shares === 0n) return 0n
+  const resource = openedSession.get()?.savings
+  const savings = resource && valueOf(resource)
+  if (!savings) return undefined
+  try {
+    return (await savings.quote("out", shares)).value
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * The forward's dependencies: the rotation's send sequence with the previous account acting, to
- * the live session account, which must derive from its record's set, differ from the source, and
- * be the account the L1 user record names.
+ * The forward's dependencies for one token: the rotation's send sequence with the previous account
+ * acting, to the live session account, which must derive from its record's set, differ from the
+ * source, and be the account the L1 user record names.
  */
 async function moveDeps(
   previous: Previous,
-  { account, dust }: Registered,
+  account: ObsidionAccount,
+  token: HeldToken,
   cap: bigint | undefined,
   signal: AbortSignal,
 ): Promise<PreviousMoveDeps> {
@@ -337,14 +417,14 @@ async function moveDeps(
     shape: async () =>
       readSpendShape(
         wallet,
-        await getWebOxideToken(wallet, contractService, previous.l2Token),
+        await getWebOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
-    cap: cap ?? (await currentTxAmountCap()),
-    dust,
+    cap: cap ?? (await txAmountCap(l1PublicClient(getConfig()), token.portal)),
+    dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
-        sponsoredTokenService(wallet, account, previous.l2Token),
+        sponsoredTokenService(wallet, account, token.l2Token),
         claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new Error("the move was stopped")

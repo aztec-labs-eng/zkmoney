@@ -481,7 +481,7 @@ session.wake(session.tasks.withdrawalTracker)  // a flow's burn is mined; joins 
 | `depositsReplayed` | first clean SIPA pass | paylink rescan, registration discovery; Savings moves and withdrawal rescan unless catching up | 60 s |
 | `movesReplayed` | a catching-up device's Savings moves settled; at `firstBalance` otherwise | paylink rescan, registration discovery | 60 s |
 | `oldVersionsRead` | what old versions hold was read | the sync indicator | 180 s after `firstBalance` |
-| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell, the previous account's scan and check | 60 s |
+| `historyAtHead` | activity scan reached head | deposit pool fill, historic imports, refunded links, the bell, the previous account's scan | 60 s |
 
 ### 4.6 Session
 

@@ -242,54 +242,63 @@ function unknownReason(reason: never): never {
 }
 
 /**
- * Where Home's line about the previous account stands: `unchecked` while this device's rotations
- * cannot be read, `refused` after a spend refusal, `stuck` once its retries ran out, `failed` after
- * any other failed move.
+ * Where the Passkeys panel's previous-account row stands: `unread` before a check read it,
+ * `rotationsUnread` while this device's rotations cannot be read, `resume` while an unfinished
+ * rotation still moves the balance itself, `refused` after a spend refusal, `stuck` once its
+ * retries ran out, `failed` after any other failed move.
  */
 export type PreviousAccountView =
+  | "unread"
+  | "empty"
   | "moving"
   | "move"
   | "resume"
-  | "unchecked"
+  | "rotationsUnread"
   | "backupSession"
   | "refused"
   | "stuck"
   | "failed"
 
-export const previousAccountActions = {
+/** The row for funds that reached the account the wallet ran on before its backup passkey. */
+export const previousAccountCopy = {
+  label: "Previous account",
+  check: "Check previous account",
+  checking: "Checking…",
   move: "Move them",
-  resume: "Resume in Settings",
   retry: panelCopy.tryAgain,
+  inSavings: (amount: string) => `${amount} in Savings`,
+  savingsUnpriced: "funds in Savings",
 }
 
-/** What Home's line says about money at the previous account, `amount` as shown, and its action. */
-export function previousAccountCopy(
+/** What the row says, `held` being what a check found as shown, and its action. */
+export function previousAccountLine(
   view: PreviousAccountView,
-  amount: string,
-): { line: string; detail?: string; action?: keyof typeof previousAccountActions } {
-  const arrived = `${amount} arrived at your previous account`
-  const left = `${amount} is still on your previous account`
+  held: string,
+): { line: string; detail?: string; action?: "move" | "retry" } {
+  const found = `Found on your previous account: ${held}.`
   switch (view) {
-    case "moving":
-      return { line: "Moving your previous account's balance…" }
-    case "move":
-      return { line: arrived, action: "move" }
-    case "resume":
+    case "unread":
       return {
-        line: arrived,
-        detail: "Your backup passkey is still being set up.",
-        action: "resume",
+        line: "Funds sent to the account you used before your backup passkey stay there until you move them.",
       }
-    case "unchecked":
-      return { line: arrived }
+    case "empty":
+      return { line: "Nothing is on your previous account." }
+    case "moving":
+      return { line: "Moving your previous account's funds…" }
+    case "move":
+      return { line: found, action: "move" }
+    case "resume":
+      return { line: found, detail: "Your backup passkey is still being set up." }
+    case "rotationsUnread":
+      return { line: found }
     case "backupSession":
-      return { line: arrived, detail: "Sign in with your first passkey to move them." }
+      return { line: found, detail: "Sign in with your first passkey to move them." }
     case "refused":
-      return { line: left, detail: "It could not be moved in one go.", action: "retry" }
+      return { line: found, detail: "They could not be moved in one go.", action: "retry" }
     case "stuck":
-      return { line: left, detail: "It can't be moved from the wallet yet." }
+      return { line: found, detail: "They can't be moved from the wallet yet." }
     case "failed":
-      return { line: arrived, detail: "Could not move them.", action: "retry" }
+      return { line: found, detail: "Could not move them.", action: "retry" }
   }
 }
 
@@ -298,14 +307,4 @@ export const balanceMovingCopy = {
   title: "Moving your balance",
   message:
     "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
-}
-
-/** The Passkeys panel's row for the previous account, `amount` as shown. */
-export const previousAccountCheckCopy = {
-  label: "Previous account",
-  unread: "Funds sent to the account you used before your backup passkey are checked once a day.",
-  empty: "Nothing is on your previous account.",
-  held: (amount: string) => `${amount} is on your previous account. Move it from Home.`,
-  action: "Check previous account",
-  checking: "Checking…",
 }
