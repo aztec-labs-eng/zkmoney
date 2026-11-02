@@ -10,6 +10,7 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
+import words from "./OpenInBrowser.copy"
 import { hasConnectStash } from "../contacts/connectReceive"
 import { peekClaimStash } from "../paylink/claimStash"
 import { useSession } from "../../session/session"
@@ -157,11 +158,11 @@ export function OpenInBrowser({
             disabled={retry.busy}
             onClick={retry.onClick}
           >
-            Try again
+            {words.retry}
           </button>
         ) : (
           <PrimaryGradientButton
-            title="Try again"
+            title={words.retry}
             testId={retry.testId}
             isLoading={retry.busy}
             onClick={retry.onClick}

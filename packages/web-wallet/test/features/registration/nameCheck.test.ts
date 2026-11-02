@@ -19,8 +19,7 @@ afterEach(() => vi.useRealTimers())
 function field(input: Partial<NameInput> = {}) {
   const answers = new Map<string, (probe: NameProbe) => void>()
   const probe = vi.fn(
-    (tag: string, _grant?: string) =>
-      new Promise<NameProbe>((resolve) => answers.set(tag, resolve)),
+    (tag: string) => new Promise<NameProbe>((resolve) => answers.set(tag, resolve)),
   )
   const store = memoryStore<NameInput>({ handle: "", enabled: true, ...input })
   const lookup = nameLookup(store.readonly, probe)
