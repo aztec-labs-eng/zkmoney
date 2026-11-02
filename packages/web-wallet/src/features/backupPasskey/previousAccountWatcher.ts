@@ -1,7 +1,7 @@
 /**
  * The page's one owner of a rotated wallet's previous one-key account: it finds the account from
- * the session's record, registers it, runs the check and the move the Passkeys panel asks for, and
- * publishes one state for that panel.
+ * the session's record, registers it, runs the check and the move Settings → Account history asks
+ * for, and publishes one state for that sheet.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -70,7 +70,7 @@ export interface PreviousAccountState {
   check?: "running" | "complete" | "incomplete"
   moving: boolean
   lastResult?: PreviousMoveOutcome
-  /** Spend refusals in a row this session, and the chunk cap the next move takes after one. */
+  /** Spend refusals in a row, and the chunk cap the next move takes after one. */
   refusals: number
   cap?: bigint
 }
@@ -115,14 +115,20 @@ interface Life {
   wallet: ObsidionWallet
   signer?: AlphaAuthProvider
   found: Promise<Previous | undefined>
+  checking?: Promise<boolean>
+  /** A stop or a new signer took over: its check publishes nothing. */
+  ended?: boolean
 }
+
+type Streak = Pick<PreviousAccountState, "refusals" | "cap">
 
 export class PreviousAccountWatcher {
   private readonly store = memoryStore(NONE)
-  /** What the Passkeys panel shows. */
+  /** What Settings → Account history shows. */
   readonly state = this.store.readonly
   private life?: Life
-  private checking?: Promise<boolean>
+  /** The streak at the last stop, so a lock doesn't undo the stop after three refusals. */
+  private kept?: Streak & { address: string }
   /** The move run, held until all its work settled, across a stop and the next session. */
   private running?: Promise<PreviousMoveOutcome>
   /** The running move once its session ended: waited out, never joined or shown. */
@@ -131,9 +137,10 @@ export class PreviousAccountWatcher {
 
   /** Lets go of the session: a running move stops before its next prompt. */
   stop(): void {
+    this.end()
     this.life = undefined
-    this.checking = undefined
-    this.endRun()
+    const { address, refusals, cap } = this.store.get()
+    if (address) this.kept = { address, refusals, cap }
     this.store.set(NONE)
   }
 
@@ -155,33 +162,36 @@ export class PreviousAccountWatcher {
 
   /**
    * The claims pass for the account's deposit addresses, then what it holds; answers whether both
-   * read all, and publishes it as `check`. A check already running is joined. A wallet with no
+   * read all, and publishes it as `check`. The session's running check is joined. A wallet with no
    * previous account has nothing to read.
    */
-  check(wallet: ObsidionWallet): Promise<boolean> {
-    if (this.checking) return this.checking
-    const settle = (complete: boolean) => {
-      if (this.checking !== run) return
-      this.checking = undefined
-      this.patch({ check: complete ? "complete" : "incomplete" })
+  async check(wallet: ObsidionWallet): Promise<boolean> {
+    const life = await this.current(wallet)
+    life.checking ??= this.checkLife(life)
+    return life.checking
+  }
+
+  private checkLife(life: Life): Promise<boolean> {
+    const publish = (check: PreviousAccountState["check"]) => {
+      if (!life.ended) this.patch({ check })
     }
-    const run: Promise<boolean> = this.checkOnce(wallet).then(
+    publish("running")
+    return this.checkOnce(life).then(
       (complete) => {
-        settle(complete)
+        life.checking = undefined
+        publish(complete ? "complete" : "incomplete")
         return complete
       },
       (err: unknown) => {
-        settle(false)
+        life.checking = undefined
+        publish("incomplete")
         throw err
       },
     )
-    this.checking = run
-    this.patch({ check: "running" })
-    return run
   }
 
-  private async checkOnce(wallet: ObsidionWallet): Promise<boolean> {
-    const life = await this.current(wallet)
+  private async checkOnce(life: Life): Promise<boolean> {
+    const { wallet } = life
     const previous = await life.found
     if (!previous) return true
     const account = await this.registered(previous)
@@ -236,7 +246,10 @@ export class PreviousAccountWatcher {
     const signer = (await getAuthService().sessionKeys())?.authProvider
     const life = this.life
     if (life?.wallet === wallet && life.signer === signer) return life
-    if (life) this.endRun()
+    if (life) {
+      this.end()
+      if (this.state.get().check) this.patch({ check: undefined })
+    }
     const next: Life = { wallet, signer, found: Promise.resolve(undefined) }
     this.life = next
     next.found = this.find(next)
@@ -247,7 +260,8 @@ export class PreviousAccountWatcher {
     return next
   }
 
-  private endRun(): void {
+  private end(): void {
+    if (this.life) this.life.ended = true
     this.stale = this.running
     this.abortRun?.abort()
   }
@@ -290,8 +304,11 @@ export class PreviousAccountWatcher {
     if (life === this.life) {
       const key = address.toString()
       savePreviousAccountAddress(key)
-      const { holdings } = this.state.get().address === key ? this.state.get() : NONE
-      this.patch({ holdings, address: key, signs: previous.signs })
+      const state = this.state.get()
+      const same = state.address === key
+      const { refusals, cap }: Streak = same ? state : this.kept?.address === key ? this.kept : NONE
+      const holdings = same ? state.holdings : undefined
+      this.patch({ holdings, address: key, signs: previous.signs, refusals, cap })
     }
     return previous
   }
@@ -374,10 +391,7 @@ export class PreviousAccountWatcher {
 }
 
 /** The refusal streak after a move: a spend refusal halves the next cap, a finished move resets it. */
-function streak(
-  state: PreviousAccountState,
-  outcome: PreviousMoveOutcome,
-): Pick<PreviousAccountState, "refusals" | "cap"> {
+function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Streak {
   if (outcome.kind === "done") return { refusals: 0, cap: undefined }
   if (outcome.kind === "refused" && outcome.reason === "spend") {
     return { refusals: state.refusals + 1, cap: outcome.amount / 2n }

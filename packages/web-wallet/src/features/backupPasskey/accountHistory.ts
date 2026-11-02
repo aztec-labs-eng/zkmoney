@@ -62,8 +62,9 @@ function checkStatus(
   if (state.check === "running") return { kind: "checking" }
   const held = (state.holdings ?? []).filter(worthMoving)
   if (held.length === 0) {
-    // A cut-short check can't tell an empty address from one it failed to read.
-    if (state.check === "complete") return { kind: "empty" }
+    // A cut-short check can't tell an empty address from one it failed to read, and a check
+    // that found no account read none.
+    if (state.check === "complete" && state.address) return { kind: "empty" }
     if (state.check === "incomplete") return { kind: "incomplete" }
     return { kind: "unchecked" }
   }

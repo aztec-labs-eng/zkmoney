@@ -61,9 +61,11 @@ describe("accountHistory", () => {
     expect(status({ check: "running" })).toEqual({ kind: "checking" })
   })
 
-  it("calls the address empty only after a complete check, leaving out dust", () => {
+  it("calls the address empty only after this session's complete check read it, leaving out dust", () => {
     expect(status({ holdings: [main(CENT - 1n), savings(0n, 0n)] })).toEqual({ kind: "empty" })
     expect(status({ holdings: [], check: "incomplete" })).toEqual({ kind: "incomplete" })
+    const noneFound = { signs: false, moving: false, refusals: 0, check: "complete" as const }
+    expect(accountHistory(noneFound, PREVIOUS, [])).toMatchObject({ status: { kind: "unchecked" } })
   })
 
   it("keeps funds a cut-short check found, and offers to move them", () => {
