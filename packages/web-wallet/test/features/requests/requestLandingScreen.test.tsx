@@ -243,6 +243,22 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).not.toContain("Try again")
   })
 
+  it("ends on a registry identity refusal with its words and no retry", async () => {
+    const { WalletError } = await import("@obsidion/core/errors")
+    const { errorMessage } = await import("../../../src/errors/catalog")
+    const refusal = new WalletError("contact.unregistered", "gone", { data: { tag: "alice" } })
+    resolve.mockRejectedValue(refusal)
+    await render(fragmentFor())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(errorMessage(refusal))
+  })
+
+  it("offers a retry for a failure the registry did not decide", async () => {
+    resolve.mockRejectedValue(new Error("rpc down"))
+    await render(fragmentFor())
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(container.querySelectorAll("button").length).toBeGreaterThan(0)
+  })
+
   it("validates the packet against the portal's rollup, with no identity pinned", async () => {
     // No wallet has booted, so no network id is known yet.
     resolve.mockReturnValue(new Promise(() => {}))

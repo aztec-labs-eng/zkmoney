@@ -59,6 +59,13 @@ import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
 import { errorMessage } from "../../errors/catalog"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+
+/** The registry's identity refusals: final, so the payer gets no retry. */
+const FINAL_CODES: ReadonlySet<ErrorCode> = new Set([
+  "contact.unregistered",
+  "contact.requestMismatch",
+])
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
@@ -405,10 +412,10 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
-          const message = errorMessage(e)
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
-          if (message.includes("no longer")) return { kind: "error", final: message }
+          if (e instanceof WalletError && FINAL_CODES.has(e.code))
+            return { kind: "error", final: errorMessage(e) }
           console.error("Payment address failed to prepare", e)
           return { kind: "error" }
         }
