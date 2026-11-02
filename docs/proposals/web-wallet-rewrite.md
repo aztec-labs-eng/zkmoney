@@ -779,7 +779,6 @@ What the code still holds that the design above does not. A change that resolves
 | Tasks and flows read the module-level `session()`, not their own session: among them registration's `unlockedSessionKeys`, `gateWitness`, and the callers outside ZKM-1631 (`cutover/account`, `paylink`, `sipaRecovery`) | ZKM-1687, by slice. `unlockedSessionKeys` goes in ZKM-1710. |
 | `operations.ts` keeps module-level snapshots of the operation lists | ZKM-1687. |
 | `walletStorage` readers outside converted domains: paylink (`sponsoredPaylink`, `ticketSignupAccount`, `ticketSpent`) and `unresolvedSend`, `receiveCode`, auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1670 (paylink, `unresolvedSend`), ZKM-1707 (`receiveCode`) and ZKM-1625 (the rest). |
-| No lint rule bans direct `walletStorage` access outside platform storage | ZKM-1715. |
 | Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect and the `TicketSheet` probe | ZKM-1713. `runningClaims` goes in ZKM-1670. |
 | `PaylinkClaimMount` has no owner | ZKM-1670. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |

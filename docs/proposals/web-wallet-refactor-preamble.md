@@ -97,7 +97,8 @@ copy/  errors/  telemetry/  dev/
 | Hooks rules | lint |
 | Prettier format | lint |
 | Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
-| Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles | `slice-check`, which reads the order above and fails on an import that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed import prunes it with `--write-layout-baseline` and adds none |
+| Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component | `slice-check`, which reads the order above and fails on an entry that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. An entry may name its owning issue after `  # ` |
+| No direct `walletStorage`, `localStorage`, `sessionStorage` or `indexedDB` outside platform storage | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
