@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react"
 import {
+  ComingSoonPill,
   GradientText,
   Icon,
   PrimaryGradientButton,
@@ -284,7 +285,13 @@ export function DepositFlow({
     </div>
   )
   const row = (
-    props: { icon: ReactNode; title: string; detail?: string; onClick: () => void },
+    props: {
+      icon: ReactNode
+      title: string
+      detail?: string
+      comingSoon?: boolean
+      onClick: () => void
+    },
     disabled = false,
   ) => (
     <button
@@ -298,7 +305,7 @@ export function DepositFlow({
         <b>{props.title}</b>
         {props.detail && <small>{props.detail}</small>}
       </span>
-      {!disabled && <RowChevron />}
+      {props.comingSoon ? <ComingSoonPill /> : !disabled && <RowChevron />}
     </button>
   )
 
@@ -404,6 +411,7 @@ export function DepositFlow({
                 icon: <Icon name="qr-code" size={22} color="#fff" />,
                 title: copy.method.address,
                 detail: onL1 ? copy.method.addressDetail : copy.method.addressL1Only,
+                comingSoon: !onL1,
                 onClick: () => go("privacy"),
               },
               !onL1 || !addressReady,
