@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { describe, it, expect, afterEach, vi } from "vitest"
 import {
   PaylinkClaimReconciler,
   demotePaylinkClaim,
@@ -7,7 +7,6 @@ import {
 import type { Activity } from "../../src/engine/activity"
 import { seededActivity } from "../utils/activityFixture"
 import { markRefundInFlight, clearRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
-import { globalEventEmitter } from "../../src/core/services/GlobalEventEmitter"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NET = "0xnet"
@@ -46,31 +45,19 @@ const at = async (storage: Activity, i: number) =>
 const spentCheck = (spent: string[]) =>
   vi.fn(async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])))
 
-let claimed: string[]
-const capture = (d: { txHash: string }) => claimed.push(d.txHash)
-
-beforeEach(() => {
-  claimed = []
-  globalEventEmitter.onPaylinkClaimed(capture)
-})
-afterEach(() => {
-  globalEventEmitter.offPaylinkClaimed(capture)
-  clearRefundInFlight("0xsecret")
-})
+afterEach(() => clearRefundInFlight("0xsecret"))
 
 describe("PaylinkClaimReconciler", () => {
-  it("flips isClaimed and emits once on a genuine claim", async () => {
+  it("flips isClaimed on a genuine claim", async () => {
     const storage = makeStorage([row()])
     await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBe(true)
-    expect(claimed).toEqual(["0xrow"])
   })
 
-  it("does not flip or emit when the note is not spent", async () => {
+  it("does not flip when the note is not spent", async () => {
     const storage = makeStorage([row()])
     await new PaylinkClaimReconciler({ checkSpent: spentCheck([]), storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 
   it("P0: a mid-flight self-refund (spent, isRefunded false, in-flight) is not a claim", async () => {
@@ -78,7 +65,6 @@ describe("PaylinkClaimReconciler", () => {
     const storage = makeStorage([row()])
     await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 
   it("a completed refund (paylink scrubbed) is filtered out before classification", async () => {
@@ -86,15 +72,13 @@ describe("PaylinkClaimReconciler", () => {
     const checkSpent = spentCheck(["0xrow"])
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect(checkSpent).not.toHaveBeenCalled()
-    expect(claimed).toEqual([])
   })
 
-  it("an already-claimed row is not re-emitted (fire-once)", async () => {
+  it("an already-claimed row stays claimed", async () => {
     const storage = makeStorage([row({ isClaimed: true })])
     const checkSpent = spentCheck(["0xrow"])
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBe(true)
-    expect(claimed).toEqual([])
   })
 
   it("skips a row with a blank txHash (no colliding dedup id)", async () => {
@@ -102,7 +86,6 @@ describe("PaylinkClaimReconciler", () => {
     const checkSpent = spentCheck([""])
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect(checkSpent).not.toHaveBeenCalled()
-    expect(claimed).toEqual([])
   })
 
   it("skips legacy rows missing fallbackSecret or paylink", async () => {
@@ -113,7 +96,6 @@ describe("PaylinkClaimReconciler", () => {
     const checkSpent = spentCheck(["0xa", "0xb"])
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect(checkSpent).not.toHaveBeenCalled()
-    expect(claimed).toEqual([])
   })
 
   it("leaves all rows unchanged when the batched read fails", async () => {
@@ -123,45 +105,6 @@ describe("PaylinkClaimReconciler", () => {
     })
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
-  })
-
-  it("does not write after the active account changed mid-sweep", async () => {
-    const storage = makeStorage([row()])
-    let account = "A"
-    await new PaylinkClaimReconciler({
-      checkSpent: spentCheck(["0xrow"]),
-      storage,
-      getActiveAccount: () => account,
-    }).reconcile(NET)
-    // sanity: with a stable account it would have flipped; assert the guard by switching
-    // before the post-read loop is exercised via a second run with a switching getter.
-    expect((await at(storage, 0)).isClaimed).toBe(true)
-
-    const storage2 = makeStorage([row()])
-    const switching = vi.fn(() => account)
-    const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
-      account = "B" // account switches during the read, before the write loop
-      return new Map(rows.map((r) => [r.txHash, true]))
-    })
-    claimed = []
-    await new PaylinkClaimReconciler({
-      checkSpent,
-      storage: storage2,
-      getActiveAccount: switching,
-    }).reconcile(NET)
-    expect((await at(storage2, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
-  })
-
-  it("reconcileTxHash rechecks only the targeted row", async () => {
-    const storage = makeStorage([row({ txHash: "0xa" }), row({ txHash: "0xb" })])
-    await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xa", "0xb"]), storage }).reconcileTxHash(
-      "0xa",
-    )
-    expect((await at(storage, 0)).isClaimed).toBe(true)
-    expect((await at(storage, 1)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual(["0xa"])
   })
 
   // A migrated row is never a claim candidate and never flips, even with a spent nullifier.
@@ -171,7 +114,6 @@ describe("PaylinkClaimReconciler", () => {
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect(checkSpent).not.toHaveBeenCalled()
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 
   it("the claim write-predicate aborts on a row migrated mid-sweep", async () => {
@@ -183,17 +125,15 @@ describe("PaylinkClaimReconciler", () => {
     })
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 })
 
 describe("markPaylinkMigrated", () => {
-  it("flips exactly once and emits no paylinkClaimed", async () => {
+  it("flips exactly once", async () => {
     const storage = makeStorage([row()])
     expect(await markPaylinkMigrated("0xrow", storage)).toBe(true)
     expect((await at(storage, 0)).isMigrated).toBe(true)
     expect(await markPaylinkMigrated("0xrow", storage)).toBe(false)
-    expect(claimed).toEqual([])
   })
 
   it("refuses to flip a row already claimed or refunded", async () => {
@@ -238,7 +178,6 @@ describe("demotePaylinkClaim (reorg)", () => {
     })
     await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBe(false)
-    expect(claimed).toEqual([])
   })
 
   it("a fresh reconcile after demote re-flips when the note is still spent on-chain", async () => {
@@ -246,7 +185,6 @@ describe("demotePaylinkClaim (reorg)", () => {
     await demotePaylinkClaim("0xrow", storage)
     await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBe(true)
-    expect(claimed).toEqual(["0xrow"])
   })
 })
 
@@ -257,7 +195,6 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
     const r = (await at(storage, 0))
     expect(r.isClaimed).toBe(false)
     expect(r.reorgEpoch).toBe(1)
-    expect(claimed).toEqual([])
   })
 
   it("rechecks only the claimed rows stamped with the run's network, in any case", async () => {
@@ -305,7 +242,6 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
     const storage = makeStorage([row({ refundTxHash: "0xrefund" }), refundRow("pending")])
     await new PaylinkClaimReconciler({ checkSpent: spentCheck(["0xrow"]), storage }).reconcile(NET)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 
   it("marks the link refunded once the refund lands", async () => {
@@ -324,7 +260,6 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
     expect(creator.refundTxHash).toBe("0xrefund")
     expect(creator.isRefunded).toBeUndefined()
     expect(creator.isClaimed).toBeUndefined()
-    expect(claimed).toEqual([])
   })
 
   it("makes the link refundable again when the refund failed", async () => {

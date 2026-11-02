@@ -82,7 +82,7 @@ import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
 import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
-import { TxDetailModal } from "../../screens/TxDetailModal"
+import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../screens/UpgradeBatchDetailModal"
 import { UpgradeRunDetailModal } from "../../screens/UpgradeRunDetailModal"
 import { WithdrawalDetailModal, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
@@ -277,7 +277,16 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
-  const open = useCallback((target: DetailTarget) => setSheet({ detail: target }), [])
+  const sweep = useSession().paylinkSweep
+  const open = useCallback(
+    (target: DetailTarget) => {
+      // A sent link's sheet asks the chain whether it was claimed since the last sweep.
+      if (target.kind === "tx" && (target.item.tx as PaylinkTransaction).emailPaymentAction)
+        sweep?.wake()
+      setSheet({ detail: target })
+    },
+    [sweep],
+  )
   const regs = { records: registrations, handle }
 
   // Desktop has no useful share sheet, so a sent link's row copies; the id keeps the "Copied!"

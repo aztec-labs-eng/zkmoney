@@ -1,0 +1,63 @@
+// @vitest-environment node
+/**
+ * The backup entry's open-paylink fact: a fresh device stores its links only once the rescan
+ * rebuilds them from chain, so the fact waits for a complete pass and follows the rows after it.
+ */
+import { describe, expect, it } from "vitest"
+import type { PaylinkTransaction, RecordSet, Transaction } from "@obsidion/front-core"
+import { selectBackupLinks } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+
+const ACCOUNT = `0x${"11".repeat(32)}`
+const TOKEN = "0xtoken"
+const NOW = 1_800_000_000
+
+/** A link the account made on another device, as the rescan rebuilds it. */
+const rebuilt = {
+  action: "Pay To Email",
+  emailPaymentAction: "Pay To Email",
+  flavor: "direct",
+  status: "success",
+  timestamp: (NOW - 600) * 1000,
+  txHash: `0x${"ab".repeat(32)}`,
+  paylink: "https://wallet.example/link#frag",
+  payToEmailSecret: `0x${"44".repeat(32)}`,
+  fallbackSecret: `0x${"55".repeat(32)}`,
+  obsidionAccountAddress: ACCOUNT,
+  fromClaimable: 0,
+  untilClaimable: NOW + 86_400,
+  refundableUntil: NOW + 86_400,
+} as PaylinkTransaction
+
+const rows = (records: Transaction[], over: Partial<RecordSet<Transaction>> = {}) => ({
+  records,
+  loaded: true,
+  failed: false,
+  ...over,
+})
+
+const opts = (account = ACCOUNT) => ({ account, token: TOKEN, nowSec: NOW })
+const count = (out: ReturnType<typeof selectBackupLinks>) =>
+  typeof out === "object" ? out.open.length : out
+
+describe("selectBackupLinks", () => {
+  it.each([
+    ["before any pass ends", undefined, rows([rebuilt]), undefined],
+    ["while the rows load", true, rows([], { loaded: false }), undefined],
+    ["after a pass that failed or deferred a link", false, rows([rebuilt]), "unreadable"],
+    ["when the rows failed to load", true, rows([], { failed: true }), "unreadable"],
+    ["after a complete pass, with the rebuilt link", true, rows([rebuilt]), 1],
+    ["after a complete pass, with no link", true, rows([]), 0],
+  ] as const)("%s", (_, rescanned, open, expected) => {
+    expect(count(selectBackupLinks(rescanned, open, opts()))).toBe(expected)
+  })
+
+  it("does not count another account's link", () => {
+    expect(count(selectBackupLinks(true, rows([rebuilt]), opts(`0x${"22".repeat(32)}`)))).toBe(0)
+  })
+
+  it("waits for the moved token before it reads the links", () => {
+    expect(selectBackupLinks(true, rows([rebuilt]), { ...opts(), token: undefined })).toBe(
+      undefined,
+    )
+  })
+})

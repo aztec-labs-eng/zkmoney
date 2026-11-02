@@ -11,14 +11,13 @@ import { MemoryRouter } from "react-router-dom"
 import type { Hex } from "viem"
 import {
   PAYLINK_STATUS_LABEL,
-  globalEventEmitter,
   type PaylinkStatusKind,
   type PaylinkTransaction,
   type TransactionStatus,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
-import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal"
+import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
 import { WithdrawalDetailModal } from "../../../src/ui/screens/WithdrawalDetailModal"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -121,19 +120,12 @@ describe("detail sheet hero badge", () => {
     }
   })
 
-  it("takes the claimed status once the shared reconciler flips the row", async () => {
-    const row = creatorRow("awaitingClaim")
-    await showTx(row)
-
-    await act(async () => globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash! }))
-    expect(hero()).toBe(PAYLINK_STATUS_LABEL.claimed)
-  })
-
-  it("ignores another row's claim", async () => {
+  it("takes the claimed status once the sweep flips the row it shows", async () => {
     await showTx(creatorRow("awaitingClaim"))
-
-    await act(async () => globalEventEmitter.emitPaylinkClaimed({ txHash: `0x${"99".repeat(32)}` }))
     expect(hero()).toBe(PAYLINK_STATUS_LABEL.awaitingClaim)
+
+    await showTx(creatorRow("claimed"))
+    expect(hero()).toBe(PAYLINK_STATUS_LABEL.claimed)
   })
 
   it.each(["submitting", "l2_mined", "finalizing_l1", "failed", "done"] as const)(

@@ -1,6 +1,5 @@
 export * from "./transactions"
 export * from "./paylink"
-export * from "./GlobalEventEmitter"
 export * from "./selectRecoveredMsk"
 export * from "./resolveRecoveredMsk"
 export * from "./wireDomain"

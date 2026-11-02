@@ -60,6 +60,7 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
+import { chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
@@ -219,6 +220,15 @@ export function sessionTasks(
           refreshBalance: () => scan.refreshBalance(),
         }),
     )
+    const paylinks = paylinkSweep(
+      { wallet, account, token, contractService },
+      chainPass({
+        activity,
+        db,
+        secretKey: () => deps.auth.getSecretKey(),
+        endpointScope: () => deps.endpointScope,
+      }),
+    )
     const rescan = rescanWithdrawals({
       store: withdrawals,
       deployment: () => getOxideTuple(getConfig()),
@@ -240,8 +250,9 @@ export function sessionTasks(
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
       }),
       ...historicImports(wallet, signIn, deps),
+      paylinks.task,
     ]
-    return { scan, savings, tasks }
+    return { scan, savings, paylinks, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -469,6 +480,13 @@ export function sessionTasks(
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The sent links' rescan and claim sweep; null for a visitor. */
+      paylinkSweep: work && {
+        rescanned: work.paylinks.rescanned,
+        checking: work.paylinks.checking,
+        /** Runs the sweep now, as when a link's detail opens. */
+        wake: () => void wake(work.paylinks.task),
+      },
     },
     close() {
       for (const stop of stops) stop()
