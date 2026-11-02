@@ -103,6 +103,21 @@ describe("receive code", () => {
     expect(await openCode(deps, NOW)).toEqual(fresh)
   })
 
+  it("puts an amount on a code minted for an old L2 address with a new address", async () => {
+    const { deps, cancelled } = harness(
+      [
+        { address: addr(13), day: TODAY },
+        { address: addr(14), day: TODAY },
+      ],
+      `0x${"0a".repeat(32)}`,
+    )
+    const old = await currentCode(deps, NOW)
+    deps.requester = `0x${"0b".repeat(32)}`
+    const priced = await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
+    expect(priced).toMatchObject({ address: addr(14), amount: 5, requester: deps.requester })
+    expect(cancelled).toEqual([old.requestId])
+  })
+
   it("puts an amount on the code, then opens on a plain code with the same address", async () => {
     const { deps, cancelled } = harness([{ address: addr(5), day: TODAY }])
     await currentCode(deps, NOW)

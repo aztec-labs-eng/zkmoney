@@ -72,13 +72,17 @@ export function readReceiveCode(key: string): ReceiveCode | null {
 }
 
 /**
- * Expired, its address is too old to be swept, or it pins another L2 address than the account's
- * now: a backup passkey moves the account to a new one, and payers refuse a code pinned to the old.
- * A code that records no requester may carry no pin, so it is replaced as well.
+ * Minted for another L2 address than the account's now: a backup passkey moves the account to a new
+ * one, payers refuse a code pinned to the old, and its deposit address pays the old account. A code
+ * that records no requester may carry no pin, so it counts as well.
  */
+function mintedForOtherAccount(code: ReceiveCode, requester?: string): boolean {
+  return !!requester && code.requester?.toLowerCase() !== requester.toLowerCase()
+}
+
+/** Expired, its address is too old to be swept, or minted for another account. */
 export function codeIsStale(code: ReceiveCode, now: number, requester?: string): boolean {
-  if (code.expiresAt <= now) return true
-  if (requester && code.requester?.toLowerCase() !== requester.toLowerCase()) return true
+  if (code.expiresAt <= now || mintedForOtherAccount(code, requester)) return true
   return code.day !== undefined && code.day <= (now - CODE_ADDRESS_MAX_AGE_MS) / DAY_MS
 }
 
@@ -149,7 +153,7 @@ export function clearCode(deps: CodeDeps, now: number = Date.now()): Promise<Rec
   return setCodeAmount(deps, BLANK_FORM, now)
 }
 
-/** Puts an amount and note on the code, keeping its address. */
+/** Puts an amount and note on the code, keeping its address while it is still the account's. */
 export async function setCodeAmount(
   deps: CodeDeps,
   form: CodeForm,
@@ -157,7 +161,7 @@ export async function setCodeAmount(
 ): Promise<ReceiveCode> {
   const code = readReceiveCode(deps.key)
   const ready =
-    code?.address && code.day !== undefined
+    code?.address && code.day !== undefined && !mintedForOtherAccount(code, deps.requester)
       ? { address: code.address, day: code.day }
       : await deps.readyAddress()
   return replaceCode(deps, code, { ready, form }, now)

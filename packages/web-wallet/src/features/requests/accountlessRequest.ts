@@ -33,6 +33,7 @@ import {
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
+import { withTimeout } from "../../lib/withTimeout"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
@@ -309,22 +310,27 @@ function pins(pin: string, l2Address: string): boolean {
   return l2Address.toLowerCase().startsWith(pin.toLowerCase())
 }
 
+/** How long a refusal waits to say why, so the payer soon reads not to pay. */
+export const MISMATCH_REASON_TIMEOUT_MS = 8_000
+
 /**
  * Whether `account`'s record named the pinned address at any point in the active deployment's life.
- * A failed read still refuses: the mismatch is known, only its cause is not.
+ * A failed or slow read still refuses: the mismatch is known, only its cause is not.
  */
 async function mismatchReason(
   deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
   account: Address,
   pin: string,
 ): Promise<RequesterMismatch> {
-  try {
-    const history = await readUserL2AddressHistory(
+  const read = async () =>
+    readUserL2AddressHistory(
       deps.publicClient,
       requireTupleField(deps.tuple, "accountMetadataRegistry") as Address,
       account,
       await deploymentScanRange(deps.publicClient, deps.tuple),
     )
+  try {
+    const history = await withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS)
     return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"
   } catch (err) {
     console.warn("[request] could not read the requester's address history", err)

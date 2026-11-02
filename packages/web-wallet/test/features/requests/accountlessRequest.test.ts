@@ -5,6 +5,7 @@ import type { PublicClient } from "viem"
 import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
+  MISMATCH_REASON_TIMEOUT_MS,
   RequestDecimalsMismatchError,
   RequesterMismatchError,
   RequesterNotUpgradedError,
@@ -303,6 +304,22 @@ describe("resolveAccountlessRequest", () => {
         resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
       ).rejects.toMatchObject({ name: "RequesterMismatchError", reason: "unknown" })
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+    })
+
+    it("refuses without a cause once the history read runs past its limit", async () => {
+      vi.useFakeTimers()
+      try {
+        readUserL2AddressHistoryMock.mockImplementationOnce(() => new Promise(() => {}))
+        const refusal = resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved())
+        refusal.catch(() => {})
+        await vi.advanceTimersByTimeAsync(MISMATCH_REASON_TIMEOUT_MS)
+        await expect(refusal).rejects.toMatchObject({
+          name: "RequesterMismatchError",
+          reason: "unknown",
+        })
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
