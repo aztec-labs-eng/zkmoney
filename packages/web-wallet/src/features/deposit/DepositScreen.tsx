@@ -96,7 +96,6 @@ import {
   type DepositFlowSheet,
   type WalletKind,
 } from "./DepositFlow/DepositFlow"
-import flowCopy from "./DepositFlow/DepositFlow.copy"
 import { useSavedL1WalletList, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
 import { tokenName } from "../withdraw/withdrawAssets"
 import {
@@ -1113,7 +1112,7 @@ function DepositScreenBody({
     onClose: () => void
     crumb: (locked: boolean) => ReactNode
   }
-  const addressSheet = (flow?: InFlow & { onWallet: () => void }) => (
+  const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
       token={token}
       chainName={chainName}
@@ -1137,8 +1136,7 @@ function DepositScreenBody({
       capacityNote={capacityNote}
       arrivalMinutes={arrivalMinutes}
       onPayWithWallet={
-        flow?.onWallet ??
-        (canBridge
+        flow || canBridge
           ? undefined
           : () => {
               setSheetOpen(false)
@@ -1147,9 +1145,9 @@ function DepositScreenBody({
                 return void l1.connect()
               }
               beginFunding()
-            })
+            }
       }
-      walletLabel={flow ? flowCopy.sendFromWallet : walletLabel}
+      walletLabel={walletLabel}
       readError={readError}
       problem={spottedProblem}
       limitLabel={formatPublicLimit()}
@@ -1462,13 +1460,7 @@ function DepositScreenBody({
         },
       }
     if (sheetOpen) {
-      const node = addressSheet({
-        ...inFlow(closeAddress),
-        onWallet: () => {
-          closeAddress()
-          nav.toWallet()
-        },
-      })
+      const node = addressSheet(inFlow(closeAddress))
       return {
         key: "address",
         node,

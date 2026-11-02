@@ -38,6 +38,4 @@ export default {
     locked: "{network} · {coin}",
     change: "Change network or coin",
   },
-  /** The address step's link to the connect step. */
-  sendFromWallet: "Or send from a connected wallet",
 } as const

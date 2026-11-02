@@ -77,7 +77,7 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
-const { openDepositSheet } = await import("../../support/depositFlow")
+const { toWalletMethod } = await import("../../support/depositFlow")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/platform/session")
@@ -107,13 +107,9 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
       )
     })
 
-  /** The sheet's wallet button, the only way to fund from a wallet. */
-  const walletButton = async (text: string) => {
-    if (!buttonContaining(text)) await openDepositSheet("TEST")
-    return buttonContaining(text)
-  }
+  /** The method step's wallet row, the only way to fund from a wallet. */
   const clickConnect = async () => {
-    const connect = await walletButton("connected wallet")
+    const connect = await toWalletMethod()
     expect(connect?.disabled).toBe(false)
     await act(async () => connect!.click())
   }
@@ -159,7 +155,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     // Restored from storage, or connected from another screen: not this click's wallet.
     walletLands()
     await render()
-    expect(await walletButton("connected wallet")).toBeDefined()
+    expect(await toWalletMethod()).toBeDefined()
     expect(sheets()).toBe(0)
   })
 

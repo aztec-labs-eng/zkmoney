@@ -184,7 +184,9 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
+const { openDepositSheet, depositAddressSheet, toWalletMethod } = await import(
+  "../../support/depositFlow"
+)
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
@@ -235,7 +237,8 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
   const openSheet = async (address = FIRST) => {
     await openAddress()
-    await act(async () => buttonContaining("connected wallet")!.click())
+    const connect = await toWalletMethod()
+    await act(async () => connect!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(address)
   }
   const addressSheet = depositAddressSheet

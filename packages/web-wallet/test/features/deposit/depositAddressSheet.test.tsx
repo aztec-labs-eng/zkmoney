@@ -15,7 +15,6 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 // MetaMask's bold ends of the checksummed address.
 const ENDS = [l1AddressParts(ADDRESS).head, l1AddressParts(ADDRESS).tail]
-const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
@@ -337,24 +336,6 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Send USDC to this address")
     expect(sheet()!.textContent).not.toContain("Waiting for your USDC")
     expect(byTestId("deposit-copy")).not.toBeNull()
-  })
-
-  it("the wallet link closes the sheet and funds once the picked wallet lands", async () => {
-    await render()
-    await openCoin("USDC")
-    const pay = byTestId("deposit-pay-with-wallet") as HTMLButtonElement
-    expect(pay.textContent).toBe("Or send from a connected wallet")
-    expect(pay.disabled).toBe(false)
-    await act(async () => pay.click())
-    expect(sheet()).toBeNull()
-    expect(l1.connect).toHaveBeenCalledOnce()
-    expect(byTestId("fund-sheet")).toBeNull()
-
-    l1.account = ACCOUNT
-    l1.accounts = [ACCOUNT]
-    await render()
-    expect(byTestId("fund-sheet")).not.toBeNull()
-    expect(sheet()).toBeNull()
   })
 
   it("says the address couldn't be checked after a failed read, until a read succeeds", async () => {

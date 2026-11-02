@@ -15,6 +15,40 @@ const addressMethod = () =>
     b.querySelector("b")?.textContent?.startsWith("Deposit address"),
   )
 
+/** The method step's row that sends from a wallet. */
+export const walletMethod = () =>
+  [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.querySelector("b")?.textContent === "Connect wallet",
+  )
+
+/**
+ * Walks the deposit flow from wherever it stands to the method step and returns its wallet row:
+ * on from the first step, back from the privacy step or a ready address sheet, and a waiting
+ * sheet closed and the flow started again.
+ */
+export async function toWalletMethod() {
+  for (let i = 0; i < 6 && !walletMethod(); i++) {
+    // The landing stays under the flow's dialog; it starts the flow only when none is open.
+    if (byTestId("deposit-new-address") && !document.querySelector(".ww-deposit-sheet")) {
+      await press("deposit-new-address")
+      continue
+    }
+    const sheet = depositAddressSheet()
+    if (sheet && !sheet.querySelector("[aria-label='Back']")) {
+      await act(async () => sheet.querySelector<HTMLElement>("[aria-label='Close']")!.click())
+      continue
+    }
+    if (byTestId("deposit-select-continue")) {
+      await press("deposit-select-continue")
+      continue
+    }
+    const back = [...document.querySelectorAll<HTMLElement>("[aria-label='Back']")].at(-1)
+    if (!back) break
+    await act(async () => back.click())
+  }
+  return walletMethod()
+}
+
 /**
  * From the landing to the coin pick: the page's deposit flow at its first step, or the coin
  * step over Home past its privacy step. A step already passed is skipped.
@@ -27,6 +61,12 @@ export async function toDepositCoinStep() {
 
 /** Walks the deposit flow from wherever it stands to the address sheet for `symbol`. */
 export async function openDepositSheet(symbol: string) {
+  // From the method step the coin is already picked.
+  const method = addressMethod()
+  if (method) {
+    await act(async () => method.click())
+    return press("deposit-privacy-continue")
+  }
   if (byTestId("deposit-new-address")) await press("deposit-new-address")
   if (!byTestId("deposit-coin-select") && byTestId("deposit-privacy-continue")) {
     await press("deposit-privacy-continue")

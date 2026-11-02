@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import {
   GradientText,
   Icon,
@@ -228,6 +228,12 @@ export function DepositFlow({
         : styles.fwd!
     setSeen({ key, depth, dir })
   }
+  // Only a step's arrival slides; a list swapped inside it (the picker's) does not.
+  useEffect(() => {
+    if (!seen.dir) return
+    const t = setTimeout(() => setSeen((s) => ({ ...s, dir: "" })), 300)
+    return () => clearTimeout(t)
+  }, [seen.key, seen.dir])
 
   /** Every step goes back; the first one closes the flow. */
   const back = () => {
@@ -349,7 +355,7 @@ export function DepositFlow({
           />
         ) : (
           <PickerList
-            key={shownChain}
+            key="coins"
             searchLabel={copy.picker.searchCoins}
             section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
             selected={shownChain === network.chainId ? coin.symbol : undefined}

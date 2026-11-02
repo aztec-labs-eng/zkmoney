@@ -54,7 +54,7 @@ const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
 )
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { usdFigure } = await import("../../../src/ui/format")
-const { openDepositSheet } = await import("../../support/depositFlow")
+const { openDepositSheet, toWalletMethod } = await import("../../support/depositFlow")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const FACTS = {
@@ -138,11 +138,9 @@ describe("DepositScreen — deposit quote", () => {
     l1.account = `0x${"a1".repeat(20)}`
     await render()
 
-    const connect = () =>
-      container.querySelector<HTMLButtonElement>("[data-testid='deposit-pay-with-wallet']")!
     const note = () => container.querySelector("[data-testid='deposit-fee-unavailable']")
+    expect((await toWalletMethod())!.disabled).toBe(true)
     await openDrawer()
-    expect(connect().disabled).toBe(true)
     expect(gateway.depositAddress).toHaveBeenCalledOnce()
     expect(copyButton()?.disabled).toBe(true)
     expect(note()?.textContent).toBe(FEE_UNAVAILABLE_NOTE)
@@ -150,9 +148,9 @@ describe("DepositScreen — deposit quote", () => {
     loadDepositDisplayFacts.mockResolvedValue(FACTS)
     await act(async () => retry()!.click())
 
-    expect(connect().disabled).toBe(false)
     expect(copyButton()?.disabled).toBe(false)
     expect(note()).toBeNull()
+    expect((await toWalletMethod())!.disabled).toBe(false)
   })
 
   it("keeps the row pending across a retry rather than blanking it", async () => {
@@ -174,17 +172,15 @@ describe("DepositScreen — deposit quote", () => {
     l1.account = `0x${"a1".repeat(20)}`
     await render()
 
-    const connect = () =>
-      container.querySelector<HTMLButtonElement>("[data-testid='deposit-pay-with-wallet']")!
+    expect((await toWalletMethod())!.disabled).toBe(true)
     await openDrawer()
-    expect(connect().disabled).toBe(true)
     expect(copyButton()?.disabled).toBe(true)
     // Nothing has failed, so the row says pending and carries no note.
     expect(container.querySelector("[data-testid='deposit-fee-unavailable']")).toBeNull()
 
     await act(async () => land(FACTS))
 
-    expect(connect().disabled).toBe(false)
     expect(copyButton()?.disabled).toBe(false)
+    expect((await toWalletMethod())!.disabled).toBe(false)
   })
 })

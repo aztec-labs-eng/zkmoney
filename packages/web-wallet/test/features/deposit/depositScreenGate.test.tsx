@@ -119,7 +119,9 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { openDepositSheet, toDepositCoinStep } = await import("../../support/depositFlow")
+const { openDepositSheet, toDepositCoinStep, toWalletMethod } = await import(
+  "../../support/depositFlow"
+)
 const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../../../src/features/onboarding/webRegistration"
@@ -532,10 +534,7 @@ describe("DepositScreen — claiming gate", () => {
       ["deposit_address_shown", { address_source: "derived" }],
     ])
 
-    const fund = [...container.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("connected wallet"),
-    )
-    expect(fund!.disabled).toBe(false)
+    expect((await toWalletMethod())!.disabled).toBe(false)
   })
 
   it("keeps the address on screen when an attempt fails, reporting it without an error modal", async () => {
@@ -671,10 +670,7 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     await openCoin()
 
-    const connect = container.querySelector<HTMLButtonElement>(
-      "[data-testid='deposit-pay-with-wallet']",
-    )
-    expect(connect?.textContent).toBe("Or send from a connected wallet")
+    const connect = await toWalletMethod()
     await act(async () => connect!.click())
 
     // The wallet picker is open and there is still nothing to fund from.
