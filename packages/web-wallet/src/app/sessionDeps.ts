@@ -1,6 +1,8 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
   BalanceStorage,
+  contractServiceResource,
+  createOxideTeeSignerSource,
   BroadcastDeferred,
   ContactStorage,
   TokenStorage,
@@ -22,7 +24,10 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, type WebBootConfig } from "../config/env"
+import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
+import { fleetUrl } from "../config/oxideTuple"
+import { connectFleetSigner } from "../features/token/oxideToken"
+import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
@@ -52,7 +57,6 @@ import {
   type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
-import { pageServices } from "./pageServices"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
@@ -163,14 +167,55 @@ export function openPage(
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   followOperationScope(core.device)
   const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
-  const page = {
+  // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
+  let oxideSource: TeeSignerSource | undefined
+  const oxideSigner = (): TeeSignerSource => {
+    const config = getConfig()
+    return (oxideSource ??= createOxideTeeSignerSource({
+      l1RpcUrl: config.l1RpcUrl,
+      l1Chain: config.l1Chain,
+      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+      connect: connectFleetSigner,
+    }))
+  }
+  // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
+  const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
+  const page: Page = {
     ...core,
     auth,
     visible: documentVisible,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
-    ...pageServices(),
+    teeSignerSource: {
+      get label() {
+        return oxideSigner().label
+      },
+      load: () => oxideSigner().load(),
+      subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
+      refresh: () => oxideSigner().refresh?.(),
+    },
+    contractService(wallet) {
+      let service = contractServices.get(wallet)
+      if (!service) {
+        service = contractServiceResource({
+          wallet,
+          get network() {
+            return getConfig().network
+          },
+          get storage() {
+            return new BrowserContractServiceStorage(getConfig().network)
+          },
+          get options() {
+            return getContractServiceOptions()
+          },
+          // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+          registerSponsorFpc: false,
+        })
+        contractServices.set(wallet, service)
+      }
+      return service
+    },
     ...dev,
   }
   const sessions = pageSessionDeps(page)

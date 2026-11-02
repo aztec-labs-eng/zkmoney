@@ -57,7 +57,6 @@ export default migrated({
     "src/platform/storage/deviceKeys.ts",
     "src/session/session.ts",
     "src/app/sessionDeps.ts",
-    "src/app/pageServices.ts",
     "src/app/sessionTasks.ts",
     "src/platform/wallet.ts",
     "src/platform/storage/mapRange.ts",
