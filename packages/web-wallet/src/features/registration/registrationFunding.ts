@@ -6,7 +6,6 @@ import {
   resource,
   selectSipaDeposit,
   useResource,
-  valueOf,
   type PendingRegistrationRecord,
   type Resource,
   type SipaDeposits,
@@ -66,18 +65,20 @@ type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFundin
 
 /**
  * The session's funding reads, one per registration address, each built on its first demand and
- * retried on `FUNDING_BACKOFF`. A read that found nothing reads again when the address's deposit
- * changes phase.
+ * retried on `FUNDING_BACKOFF`. A change in the address's deposit phase or held amount reads again:
+ * a top-up adds to the total.
  */
 export function fundingTransfers(read: FundingRead, deposits: Pick<SipaDeposits, "view">) {
   const reads = new Map<string, Resource<RegistrationFunding | null>>()
-  const phaseOf = (sipa: string) => selectSipaDeposit(deposits.view.get(), sipa)?.phase
+  const heldAt = (sipa: string) => {
+    const deposit = selectSipaDeposit(deposits.view.get(), sipa)
+    return `${deposit?.phase}:${deposit?.heldBalance}`
+  }
   return {
     of(record: Pick<PendingRegistrationRecord, "depositToken" | "sipaAddress">) {
       const sipa = record.sipaAddress.toLowerCase()
       let r = reads.get(sipa)
       if (r) return r
-      const found = () => valueOf(r!) != null
       r = resource(
         "fundingTransfer",
         {
@@ -85,12 +86,11 @@ export function fundingTransfers(read: FundingRead, deposits: Pick<SipaDeposits,
           lazy: true,
           backoff: FUNDING_BACKOFF,
           changes(onChange) {
-            let phase = phaseOf(sipa)
+            let held = heldAt(sipa)
             return deposits.view.subscribe(() => {
-              const next = phaseOf(sipa)
-              if (next === phase) return
-              phase = next
-              if (!found()) onChange()
+              if (heldAt(sipa) === held) return
+              held = heldAt(sipa)
+              onChange()
             })
           },
         },

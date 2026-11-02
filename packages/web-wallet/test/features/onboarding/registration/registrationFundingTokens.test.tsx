@@ -104,22 +104,34 @@ describe("fundingTransfers", () => {
     r.close()
   })
 
-  it("keeps one read per address, read again on a phase change only while nothing was found", async () => {
-    const view = deposits("unfunded")
-    const funded = registrationFunding([dai], [[transfer(FUNDER, 1n, 5n)]])
-    const read = vi.fn(async (): Promise<RegistrationFunding | null> => null)
+  it("keeps one read per address, read again when a top-up changes the amount held", async () => {
+    const view = deposits("funded")
+    const held = (heldBalance: string) =>
+      view.set({
+        ...view.get(),
+        records: [{ sipaAddress: SIPA, phase: "funded", heldBalance }],
+      } as never)
+    const first = registrationFunding([dai], [[transfer(FUNDER, 1n, 5n)]])
+    const topped = registrationFunding(
+      [dai],
+      [[transfer(FUNDER, 1n, 5n), transfer(TOPPER, 2n, 9n)]],
+    )
+    const read = vi.fn(async (): Promise<RegistrationFunding | null> => first)
     const reads = fundingTransfers(read, { view } as never)
     const r = reads.of(record)
     expect(reads.of({ ...record, sipaAddress: SIPA.toUpperCase() })).toBe(r)
     r.demand()
+    held("1")
     await flush()
-    read.mockResolvedValue(funded)
-    view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase: "funded" }] } as never)
+    expect(r.get()).toEqual({ status: "ready", value: first })
+    read.mockResolvedValue(topped)
+    held("3")
     await flush()
-    expect(r.get()).toEqual({ status: "ready", value: funded })
-    view.set({ ...view.get(), records: [{ sipaAddress: SIPA, phase: "claimed" }] } as never)
+    expect(r.get()).toEqual({ status: "ready", value: topped })
+    expect(topped?.amount).toBe(3n)
+    held("3")
     await flush()
-    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenCalledTimes(3)
     reads.close()
   })
 })
