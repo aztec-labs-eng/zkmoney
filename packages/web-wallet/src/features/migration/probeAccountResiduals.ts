@@ -35,7 +35,6 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import { session as openSession } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
@@ -143,6 +142,8 @@ export interface ResidualDestination {
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
+  /** The account's name: its registration addresses are found from it. */
+  handle: string | undefined,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -296,6 +297,7 @@ export async function probeAccountResiduals(
           publicClient,
           masterSecret: msk,
           scanHead,
+          handle,
         }),
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
@@ -337,7 +339,7 @@ export async function probeAccountResiduals(
                 masterSecret: msk,
                 scanHead,
               })),
-              accountTag: loadWalletIdentity()?.handle ?? session.address,
+              accountTag: handle ?? session.address,
               linkBase: `${location.origin}/link#`,
               // A settled source still names the portal of a Savings move made through it.
               deployments: [...historic, ...settled].filter(

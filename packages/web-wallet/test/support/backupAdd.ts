@@ -8,7 +8,7 @@ import {
   type BackupRotationRecord,
   type BackupRotationStored,
   type FundingRow,
-  type SIPADepositRecord,
+  type SipaDeposit,
   type SweepSeen,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -271,7 +271,7 @@ export function makeFlowDeps(
     },
     prepare: vi.fn(async () => ({ prepared, plan: PLAN, fromBlock: 50 })),
     strandedDeposit: vi.fn(async () => ({
-      record: { sipaAddress: SIPA } as SIPADepositRecord,
+      record: { sipaAddress: SIPA } as SipaDeposit,
       token: { address: SIPA, symbol: "DAI", decimals: 18 },
       balance: "1.4",
     })),

@@ -20,17 +20,14 @@ import {
   deriveRecoveryPrivateKey,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
 
 export interface SipaRecoveryDeps {
   record: Pick<
-    SIPADepositRecord,
+    SipaDeposit,
     "sipaAddress" | "phase" | "messageSecret" | "recoveryAddress" | "tokenAddress" | "origin"
   > &
-    Partial<Pick<SIPADepositRecord, "tokenSymbol" | "tokenDecimals">>
+    Partial<Pick<SipaDeposit, "tokenSymbol" | "tokenDecimals">>
   /** The user's stealth keypair (`deriveStealthKey(masterSecret)`). */
   stealthKey: { scalar: bigint; publicKey: SipaK1Point }
   /** Where the recovered funds go — the connected wallet's address. */
@@ -59,7 +56,7 @@ export interface SipaRecoveryDeps {
   sendTransaction: (to: Address, data: Hex) => Promise<Hex>
   /** Confirmation wait; throws or returns false on a reverted tx. */
   waitForReceipt: (hash: Hex) => Promise<boolean>
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SipaDeposits, "apply">
   /** Injectable for tests; defaults to crypto.getRandomValues. */
   makeNonce?: () => Uint8Array
 }
@@ -76,7 +73,7 @@ export type SipaRecoverCandidate =
  * record lacks its identity fields (pre-discovery).
  */
 export function sipaDeployArgCandidates(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "origin">,
+  record: Pick<SipaDeposit, "recipientHash" | "recoveryAddress" | "origin">,
   deployments: {
     sipaFactory: Address
     rollupVersion: bigint
@@ -179,10 +176,7 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   const hash = await deps.sendTransaction(call.to, call.data)
   // Stamped before the receipt wait: a session that ends mid-wait must still find the hash. The
   // live phase is kept — a sweep may have been claimed while the wallet signature was pending.
-  await deps.store.upsert(record.sipaAddress, {
-    phase: deps.store.get(record.sipaAddress)?.phase ?? record.phase,
-    recoveryTxHash: hash,
-  })
+  await deps.store.apply(record.sipaAddress, { type: "recoverySent", txHash: hash })
   logger.log(`[sipaRecovery] recovery tx ${hash} sent — awaiting receipt`)
   const confirmed = await deps.waitForReceipt(hash)
   if (!confirmed) {
@@ -190,12 +184,15 @@ export async function runSipaRecovery(deps: SipaRecoveryDeps): Promise<Hex> {
   }
   // The record names the token the recovery moved; what it displayed may have been another token
   // that reached the address.
-  await deps.store.upsert(record.sipaAddress, {
-    phase: "recovered",
-    recoveryTxHash: hash,
-    tokenAddress: deps.tokens[0],
-    ...(record.tokenSymbol !== undefined ? { tokenSymbol: record.tokenSymbol } : {}),
-    ...(record.tokenDecimals !== undefined ? { tokenDecimals: record.tokenDecimals } : {}),
+  await deps.store.apply(record.sipaAddress, {
+    type: "recoverySent",
+    txHash: hash,
+    confirmed: true,
+    token: {
+      tokenAddress: deps.tokens[0],
+      tokenSymbol: record.tokenSymbol,
+      tokenDecimals: record.tokenDecimals,
+    },
   })
   logger.log(`[sipaRecovery] recovered ${record.sipaAddress.slice(0, 10)}… in tx ${hash}`)
   return hash

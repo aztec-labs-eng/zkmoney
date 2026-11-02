@@ -204,7 +204,7 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { balances } = useSession()
+  const { balances, sipaDeposits } = useSession()
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -387,7 +387,11 @@ export function MigrationDetectionMount() {
       setRefreshing(true)
       let found: Awaited<ReturnType<typeof probeAccountResiduals>>
       try {
-        found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+        found = await probeAccountResiduals(
+          obsidionWallet,
+          obsidionAccount,
+          loadWalletIdentity()?.handle,
+        )
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
@@ -428,7 +432,11 @@ export function MigrationDetectionMount() {
     void (async () => {
       if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      const found = await probeAccountResiduals(
+        obsidionWallet,
+        obsidionAccount,
+        loadWalletIdentity()?.handle,
+      )
       logStep("probe answer")
       if (cancelled) return
       setScanRevision((n) => n + 1)
@@ -496,6 +504,8 @@ export function MigrationDetectionMount() {
           {
             wallet: obsidionWallet,
             account: obsidionAccount,
+            deposits: sipaDeposits,
+            handle: loadWalletIdentity()?.handle,
             contractService,
             toTokenService: await destinationTokenService(
               obsidionWallet,
@@ -718,6 +728,8 @@ export function MigrationDetectionMount() {
             {
               wallet: obsidionWallet,
               account: obsidionAccount,
+              deposits: sipaDeposits,
+              handle: loadWalletIdentity()?.handle,
               contractService,
               toTokenService: await destinationTokenService(
                 obsidionWallet,
@@ -754,6 +766,7 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [
+    sipaDeposits,
     residuals,
     historic,
     scanned,
@@ -822,6 +835,8 @@ export function MigrationDetectionMount() {
                 return createWebMetadataMigration({
                   wallet: obsidionWallet,
                   account: obsidionAccount,
+                  deposits: sipaDeposits,
+                  handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
                     obsidionWallet,
@@ -840,6 +855,8 @@ export function MigrationDetectionMount() {
                 createWebMetadataMigration({
                   wallet: obsidionWallet,
                   account: obsidionAccount,
+                  deposits: sipaDeposits,
+                  handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: tokenService,
                   historic: current,
@@ -957,6 +974,8 @@ export function MigrationDetectionMount() {
         {
           wallet: ask.obsidionWallet,
           account: ask.obsidionAccount,
+          deposits: sipaDeposits,
+          handle: loadWalletIdentity()?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
           historic: ask.current,
@@ -984,7 +1003,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [registrationAsk])
+  }, [registrationAsk, sipaDeposits])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1402,6 +1421,8 @@ export function MigrationDetectionMount() {
       {
         wallet: obsidionWallet!,
         account: obsidionAccount!,
+        deposits: sipaDeposits,
+        handle: loadWalletIdentity()?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
           obsidionWallet!,
@@ -1570,6 +1591,8 @@ export function MigrationDetectionMount() {
         {
           wallet: obsidionWallet,
           account: obsidionAccount,
+          deposits: sipaDeposits,
+          handle: loadWalletIdentity()?.handle,
           contractService,
           toTokenService: await destinationTokenService(
             obsidionWallet,

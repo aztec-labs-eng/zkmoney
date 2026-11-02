@@ -2,8 +2,8 @@
 import {
   AccountStorage,
   BalanceStorage,
+  BroadcastDeferred,
   ContactStorage,
-  SIPADepositStore,
   TokenStorage,
   contractServiceResource,
   createOxideTeeSignerSource,
@@ -24,14 +24,25 @@ import {
 } from "@obsidion/sdk"
 import { getConfig, getContractServiceOptions } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
-import { sipaProcessingObserver } from "../features/deposit/sipaProcessing"
+import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { getOperationStore } from "../features/operations/operations"
+import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
+import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
+import { slotExecutor } from "../features/broadcasts/slotExecutor"
+import { registrationCustody } from "../features/onboarding/openRegistration"
+import {
+  backgroundProveReserved,
+  onBackgroundProvesEnded,
+  onUserFlowsIdle,
+  trackBackgroundProve,
+  userFlowActive,
+} from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { activeTabSince } from "./activeTabSince"
-import { walletAuth } from "./auth/useAuthenticator"
+import { getAuthService, walletAuth } from "./auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
-import type { Namespace, SessionDeps } from "./session"
+import type { BroadcastDeps, Namespace, SessionDeps } from "./session"
 import { contactsWriteLock } from "./storage/contactsLock"
 import { opfsBackend } from "./storage/walletStorage"
 import { webStorage } from "./storage/WebStorageAdapter"
@@ -119,6 +130,45 @@ async function seedTokenRow(token: TokenService) {
   })
 }
 
+/**
+ * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
+ * local proving is single-flight, so an attempt never starts under another proof.
+ */
+const pageBroadcasts: BroadcastDeps = {
+  executors: (wallet) => ({
+    registration: registrationExecutor(wallet, getConfig()),
+    rotation: rotationExecutor(wallet, getConfig()),
+    slot: slotExecutor(wallet),
+  }),
+  // Checked in the same synchronous block that registers the proof, so a user flow raised during
+  // the attempt's reads makes it wait instead of colliding with it.
+  runExclusive: async (attempt) => {
+    if (userFlowActive() || backgroundProveReserved()) throw new BroadcastDeferred(Date.now())
+    let result!: Awaited<ReturnType<typeof attempt>>
+    await trackBackgroundProve(async () => {
+      result = await attempt()
+    })
+    return result
+  },
+  busy: () => userFlowActive() || backgroundProveReserved(),
+  onIdle(listener) {
+    const offIdle = onUserFlowsIdle(listener)
+    const offEnded = onBackgroundProvesEnded(listener)
+    return () => {
+      offIdle()
+      offEnded()
+    }
+  },
+  describe: (job) =>
+    job.kind === "pool"
+      ? undefined
+      : {
+          flow: "deposit",
+          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+          background: true,
+        },
+}
+
 export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount): SessionDeps {
   const wallet = pageWallet()
   return {
@@ -140,10 +190,12 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
       return activeTabSince()
     },
     withdrawalRails: () => withdrawalRails(getConfig()),
-    sipaDeposits: SIPADepositStore.get(webStorage),
+    broadcasts: pageBroadcasts,
+    secretKey: () => getAuthService().getSecretKey(),
+    custody: registrationCustody,
     ...(namespace.id
       ? {
-          sipaObserver: sipaProcessingObserver(),
+          sipaProcessingObserver,
           signIn: {
             storageId: namespace.id,
             accounts: AccountStorage.get(webStorage),

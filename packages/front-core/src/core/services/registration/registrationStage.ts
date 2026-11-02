@@ -13,7 +13,7 @@
  *
  * Callers combine those with the stage.
  */
-import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../../engine/sipaDeposits"
 import type { PendingRegistrationRecord } from "./PendingRegistrationStore"
 
 export type RegistrationStage =
@@ -30,7 +30,7 @@ export type RegistrationStage =
 export type FundingBurn = { recipient: string; phase: string }
 
 export interface RegistrationStageInputs {
-  deposit?: SIPADepositRecord | null
+  deposit?: SipaDeposit | null
   burns?: readonly FundingBurn[]
 }
 

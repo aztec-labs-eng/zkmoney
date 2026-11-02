@@ -8,7 +8,7 @@ import { shortL1Addr } from "../../../src/ui/format"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
-import { AccountStorage, PendingRegistrationStore, SIPADepositStore } from "@obsidion/front-core"
+import { AccountStorage, PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
 import {
   beginTicketSignupAccount,
   completeTicketSignupAccount,
@@ -530,6 +530,9 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 const { OnboardingScreen } = await import("../../../src/features/onboarding/OnboardingScreen")
 const { PaylinkVisitorScreen } = await import("../../../src/features/paylink/PaylinkVisitorScreen")
 const { activeNamespace, closeSession, session } = await import("../../../src/platform/session")
+const { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } = await import(
+  "../../support/sipaDeposits"
+)
 const { valueOf } = await import("@obsidion/front-core")
 /** The account a sign-in handed the session, or the one it started with. */
 const sessionAccount = () => valueOf(session().account!)
@@ -599,9 +602,7 @@ const { loadRegistrationTerms, saveRegistrationTerms } = await import(
   "../../../src/features/onboarding/registrationTerms"
 )
 const { GateCancelledError } = await import("../../../src/features/identity/ceremonyGate")
-const { getBroadcastLedger, resetBroadcastsForTests } = await import(
-  "../../../src/features/broadcasts/broadcasts"
-)
+const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
 const { userFlowActive } = await import("../../../src/features/provingGate")
 const { CLAIM_STASH_KEY, TICKET_STASH_KEY, stashTicketSignup, updateTicketSignup } = await import(
   "../../../src/features/paylink/claimStash"
@@ -2258,26 +2259,22 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("refunds the old deposit before opening a new earned-price address, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
     const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    const deposit = await rail.upsert(
-      original.sipaAddress as Hex,
-      { phase: "broadcast" },
-      {
-        networkId: "0xnet",
-        recipientL2Address: L2_ADDRESS,
-        tokenAddress: original.depositToken,
-        tokenSymbol: "DAI",
-        l1ChainId: original.l1ChainId,
-        messageSecret: NAME_HASH,
-        recoveryAddress: ACCOUNT,
-        recipientHash: NAME_HASH,
-        amount: "5",
-        startTime: 1,
-      },
-    )
+    await seedSipaDeposit({
+      sipaAddress: original.sipaAddress as Hex,
+      phase: "broadcast",
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      tokenAddress: original.depositToken,
+      tokenSymbol: "DAI",
+      l1ChainId: original.l1ChainId,
+      messageSecret: NAME_HASH,
+      recoveryAddress: ACCOUNT,
+      recipientHash: NAME_HASH,
+      amount: "5",
+      startTime: 1,
+    })
+    const deposit = (await testSipaDeposits().get(original.sipaAddress as Hex))!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2292,7 +2289,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     h.l1.account = ACCOUNT
     h.prepareRefund.mockResolvedValue(deposit)
     h.recoverDeposit.mockImplementation(async () => {
-      await rail.upsert(original.sipaAddress as Hex, {
+      await patchSipaDeposit(original.sipaAddress as Hex, {
         phase: "recovered",
         recoveryTxHash: NAME_HASH,
       })
@@ -2300,7 +2297,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     })
     const newAddress = "0x00000000000000000000000000000000000000c9"
     h.claimTag.mockImplementation(async () => {
-      expect(rail.get(original.sipaAddress as Hex)?.phase).toBe("recovered")
+      expect((await testSipaDeposits().get(original.sipaAddress as Hex))?.phase).toBe("recovered")
       await getPendingStore().upsert(ACCOUNT, {
         sipaAddress: newAddress,
         fee: TERMS.fee,
@@ -2379,29 +2376,25 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("offers the earned-price restart after a sign-out cleared the admission receipt", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
     const { recordDepositAdmission, hasDepositAdmission } = await import(
       "../../../src/features/identity/admission"
     )
     const { signOut } = await import("../../../src/features/identity/signOut")
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    await rail.upsert(
-      original.sipaAddress as Hex,
-      { phase: "recovered", recoveryTxHash: NAME_HASH },
-      {
-        networkId: "0xnet",
-        recipientL2Address: L2_ADDRESS,
-        tokenAddress: original.depositToken,
-        tokenSymbol: "DAI",
-        l1ChainId: original.l1ChainId,
-        messageSecret: NAME_HASH,
-        recoveryAddress: ACCOUNT,
-        recipientHash: NAME_HASH,
-        amount: "5",
-        startTime: 1,
-      },
-    )
+    await seedSipaDeposit({
+      sipaAddress: original.sipaAddress as Hex,
+      phase: "recovered",
+      recoveryTxHash: NAME_HASH,
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      tokenAddress: original.depositToken,
+      tokenSymbol: "DAI",
+      l1ChainId: original.l1ChainId,
+      messageSecret: NAME_HASH,
+      recoveryAddress: ACCOUNT,
+      recipientHash: NAME_HASH,
+      amount: "5",
+      startTime: 1,
+    })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2460,25 +2453,21 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("offers recovery, not the restart, when funds reach a refunded address on the claim route", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    await rail.upsert(
-      original.sipaAddress as Hex,
-      { phase: "recovered", recoveryTxHash: NAME_HASH },
-      {
-        networkId: "0xnet",
-        recipientL2Address: L2_ADDRESS,
-        tokenAddress: original.depositToken,
-        tokenSymbol: "DAI",
-        l1ChainId: original.l1ChainId,
-        messageSecret: NAME_HASH,
-        recoveryAddress: ACCOUNT,
-        recipientHash: NAME_HASH,
-        amount: "5",
-        startTime: 1,
-      },
-    )
+    await seedSipaDeposit({
+      sipaAddress: original.sipaAddress as Hex,
+      phase: "recovered",
+      recoveryTxHash: NAME_HASH,
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      tokenAddress: original.depositToken,
+      tokenSymbol: "DAI",
+      l1ChainId: original.l1ChainId,
+      messageSecret: NAME_HASH,
+      recoveryAddress: ACCOUNT,
+      recipientHash: NAME_HASH,
+      amount: "5",
+      startTime: 1,
+    })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2506,25 +2495,21 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("keeps a paid registration on its own terms after a recovery: no earned restart", async () => {
     await seedRecord({ fee: String(PAID.fee), broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    await rail.upsert(
-      original.sipaAddress as Hex,
-      { phase: "recovered", recoveryTxHash: NAME_HASH },
-      {
-        networkId: "0xnet",
-        recipientL2Address: L2_ADDRESS,
-        tokenAddress: original.depositToken,
-        tokenSymbol: "DAI",
-        l1ChainId: original.l1ChainId,
-        messageSecret: NAME_HASH,
-        recoveryAddress: ACCOUNT,
-        recipientHash: NAME_HASH,
-        amount: "10",
-        startTime: 1,
-      },
-    )
+    await seedSipaDeposit({
+      sipaAddress: original.sipaAddress as Hex,
+      phase: "recovered",
+      recoveryTxHash: NAME_HASH,
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      tokenAddress: original.depositToken,
+      tokenSymbol: "DAI",
+      l1ChainId: original.l1ChainId,
+      messageSecret: NAME_HASH,
+      recoveryAddress: ACCOUNT,
+      recipientHash: NAME_HASH,
+      amount: "10",
+      startTime: 1,
+    })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2545,26 +2530,22 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("offers recovery again for a funded legacy-fee address that holds funds after its refund", async () => {
     await seedRecord({ fee: "0", phase: "funded", fundedAt: 1, broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
     const { recordDepositAdmission } = await import("../../../src/features/identity/admission")
-    const rail = SIPADepositStore.get(webStorage)
-    await rail.load()
-    await rail.upsert(
-      original.sipaAddress as Hex,
-      { phase: "recovered", recoveryTxHash: NAME_HASH },
-      {
-        networkId: "0xnet",
-        recipientL2Address: L2_ADDRESS,
-        tokenAddress: original.depositToken,
-        tokenSymbol: "DAI",
-        l1ChainId: original.l1ChainId,
-        messageSecret: NAME_HASH,
-        recoveryAddress: ACCOUNT,
-        recipientHash: NAME_HASH,
-        amount: "5",
-        startTime: 1,
-      },
-    )
+    await seedSipaDeposit({
+      sipaAddress: original.sipaAddress as Hex,
+      phase: "recovered",
+      recoveryTxHash: NAME_HASH,
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      tokenAddress: original.depositToken,
+      tokenSymbol: "DAI",
+      l1ChainId: original.l1ChainId,
+      messageSecret: NAME_HASH,
+      recoveryAddress: ACCOUNT,
+      recipientHash: NAME_HASH,
+      amount: "5",
+      startTime: 1,
+    })
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
     saveRegistrationTerms({
       account: ACCOUNT,
@@ -2657,7 +2638,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   })
 
   it("owes nothing for an old-price address a payment link would fund, while it is to be replaced", async () => {
-    resetBroadcastsForTests()
     await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
@@ -2684,11 +2664,10 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20))
     })
-    expect(getBroadcastLedger().get(original.sipaAddress)).toBeNull()
+    expect(jobOf(original.sipaAddress)).toBeUndefined()
   })
 
   it("stops a replacement whose old address has a broadcast still undecided, to be asked for again", async () => {
-    resetBroadcastsForTests()
     await seedRecord({ fee: "10000000000000000000", broadcast: false, retries: 3 })
     const original = getPendingStore().current()!
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 1 })
@@ -2702,10 +2681,8 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     // An earlier page sent the old address's broadcast; the chain has not decided it.
-    await getBroadcastLedger().enqueue({
-      address: original.sipaAddress,
+    await session().sipaDeposits.oweBroadcast(original.sipaAddress, {
       kind: "registration",
-      scope: null,
       source: { type: "registration", account: ACCOUNT },
       txHash: `0x${"aa".repeat(32)}`,
     })

@@ -9,7 +9,7 @@
 # Prod-backed publishes use the previews/*-only role from the publish-only `web-wallet-preview-prod`
 # environment (default-branch policy); the PR build's `preview-prod` environment holds no role.
 #
-# Not under the `deploy-web-staging` mutex: a preview writes its own prefix and never rolls the Lambda.
+# Not under the `deploy-staging` lock: a preview writes its own prefix and never rolls the Lambda.
 
 name: Deploy Web Wallet Preview
 

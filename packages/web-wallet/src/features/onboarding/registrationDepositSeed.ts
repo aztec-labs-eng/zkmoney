@@ -10,14 +10,14 @@
 import type { Address, Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
-  SIPADepositStore,
+  loadRecords,
   createRegistrationSipaDeriver,
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
   type RegistrationSipaSeed,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { oxideEnvFor } from "../../config/oxideTuple"
@@ -25,9 +25,8 @@ import { getPendingStore } from "./webRegistration"
 
 /** The salt seeded with a registration address on this device, if any. */
 export async function seededRegistrationSalt(sipaAddress: Address): Promise<Hex | undefined> {
-  const store = SIPADepositStore.get(webStorage)
-  await store.load()
-  return (store.get(sipaAddress)?.messageSecret || undefined) as Hex | undefined
+  const record = await session().sipaDeposits.get(sipaAddress)
+  return (record?.messageSecret || undefined) as Hex | undefined
 }
 
 /** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
@@ -37,18 +36,12 @@ export function makeRegistrationDepositSeeder(env: {
   networkId: string
 }): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
-    const store = SIPADepositStore.get(webStorage)
-    await store.load()
-    const existing = store.get(seed.sipaAddress as Address)
-    if (existing?.registrationFee !== undefined) return
-    await store.upsert(
-      seed.sipaAddress as Address,
-      {
-        phase: existing?.phase ?? "broadcast",
-        reorgEpoch: existing?.reorgEpoch,
+    await session().sipaDeposits.apply(seed.sipaAddress, {
+      type: "seeded",
+      fields: {
+        sipaAddress: seed.sipaAddress as Address,
+        phase: "broadcast",
         registrationFee: seed.registrationFee.toString(),
-      },
-      {
         recipientL2Address: seed.recipientL2Address,
         messageSecret: seed.messageSecret,
         recipientHash: seed.recipientHash,
@@ -62,7 +55,7 @@ export function makeRegistrationDepositSeeder(env: {
         tokenAddress: env.feeToken as Address,
         intent: "registration",
       },
-    )
+    })
   }
 }
 
@@ -90,15 +83,19 @@ export async function healRegistrationDeposits(
   if (!identity) return 0
   const secret = await getAuthService()?.getSecretKey?.()
   if (!secret) return 0
-  const store = SIPADepositStore.get(webStorage)
-  await store.load()
+  const fees = new Map(
+    (await loadRecords(session().sipaDeposits.view)).map((d) => [
+      d.sipaAddress.toLowerCase(),
+      d.registrationFee,
+    ]),
+  )
   const candidates = getPendingStore()
     .list()
     .filter(
       (r) =>
         r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
         (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
-        store.get(r.sipaAddress as Address)?.registrationFee === undefined,
+        fees.get(r.sipaAddress.toLowerCase()) === undefined,
     )
   if (candidates.length === 0) return 0
 

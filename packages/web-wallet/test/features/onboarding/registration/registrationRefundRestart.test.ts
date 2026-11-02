@@ -12,23 +12,22 @@ import {
 } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  broadcastJob,
   goldenTicketBurn,
   NameClaimStore,
-  SIPADepositStore,
+  loadRecords,
   composeWireNameHash,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
   type PendingRegistrationRecord,
   type PortalCapacityKey,
+  type SipaDeposit,
+  type SipaDepositEvent,
   type SipaProcessingObserver,
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import {
-  freshPayloads,
-  getBroadcastLedger,
-  resetBroadcastsForTests,
-} from "../../../../src/features/broadcasts/broadcasts"
+import { freshPayloads } from "../../../../src/features/broadcasts/registrationExecutor"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import {
   getPendingStore,
@@ -40,7 +39,10 @@ import {
 } from "../../../../src/features/onboarding/registrationTerms"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { reconcileRegistrationRefund } from "../../../../src/features/onboarding/registrationQuoteRecovery"
-import { recordDepositAdmission, hasDepositAdmission } from "../../../../src/features/identity/admission"
+import {
+  recordDepositAdmission,
+  hasDepositAdmission,
+} from "../../../../src/features/identity/admission"
 import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
 import { signOut } from "../../../../src/features/identity/signOut"
 import {
@@ -113,7 +115,9 @@ vi.mock("@obsidion/sdk", async (original) => ({
   ...(await original<object>()),
   ContractService: { getInstance: () => ({}) },
 }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({ peekAuthService: () => undefined }))
+vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
+  peekAuthService: () => undefined,
+}))
 // The portal's per-transaction cap. The manual sweep signs nothing without it.
 vi.mock("../../../../src/features/token/oxideToken", async (original) => ({
   ...(await original<object>()),
@@ -159,10 +163,6 @@ vi.mock("../../../../src/features/deposit/sipaRecovery", async (original) => ({
     waitForReceipt: h.wait,
   }),
 }))
-vi.mock("../../../../src/features/deposit/sipaProcessing", async (original) => ({
-  ...(await original<object>()),
-  sipaProcessingObserver: () => h.observer.current,
-}))
 vi.mock("../../../../src/features/deposit/sipaSweep", async (original) => ({
   ...(await original<object>()),
   readSipaDeployed: async () => false,
@@ -182,6 +182,12 @@ const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } =
 )
 const { claimTag } = await import("../../../../src/features/onboarding/oxideOnboarding")
 const { SweepRefusedError } = await import("../../../../src/features/deposit/sipaSweep")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+const { forceSipaDeposit, seedSipaDeposit, testSipaDeposits, viewedSipaDeposit } = await import(
+  "../../../support/sipaDeposits"
+)
+afterEach(closeSession)
 const OWNER = `0x${"11".repeat(20)}` as Address
 const OLD = `0x${"22".repeat(20)}` as Address
 const NEW = `0x${"33".repeat(20)}` as Address
@@ -252,13 +258,29 @@ const transfer = (amount: bigint) => ({
     },
   ],
 })
+/** The session's deposit store, read and seeded the way these cases need. */
+const railStore = () => ({
+  get: viewedSipaDeposit,
+  load: async () => void (await loadRecords(testSipaDeposits().view)),
+  apply: (address: string, event: SipaDepositEvent) => testSipaDeposits().apply(address, event),
+  upsert: async (address: string, patch: Partial<SipaDeposit>, fields?: object) => {
+    if (fields) await seedSipaDeposit({ sipaAddress: address, ...fields, ...patch } as never)
+    else await forceSipaDeposit(address, patch)
+    await loadRecords(testSipaDeposits().view)
+  },
+})
 const keys = {
   pubkeyHex: `0x${"11".repeat(64)}`,
   secretKey: new Fr(123n),
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 beforeEach(async () => {
-  resetBroadcastsForTests()
+  // The session's pending-deposit observer is the one a case drives.
+  Object.defineProperty(openTestSession(), "sipaProcessingObserver", {
+    configurable: true,
+    get: () => h.observer.current,
+  })
+  freshPayloads.clear()
   vi.clearAllMocks()
   h.withdrawalFee.mockResolvedValue(0n)
   localStorage.clear()
@@ -273,7 +295,7 @@ beforeEach(async () => {
   } as WebWalletConfig
   await getPendingStore().load()
   await getPendingStore().upsert(OWNER, {}, old)
-  const rail = SIPADepositStore.get(webStorage)
+  const rail = railStore()
   await rail.load()
   await rail.upsert(
     OLD,
@@ -352,7 +374,7 @@ function signInPending(claimedAt: number) {
 /** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
 const recoverOld = async (txHash: Hex) => {
   const { recoverSipaDeposit } = await import("../../../../src/features/deposit/sipaRecovery")
-  const rail = SIPADepositStore.get(webStorage)
+  const rail = railStore()
   const run = async () => {
     await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: txHash })
     return txHash
@@ -465,7 +487,7 @@ describe("refund then restart the earned registration", () => {
         policy: { maxHeadAgeMs: Infinity },
       })
       h.observer.current = createSipaProcessingObserver({
-        deposits: SIPADepositStore.get(webStorage),
+        deposits: testSipaDeposits().view,
         capacity: (key) => registry.store(key),
         readTerms,
         l1ChainId: 11155111,
@@ -516,13 +538,13 @@ describe("refund then restart the earned registration", () => {
 
     it("reads its own portal without a rail record and refuses before signing", async () => {
       const record = await replacement()
-      expect(SIPADepositStore.get(webStorage).get(NEW)).toBeNull()
+      expect(railStore().get(NEW)).toBeNull()
       await refusedBeforeSigning(record, exhausted())
     })
 
     /** The rail record the registration seeder writes, with `patch` over it. */
     const seedRail = (patch: { phase: "broadcast" | "resolved"; amount: string }) =>
-      SIPADepositStore.get(webStorage).upsert(
+      railStore().upsert(
         NEW,
         { phase: patch.phase, registrationFee: String(RANDOM.fee) },
         {
@@ -558,7 +580,7 @@ describe("refund then restart the earned registration", () => {
       // 1 DAI stored fits the 1 DAI of room after the fee; the 5 DAI on chain does not.
       await seedRail({ phase: "broadcast", amount: "1" })
       await refusedBeforeSigning(record, exhausted())
-      expect(SIPADepositStore.get(webStorage).get(NEW)?.amount).toBe("1")
+      expect(railStore().get(NEW)?.amount).toBe("1")
     })
 
     it("names a capacity refusal decoded from the estimate", async () => {
@@ -589,7 +611,7 @@ describe("refund then restart the earned registration", () => {
   })
 
   it("restarts from a refund whose receipt wait was interrupted before it confirmed", async () => {
-    const rail = SIPADepositStore.get(webStorage)
+    const rail = railStore()
     await rail.upsert(OLD, { phase: "recoverable", recoveryTxHash: HASH })
     await signOut()
     await signInPending(2)
@@ -633,7 +655,7 @@ describe("refund then restart the earned registration", () => {
     await signInPending(2)
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
     expect(hasDepositAdmission(old)).toBe(false)
-    await SIPADepositStore.get(webStorage).upsert(OLD, {
+    await railStore().upsert(OLD, {
       phase: "recoverable",
       recoveryTxHash: undefined,
     })
@@ -662,7 +684,7 @@ describe("refund then restart the earned registration", () => {
     const later = `0x${"99".repeat(32)}` as Hex
     expect(registrationRefunded(old)).toBe(true)
     await reconcileRegistrationRefund(old, h.config)
-    const rail = SIPADepositStore.get(webStorage)
+    const rail = railStore()
     await rail.upsert(OLD, { phase: "recoverable" })
     await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: later })
     expect(registrationRefunded(old)).toBe(true)
@@ -778,7 +800,7 @@ describe("refund then restart the earned registration", () => {
       earnedExpected: true,
     })
     // The rail starts the address over: the old recovery is evidence, not the new deposit's state.
-    const rail = SIPADepositStore.get(webStorage)
+    const rail = railStore()
     expect(rail.get(OLD)).toMatchObject({ phase: "broadcast", amount: "0" })
     expect(rail.get(OLD)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(RANDOM_ASK)
@@ -810,7 +832,7 @@ describe("refund then restart the earned registration", () => {
       if (result.kind !== "pending") throw new Error("expected new deposit")
       // The sheet that shows the new address owes it, on the payload the session kept; the old
       // address is never owed.
-      expect(getBroadcastLedger().get(NEW)).toBeNull()
+      expect(broadcastJob(testSipaDeposits().view.get().records, NEW)).toBeUndefined()
       expect(freshPayloads.has(NEW.toLowerCase())).toBe(true)
       expect(freshPayloads.has(OLD.toLowerCase())).toBe(false)
       expect(getPendingStore().get(OWNER)).toMatchObject({

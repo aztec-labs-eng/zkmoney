@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { openTestSession } from "../../support/session"
+import { closeSession, openedSession, session } from "../../../src/platform/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
@@ -47,6 +49,25 @@ describe("logout", () => {
     expect(stopPxe).toHaveBeenCalledOnce()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(stopPxe.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0])
+  })
+
+  it("keeps a session for every read until the page leaves", async () => {
+    setActiveStorageId("aaa")
+    const open = openTestSession()
+    const reads: unknown[] = []
+    const stop = openedSession.subscribe(() => {
+      try {
+        reads.push(session())
+      } catch (e) {
+        reads.push(e)
+      }
+    })
+    await logout(stopPxe)
+    stop()
+    expect(assign).toHaveBeenCalledWith("/claim")
+    expect(reads.every((read) => read === open)).toBe(true)
+    expect(session()).toBe(open)
+    closeSession()
   })
 
   it("a store that refuses the removal is reported and nothing reloads", async () => {

@@ -4,7 +4,7 @@ import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { RecordStorage } from "../services/bridge/RecordStorage.js"
-import type { SipaOrigin } from "../services/deposits/SIPADepositStore.js"
+import type { SipaOrigin } from "../../engine/sipaDeposits"
 import { BACKUP_ROTATION_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 

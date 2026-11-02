@@ -3,7 +3,7 @@ import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { useRegistrationTagConfirmed } from "../onboarding/openRegistration"
 import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import { registrationAddressPublished } from "../onboarding/webRegistration"
-import { oweRegistrationBroadcast } from "./broadcasts"
+import { oweRegistrationBroadcast } from "./registrationExecutor"
 
 /**
  * A surface that shows a registration's address owes its broadcast once the tag is confirmed: the

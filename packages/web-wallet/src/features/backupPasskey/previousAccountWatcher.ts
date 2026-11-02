@@ -9,6 +9,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  bestEffort,
   deriveBootstrapKey,
   isDust,
   loadRecords,
@@ -48,7 +49,6 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { openedSession } from "../../platform/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
-import { getSipaDepositGateway } from "../deposit/sipaGateway"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../onboarding/claimSponsorship"
 import { loadOxideGenerations } from "../onboarding/oxideGenerations"
@@ -395,11 +395,13 @@ export class PreviousAccountWatcher {
     this.passes.set(key, pass)
     try {
       const registered = await this.registered(previous)
-      const { completed } = await getSipaDepositGateway().syncRecipient(
-        previous.wallet,
-        previous.address,
-        (l2Token) => l2TokenService(previous.wallet, registered.account, l2Token),
-      )
+      const claims = openedSession
+        .get()
+        ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
+          l2TokenService(previous.wallet, registered.account, l2Token),
+        )
+      const completed = !!(await bestEffort("unknown", claims ?? Promise.resolve(undefined)))
+        ?.completed
       // A pass a new session cut short recorded nothing, so the next check comes early.
       if (life !== this.life || !(await this.observe(life, previous, registered, completed))) {
         pass.failed = true
@@ -491,15 +493,11 @@ export class PreviousAccountWatcher {
     const { read, complete } = await this.balances(previous, registered)
     const holds = (r: Balance | undefined) => !!r && !isDust(r.balance, r.dust)
     const balance = read[0]?.balance
-    const recordHolds = getSipaDepositGateway()
-      .records()
-      .some(
-        (record) =>
-          !!record.recipientL2Address &&
-          sameHex(record.recipientL2Address, address) &&
-          recordHoldsMoney(record, previous.row, dust),
-      )
-    // With no session open, or a failed read, its paylink rows are unread: the check is incomplete.
+    // With no session open, or a failed read, its deposits and paylink rows are unread: the check is
+    // incomplete.
+    const deposits = openedSession.get()?.sipaDeposits
+    const records = deposits && (await bestEffort("unknown", deposits.byRecipient(address)))
+    const recordHolds = !!records?.some((record) => recordHoldsMoney(record, previous.row, dust))
     const activity = openedSession.get()?.activity
     const links = activity
       ? await loadRecords(activity.query("link", {})).catch((err: unknown) => {
@@ -509,7 +507,7 @@ export class PreviousAccountWatcher {
       : undefined
     const refunding = !!links?.some((row) => refundOnItsWay(row as PaylinkTransaction, address))
     const observation = {
-      completed: passCompleted && complete && !!links,
+      completed: passCompleted && complete && !!links && !!records,
       held: read.some(holds) || recordHolds || refunding,
       inFlight: !!this.running,
     }

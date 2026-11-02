@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
+  broadcastJobs,
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  SIPADepositStore,
+  useStore,
   type AddressRoute,
-  type SIPADepositRecord,
-  useCachedRecords,
+  type SipaDeposit,
   useContractServiceContext,
   useResource,
 } from "@obsidion/front-core"
@@ -19,6 +19,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
+import { errorCopy } from "../../errors/catalog"
 import {
   amountBucket,
   failureCode,
@@ -45,7 +46,6 @@ import {
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
@@ -83,11 +83,9 @@ import {
   type DepositSpottedProblem,
 } from "./DepositAddressSheet"
 import { CheckAgainPill } from "./WaitingBlock"
-import { getSipaDepositGateway, type DepositStage } from "./sipaGateway"
+import type { DepositStage } from "./sipaAddresses"
 import type { ShownAddress } from "./depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { getBroadcastLedger } from "../broadcasts/broadcasts"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -133,7 +131,7 @@ function friendlyError(e: unknown): string {
   if (/UserNotFound|User not found/i.test(msg)) {
     return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
   }
-  return msg
+  return errorCopy(e) ?? msg
 }
 
 /** The Fee row while the quote is still being read. */
@@ -213,7 +211,7 @@ function DepositScreenBody({
   }, [owed, navigate, onClose])
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
-  const gateway = getSipaDepositGateway()
+  const { sipaAddresses } = useSession()
   const config = getConfig()
   const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
@@ -255,12 +253,11 @@ function DepositScreenBody({
   )
   const unresolved = hold.status === "held" ? hold.send : undefined
   const [holdError, setHoldError] = useState(false)
-  const [discovered, setDiscovered] = useState<SIPADepositRecord>()
+  const [discovered, setDiscovered] = useState<SipaDeposit>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(depositStore)
+  const { records } = useStore(useSession().sipaDeposits.view)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -359,12 +356,19 @@ function DepositScreenBody({
     }
   }, [claiming, deposit, handle])
 
+  // A resolve waiting for the account's keys ends when the screen does.
+  const screen = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const life = (screen.current = new AbortController())
+    return () => life.abort()
+  }, [])
   // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees. The
   // open reads the pool only (limit 0); the coin row may derive, after a pool read still in flight.
   const resolving = useRef<{ limit: number; run: Promise<boolean> } | null>(null)
   const resolveAddress = useCallback(
     (limit: number = PUBLISHING_LIMIT): Promise<boolean> => {
-      if (!handle || !obsidionWallet || !contractService || claiming) return Promise.resolve(false)
+      if (!handle || !obsidionWallet || !contractService || !sipaAddresses || claiming)
+        return Promise.resolve(false)
       if (resolving.current) {
         const current = resolving.current
         if (current.limit >= limit) return current.run
@@ -383,10 +387,12 @@ function DepositScreenBody({
         if (next === "resolving") sawResolving = true
         fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       }
+      const signal = screen.current?.signal
       const run = (async () => {
-        const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
+        const next = await sipaAddresses.depositAddress(handle, {
           onStage,
           publishingLimit: limit,
+          signal,
         })
         if (!quiet)
           fireEvent("address_resolve_succeeded", {
@@ -394,8 +400,8 @@ function DepositScreenBody({
             cached: !sawResolving,
             fresh: false,
           })
-        const { publish, owe, source } = next
-        setDeposit({ address: next.address, name: next.name, owe, source, publishing: !!publish })
+        const { publish, source } = next
+        setDeposit({ address: next.address, name: next.name, source, publishing: !!publish })
         if (publish) {
           const publishLap = lapTimer()
           // The ledger keeps it owed whatever this reports; the status row shows where it stands.
@@ -419,6 +425,7 @@ function DepositScreenBody({
         return true
       })()
         .catch((e) => {
+          if (signal?.aborted) return false
           if (e instanceof AddressesPublishingError) {
             if (!quiet) setCapped(true)
             return false
@@ -437,7 +444,7 @@ function DepositScreenBody({
       resolving.current = { limit, run }
       return run
     },
-    [gateway, handle, obsidionWallet, contractService, claiming],
+    [sipaAddresses, handle, obsidionWallet, contractService, claiming],
   )
 
   // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While
@@ -462,16 +469,13 @@ function DepositScreenBody({
   ])
 
   // Held by the limit until one of the counted addresses lands or is funded.
+  const stillPublishing = addressesPublishing(broadcastJobs(records))
   useEffect(() => {
-    if (!capped) return
-    const ledger = getBroadcastLedger()
-    return ledger.onListChanged((jobs) => {
-      if (addressesPublishing(jobs, getActiveStorageId()) >= PUBLISHING_LIMIT) return
-      setCapped(false)
-      // The sheet is waiting on it: derive now.
-      if (sheetOpen) void resolveAddress()
-    })
-  }, [capped, sheetOpen, resolveAddress])
+    if (!capped || stillPublishing >= PUBLISHING_LIMIT) return
+    setCapped(false)
+    // The sheet is waiting on it: derive now.
+    if (sheetOpen) void resolveAddress()
+  }, [capped, stillPublishing, sheetOpen, resolveAddress])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
@@ -717,7 +721,7 @@ function DepositScreenBody({
     if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
   }, [watched.readAt, watchedBalance, recordRead])
 
-  /** An observe pass, on demand. */
+  /** A check, on demand. */
   const refresh = () => {
     if (!shown || !qrToken || refreshing) return
     setRefreshing(true)

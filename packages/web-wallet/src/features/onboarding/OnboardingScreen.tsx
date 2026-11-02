@@ -180,11 +180,7 @@ import {
 import { ActivationDraft } from "./ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
-import {
-  confirmRegistrationTag,
-  useRegistrationInCustody,
-  useRegistrationStage,
-} from "./openRegistration"
+import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -203,7 +199,6 @@ import {
   formatTokenAmount,
   swapAssetsLabel,
 } from "./steps/DepositTermsRows"
-import { broadcastSettled, getBroadcastLedger } from "../broadcasts/broadcasts"
 import { runUserFlow } from "../provingGate"
 import { useOweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
 import { RegistrationSheet, type RegistrationCheck } from "./RegistrationSheet"
@@ -217,7 +212,7 @@ import { ManualSweepAction } from "./RegistrationDepositDetailModal/Registration
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositTokens } from "../deposit/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
-import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { broadcastJob, broadcastSettled, canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { ClaimTagModal } from "./steps/ClaimTagModal"
 import { ChooseTagStep } from "./steps/ChooseTagStep"
@@ -225,7 +220,6 @@ import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
 import { useDepositWatch } from "./useDepositWatch"
-import { useSignupDeposits } from "../deposit/useSipaDeposits"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -470,8 +464,6 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
-  // The registration address's record stays current while its funds move, on every host of signup.
-  useSignupDeposits(useRegistrationInCustody())
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(useSession().account)
@@ -2190,14 +2182,15 @@ export function OnboardingScreen({
    */
   const replaceAtEarnedPrice = async (keys: OnboardingKeys) => {
     if (!record) return
+    const { view } = session().sipaDeposits
     const inFlight = () => {
-      const job = getBroadcastLedger().get(record.sipaAddress)
+      const job = broadcastJob(view.get().records, record.sipaAddress)
       return job?.state === "proving" || job?.state === "sent" ? job : undefined
     }
     const owed = inFlight()
     if (owed) {
       await Promise.race([
-        broadcastSettled(owed.address),
+        broadcastSettled(view, owed.address),
         new Promise((resolve) => setTimeout(resolve, REPLACE_SETTLE_MS)),
       ])
     }

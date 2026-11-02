@@ -32,7 +32,7 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
-import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposits } from "../engine/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
@@ -398,12 +398,9 @@ export function createRegistrationDepositReader(deps: {
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
   /** The rail's records, one per SIPA, the registration address's among them. */
-  store: Pick<SIPADepositStore, "get" | "load">
+  store: Pick<SipaDeposits, "get">
 }): RegistrationDepositReader {
-  const recordOf = async (sipa: Address) => {
-    await deps.store.load()
-    return deps.store.get(sipa)
-  }
+  const recordOf = (sipa: Address) => deps.store.get(sipa)
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>

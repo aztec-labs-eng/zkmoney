@@ -47,7 +47,6 @@ const h = vi.hoisted(() => ({
   termsReads: [] as string[],
   termsFail: false,
   /** The SIPA deposit store has not loaded its records yet. */
-  recordsLoading: false,
 }))
 h.getL1Clients.mockImplementation(async () => ({
   walletClient: { writeContract: h.writeContract },
@@ -99,16 +98,6 @@ const capacity = vi.hoisted(() => ({
 vi.mock("../../../../src/features/deposit/capacityStore", async () =>
   (await import("../../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
-  return {
-    ...actual,
-    useCachedRecords: ((source) =>
-      h.recordsLoading
-        ? { records: [], hydrated: false }
-        : actual.useCachedRecords(source)) as typeof actual.useCachedRecords,
-  }
-})
 vi.mock("../../../../src/ui/hooks", () => ({
   useCopy: () => ({
     copied: false,
@@ -129,7 +118,6 @@ vi.mock("../../../../src/features/deposit/sipaProcessing", async () => {
       const shown = sipaReasonShown(state, { phase: "funded", startTime: Date.now() })
       return { state, shown: shown ? state : undefined }
     },
-    sipaProcessingObserver: () => undefined,
   }
 })
 // Registration surfaces sit inside AccountGate; this suite renders without the provider.
@@ -200,9 +188,10 @@ const { seedRecordedRegistration, ORIGINAL_PORTAL } = await import(
 )
 const { FAKE_ACTIVE_KEY } = await import("../../../support/fakeCapacity")
 const { depositCapacityStore } = await import("../../../../src/features/deposit/capacityStore")
-const { getBroadcastLedger, resetBroadcastsForTests } = await import(
-  "../../../../src/features/broadcasts/broadcasts"
-)
+const { broadcastJob } = await import("@obsidion/front-core")
+const { session: openSession } = await import("../../../../src/platform/session")
+const jobOf = (address: string) =>
+  broadcastJob(openSession().sipaDeposits.view.get().records, address)
 const { confirmRegistrationTag } = await import(
   "../../../../src/features/onboarding/openRegistration"
 )
@@ -219,7 +208,6 @@ beforeEach(async () => {
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
   capacity.globalLimitAtomic = undefined
-  h.recordsLoading = false
   capacity.epoch += 1
   capacity.keys.length = 0
   h.termsReads.length = 0
@@ -312,24 +300,27 @@ describe("RegistrationDepositDetailModal", () => {
   })
 
   it("owes the broadcast of the unpublished address it shows once its tag is confirmed", async () => {
-    resetBroadcastsForTests()
     const unpublished = record({ broadcast: false })
     render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
     for (let i = 0; i < 3; i++) await act(async () => {})
-    expect(getBroadcastLedger().get(SIPA)).toBeFalsy()
+    expect(jobOf(SIPA)).toBeFalsy()
     act(() => confirmRegistrationTag(unpublished))
-    await vi.waitFor(() =>
-      expect(getBroadcastLedger().get(SIPA)).toMatchObject({ kind: "registration" }),
-    )
+    await vi.waitFor(() => expect(jobOf(SIPA)).toMatchObject({ kind: "registration" }))
   })
 
   it("offers a re-broadcast of a funded unpublished address once its broadcast is held", async () => {
-    resetBroadcastsForTests()
     const unpublished = record({ broadcast: false, fundedAt: Date.now() })
     confirmRegistrationTag(unpublished)
     render(<RegistrationDepositDetailModal record={unpublished} {...base} />)
-    await vi.waitFor(() => expect(getBroadcastLedger().get(SIPA)).not.toBeNull())
-    await act(async () => getBroadcastLedger().markFailed(SIPA, "offline"))
+    await vi.waitFor(() => expect(jobOf(SIPA)).toBeDefined())
+    await act(
+      async () =>
+        void (await openSession().sipaDeposits.apply(SIPA, {
+          type: "broadcastFailed",
+          failure: { code: "deposit.broadcastFailed" },
+          at: Date.now(),
+        })),
+    )
     expect(container.querySelector('[data-testid="broadcast-retry"]')?.textContent).toBe(
       "Re-broadcast",
     )
@@ -601,13 +592,22 @@ describe("RegistrationDepositDetailModal", () => {
       expect(container.querySelector<HTMLButtonElement>(".ww-send-to__copy")!.disabled).toBe(true)
     })
 
-    it("reads as checking, not unconfirmed, while the stored records load", async () => {
-      h.recordsLoading = true
+    it("holds back, never unconfirmed, while the stored records load", async () => {
+      const { memoryStore } = await import("@obsidion/front-core")
+      const { session } = await import("../../../../src/platform/session")
+      // The session's deposit records, still loading.
+      const open = session()
+      Object.defineProperty(open, "sipaDeposits", {
+        configurable: true,
+        value: {
+          ...open.sipaDeposits,
+          view: memoryStore({ records: [], loaded: false, failed: false }).readonly,
+        },
+      })
       await openFor()
-      expect(panel()?.textContent).toContain("Checking capacity")
-      expect(panel()?.textContent).not.toContain("can't be checked")
+      // The registration's stage is unknown until they load: the detail offers nothing to pay.
+      expect(panel()).toBeFalsy()
       expect(h.termsReads).toEqual([])
-      expect(payButton().disabled).toBe(true)
     })
 
     describe("About limits", () => {

@@ -1,15 +1,26 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import {
   PendingRegistrationStore,
-  SIPADepositStore,
+  loadRecords,
   type PendingRegistrationRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../../../src/config/env"
-import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
+import { closeSession } from "../../../../src/platform/session"
+import { openTestSession } from "../../../support/session"
+import {
+  forceSipaDeposit,
+  seedSipaDeposit,
+  testSipaDeposits,
+  viewedSipaDeposit,
+} from "../../../support/sipaDeposits"
 import { getPendingStore } from "../../../../src/features/onboarding/webRegistration"
-import { hasDepositAdmission, recordDepositAdmission } from "../../../../src/features/identity/admission"
+import {
+  hasDepositAdmission,
+  recordDepositAdmission,
+} from "../../../../src/features/identity/admission"
 import { saveRegistrationTerms } from "../../../../src/features/onboarding/registrationTerms"
 import { RANDOM_ASK } from "../../../support/registrationPrices"
 import { MAINNET_DAI } from "../../../support/depositTokens"
@@ -96,7 +107,16 @@ const transfer = {
   }),
   data: encodeAbiParameters([{ type: "uint256" }], [5n * dai]),
 }
-const rail = () => SIPADepositStore.get(webStorage)
+/** The session's deposit store, read and seeded the way these cases need. */
+const rail = () => ({
+  get: viewedSipaDeposit,
+  load: async () => void (await loadRecords(testSipaDeposits().view)),
+  upsert: async (address: string, patch: Partial<SipaDeposit>, fields?: object) => {
+    if (fields) await seedSipaDeposit({ sipaAddress: address, ...fields, ...patch } as never)
+    else await forceSipaDeposit(address, patch)
+    await loadRecords(testSipaDeposits().view)
+  },
+})
 const readReceipt = (wanted: Hex) => h.receipt({ hash: wanted })
 /** A recovery receipt moving `amount` of the registration token off the address. */
 const moved = (amount: bigint) => async () =>
@@ -113,7 +133,7 @@ beforeEach(async () => {
   h.config = { l1ChainId: 11155111 }
   h.mainnetTable = false
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
-  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  openTestSession()
   await getPendingStore().load()
   await getPendingStore().upsert(account, {}, record)
   await rail().load()
@@ -136,6 +156,7 @@ beforeEach(async () => {
   h.balance.mockResolvedValue(0n)
   h.receipt.mockResolvedValue({ status: "success", logs: [transfer] })
 })
+afterEach(closeSession)
 describe("earned registration refund", () => {
   it("offers recovery for a 5 DAI receipt at the 15 DAI address, including incompatible refreshed metadata", () => {
     expect(registrationNeedsRefund(record, terms, true)).toBe(true)
@@ -560,7 +581,9 @@ describe("a refund submitted in an earlier session", () => {
     expect(rail().get(sipa)).toMatchObject({ phase: "recoverable" })
     expect(rail().get(sipa)?.recoveryTxHash).toBeUndefined()
     h.balance.mockResolvedValue(5n * dai)
-    await expect(prepareRegistrationRefund(record, config, "0xnet")).resolves.toMatchObject({ amount: "5" })
+    await expect(prepareRegistrationRefund(record, config, "0xnet")).resolves.toMatchObject({
+      amount: "5",
+    })
   })
   it("never settles a deposit a later sweep took past its recovery stamp", async () => {
     await markRefunded()

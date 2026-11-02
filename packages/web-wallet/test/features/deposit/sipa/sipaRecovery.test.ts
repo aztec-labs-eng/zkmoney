@@ -4,7 +4,7 @@
  * and store write belong to front-core's `runSipaRecovery` and are covered there — here it is a
  * fake, so what these tests assert is the wiring.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   encodeAbiParameters,
   encodeEventTopics,
@@ -13,7 +13,11 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import {
+  sipaDepositTransition,
+  type SipaDeposit,
+  type SipaDepositEvent,
+} from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
 
 const SIPA = `0x${"11".repeat(20)}` as Address
@@ -47,10 +51,13 @@ const { desktopBridgeChannel, injectedWalletChannel, recoverSipaDeposit } = awai
 )
 type L1ExitStage = import("../../../../src/features/deposit/sipaRecovery").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+afterEach(closeSession)
 
 const NOW = 1_700_000_000_000
 
-const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: SIPA,
     recipientL2Address: "0xaa",
@@ -63,7 +70,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     phase: "recoverable",
     startTime: NOW,
     ...patch,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 describe("recoverSipaDeposit", () => {
   const channel = {
@@ -72,7 +79,7 @@ describe("recoverSipaDeposit", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   const run = vi.fn(async () => HASH)
-  const store = { get: vi.fn(() => null), upsert: vi.fn(), update: vi.fn() }
+  const store = { apply: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
   const deployment = {
@@ -215,28 +222,24 @@ describe("recoverSipaDeposit", () => {
   describe("a token named in Settings", () => {
     const stranded = { address: RECORD_TOKEN, symbol: "WETH", decimals: 18 }
     const readBalance = () => balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
-    /** One stored record; `update` writes a patch unless it answers null, as the real store does. */
-    const liveStore = (phase: SIPADepositRecord["phase"]) => {
+    /** One stored record, changed through the transition as the real store does. */
+    const liveStore = (phase: SipaDeposit["phase"]) => {
       const live = record({ phase, tokenAddress: TUPLE_TOKEN })
       return {
         live,
-        get: () => live,
-        upsert: vi.fn(),
-        update: vi.fn(async (_sipa: Address, patch: (r: SIPADepositRecord) => object | null) => {
-          const next = patch(live)
-          return next ? Object.assign(live, next) : null
+        apply: vi.fn(async (_sipa: Address, event: SipaDepositEvent) => {
+          const next = sipaDepositTransition(live, event, NOW)
+          return next ? Object.assign(live, next) : undefined
         }),
       }
     }
     /** A run that writes `recovered` once its transaction confirms, as runSipaRecovery does. */
     const runWrites = (onSigned?: () => void) =>
-      vi.fn(
-        async (d: { store: { upsert: (sipa: Address, patch: object) => Promise<unknown> } }) => {
-          onSigned?.()
-          await d.store.upsert(SIPA, { phase: "recovered" })
-          return HASH
-        },
-      )
+      vi.fn(async (d: { store: { apply: (sipa: Address, e: SipaDepositEvent) => unknown } }) => {
+        onSigned?.()
+        await d.store.apply(SIPA, { type: "recoverySent", txHash: HASH, confirmed: true })
+        return HASH
+      })
 
     it("is recovered with the deposit tokens", async () => {
       const store = liveStore("recoverable")
@@ -261,7 +264,7 @@ describe("recoverSipaDeposit", () => {
         run: signedThenClaimed as never,
       })
       expect(settling.live.phase).toBe("claimed")
-      expect(settling.upsert).not.toHaveBeenCalled()
+      expect(settling.live.recoveryTxHash).toBeUndefined()
     })
 
     it("refuses when the address no longer holds it", async () => {
@@ -277,6 +280,7 @@ describe("recoverSipaDeposit", () => {
       "../../../../src/features/onboarding/registrationQuoteRecovery"
     )
     localStorage.clear()
+    openTestSession()
     const pending = await getPendingStore().upsert(
       WALLET,
       {},
@@ -454,7 +458,7 @@ describe("desktopBridgeChannel", () => {
 describe("unsweepableCopy", () => {
   const ONE_DAI = "1000000000000000000"
   const TX_AMOUNT_CAP = 5166n * 10n ** 18n
-  const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch), TX_AMOUNT_CAP)
+  const copy = (patch: Partial<SipaDeposit>) => unsweepableCopy(record(patch), TX_AMOUNT_CAP)
 
   it("names the fee when the deposit is at or below the floor", () => {
     for (const amount of ["0.4", "1"]) {
