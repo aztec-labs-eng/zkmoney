@@ -19,9 +19,8 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
-import { PasskeysModal } from "../PasskeysModal"
+import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
 import { useBackupRotation } from "../../features/backupPasskey/backupRotationStore"
-import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
@@ -299,21 +298,7 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {modal === "passkeys" && (
-        <PasskeysModal
-          onClose={() => setModal(undefined)}
-          onAction={(action) => {
-            if (action === "sponsorship") setModal("allowance")
-            else if (action === "activity") {
-              setModal(undefined)
-              navigate("/activity")
-            } else {
-              setModal(undefined)
-              openMigrationDialog()
-            }
-          }}
-        />
-      )}
+      {modal === "passkeys" && <PasskeysSheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

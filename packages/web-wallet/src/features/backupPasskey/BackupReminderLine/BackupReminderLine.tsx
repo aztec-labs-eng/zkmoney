@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from "react"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { backupRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
-import { PasskeysModal } from "../../../ui/PasskeysModal"
+import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
 import {
   backupReminderApplies,
   backupReminderDismissed,
@@ -58,7 +58,7 @@ export function BackupReminderLine() {
         </div>
       )}
       {/* Stays open once the add it starts saves its record and the line steps aside. */}
-      {sheet && <PasskeysModal onClose={() => setSheet(false)} />}
+      {sheet && <PasskeysSheet onClose={() => setSheet(false)} />}
     </>
   )
 }

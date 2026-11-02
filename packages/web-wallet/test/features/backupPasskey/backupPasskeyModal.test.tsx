@@ -1,5 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Before any import evaluates the feature flags.
@@ -757,7 +758,13 @@ describe("Home's backup reminder and the sheet it opens", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => root.render(<BackupReminderLine />))
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <BackupReminderLine />
+        </MemoryRouter>,
+      ),
+    )
     await flush(2)
   }
 
@@ -779,5 +786,20 @@ describe("Home's backup reminder and the sheet it opens", () => {
     await flush(2)
     expect(reminder()).toBeNull()
     expect(rowTitles()).toHaveLength(2)
+  })
+
+  it("a blocked add's link opens what clears the block", async () => {
+    h.allowance = {
+      ...ready,
+      read: { allowance: { refillPeriod: 0, maxTx: 10 } },
+      state: { kind: "not-subscribed", maxTx: 10, renews: true },
+    }
+    await mountReminder()
+    await press("backup-reminder-add")
+    await flush(2)
+    expect(entry()?.disabled).toBe(true)
+    await press("backup-entry-action")
+    expect(entry()).toBeNull()
+    expect(container.querySelector('[data-testid="about-limits-sheet"]')).not.toBeNull()
   })
 })
