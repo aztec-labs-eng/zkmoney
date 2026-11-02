@@ -245,28 +245,34 @@ describe("the signup's lifecycle", () => {
 })
 
 describe("the pending step's exits", () => {
-  const account = async () => {
-    await writeDeviceKeys(testCore().database, { storageId: "a1" })
+  const account = async (msk: string | null = "0x01") => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk })
     const record = pendingRecord({ phase: "awaiting_deposit" })
     await seedRegistration(record)
     return record
   }
 
-  it("waits for the session to name a funded record's tag, then enters once", async () => {
+  it("wakes the session to name a funded record's tag, then enters once", async () => {
     const record = await account()
     const { flow, navigate, own } = await open()
     const wake = vi.spyOn(own, "wake")
     expect(flow.state.get().step).toBe("pending")
     await seedRegistration({ ...record, phase: "funded", fundedAt: 1 })
     await flush()
-    expect(navigate).not.toHaveBeenCalled()
     expect(wake).toHaveBeenCalledWith(own.tasks.registrationIdentity)
-    await setIdentity({ handle: record.tag, address: record.l2Address })
-    await flush()
+    await vi.waitFor(() => expect(own.identity.get().value?.handle).toBe(record.tag))
     await setIdentity({ handle: record.tag, address: record.l2Address, claimedAt: 2 })
     await flush()
     // No passkey record opened it here: the account is recovered on /enter.
     expect(navigate.mock.calls).toEqual([[`/enter?handle=${record.tag}`, { replace: true }]])
+  })
+
+  it("sends a signed-out tab's settled record to sign-in, where its key comes back", async () => {
+    const record = await account(null)
+    const { navigate } = await open()
+    await seedRegistration({ ...record, phase: "funded", fundedAt: 1 })
+    await flush()
+    expect(navigate).toHaveBeenCalledWith(`/enter?handle=${record.tag}`, { replace: true })
   })
 
   it("steers a failed record back to the invitation", async () => {

@@ -1393,13 +1393,15 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
       gate.dismiss()
     }
     const identity = own.identity.get()
+    const device = own.device.get()
     const exit = selectPendingExit({
       record: rec,
       identityTag: identity.value?.handle,
-      entered: !!enteredIdentity(identity, own.device.get().passkeyMap),
+      entered: !!enteredIdentity(identity, device.passkeyMap),
       admitted: hasDepositAdmission(own.sipaDeposits, rec),
       refunded: rec.replaced?.refunded === true,
       keysHeld: !!keys && !recovered,
+      signedIn: device.storageId === own.namespace.id && device.msk !== null,
       recoveryVisit,
       entryFailed,
     })

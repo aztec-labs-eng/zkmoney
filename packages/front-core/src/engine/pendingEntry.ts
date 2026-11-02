@@ -144,6 +144,8 @@ export interface PendingExitFacts {
   refunded: boolean
   /** The signup's own passkey made the keys this step holds. */
   keysHeld: boolean
+  /** The device holds the session's key, so the session can save the identity itself. */
+  signedIn: boolean
   /** The step opened to recover a deposit, so a funded record keeps it. */
   recoveryVisit: boolean
   /** An identity save failed: only its retry enters. */
@@ -152,7 +154,8 @@ export interface PendingExitFacts {
 
 /**
  * The pending step's exit. A lost or failed record leaves; a confirmed, funded or admitted one
- * enters, with the signup's keys or, once the session's identity names its tag, without them. An
+ * enters, with the signup's keys or, once the session's identity names its tag, without them, and
+ * a signed-out one is found again on sign-in. An
  * account that holds another name is found again on sign-in, under that name.
  */
 export function selectPendingExit(f: PendingExitFacts): PendingExit {
@@ -165,6 +168,7 @@ export function selectPendingExit(f: PendingExitFacts): PendingExit {
   const recovering = f.admitted || (record.phase === "funded" && f.refunded)
   if (f.recoveryVisit && record.phase !== "confirmed" && recovering) return "stay"
   if (f.keysHeld) return "enterWithKeys"
+  if (!f.signedIn) return "recover"
   if (f.identityTag !== record.tag) return "stay"
   return f.entered ? "intoWallet" : "recover"
 }
