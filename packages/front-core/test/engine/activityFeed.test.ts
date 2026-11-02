@@ -382,13 +382,14 @@ describe("selectFeed", () => {
     expect((plain as Extract<FeedItem, { kind: "withdrawal" }>).recovery).toBeUndefined()
   })
 
+  const backupLeftover = () => {
+    const credit = { netAmount: ((6n * E18) / 10n).toString(), fee: ((5n * E18) / 10n).toString() }
+    const sweep = { inboxIndex: "1", sweepTxHash: `0x${"01".repeat(32)}`, ...credit }
+    return deposit({ sipaAddress: addr("05"), intent: "user-op", ...credit, sweeps: [sweep] })
+  }
+
   it("prices a backup passkey add's one row at its cost, once the leftover is credited back", () => {
-    const leftover = deposit({
-      sipaAddress: addr("05"),
-      intent: "user-op",
-      netAmount: ((6n * E18) / 10n).toString(),
-      fee: ((5n * E18) / 10n).toString(),
-    })
+    const leftover = backupLeftover()
     const funding = burn({
       recipient: addr("05"),
       intent: "backup",
@@ -406,12 +407,7 @@ describe("selectFeed", () => {
 
   it("lists a backup passkey funding rebuilt from chain as the add, priced at its cost", () => {
     // A fresh device rebuilds the burn from the previous account's events, with no intent.
-    const leftover = deposit({
-      sipaAddress: addr("05"),
-      intent: "user-op",
-      netAmount: ((6n * E18) / 10n).toString(),
-      fee: ((5n * E18) / 10n).toString(),
-    })
+    const leftover = backupLeftover()
     const funding = burn({ recipient: addr("05"), amount: "1.3", tokenDecimals: 18, rebuilt: true })
     const plain = burn({ localId: "w2", recipient: addr("e2"), tokenDecimals: 18, rebuilt: true })
     const { items } = feedOf({ deposits: [leftover], withdrawals: [funding, plain] })

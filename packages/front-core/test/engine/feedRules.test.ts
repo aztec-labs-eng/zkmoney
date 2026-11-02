@@ -272,18 +272,20 @@ describe("backupAddCost", () => {
   const cents = (n: bigint) => (n * 10n ** 16n).toString()
   const funding = {
     intent: "backup",
+    phase: "done",
     amount: "1.3",
     rawAmount: cents(130n),
     tokenDecimals: 18,
   } as WithdrawalRecord
   // 1.10 reached the address: 0.50 ran the change and 0.60 came back.
+  const sweep = { inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n), fee: cents(50n) }
   const credit = {
     ...stuck,
     intent: "user-op",
     phase: "claimed",
     netAmount: cents(60n),
     fee: cents(50n),
-    sweeps: [{ inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n) }],
+    sweeps: [sweep],
   } as SipaDeposit
 
   it("prices the add at what was sent less what came back, splitting the fees", () => {
@@ -301,16 +303,25 @@ describe("backupAddCost", () => {
     })
   })
 
+  // The address cannot be swept twice, so later money reopens its record for recovery.
+  it("keeps the price when money reaches the address after its sweep", () => {
+    const reopened = { ...credit, phase: "recoverable", amount: "0.3", fee: cents(5n) } as const
+    expect(backupAddCost(funding, reopened)).toMatchObject({ costDisplay: "0.7" })
+  })
+
   it("prices nothing before the credit is claimed, or when the address took other money", () => {
-    expect(backupAddCost(funding, { ...credit, phase: "pendingClaim" })).toBeUndefined()
-    expect(backupAddCost(funding, { ...credit, netAmount: cents(90n) })).toBeUndefined()
-    const twice = [
-      ...credit.sweeps!,
-      { inboxIndex: "2", sweepTxHash: "0x02" as Hex, netAmount: "1" },
-    ]
+    expect(backupAddCost(funding, { ...credit, phase: "pendingClaim", sweeps: [] })).toBeUndefined()
+    const more = [{ ...sweep, netAmount: cents(90n) }]
+    expect(backupAddCost(funding, { ...credit, sweeps: more })).toBeUndefined()
+    const twice = [sweep, { inboxIndex: "2", sweepTxHash: "0x02" as Hex, netAmount: "1" }]
     expect(backupAddCost(funding, { ...credit, sweeps: twice })).toBeUndefined()
     expect(backupAddCost({ ...funding, intent: "registration" }, credit)).toBeUndefined()
     expect(backupAddCost(funding, { ...credit, intent: undefined })).toBeUndefined()
+  })
+
+  // A retry pays the same address, so a failed burn would otherwise take the add's price.
+  it("prices nothing for a burn that did not land", () => {
+    expect(backupAddCost({ ...funding, phase: "failed" }, credit)).toBeUndefined()
   })
 })
 

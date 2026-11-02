@@ -354,25 +354,29 @@ export interface BackupAddCost {
 /**
  * What adding a backup passkey cost. The funding sends more than the change needs, and the deposit
  * address credits the rest to the new account on a deposit the feed hides as the account's own
- * move, so the funding's gross overstates the cost. Undefined until that credit is claimed, and
- * when the address took more than this funding, since a shared credit cannot be split by payment.
+ * move, so the funding's gross overstates the cost. Undefined for a burn that did not land, until
+ * that credit is claimed, and when the address took more than this funding, since a shared credit
+ * cannot be split by payment.
  */
 export function backupAddCost(
   record: WithdrawalRecord,
   deposit: SipaDeposit | undefined,
 ): BackupAddCost | undefined {
-  if (withdrawalIntent(record, deposit) !== "backup" || !deposit || !isAccountMoveSipa(deposit))
-    return undefined
-  const { phase, fee, netAmount, sweeps = [] } = deposit
-  if (phase !== "claimed" || fee == null || netAmount == null || sweeps.length > 1) return undefined
+  if (record.phase !== "done" || withdrawalIntent(record, deposit) !== "backup") return undefined
+  if (!deposit || !isAccountMoveSipa(deposit)) return undefined
+  // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
+  // record's own.
+  const [sweep, ...more] = deposit.sweeps ?? []
+  if (!sweep || more.length > 0 || sweep.fee == null) return undefined
   const sent = withdrawalAmounts(record).grossAtomic
-  const returned = BigInt(netAmount)
-  const reached = returned + BigInt(fee)
+  const fee = BigInt(sweep.fee)
+  const returned = BigInt(sweep.netAmount)
+  const reached = returned + fee
   if (reached > sent) return undefined
   const display = (atomic: bigint) => formatUnits(atomic, record.tokenDecimals)
   return {
     withdrawalFeeDisplay: display(sent - reached),
-    accountChangeFeeDisplay: display(BigInt(fee)),
+    accountChangeFeeDisplay: display(fee),
     returnedDisplay: display(returned),
     costDisplay: display(sent - returned),
   }
