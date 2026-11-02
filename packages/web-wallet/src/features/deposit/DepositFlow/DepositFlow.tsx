@@ -78,7 +78,11 @@ export function DepositFlow({
   routes,
   saved,
   startChainId,
+  startSymbol,
+  heading,
+  l1Note,
   fundReady,
+  bridgeReady = true,
   addressReady,
   status,
   privacyRows,
@@ -102,14 +106,22 @@ export function DepositFlow({
   saved?: SavedL1Wallet
   /** The network the first step starts on; the L1 when unset. */
   startChainId?: number
+  /** The coin the first step starts on, where that network offers it. */
+  startSymbol?: string
+  /** Replaces the first step's title. */
+  heading?: ReactNode
+  /** Replaces the first step's note on the L1. */
+  l1Note?: ReactNode
   /** The L1 fee is known, so a wallet can fund. */
   fundReady: boolean
+  /** A wallet can bridge in. */
+  bridgeReady?: boolean
   /** An address can be handed out now. */
   addressReady: boolean
   /** Why no deposit can start; replaces the first step's fields. */
   status?: ReactNode
-  /** The privacy step's minimum, fee and limit rows. */
-  privacyRows: ReactNode
+  /** The privacy step's minimum, fee and limit rows; unset, the address follows the method. */
+  privacyRows?: ReactNode
   onAddress: () => void
   /** Sends from the connected wallet, connecting one first when there is none. */
   onWallet: (kind: WalletKind, saved?: SavedL1Wallet) => void
@@ -121,7 +133,7 @@ export function DepositFlow({
   const seeded = mock?.seed?.entry && mock
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? ["select"])
   const [chainId, setChainId] = useState(seeded?.origin.chainId ?? startChainId ?? l1ChainId)
-  const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? token.symbol)
+  const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? startSymbol ?? token.symbol)
   // "start" picks for the first step and moves on; "change" changes the open step in place.
   const [picking, setPicking] = useState<"start" | "change" | null>(
     seeded?.seed?.picker ? "start" : null,
@@ -413,7 +425,7 @@ export function DepositFlow({
                 title: copy.method.address,
                 detail: onL1 ? copy.method.addressDetail : copy.method.addressL1Only,
                 comingSoon: !onL1,
-                onClick: () => go("privacy"),
+                onClick: () => (privacyRows ? go("privacy") : onAddress()),
               },
               !onL1 || !addressReady,
             )}
@@ -424,7 +436,7 @@ export function DepositFlow({
                 detail: copy.method.walletDetail,
                 onClick: () => toWallet(),
               },
-              onL1 && !fundReady,
+              onL1 ? !fundReady : !bridgeReady,
             )}
           </div>
         </>,
@@ -433,7 +445,7 @@ export function DepositFlow({
     return card(
       copy.select.title,
       <>
-        {head(copy.select.title, copy.select.subtitle)}
+        {heading ?? head(copy.select.title, copy.select.subtitle)}
         {status ?? (
           <>
             <div className="ww-deposit-coin__fields">
@@ -456,7 +468,8 @@ export function DepositFlow({
               </div>
               <p className="ww-deposit-coin__note">
                 {onL1
-                  ? fmt(copy.select.noteL1, { coin: coin.symbol, settlement: settlementSymbol })
+                  ? l1Note ??
+                    fmt(copy.select.noteL1, { coin: coin.symbol, settlement: settlementSymbol })
                   : fmt(copy.select.noteBridge, { coin: coin.symbol, network: network.name })}
               </p>
             </div>

@@ -1,5 +1,5 @@
 /**
- * The request pay sheet shows the per-deposit limits beside the address and in its QR sheet. A
+ * The request pay flow's address step shows the per-deposit limits beside the address and in its QR sheet. A
  * fixed request over a limit keeps its amount and its address on screen, but offers neither to
  * copy nor to scan, and never suggests a second transfer to the same address.
  */
@@ -69,15 +69,20 @@ vi.mock("@obsidion/web-ds", () => ({
     title,
     onClick,
     isDisabled,
+    testId,
   }: {
     title: string
     onClick?: () => void
     isDisabled?: boolean
+    testId?: string
   }) => (
-    <button type="button" onClick={onClick} disabled={isDisabled}>
+    <button type="button" onClick={onClick} disabled={isDisabled} data-testid={testId}>
       {title}
     </button>
   ),
+  ComingSoonPill: () => null,
+  RowChevron: () => null,
+  Spinner: () => null,
   TopNavIconButton: () => null,
 }))
 
@@ -95,7 +100,35 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   },
 }))
 
-const { ExternalWalletPayModal } = await import("../../../src/features/requests/ExternalWalletPayModal")
+const bridgeSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
+vi.mock("../../../src/features/deposit/bridgeChains", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/features/deposit/bridgeChains")>()
+  const bridge = {
+    provider: "across",
+    apiUrl: "https://across.example/api",
+    chains: [
+      {
+        chainId: 8453,
+        name: "Base",
+        etaMinutes: 7,
+        rpcUrl: "",
+        in: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }],
+        out: [],
+      },
+    ],
+  }
+  return { ...actual, profileBridge: () => bridge, bridgeInProvider: () => ({}) }
+})
+vi.mock("../../../src/features/deposit/BridgeInModal", () => ({
+  BridgeInModal: (props: Record<string, any>) => {
+    bridgeSend.props = props
+    return <div data-testid="bridge-send" />
+  },
+}))
+
+const { ExternalWalletPayModal } = await import(
+  "../../../src/features/requests/ExternalWalletPayModal"
+)
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 
@@ -142,6 +175,7 @@ beforeEach(() => {
   l1.pickerOpen = false
   l1.connect = vi.fn(async () => {})
   walletSend.props = undefined
+  bridgeSend.props = undefined
   capacity.availableAtomic = 40_000n * 10n ** 18n
   capacity.readFails = false
   capacity.globalLimitAtomic = undefined
@@ -161,28 +195,45 @@ afterEach(() => {
   container.remove()
 })
 
-const render = async (p: RequestInlinePacket, deployment?: LinkDeployment) => {
-  await act(async () => {
-    root.render(
-      <ExternalWalletPayModal
-        packet={p}
-        result={result(p, deployment)}
-        onClose={() => {}}
-        onFeeChanged={() => {}}
-      />,
-    )
-  })
-  // The capacity key, then the bucket's first read.
-  for (let i = 0; i < 5; i++) await act(async () => {})
-}
-
 const buttonNamed = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text))
-const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const click = (el: Element) =>
   act(async () => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   })
+const settle = async () => {
+  // The capacity key, then the bucket's first read.
+  for (let i = 0; i < 5; i++) await act(async () => {})
+}
+
+/** The flow's first step on (the L1 and the request's token), then the method. */
+const toMethod = () => click(document.querySelector("[data-testid='deposit-select-continue']")!)
+/** The method step's "Deposit address": the payee's address. */
+const toAddress = async () => {
+  await toMethod()
+  await click(buttonNamed("Deposit address")!)
+}
+const connectWallet = () => buttonNamed("Connect wallet")
+
+const mount = async (p: RequestInlinePacket, r = result(p)) => {
+  await act(async () => {
+    root.render(
+      <ExternalWalletPayModal packet={p} result={r} onClose={() => {}} onFeeChanged={() => {}} />,
+    )
+  })
+  await settle()
+}
+/** `at`: the step the flow is left on. */
+const render = async (
+  p: RequestInlinePacket,
+  deployment?: LinkDeployment,
+  at: "select" | "method" | "address" = "address",
+) => {
+  await mount(p, result(p, deployment))
+  if (at === "method") await toMethod()
+  if (at === "address") await toAddress()
+}
+const addressButton = () => document.querySelector<HTMLButtonElement>(`button[title="${SIPA}"]`)
 const gotIt = () =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
     b.textContent?.includes("Got it!"),
@@ -211,23 +262,14 @@ describe("ExternalWalletPayModal on a two-row table", () => {
       tokenSymbol: "USDC",
       tokenDecimals: 6,
     } as RequestInlinePacket
-    await act(async () => {
-      root.render(
-        <ExternalWalletPayModal
-          packet={p}
-          result={{
-            ...result(p, "active"),
-            token: ROW_USDC,
-            decimals: 6,
-            feeAtomic: 100_000n,
-            grossAtomic: 0n,
-          }}
-          onClose={() => {}}
-          onFeeChanged={() => {}}
-        />,
-      )
+    await mount(p, {
+      ...result(p, "active"),
+      token: ROW_USDC,
+      decimals: 6,
+      feeAtomic: 100_000n,
+      grossAtomic: 0n,
     })
-    for (let i = 0; i < 5; i++) await act(async () => {})
+    await toAddress()
 
     expect(document.body.textContent).toContain("Send more than 0.10 USDC.")
     expect(document.body.textContent).not.toContain("DAI")
@@ -243,23 +285,13 @@ describe("ExternalWalletPayModal for a swapped token", () => {
       tokenSymbol: "USDC",
       tokenDecimals: 6,
     } as RequestInlinePacket
-    await act(async () => {
-      root.render(
-        <ExternalWalletPayModal
-          packet={p}
-          result={{
-            ...result(p, "active"),
-            token: MAINNET_USDC,
-            decimals: 6,
-            feeAtomic: 100_000n,
-            grossAtomic: 0n,
-          }}
-          onClose={() => {}}
-          onFeeChanged={() => {}}
-        />,
-      )
+    await mount(p, {
+      ...result(p, "active"),
+      token: MAINNET_USDC,
+      decimals: 6,
+      feeAtomic: 100_000n,
+      grossAtomic: 0n,
     })
-    for (let i = 0; i < 5; i++) await act(async () => {})
 
     const asked = capacity.rowTokens.map((t) => t?.toLowerCase())
     expect(asked).toContain(MAINNET_DAI.toLowerCase())
@@ -326,16 +358,15 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   describe("link deployment", () => {
-
     it("says an expired link has expired and offers nothing to pay it", async () => {
-      await render(packet("100"), "expired")
+      await render(packet("100"), "expired", "select")
       expect(document.querySelector("[data-testid='request-expired']")?.textContent).toContain(
         "@alice",
       )
       expect(addressButton()).toBeNull()
       expect(buttonNamed("Show")).toBeUndefined()
       expect(buttonNamed("Copy")).toBeUndefined()
-      expect(buttonNamed("Pay with wallet")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       expect(document.body.textContent).not.toContain(SIPA)
       expect(capacity.keys).toEqual([])
     })
@@ -346,8 +377,8 @@ describe("ExternalWalletPayModal limits", () => {
 
     it("sends a fixed request from the connected wallet to the payee's address", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("100"))
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet("100"), undefined, "method")
+      await click(connectWallet()!)
       expect(walletSend.props).toMatchObject({
         deposit: { address: SIPA },
         payee: "alice",
@@ -366,20 +397,21 @@ describe("ExternalWalletPayModal limits", () => {
       expect(document.querySelector("[data-testid='request-sent']")?.textContent).toContain(
         "@alice",
       )
-      expect(buttonNamed("Copy")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       // Reopened before the transfer settles: no second payment until the payer asks for one.
       await act(async () => root.render(<></>))
-      await render(packet("100"))
+      await render(packet("100"), undefined, "select")
       expect(document.querySelector("[data-testid='request-unresolved']")).not.toBeNull()
-      expect(buttonNamed("Pay with wallet")).toBeUndefined()
+      expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
       await click(buttonNamed("Pay again")!)
-      expect(buttonNamed("Pay with wallet")).toBeDefined()
+      await toMethod()
+      expect(connectWallet()?.disabled).toBe(false)
     })
 
     it("leaves an open request's amount to the payer", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("0"))
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet("0"), undefined, "method")
+      await click(connectWallet()!)
       expect(walletSend.props?.fixedAmount).toBeUndefined()
     })
 
@@ -387,26 +419,68 @@ describe("ExternalWalletPayModal limits", () => {
       l1.connect = vi.fn(async () => {
         l1.pickerOpen = true
       })
-      await render(packet("100"))
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet("100"), undefined, "method")
+      await click(connectWallet()!)
       expect(l1.connect).toHaveBeenCalledOnce()
       expect(sendOpen()).toBeNull()
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet("100"))
+      await mount(packet("100"))
       expect(sendOpen()).not.toBeNull()
     })
 
     it("is held with Copy and Show when the request is over the limit", async () => {
       l1.account = `0x${"ee".repeat(20)}`
-      await render(packet(String(LIMIT)))
-      expect(buttonNamed("Pay with wallet")?.disabled).toBe(true)
-      await click(buttonNamed("Pay with wallet")!)
+      await render(packet(String(LIMIT)), undefined, "method")
+      expect(connectWallet()?.disabled).toBe(true)
+      await click(connectWallet()!)
       expect(sendOpen()).toBeNull()
     })
   })
 
-  describe("shared capacity", () => {
+  describe("pay from another chain", () => {
+    /** The picker's Base chip, then its USDC. */
+    const pickBase = async () => {
+      await click(document.querySelector("[data-testid='deposit-coin-select']")!)
+      await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
+      await click(document.querySelector("[data-testid='picker-USDC']")!)
+    }
 
+    it("offers only the request's token on Ethereum, and bridges a fixed amount from Base", async () => {
+      l1.account = `0x${"ee".repeat(20)}`
+      await render(packet("100"), undefined, "select")
+      await click(document.querySelector("[data-testid='deposit-coin-select']")!)
+      const coins = [...document.querySelectorAll("[data-testid^='picker-']")]
+      expect(coins.map((c) => c.getAttribute("data-testid"))).toEqual(["picker-TEST"])
+      await click(document.querySelector("[data-testid='deposit-chain-8453']")!)
+      await click(document.querySelector("[data-testid='picker-USDC']")!)
+      // The method step: the address is Ethereum only.
+      expect(buttonNamed("Deposit address")?.disabled).toBe(true)
+      await click(connectWallet()!)
+      expect(bridgeSend.props).toMatchObject({
+        toLabel: "alice",
+        fixedAmount: "100.25",
+        origin: { chainId: 8453, symbol: "USDC" },
+      })
+      expect(await bridgeSend.props!.recipient()).toBe(SIPA)
+    })
+
+    it("holds the bridge for a request over the limit", async () => {
+      l1.account = `0x${"ee".repeat(20)}`
+      await render(packet(String(LIMIT)), undefined, "select")
+      await pickBase()
+      expect(connectWallet()?.disabled).toBe(true)
+      await click(connectWallet()!)
+      expect(bridgeSend.props).toBeUndefined()
+    })
+  })
+
+  it("goes from the method straight to the address, with no privacy step", async () => {
+    await render(packet("100"))
+    expect(document.querySelector("[data-testid='deposit-privacy-continue']")).toBeNull()
+    expect(addressButton()).not.toBeNull()
+  })
+
+  describe("shared capacity", () => {
     it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       await render(packet("100"))

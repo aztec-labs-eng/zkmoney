@@ -1,6 +1,6 @@
 /**
  * Dev-only `/pay/<tag>?mock=<view>[&network=<slug|chainId>][&coin=<symbol>]`: opens the pay page's
- * Ethereum-wallet sheet, or its bridge screens, for a $25 request with fake data: the resolved
+ * deposit flow, or its bridge screens, for a $25 request with fake data: the resolved
  * address, a connected wallet, the bridge quotes and the bridge's status. `?mock=list` links every
  * view. Demo mode only (`?demo=onboarding` once per tab), whose fakes keep the rest off the network.
  *
@@ -34,6 +34,8 @@ export interface PaySeed {
   /** A payment from this browser may still land. */
   unresolved?: boolean
   bridge?: DepositSeed["bridge"]
+  /** The network and coin the flow starts on. */
+  origin?: { chainId: number; symbol: string }
 }
 
 export interface PayMock {
@@ -53,7 +55,7 @@ interface MockDef {
 }
 
 const MOCKS: Record<string, MockDef> = {
-  "pay-sheet": { about: "Pay with Ethereum: address, wallet and another chain" },
+  "pay-sheet": { about: "The pay flow: network and coin, then the address or a wallet" },
   "pay-unresolved": {
     about: "A payment may already be on its way: Pay again",
     unresolved: true,
@@ -151,7 +153,7 @@ function parse(tag: string, search: string): PayMock | undefined {
     packet,
     result,
     connected: true,
-    seed: { unresolved: def.unresolved, bridge },
+    seed: { unresolved: def.unresolved, bridge, origin: bridge && { chainId, symbol } },
   }
 }
 
