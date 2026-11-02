@@ -123,3 +123,7 @@ ds-bundle/
 
 # scripts/test-all.sh run output
 /.test-all/
+
+# CI3 test engine output
+joblog.txt
+.logged_test_flakes

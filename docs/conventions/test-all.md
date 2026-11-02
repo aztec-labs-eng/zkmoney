@@ -11,12 +11,29 @@ anything else to start.
 
 ```sh
 pnpm install && pnpm build:sdk && pnpm build:web-deps
-scripts/test-all.sh               # every test
+scripts/test-all.sh               # every test (scripts/test-prepare.sh first)
 scripts/test-all.sh sdk e2e       # only the commands containing one of these words
 ```
 
-The `Test All` workflow (`.github/workflows/ci-test-all.yml`) does the same on one 128-vCPU
-Gantry runner.
+## In CI
+
+The `CI3` workflow (`.github/workflows/ci3.yml`) runs the same commands through
+[CI3](https://github.com/aztec-labs-eng/ci3), a submodule at `ci3/`, on one EC2 spot instance in
+CI3's devbox image. `.github/ci3.sh` skips a tree that already passed, then `ci.sh fast` starts the
+instance, which runs `./bootstrap.sh ci-fast`:
+
+- `vendor/oxide` is fetched with the `OXIDE_SUBMODULE_PAT` secret, passed into the build container
+  through `CI3_PASS_ENV`;
+- the workspace's `node_modules` and the compiled contracts (keyed as
+  `.github/scripts/noir-cache.mjs` keys them) come from CI3's cache, and the Aztec toolchain is
+  installed only to compile a miss;
+- `pnpm build:web-deps` and `scripts/test-prepare.sh` build what the tests import;
+- CI3's test engine runs every line of `./bootstrap.sh test_cmds`, `scripts/test-cmds.sh` behind a
+  hash of the repository, and skips a command that already passed at the same hash.
+
+Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
+runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
+this machine: `./bootstrap.sh && ./bootstrap.sh test`.
 
 ## The commands
 

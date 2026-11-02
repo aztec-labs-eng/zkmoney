@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every test in the repo at once on this host. scripts/test-cmds.sh lists each test as a bash command; GNU
 # parallel runs them all, as many at a time as there are cores, each in its own process with its own in-process or
-# throwaway environment: no shared sandbox, anvil, ports or databases. Stands in for ci3 until that is wired in.
+# throwaway environment: no shared sandbox, anvil, ports or databases. CI runs the same commands through CI3 (./bootstrap.sh).
 #
 #   scripts/test-all.sh            every test
 #   scripts/test-all.sh sdk e2e    only the commands containing one of these words
@@ -15,36 +15,11 @@ JOBS=${TEST_JOBS:-$(nproc)}
 mkdir -p "$OUT"
 cd "$ROOT"
 export CI=true
-# Nothing reaches a shared node or L1: every default URL points at a dead port, and the light node replaces them.
-export AZTEC_NODE_URL=http://127.0.0.1:1 SANDBOX_L1_RPC_URL=http://127.0.0.1:1 L1_RPC_URL=http://127.0.0.1:1
-# One thread per pool in native and Go code (bb and world state, rayon, esbuild), which otherwise each size a pool to the
-# host's cores: with a test per core, that is cores squared threads, past the host's task limit.
-export HARDWARE_CONCURRENCY=1 RAYON_NUM_THREADS=1 GOMAXPROCS=1
-# Throwaway Postgres containers on the host's network: one on Docker's bridge adds a network interface, and every
-# browser on the host drops its in-flight requests when one appears or goes.
-export TEST_DB_HOST_NETWORK=1
+source scripts/test-env.sh
 T0=$(date +%s.%N)
 
-# ---- prerequisites, once: what the tests import or run against ----
-for pkg in front-core passkey-web; do
-  [ -d "packages/$pkg/dist" ] || pnpm --dir "packages/$pkg" run build > "$OUT/build-$pkg.log" 2>&1 ||
-    echo "build of $pkg failed: $OUT/build-$pkg.log"
-done
-# The Terraform CI pins (ci-infra.yml), fetched once into the checkout's cache.
-TF_VERSION=1.10.5
-TF_BIN="$ROOT/.test-all/bin/terraform-$TF_VERSION"
-if [ ! -x "$TF_BIN/terraform" ]; then
-  mkdir -p "$TF_BIN"
-  curl -fsSL "https://releases.hashicorp.com/terraform/$TF_VERSION/terraform_${TF_VERSION}_linux_amd64.zip" -o "$TF_BIN/tf.zip" &&
-    (cd "$TF_BIN" && unzip -oq tf.zip && rm tf.zip)
-fi
-# The web wallet E2E world snapshot and wallet build.
-packages/web-wallet/scripts/e2e-light.sh --prepare > "$OUT/e2e-prepare.log" 2>&1 ||
-  echo "E2E prepare failed: $OUT/e2e-prepare.log"
-# Vitest's shared module cache clears itself when the lockfile changes, in whichever process sees the change first:
-# every process at once would delete it under the others. One process checks it first.
-(cd packages/passkey-web && node_modules/.bin/vitest list --filesOnly --experimental.fsModuleCache > /dev/null 2>&1) ||
-  echo "vitest's module cache check failed"
+# What the tests import or run against, once.
+scripts/test-prepare.sh "$OUT"
 T1=$(date +%s.%N)
 
 scripts/test-cmds.sh "$@" > "$OUT/commands" 2> "$OUT/commands.log" || {

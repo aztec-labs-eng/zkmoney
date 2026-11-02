@@ -14,8 +14,8 @@ ROOT=$(cd "$WALLET/../.." && pwd)
 SANDBOX_ENV="$ROOT/packages/tooling/sandbox-env"
 export E2E_WORLD_SNAPSHOT=${E2E_WORLD_SNAPSHOT:-$ROOT/.test-all/e2e-world}
 
-# Playwright's own Chromium, kept in the checkout as CI keeps it; fetched on first use.
-export PLAYWRIGHT_BROWSERS_PATH="$ROOT/.pw-browsers"
+# Playwright's own Chromium, kept in the checkout unless PLAYWRIGHT_BROWSERS_PATH names one; fetched on first use.
+export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/.pw-browsers}
 
 if [ -z "${E2E_PREPARED:-}" ]; then
 if [ ! -f "$E2E_WORLD_SNAPSHOT/profile-placeholder.json" ]; then
@@ -56,7 +56,10 @@ if [ "$(cat "$WALLET/dist/.e2e-light-stamp" 2>/dev/null)" != "$STAMP_KEY" ]; the
   echo "$STAMP_KEY" > "$WALLET/dist/.e2e-light-stamp"
 fi
 
-(cd "$WALLET" && npx playwright install chromium >/dev/null)
+# A browsers directory this user cannot write (an image's, as CI3's devbox) holds the pinned browsers already.
+if [ -w "$PLAYWRIGHT_BROWSERS_PATH" ] || [ ! -e "$PLAYWRIGHT_BROWSERS_PATH" ]; then
+  (cd "$WALLET" && npx playwright install chromium >/dev/null)
+fi
 fi
 [ "${1:-}" = "--prepare" ] && exit 0
 

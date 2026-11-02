@@ -73,7 +73,7 @@
     "@oxide/migration-lib": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "1.63.0",
     "@types/node": "^18.7.23",
     "@types/react": "~19.1.0",
     "@types/react-dom": "~19.1.0",
