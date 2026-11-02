@@ -178,13 +178,18 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> }
   tag(): string | undefined
   endpointScope?(): string | undefined
   scanner(ready: Ready, previousAccount: string): Scanner
+  /**
+   * Rebuilds the paylinks the account made, from its cursor on: a device signed in later lacks
+   * them, and a refund's payout lands there. Answers whether it read every link.
+   */
+  links(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
 }
 
 /**
- * A rotated wallet's previous account's transfers, filed into the account's history like its own:
- * a transfer sent there after the rotation keeps its sender, and a device signed in later gets the
- * history from before it. The moves between the two accounts stay out. Showing the page wakes every
- * task, so a show sooner than the cadence after the last pass skips it.
+ * A rotated wallet's previous account's transfers and paylinks, filed into the account's history
+ * like its own: a transfer sent there after the rotation keeps its sender, and a device signed in
+ * later gets the history from before it. The moves between the two accounts stay out. Showing the
+ * page wakes every task, so a show sooner than the cadence after the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   let built: { previous: string; token: TokenService; scanner: Scanner } | undefined
@@ -214,6 +219,8 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
         ownAccount: address,
       }
       if (!(await built.scanner.pass(context, { full: woken, signal })))
+        throw new WalletError("scan.incomplete")
+      if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
         throw new WalletError("scan.incomplete")
       passedAt = Date.now()
     },

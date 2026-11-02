@@ -17,6 +17,7 @@ import {
   createMilestones,
   createNotifications,
   createRequests,
+  createSavedPreviousAccount,
   createTagForwardResolver,
   createSipaDeposits,
   createWithdrawals,
@@ -25,6 +26,7 @@ import {
   oldVersionWithdrawalTask,
   previousAccountHistory,
   previousAccountScan,
+  rebuildPaylinks,
   reorg,
   sipaBroadcasts,
   savingsLookup,
@@ -65,8 +67,10 @@ import {
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
+  PaylinkService,
   createTransferEventSource,
   createWalletSyncSource,
+  encodePaylinkInline,
   type AlphaAuthService,
   type ContractService,
   type Network,
@@ -103,7 +107,6 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
-import { markPreviousAccountFiled } from "../features/paylink/paylinkRescanState"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -207,6 +210,7 @@ function views(
   notifications: Notifications,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   milestones: Milestones,
+  previousAccount: ReadonlyStore<string | undefined>,
 ) {
   const { activity, withdrawals, sipaDeposits } = stores
   const reads = activityReads(activity)
@@ -223,7 +227,7 @@ function views(
   const identity = walletIdentity()
   const base = feedBase(requests, withdrawals, sipaDeposits, processing)
   const rows = bellRows(activity, notifications, reads.open)
-  const sources = notificationSources(base, rows, identity, milestones)
+  const sources = notificationSources(base, rows, identity, milestones, previousAccount)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -271,6 +275,7 @@ export function openSession(deps: SessionDeps) {
   const sipaProcessingObserver = () =>
     (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
+  const savedPreviousAccount = createSavedPreviousAccount(db)
   const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const account: AccountResource | null = signIn
@@ -297,6 +302,7 @@ export function openSession(deps: SessionDeps) {
       notifications,
       sipaProcessingObserver()?.states ?? NOTHING_WAITS,
       milestones,
+      savedPreviousAccount.address,
     )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
@@ -406,9 +412,30 @@ export function openSession(deps: SessionDeps) {
               token: token.metadata,
               // Its rows land live: the account's own scan holds the activity skeleton.
               catchUp: createCatchUp(),
-              // A filed row may be a payout one of the account's links waits on.
-              onFiled: () => markPreviousAccountFiled(),
             }),
+          links: async ({ wallet, account, token, contractService }, address, signal) => {
+            const masterSecret = await deps.secretKey()
+            if (!masterSecret) return false
+            const { complete } = await rebuildPaylinks({
+              source: createTransferEventSource({
+                wallet,
+                tokenAddress: token.metadata.address,
+                accountAddress: address,
+                contractService,
+              }),
+              accountAddress: address,
+              masterSecret,
+              networkId: wallet.networkId,
+              endpointScope: deps.endpointScope,
+              signal,
+              paylinkService: new PaylinkService(wallet, account, token, contractService),
+              linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+              store: activity,
+              db,
+              token: token.metadata,
+            })
+            return complete
+          },
         }),
       )
     }
@@ -522,6 +549,8 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
+    /** A rotated wallet's previous account as last found; the watcher saves it. */
+    savedPreviousAccount,
     /** This page sends the address's broadcast itself: the task leaves it until released. */
     holdBroadcast(address: string) {
       const release = broadcasts.hold(address)

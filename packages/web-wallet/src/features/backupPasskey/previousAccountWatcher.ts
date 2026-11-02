@@ -7,6 +7,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
 import {
+  bestEffort,
   deriveBootstrapKey,
   memoryStore,
   movePreviousBalance,
@@ -43,7 +44,6 @@ import { getSavingsTuple } from "../savings/savingsGateway"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
-import { savePreviousAccountAddress } from "./previousAccountAddress"
 
 /** How a move ended, or the error that ended it. */
 export type PreviousMoveOutcome = PreviousMoveResult | { kind: "failed"; error: unknown }
@@ -68,9 +68,12 @@ export interface PreviousAccountState {
   signs: boolean
   moving: boolean
   lastResult?: PreviousMoveOutcome
+  /** Spend refusals in a row this session, and the chunk cap the next move takes after one. */
+  refusals: number
+  cap?: bigint
 }
 
-const NONE: PreviousAccountState = { signs: false, moving: false }
+const NONE: PreviousAccountState = { signs: false, moving: false, refusals: 0 }
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -142,7 +145,7 @@ export class PreviousAccountWatcher {
     const previous = await life.found
     if (!previous) return undefined
     await this.registered(previous)
-    if (life !== this.life) throw new Error("the session changed")
+    if (life !== this.life) throw new SessionChangedError()
     return previous.address.toString()
   }
 
@@ -181,13 +184,10 @@ export class PreviousAccountWatcher {
   /**
    * Moves what the previous account holds to the session's account, Main's token first. A move
    * already running is joined, so a second call never starts another; one an earlier session
-   * started is waited out, then this one starts. `signal` stops it before its next prompt; `cap`
-   * bounds each chunk.
+   * started is waited out, then this one starts. `signal` stops it before its next prompt. After a
+   * spend refusal each chunk stays under the state's `cap`.
    */
-  move(opts: { cap?: bigint; signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
-    if (opts.cap !== undefined && opts.cap < 1n) {
-      return Promise.reject(new RangeError("a move's chunk cap must be at least 1"))
-    }
+  move(opts: { signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
     if (this.running) {
       if (this.running !== this.stale) return this.running
       const again = () => this.move(opts)
@@ -196,7 +196,8 @@ export class PreviousAccountWatcher {
     const controller = new AbortController()
     if (opts.signal?.aborted) controller.abort()
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true })
-    const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, opts.cap, controller.signal)
+    const { cap } = this.state.get()
+    const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then((outcome) => {
         const stale = this.stale === run
@@ -206,7 +207,11 @@ export class PreviousAccountWatcher {
           this.abortRun = undefined
         }
         const moving = !!this.running
-        this.patch(stale ? { moving } : { lastResult: outcome, moving })
+        this.patch(
+          stale
+            ? { moving }
+            : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
+        )
         void this.refresh()
         return outcome
       })
@@ -241,7 +246,7 @@ export class PreviousAccountWatcher {
   private forget(life: Life): void {
     if (life !== this.life) return
     if (this.state.get() !== NONE) this.store.set(NONE)
-    savePreviousAccountAddress(undefined)
+    saveFound(undefined)
   }
 
   /** The previous account of the session's record. */
@@ -274,7 +279,7 @@ export class PreviousAccountWatcher {
     }
     if (life === this.life) {
       const key = address.toString()
-      savePreviousAccountAddress(key)
+      saveFound(key)
       const { holdings } = this.state.get().address === key ? this.state.get() : NONE
       this.patch({ holdings, address: key, signs: previous.signs })
     }
@@ -356,6 +361,24 @@ export class PreviousAccountWatcher {
   private patch(fields: Partial<PreviousAccountState>): void {
     this.store.set({ ...this.store.get(), ...fields })
   }
+}
+
+/** The refusal streak after a move: a spend refusal halves the next cap, a finished move resets it. */
+function streak(
+  state: PreviousAccountState,
+  outcome: PreviousMoveOutcome,
+): Pick<PreviousAccountState, "refusals" | "cap"> {
+  if (outcome.kind === "done") return { refusals: 0, cap: undefined }
+  if (outcome.kind === "refused" && outcome.reason === "spend") {
+    return { refusals: state.refusals + 1, cap: outcome.amount / 2n }
+  }
+  return { refusals: state.refusals, cap: state.cap }
+}
+
+/** Saves what the session's search found, so the next session's feed and bell know it at once. */
+function saveFound(address: string | undefined): void {
+  const saved = openedSession.get()?.savedPreviousAccount
+  if (saved) void bestEffort("unknown", saved.save(address))
 }
 
 /** Main's token, then Savings' shares where the deployment has Savings. */

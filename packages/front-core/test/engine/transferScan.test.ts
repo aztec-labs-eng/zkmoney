@@ -175,7 +175,8 @@ describe("previousAccountScan task", () => {
   ) {
     const passes: [string, string | undefined, boolean | undefined][] = []
     const built: string[] = []
-    const complete = { next: true }
+    const links: string[] = []
+    const complete = { next: true, links: true }
     const token = later<TokenService>("token")
     const h = sessions(startRuntime, milestones)
     h.tasks.push(
@@ -195,6 +196,10 @@ describe("previousAccountScan task", () => {
             },
           }
         },
+        links: async (_ready, address) => {
+          links.push(address)
+          return complete.links
+        },
       }),
     )
     ends.push(h.end)
@@ -207,7 +212,7 @@ describe("previousAccountScan task", () => {
       h.show()
       await flush()
     }
-    return { passes, built, away, complete, token }
+    return { passes, built, links, away, complete, token }
   }
 
   it("does nothing while the wallet has no previous account", async () => {
@@ -264,6 +269,18 @@ describe("previousAccountScan task", () => {
     complete.next = true
     await away(1_000)
     expect(passes).toHaveLength(4)
+  })
+
+  it("rebuilds the account's paylinks after each pass, and retries a short rebuild after a minute", async () => {
+    const { passes, links, complete } = start(() => "0xprev")
+    await flush()
+    expect(links).toEqual(["0xprev"])
+    complete.links = false
+    await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
+    expect([passes.length, links.length]).toEqual([2, 2])
+    complete.links = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([passes.length, links.length]).toEqual([3, 3])
   })
 
   it("scans again at once over a replaced token, with a scanner built on it", async () => {

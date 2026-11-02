@@ -5,6 +5,7 @@
  */
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { isSpendEnvelopeRefusal, type SpendShape, type TxHashCallback } from "@obsidion/sdk"
+import { WalletError } from "../../engine/errors"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"
@@ -104,6 +105,6 @@ async function sendChunk(
     if (signal.aborted) return STOPPED
     throw err
   }
-  if (!sent) throw new Error("previous account move: the send gave no hash")
+  if (!sent) throw new WalletError("invariant", "previous account move: the send gave no hash")
   return sent
 }

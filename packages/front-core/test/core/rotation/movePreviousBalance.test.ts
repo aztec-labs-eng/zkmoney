@@ -277,7 +277,9 @@ describe("movePreviousBalance", () => {
 
   it("ends a run whose send returned without a hash, sending nothing more", async () => {
     const { deps, controller } = harness({ shape: notes(1n * DAI), noHash: true })
-    await expect(movePreviousBalance(deps, controller.signal)).rejects.toThrow("gave no hash")
+    await expect(movePreviousBalance(deps, controller.signal)).rejects.toMatchObject({
+      code: "invariant",
+    })
     expect(deps.send).toHaveBeenCalledTimes(1)
   })
 })
