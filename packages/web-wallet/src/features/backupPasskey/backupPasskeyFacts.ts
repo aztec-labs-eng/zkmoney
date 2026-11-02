@@ -32,6 +32,7 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { wallClock } from "../../lib/clock"
 import { useSession } from "../../platform/session"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
@@ -144,17 +145,12 @@ function useBackupLinks(
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
+  // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
+  const nowSec = Math.floor(useStore(wallClock) / 1000)
   const links = useMemo(
     () =>
-      account && token
-        ? backupLinks(rows.records, {
-            account,
-            network,
-            token,
-            nowSec: Math.floor(Date.now() / 1000),
-          })
-        : undefined,
-    [rows.records, account, network, token],
+      account && token ? backupLinks(rows.records, { account, network, token, nowSec }) : undefined,
+    [rows.records, account, network, token, nowSec],
   )
   if (rescanned === false || rows.failed) return "unreadable"
   return rescanned && rows.loaded ? links : undefined

@@ -51,6 +51,18 @@ let moving = [{ token: "0xmain", cap: 5n * DAI }]
 vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => moving,
 }))
+/** Wall time as the entry reads it, set by each test. */
+let nowMs = NOW * 1000
+const ticks = new Set<() => void>()
+vi.mock("../../../src/lib/clock", () => ({
+  wallClock: {
+    get: () => nowMs,
+    subscribe: (listener: () => void) => {
+      ticks.add(listener)
+      return () => ticks.delete(listener)
+    },
+  },
+}))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({}),
@@ -120,9 +132,15 @@ afterEach(async () => {
   container.remove()
   closeSession()
   moving = [{ token: "0xmain", cap: 5n * DAI }]
+  nowMs = NOW * 1000
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const tickTo = (sec: number) =>
+  act(async () => {
+    nowMs = sec * 1000
+    for (const listener of [...ticks]) listener()
+  })
 const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
@@ -219,5 +237,23 @@ describe("the backup entry's chain read", () => {
     })
     await settle()
     expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
+  })
+
+  it("lifts a link's expiry hold once it expires, with the entry still open", async () => {
+    await sync()
+    await act(async () => {
+      // Its cancel window has all but closed, well before its expiry.
+      await session().activity.importHistoricRows([
+        { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
+      ])
+      markPaylinksRescanned(ONE_KEY, true)
+    })
+    await settle()
+    expect(facts).toMatchObject({ links: 0, linkHold: { kind: "expiry", until: NOW + 60 } })
+
+    await tickTo(NOW + 61)
+    await settle()
+    expect(facts).toMatchObject({ links: 1 })
+    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
   })
 })
