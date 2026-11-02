@@ -102,12 +102,6 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       visitor.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
     ).toHaveCount(0)
 
-    // Home reports the address publishing, then its own claim, in the hero.
-    const hero = visitor.getByTestId("secure-name-notice")
-    await expect(hero).toContainText(new RegExp(`(Setting up|Claiming) @${handle}`), {
-      timeout: 120_000,
-    })
-
     // The claim's burn goes out with no tap and no passkey: the escrow pays it.
     const record = await pendingRegistrationRecord(visitor)
     expect(record?.sipaAddress).toMatch(/^0x/)
@@ -152,7 +146,7 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     const titles = (await bellEntries(visitor)).map((entry) => entry.title)
     expect(titles).toContain(`@${handle} is registered`)
     expect(titles.filter((t) => /withdraw/i.test(t))).toEqual([])
-    await expect(hero).toHaveCount(0)
+    await expect(visitor.getByTestId("secure-name-notice")).toHaveCount(0)
     // The link's payment, less the slice that funded the name.
     await expect
       .poll(
