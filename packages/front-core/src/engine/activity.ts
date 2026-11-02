@@ -1,4 +1,4 @@
-import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import type { OnNetwork } from "../types/networkStamp"
 import { TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
@@ -16,6 +16,8 @@ import {
 import { WalletError, type Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import { legacyRow, legacyRows } from "./activityLegacy"
+import { linkRows, moveLinksOut } from "./paylinks"
+import type { PaylinkRecord } from "./paylinkTransition"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
@@ -26,26 +28,14 @@ export const RECENT_ROWS = 10
 
 /**
  * - `time`: the row's timestamp.
- * - `hash`: its own hash and its refund's.
+ * - `hash`: its hash.
  * - `request`: the payment request it carries.
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
- * - `link`: a paylink row's secret.
  * - `pending`: every pending row, under `PENDING`.
- * - `open`: every created link still in escrow, under `OPEN`.
- * - `claimed`: a created link's claim time, kept when a reorg undoes the claim.
  */
-export type ActivityIndex =
-  | "time"
-  | "hash"
-  | "request"
-  | "peer"
-  | "link"
-  | "pending"
-  | "open"
-  | "claimed"
+export type ActivityIndex = "time" | "hash" | "request" | "peer" | "pending"
 
 export const PENDING = "1"
-export const OPEN = "1"
 
 export type Recorded<T extends Transaction> =
   | { tx: T; inserted: true }
@@ -58,8 +48,8 @@ export interface ActivityDeps {
 
 /**
  * The account's activity rows, one record each: keyed by operation id for a row this device
- * started, else by tx hash. Every hash a row carries, its refund's included, resolves to that row.
- * A row's status, anchors and claim state change only through `activityTransition`. Reads hold
+ * started, else by tx hash. A created link's row is its funding transfer; the link is in
+ * `paylinks`. A row's status and anchors change only through `activityTransition`. Reads hold
  * saved rows only. A write without `w` commits on its own and resolves once saved; with one, it
  * joins that transaction.
  */
@@ -72,13 +62,11 @@ export interface Activity {
   get(id: string, w?: Write): Promise<Transaction | undefined>
   /** The row whose own hash this is. */
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
-  /** Whether any row carries this hash, as its own or its refund's. */
+  /** Whether any row carries this hash. */
   hasTxHash(txHash: string, w?: Write): Promise<boolean>
   insertPending(row: OnNetwork<Transaction>, w?: Write): Promise<void>
   /** Stamps the submitted hash on a pending row that has none. False unless the row holds one. */
   setHash(id: string, txHash: string, w?: Write): Promise<boolean>
-  /** Changes fields `activityTransition` does not own. */
-  patch(id: string, change: (row: Transaction) => Transaction, w?: Write): Promise<boolean>
   /** Applies `event` to the row; the row when it changed. */
   apply(id: string, event: ActivityEvent, w?: Write): Promise<Transaction | undefined>
   /**
@@ -91,12 +79,12 @@ export interface Activity {
   /** Fails rows this device started that hold no hash and are older than `maxAgeMs`. */
   failInterrupted(now: number, maxAgeMs: number): Promise<Transaction[]>
   /**
-   * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a row
-   * whose action is `replaces`: this row takes its place, under its id.
+   * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
+   * receive when `replaces` names it: a paylink payout's row takes its place, under its id.
    */
   record<T extends Transaction>(
     row: OnNetwork<T>,
-    opts?: { replaces?: Transaction["action"] },
+    opts?: { replaces?: TokenActionEnum.RECEIVE },
     w?: Write,
   ): Promise<Recorded<T>>
   /** Sets the memo on the row with this hash when it has none. */
@@ -119,7 +107,8 @@ export interface Activity {
    * Rows from a retired rollup's database, in the legacy format. Nothing here can finish one, so an
    * unfinished row lands failed. A row whose hash, or link, is already here is skipped, and so is
    * one with neither, though a held row takes a counterparty tag the new copy verified. Rows keep the
-   * network they were stamped with. Resolves, once saved, to how many were added.
+   * network they were stamped with, and a created link moves to `paylinks` in the same write.
+   * Resolves, once saved, to how many were added.
    */
   importHistoricRows(rows: readonly object[]): Promise<number>
 }
@@ -127,6 +116,7 @@ export interface Activity {
 const lower = (value: string) => value.toLowerCase()
 
 const PREFIX = "acct/activity"
+const LINKS = "acct/paylinks"
 
 /** Index values: present, lowercase, and free of the key separator. */
 function values(...raw: (string | undefined | null | false)[]): string[] {
@@ -139,7 +129,7 @@ const peerOf = (raw: string | undefined) =>
 
 const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = {
   time: (row) => [timeKey(row.timestamp)],
-  hash: (row) => values(row.txHash, (row as PaylinkTransaction).refundTxHash),
+  hash: (row) => values(row.txHash),
   request: (row) => values((row as TokenTransaction).requestId),
   peer: (row) => {
     const tx = row as TokenTransaction
@@ -147,66 +137,64 @@ const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = 
     if (tx.action === "receive") return values(peerOf(tx.from), peerOf(tx.senderL2Address))
     return []
   },
-  link: (row) =>
-    typeof (row as PaylinkTransaction).emailPaymentAction === "string"
-      ? values((row as PaylinkTransaction).payToEmailSecret)
-      : [],
   pending: (row) => (row.status === "pending" ? [PENDING] : []),
-  open: (row) => {
-    const link = row as PaylinkTransaction
-    const escrowed = !link.isClaimed && !link.isRefunded && !link.isMigrated
-    return link.emailPaymentAction === PaylinkActionEnum.PAY && escrowed ? [OPEN] : []
-  },
-  claimed: (row) => {
-    const link = row as PaylinkTransaction
-    const created = link.emailPaymentAction === PaylinkActionEnum.PAY
-    return created && link.claimedAt !== undefined ? [timeKey(link.claimedAt)] : []
-  },
 }
 
 /**
  * The rows a database no activity store is open on holds, such as a retired rollup's: this store's
- * records, then the legacy blob's, in their own formats.
+ * records with their links folded in, then the legacy blob's, in their own formats.
  */
 export function storedActivity(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
 }): object[] {
-  const saved = db.keys(`${PREFIX}/`).flatMap((k) => {
-    const raw = db.get(k)
-    return raw === null || raw === undefined ? [] : [decodeRecord(raw) as object]
-  })
-  return [...saved, ...legacyRows((k) => db.get(k))]
+  const read = <R>(prefix: string) =>
+    db.keys(`${prefix}/`).flatMap((k) => {
+      const raw = db.get(k)
+      return raw === null || raw === undefined ? [] : [decodeRecord(raw) as R]
+    })
+  const links = { records: read<PaylinkRecord>(LINKS), loaded: true, failed: false }
+  const saved = linkRows({ records: read<Transaction>(PREFIX), loaded: true, failed: false }, links)
+  return [...saved.records, ...legacyRows((k) => db.get(k))]
 }
 
-/** Imports the legacy blob's rows on the first open; rows saved under the store already win. */
-async function migrate(from: number | undefined, w: Write): Promise<void> {
-  if (from === 1 || from === 2) return
-  if (from !== undefined) throw new WalletError("invariant", `activity: unknown version ${from}`)
-  const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
-  const legacy = new Map<string, string | undefined>([
-    [TRANSACTIONS_STORAGE_KEY, own],
-    [ACCOUNT_STORAGE_KEY, account],
-  ])
-  const rows = new Map<string, Transaction>()
-  legacyRows((key) => legacy.get(key)).forEach((row, i) => {
-    const converted = legacyRow(row, i)
-    rows.set(converted.id, converted)
-  })
-  const ids = [...rows.keys()]
-  const saved = await w.getMany(ids.map((id) => `${PREFIX}/${id}`))
-  ids.forEach((id, i) => {
-    if (saved[i] === undefined) w.put(`${PREFIX}/${id}`, encodeRecord(rows.get(id)))
-  })
+/**
+ * Imports the legacy blob's rows on the first open, rows saved under the store winning, and moves
+ * every created link out to `paylinks`. The blob is never edited.
+ */
+async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3)
+    throw new WalletError("invariant", `activity: unknown version ${from}`)
+  const ids = new Set((await db.range(`${PREFIX}/`)).map(([key]) => key.slice(PREFIX.length + 1)))
+  if (from === undefined) {
+    const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
+    const legacy = new Map<string, string | undefined>([
+      [TRANSACTIONS_STORAGE_KEY, own],
+      [ACCOUNT_STORAGE_KEY, account],
+    ])
+    const rows = new Map<string, Transaction>()
+    legacyRows((key) => legacy.get(key)).forEach((row, i) => {
+      const converted = legacyRow(row, i)
+      rows.set(converted.id, converted)
+    })
+    const fresh = [...rows.keys()]
+    const saved = await w.getMany(fresh.map((id) => `${PREFIX}/${id}`))
+    fresh.forEach((id, i) => {
+      if (saved[i] !== undefined) return
+      w.put(`${PREFIX}/${id}`, encodeRecord(rows.get(id)))
+      ids.add(id)
+    })
+  }
+  await moveLinksOut(w, [...ids])
 }
 
 export function createActivity(deps: ActivityDeps): Activity {
   const { db } = deps
   const store = persistentStore<Transaction, ActivityIndex>(db, {
     prefix: PREFIX,
-    version: 3,
+    version: 4,
     id: (row) => row.id,
-    migrate,
+    migrate: (from, w) => migrate(db, from, w),
     indexes: INDEXES,
     load: { index: "time", window: RECENT_ROWS, reverse: true },
   })
@@ -229,17 +217,9 @@ export function createActivity(deps: ActivityDeps): Activity {
     const ids = [...rows.keys()]
     // What the write staged over the saved rows.
     const current = await Promise.all(ids.map((id) => store.get(id, w)))
-    return current.flatMap((row) =>
-      row &&
-      (lower(row.txHash) === hash || lower((row as PaylinkTransaction).refundTxHash ?? "") === hash)
-        ? [row]
-        : [],
-    )
+    return current.flatMap((row) => (row && lower(row.txHash) === hash ? [row] : []))
   }
-  const own = (rows: Transaction[], txHash: string) =>
-    rows.find((row) => !!row.txHash && lower(row.txHash) === lower(txHash))
-  const byHash = (txHash: string, w?: Write) =>
-    carrying(txHash, w).then((rows) => own(rows, txHash))
+  const byHash = (txHash: string, w?: Write) => carrying(txHash, w).then((rows) => rows[0])
   const apply = (id: string, event: ActivityEvent, w?: Write) =>
     store.apply(id, (row) => row && activityTransition(row, event), w)
 
@@ -262,9 +242,6 @@ export function createActivity(deps: ActivityDeps): Activity {
         w,
       )
       return !!next || held
-    },
-    async patch(id, change, w) {
-      return !!(await store.apply(id, (row) => row && keepOwned(row, change(row)), w))
     },
     apply,
     async settle(id, txHash, epoch) {
@@ -289,7 +266,7 @@ export function createActivity(deps: ActivityDeps): Activity {
     },
     record: <T extends Transaction>(
       row: OnNetwork<T>,
-      opts: { replaces?: Transaction["action"] } = {},
+      opts: { replaces?: TokenActionEnum.RECEIVE } = {},
       w?: Write,
     ): Promise<Recorded<T>> =>
       writing(w, async (w): Promise<Recorded<T>> => {
@@ -338,8 +315,13 @@ export function createActivity(deps: ActivityDeps): Activity {
       writing(undefined, async (w) => {
         const saved = await loadRecords(store.query("time", {}))
         const hashes = new Set<string>()
-        const links = new Set<string>()
         const ids = new Set<string>()
+        const links = new Set(
+          (await db.range(`${LINKS}/`)).flatMap(([, raw]) => {
+            const { paylink } = decodeRecord(raw) as PaylinkRecord
+            return paylink ? [paylink] : []
+          }),
+        )
         const index = (row: Transaction) => {
           ids.add(row.id)
           if (row.txHash) hashes.add(lower(row.txHash))
@@ -347,6 +329,7 @@ export function createActivity(deps: ActivityDeps): Activity {
           if (isLink(row) && link) links.add(link)
         }
         saved.forEach(index)
+        const put: string[] = []
         let added = 0
         for (const [i, raw] of legacy.entries()) {
           // No queue here owns a retired rollup's row.
@@ -366,8 +349,10 @@ export function createActivity(deps: ActivityDeps): Activity {
           if ((hash && hashes.has(hash)) || (link && links.has(link)) || ids.has(row.id)) continue
           index(row)
           await store.put(row, w)
+          put.push(row.id)
           added++
         }
+        await moveLinksOut(w, put)
         return added
       }),
   }

@@ -1,4 +1,4 @@
-import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { keccak256, toBytes } from "viem"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
@@ -9,6 +9,7 @@ import { paylinkTransition, type PaylinkEvent, type PaylinkRecord } from "./payl
 import {
   decodeRecord,
   encodeRecord,
+  loadRecords,
   persistentStore,
   timeKey,
   type IndexRange,
@@ -24,11 +25,16 @@ export function linkIdentity(paylinkType: string, secret: string): string {
 const typeOf = (flavor: PaylinkRecord["flavor"]) =>
   flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
 
+/** The record id of the `flavor` link with this secret. */
+export const linkId = (flavor: PaylinkRecord["flavor"], secret: string) =>
+  linkIdentity(typeOf(flavor), secret)
+
 export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
 const ACTIVITY = "acct/activity"
-const OPEN = "open"
+/** The `open` index value of a link still in escrow. */
+export const OPEN = "open"
 /** Activity's value for a row in escrow, in the index it keeps for builds before this one. */
 const OPEN_ROW = "1"
 
@@ -70,9 +76,10 @@ const isCreatedLink = (
   (row as PaylinkTransaction).emailPaymentAction === PaylinkActionEnum.PAY &&
   !!(row as PaylinkTransaction).payToEmailSecret
 
-function recordOf(row: PaylinkTransaction & { payToEmailSecret: string }): PaylinkRecord {
+/** The link a created link's row holds. */
+export function recordOf(row: PaylinkTransaction & { payToEmailSecret: string }): PaylinkRecord {
   const link: Record<string, unknown> = {
-    id: linkIdentity(typeOf(row.flavor), row.payToEmailSecret),
+    id: linkId(row.flavor, row.payToEmailSecret),
     timestamp: row.timestamp,
     amountAtomic: row.amountAtomic,
     flavor: row.flavor,
@@ -94,10 +101,10 @@ function recordOf(row: PaylinkTransaction & { payToEmailSecret: string }): Payli
 }
 
 /** The activity row without its link: the funding transfer, which activity keeps. */
-function fundingOf(row: Transaction): Transaction {
+export function fundingOf<T extends Transaction>(row: T): T {
   const out: Record<string, unknown> = { ...row }
   for (const field of LINK_FIELDS) delete out[field]
-  return out as Transaction
+  return out as T
 }
 
 /** `kept` with what `other` knows that `kept` does not. */
@@ -171,10 +178,14 @@ export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<vo
 
 export interface Paylinks {
   readonly ready: Promise<void>
-  /** The links still in escrow. */
+  /** Every link: a feed joins them to whichever rows it lists. */
   readonly view: ReadonlyStore<RecordSet<PaylinkRecord>>
   query(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
   get(id: string, w?: Write): Promise<PaylinkRecord | undefined>
+  /** The link funded, or refunded, by this transaction. */
+  byHash(txHash: string, w?: Write): Promise<PaylinkRecord | undefined>
+  /** Drops a link no transaction funded. */
+  remove(id: string, w?: Write): Promise<void>
   /** Files a link made or rebuilt here; one already filed keeps what it holds. */
   put(link: PaylinkRecord, w?: Write): Promise<void>
   /** Applies `event` through `paylinkTransition`; resolves to the new record, or undefined. */
@@ -192,7 +203,7 @@ export function createPaylinks({ db }: { db: Database }): Paylinks {
     version: 1,
     id: (link) => link.id,
     indexes: INDEXES,
-    load: { index: "open", key: OPEN },
+    load: "all",
     async migrate(from, w) {
       if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
@@ -215,10 +226,97 @@ export function createPaylinks({ db }: { db: Database }): Paylinks {
     view: store.view,
     query: (index, at) => store.query(index, at),
     get: (id, w) => store.get(id, w),
+    async byHash(txHash, w) {
+      const hash = txHash.toLowerCase()
+      const ids = (await loadRecords(store.query("hash", hash))).map((link) => link.id)
+      const links = await Promise.all(ids.map((id) => store.get(id, w)))
+      return links.find((link) => link && INDEXES.hash(link).includes(hash))
+    },
+    async remove(id, w) {
+      const link = await store.get(id, w)
+      if (link?.txHash) throw new WalletError("invariant", "paylinks: a funded link is kept")
+      await store.remove(id, w)
+    },
     async put(link, w) {
       await store.apply(link.id, (saved) => (saved ? undefined : link), w)
     },
     apply: (id, event, w) =>
       store.apply(id, (link) => (link ? paylinkTransition(link, event) : undefined), w),
   }
+}
+
+/** The status a link with no funding row among those read shows: sent, or never sent. */
+const SENT = { status: "success", detailedStatus: QueueStatus.SUCCESS, progress: 100 } as const
+const UNSENT = { status: "failed", detailedStatus: QueueStatus.FAILED, progress: 100 } as const
+
+/** The funding transfer's fields a link's row shows. */
+const STATUS = [
+  "status",
+  "detailedStatus",
+  "progress",
+  "startTime",
+  "endTime",
+  "failure",
+  "tier",
+  "blockNumber",
+  "blockHash",
+] as const
+
+/** The link as a history row: its record, with the status of its funding transfer `funding`. */
+export function linkRow(link: PaylinkRecord, funding?: Transaction): PaylinkTransaction {
+  const status = funding
+    ? Object.fromEntries(STATUS.flatMap((f) => (funding[f] === undefined ? [] : [[f, funding[f]]])))
+    : link.txHash
+    ? SENT
+    : UNSENT
+  return {
+    ...link,
+    ...status,
+    id: funding?.id ?? (link.txHash ? link.txHash.toLowerCase() : link.id),
+    txHash: link.txHash ?? funding?.txHash ?? "",
+    action: PaylinkActionEnum.PAY,
+    emailPaymentAction: PaylinkActionEnum.PAY,
+  } as PaylinkTransaction
+}
+
+/**
+ * `rows` with each link's funding row, matched by operation or hash, shown as the link's row, and
+ * each of `listed` with no funding row among them added. Loaded once all three are.
+ */
+export function linkRows(
+  rows: RecordSet<Transaction>,
+  links: RecordSet<PaylinkRecord>,
+  listed?: RecordSet<PaylinkRecord>,
+): RecordSet<Transaction> {
+  const byOperation = new Map<string, PaylinkRecord>()
+  const byHash = new Map<string, PaylinkRecord>()
+  for (const link of links.records) {
+    if (link.operationId) byOperation.set(link.operationId, link)
+    if (link.txHash) byHash.set(link.txHash.toLowerCase(), link)
+  }
+  const joined = new Set<string>()
+  const records = rows.records.map((row) => {
+    const link =
+      (row.operationId && byOperation.get(row.operationId)) ||
+      (row.txHash && byHash.get(row.txHash.toLowerCase()))
+    if (!link) return row
+    joined.add(link.id)
+    return linkRow(link, row)
+  })
+  for (const link of listed?.records ?? []) if (!joined.has(link.id)) records.push(linkRow(link))
+  return {
+    records,
+    loaded: rows.loaded && links.loaded && (listed?.loaded ?? true),
+    failed: rows.failed || links.failed || (listed?.failed ?? false),
+  }
+}
+
+/** Every activity row with every link folded in, read once. */
+export async function linkedActivity(
+  activity: { all(): Promise<readonly Transaction[]> },
+  paylinks: Pick<Paylinks, "view">,
+): Promise<Transaction[]> {
+  const [rows, links] = await Promise.all([activity.all(), loadRecords(paylinks.view)])
+  const all = { records: links, loaded: true, failed: false }
+  return [...linkRows({ records: rows, loaded: true, failed: false }, all, all).records]
 }
