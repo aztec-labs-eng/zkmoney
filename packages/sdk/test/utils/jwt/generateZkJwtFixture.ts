@@ -34,13 +34,14 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeNonce, prepareJwtFromProvider, type JwtInput } from "../../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../../src/email/PublicKeyRegistry.js"
 import { createJwtPayload, setupJwtMocking } from "./email.js"
-import { writeZkJwtProverToml } from "./zkjwtProverToml.js"
+import { writeZkJwtProverInputs, writeZkJwtProverToml } from "./zkjwtProverToml.js"
 import type { ZkJwtFixture } from "./zkJwtFixtureHelpers.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const SDK_ROOT = resolve(__dirname, "../../..")
 const CIRCUIT_DIR = resolve(SDK_ROOT, "../contracts/circuits/zkJWT")
 const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
+const COMPILED_ARTIFACT = resolve(SDK_ROOT, "../contracts/src/artifacts/target/zkJWT/zkJWT.json")
 const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
 const ZKJWT_PUBLIC_INPUT_COUNT = 7
 /** One prove of a given caller and iat at a time; other proofs run side by side in their own circuit copies. */
@@ -137,9 +138,11 @@ function circuitCopy(): string {
     recursive: true,
     preserveTimestamps: true,
   })
-  const compiled = resolve(CIRCUIT_DIR, "target/zkJWT.json")
-  if (existsSync(compiled))
-    cpSync(compiled, resolve(dir, "target/zkJWT.json"), { preserveTimestamps: true })
+  // The compiled circuit: `pnpm build-contracts`' (or CI3's cache of it, keyed on these sources), else nargo's own.
+  const compiled = [COMPILED_ARTIFACT, resolve(CIRCUIT_DIR, "target/zkJWT.json")].find((p) =>
+    existsSync(p),
+  )
+  if (compiled) cpSync(compiled, resolve(dir, "target/zkJWT.json"), { preserveTimestamps: true })
   return dir
 }
 
@@ -155,6 +158,7 @@ async function proveForCaller(
     const dir = circuitCopy()
     try {
       writeZkJwtProverToml(resolve(dir, "Prover.toml"), input, callerHex)
+      writeZkJwtProverInputs(resolve(dir, "Prover.json"), input, callerHex)
       // Use `aztec-nargo` (matches the project's contract-compile toolchain at
       // `noir_version: 1.0.0-beta.21`). Plain `nargo` from ~/.nargo/bin/ may be a
       // mismatched version (e.g. beta.12) and crashes with a Rust stack overflow
@@ -163,7 +167,12 @@ async function proveForCaller(
         cwd: SDK_ROOT,
         stdio: "inherit",
         timeout: 600_000,
-        env: { ...process.env, NARGO: process.env.NARGO ?? "aztec-nargo", ZKJWT_CIRCUIT_DIR: dir },
+        env: {
+          ...process.env,
+          NARGO: process.env.NARGO ?? "aztec-nargo",
+          ZKJWT_CIRCUIT_DIR: dir,
+          ZKJWT_INPUTS: resolve(dir, "Prover.json"),
+        },
       })
       const proofJson = JSON.parse(
         readFileSync(resolve(dir, "target/proof/proof.json"), "utf-8"),
