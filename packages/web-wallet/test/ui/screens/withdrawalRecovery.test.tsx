@@ -42,6 +42,7 @@ describe("WithdrawalDetailModal for a stopped backup passkey attempt", () => {
   let root: Root
 
   const text = () => container.textContent ?? ""
+  const title = () => document.querySelector("[aria-label]")?.getAttribute("aria-label")
   const valueOf = (label: string) =>
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((row) => row.querySelector("span")?.textContent === label)
@@ -95,6 +96,15 @@ describe("WithdrawalDetailModal for a stopped backup passkey attempt", () => {
     expect(valueOf(recoveryCopy.activity.sentBack)).toBeUndefined()
     await act(async () => openPasskeys()!.click())
     expect(onOpenPasskeys).toHaveBeenCalledOnce()
+    expect(title()).toBe(recoveryCopy.activity.notAdded)
+  })
+
+  it("claims nothing while this device's attempts are unread, and sends the user to Passkeys", async () => {
+    await show({ state: "unread" }, vi.fn())
+    expect(text()).toContain(recoveryCopy.badge.unread)
+    expect(text()).toContain(recoveryCopy.activity.line.unread)
+    expect(title()).not.toBe(recoveryCopy.activity.notAdded)
+    expect(openPasskeys()).toBeDefined()
   })
 
   it("shows the recovery transaction once sent, and what went back once recovered", async () => {

@@ -204,6 +204,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
+  const stopped = !!recovery && recovery.state !== "unread"
   const ensName = useEnsName(record.recipient, ensClient)
   const hash = record.l2TxHash
   return (
@@ -212,7 +213,9 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
         migration
           ? copy.counterparty.upgrade
           : backup
-          ? copy.counterparty.backupPasskeyAdded
+          ? stopped
+            ? recoveryCopy.activity.notAdded
+            : copy.counterparty.backupPasskeyAdded
           : registrationTag
           ? fmt(copy.counterparty.tag, { tag: registrationTag })
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)

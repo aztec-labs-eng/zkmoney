@@ -203,16 +203,19 @@ describe("fundingRecovery", () => {
     } as BackupRotationRecord)
   const recovery = { txHash: `0x${"06".repeat(32)}` as Hex }
   const plan = { deposited: "1800" } as BackupRotationRecord["plan"]
+  const held = { ...stuck, intent: "user-op", phase: "recoverable" } as SipaDeposit
+  const of = (rotations: readonly BackupRotationRecord[] | "unread", deposit = held) =>
+    fundingRecovery(funding, rotations, deposit)
 
   it("reads a paid funding from the attempt that did not add the backup", () => {
-    expect(fundingRecovery(funding, [stopped({ plan })])).toEqual({ state: "held" })
-    expect(fundingRecovery(funding, [stopped({ attention: "corrupt" })])?.state).toBe("held")
-    expect(fundingRecovery(funding, [stopped({ plan, recovery })])).toEqual({
+    expect(of([stopped({ plan })])).toEqual({ state: "held" })
+    expect(of([stopped({ attention: "corrupt" })])?.state).toBe("held")
+    expect(of([stopped({ plan, recovery })])).toEqual({
       state: "sent",
       recoveryTxHash: recovery.txHash,
     })
     const ended = stopped({ phase: "recovered", attention: undefined, suspended: undefined })
-    expect(fundingRecovery(funding, [{ ...ended, plan, recovery }])).toEqual({
+    expect(of([{ ...ended, plan, recovery }])).toEqual({
       state: "recovered",
       deposited: "1800",
       recoveryTxHash: recovery.txHash,
@@ -222,19 +225,41 @@ describe("fundingRecovery", () => {
   // An attempt ends at recovered only once none of its fundings can land, so later money is not this one's.
   it("keeps a recovered funding recovered when money lands at the address later", () => {
     const reparked = stopped({ suspended: "recovered", plan })
-    expect(fundingRecovery(funding, [reparked])).toEqual({ state: "recovered", deposited: "1800" })
-    expect(fundingRecovery(funding, [{ ...reparked, recovery }])).toEqual({
-      state: "recovered",
-      deposited: "1800",
+    expect(of([reparked])).toEqual({ state: "recovered", deposited: "1800" })
+    expect(of([{ ...reparked, recovery }])).toEqual({ state: "recovered", deposited: "1800" })
+  })
+
+  // The Recovered card's Done removes the attempt's record.
+  it("reads a recovered funding from its deposit address once no attempt holds it", () => {
+    const recovered = { ...held, phase: "recovered", recoveryTxHash: recovery.txHash } as const
+    const expected = { state: "recovered", recoveryTxHash: recovery.txHash }
+    expect(of([], recovered)).toEqual(expected)
+    expect(of([], { ...recovered, phase: "sweeping" })).toEqual(expected)
+    expect(of("unread", recovered)).toEqual(expected)
+    expect(of("unread", { ...recovered, phase: "recoverable" })).toEqual({
+      state: "sent",
+      recoveryTxHash: recovery.txHash,
     })
   })
 
+  it("does not read a funding as settled while this device's attempts are unread", () => {
+    expect(of("unread")).toEqual({ state: "unread" })
+    expect(of("unread", undefined)).toEqual({ state: "unread" })
+    expect(of("unread", { ...held, phase: "claimed", claimedInboxIndexes: ["1"] })).toBeUndefined()
+  })
+
   it("keeps the tracker's status for a landing funding, a backup added, or a healthy attempt", () => {
-    expect(fundingRecovery({ ...funding, phase: "finalizing_l1" }, [stopped()])).toBeUndefined()
-    expect(fundingRecovery(funding, [stopped({ suspended: "done" })])).toBeUndefined()
+    expect(
+      fundingRecovery({ ...funding, phase: "finalizing_l1" }, [stopped()], held),
+    ).toBeUndefined()
+    expect(of([stopped({ suspended: "done" })])).toBeUndefined()
     const healthy = stopped({ phase: "funded", attention: undefined, suspended: undefined })
-    expect(fundingRecovery(funding, [healthy])).toBeUndefined()
-    expect(fundingRecovery(funding, [stopped({ fundings: [] })])).toBeUndefined()
+    expect(of([healthy])).toBeUndefined()
+    expect(of([stopped({ fundings: [] })])).toBeUndefined()
+    expect(of([])).toBeUndefined()
+    // Money paid after the change ran, then recovered, was never this funding's.
+    const swept = { ...held, sweepTxHash: "0x01", recoveryTxHash: recovery.txHash } as SipaDeposit
+    expect(of([], swept)).toBeUndefined()
   })
 })
 

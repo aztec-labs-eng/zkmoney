@@ -266,11 +266,16 @@ const BACKUP_ADDED: readonly BackupRotationPhase[] = [
 ]
 
 export interface FundingRecovery {
-  state: RecoveryState
+  /** `unread` while this device's attempts are not read: whether the funding stopped is not known. */
+  state: RecoveryState | "unread"
   /** What reached the deposit address and went back, base units; set once recovered. */
   deposited?: string
   recoveryTxHash?: Hex
 }
+
+/** Whether a sweep ran at the address: for a backup passkey's, the account change ran. */
+const swept = (deposit: SipaDeposit) =>
+  !!deposit.sweepTxHash || !!deposit.inboxIndex || !!deposit.claimedInboxIndexes?.length
 
 /**
  * A paid backup passkey funding whose attempt stopped without adding the backup: its money waits
@@ -279,23 +284,37 @@ export interface FundingRecovery {
  */
 export function fundingRecovery(
   record: WithdrawalRecord,
-  rotations: readonly BackupRotationRecord[],
+  rotations: readonly BackupRotationRecord[] | "unread",
+  deposit: SipaDeposit | undefined,
 ): FundingRecovery | undefined {
-  if (record.intent !== "backup" || record.phase !== "done") return undefined
-  const rotation = rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
-  if (!rotation) return undefined
-  const { suspended, plan, recovery } = rotation
-  if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
-  // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
-  // over it later is not this funding's, and the recovery noted for that money is not its own.
-  if (suspended === "recovered") return { state: "recovered", deposited: plan?.deposited }
-  const state = recoveryState(rotation)
-  if (!state) return undefined
-  return {
-    state,
-    ...(state === "recovered" && plan?.deposited ? { deposited: plan.deposited } : {}),
-    ...(recovery ? { recoveryTxHash: recovery.txHash } : {}),
+  if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
+  const rotation =
+    rotations === "unread"
+      ? undefined
+      : rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
+  if (rotation) {
+    const { suspended, plan, recovery } = rotation
+    if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
+    // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
+    // over it later is not this funding's, and the recovery noted for that money is not its own.
+    if (suspended === "recovered") return { state: "recovered", deposited: plan?.deposited }
+    const state = recoveryState(rotation)
+    if (!state) return undefined
+    return {
+      state,
+      ...(state === "recovered" && plan?.deposited ? { deposited: plan.deposited } : {}),
+      ...(recovery ? { recoveryTxHash: recovery.txHash } : {}),
+    }
   }
+  // The deposit address outlives the attempt's record, which the Recovered card's Done removes. A
+  // swept address ran the change, so the backup was added.
+  if (deposit && swept(deposit)) return undefined
+  if (deposit?.recoveryTxHash) {
+    // With the attempts read and none holding the funding, its attempt ended at `recovered`.
+    const final = deposit.phase === "recovered" || rotations !== "unread"
+    return { state: final ? "recovered" : "sent", recoveryTxHash: deposit.recoveryTxHash }
+  }
+  return rotations === "unread" ? { state: "unread" } : undefined
 }
 
 /** The fee fields a migration's withdrawal record carries, base units as strings. */

@@ -98,7 +98,7 @@ function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
-    rotations: BackupRotationRecord[]
+    rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -380,6 +380,12 @@ describe("selectFeed", () => {
     const [plain] = feedOf({ withdrawals: [funding] }).items
     expect(plain).toMatchObject({ kind: "withdrawal", pending: false })
     expect((plain as Extract<FeedItem, { kind: "withdrawal" }>).recovery).toBeUndefined()
+    const [unread] = feedOf({ withdrawals: [funding], rotations: "unread" }).items
+    expect(unread).toMatchObject({
+      kind: "withdrawal",
+      pending: true,
+      recovery: { state: "unread" },
+    })
   })
 
   const backupLeftover = () => {

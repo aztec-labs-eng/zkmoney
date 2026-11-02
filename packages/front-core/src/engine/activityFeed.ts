@@ -113,7 +113,7 @@ export interface FeedSources {
   /** Paylink secrets whose refund this page runs. */
   refunding: ReadonlySet<string>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
-  rotations?: readonly BackupRotationRecord[]
+  rotations?: readonly BackupRotationRecord[] | "unread"
   catchingUp: boolean
   now: number
 }
@@ -542,12 +542,15 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const recovery = fundingRecovery(record, sources.rotations ?? [])
+  const recovery = fundingRecovery(record, sources.rotations ?? [], recipient)
   return {
     ...base,
     kind: "withdrawal",
     direction: "out",
-    pending: !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) || recovery?.state === "sent",
+    pending:
+      !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
+      recovery?.state === "sent" ||
+      recovery?.state === "unread",
     record,
     intent: withdrawalIntent(record, recipient),
     delayed:

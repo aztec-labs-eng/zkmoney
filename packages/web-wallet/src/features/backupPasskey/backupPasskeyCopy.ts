@@ -178,7 +178,13 @@ export const recoveryCopy = {
   started: (when: string) => `Started ${when}`,
   extraTitle: "Extra funding held",
   extraSubtitle: "Backup passkey added",
-  badge: { held: "Needs recovery", sent: "Recovering", recovered: "Recovered" } as const,
+  // Proposed: `unread`, while this device's attempts are not read.
+  badge: {
+    held: "Needs recovery",
+    sent: "Recovering",
+    recovered: "Recovered",
+    unread: "Pending",
+  } as const,
   line: {
     held: "Adding this backup stopped. Your funding is safe at its deposit address.",
     damaged: "This attempt's record is damaged. Its funding is safe at the deposit address.",
@@ -202,7 +208,11 @@ export const recoveryCopy = {
       held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
       sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
       recovered: "This backup was not added. Your funds were sent back to Ethereum.",
+      // Proposed.
+      unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
     },
+    // Proposed: titles a stopped add's row and sheet.
+    notAdded: "Backup passkey not added",
     sentBack: "Sent back",
     recoveryTx: "Recovery tx",
     openPasskeys: "Open Passkeys",

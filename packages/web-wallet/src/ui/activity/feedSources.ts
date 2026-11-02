@@ -148,9 +148,9 @@ export function feedBase(
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,
-      // Loading or unreadable reads as no record: the funding keeps the tracker's status, and the
-      // Passkeys sheet, which owns the record, shows the read's retry.
-      rotations: typeof rotations === "string" ? [] : rotations,
+      // Loading or unreadable is not empty: a funding whose attempt is unread reads as pending, and
+      // the Passkeys sheet, which owns the record, shows the read's retry.
+      rotations: typeof rotations === "string" ? "unread" : rotations,
       catchingUp: catching,
       now,
     }),

@@ -173,7 +173,9 @@ export function WithdrawalDetailModal({
         registration
           ? "Registration details"
           : backup
-          ? "Backup passkey added"
+          ? recovery && recovery.state !== "unread"
+            ? recoveryCopy.activity.notAdded
+            : "Backup passkey added"
           : record.source === "paylink"
           ? "Paylink withdrawal details"
           : "Withdrawal details"
