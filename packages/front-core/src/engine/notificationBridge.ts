@@ -15,7 +15,7 @@ import {
 } from "../core/services/bridge/withdrawalGroups"
 import { upgradeBatchArrived } from "../core/migration/upgradeActivity"
 import { chainUpgradeBatches } from "../core/migration/chainUpgradeBatches"
-import { sipaCredits } from "../core/services/deposits/sipaCredits"
+import { sipaCredits, sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import { upgradeRunsOf, type UpgradeRun } from "../core/migration/upgradeRuns"
 import {
   sipaReasonShown,
@@ -191,7 +191,10 @@ export function bridgeLiveId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
-/** A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per claim. */
+/**
+ * A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per payment,
+ * so a later payment recovered unswept does not take its claimed predecessor's id.
+ */
 function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   if (item.kind === "bridge.withdrawal") {
     const { record } = item
@@ -200,7 +203,7 @@ function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   }
   const { record } = item
   return `bridge:sipaDeposit:${record.sipaAddress.toLowerCase()}:${
-    record.inboxIndex ?? ""
+    sipaPaymentIndex(record) ?? ""
   }:${outcome}`
 }
 

@@ -132,6 +132,8 @@ describe("an address paid twice", () => {
     startTime: SECOND_AT - 60_000,
     endTime: undefined,
   } as never)
+  // 0.05 DAI in again, under the sweep fee: never swept.
+  const tooSmall = deposit({ ...paidAgain, phase: "recoverable", amount: "0.05" } as never)
   const swept = deposit({
     ...paidAgain,
     phase: "pendingClaim",
@@ -214,7 +216,7 @@ describe("an address paid twice", () => {
     })
     const code = { ...link, unlisted: true, amountAtomic: "0" }
     for (const stored of [link, code]) {
-      for (const record of [paidAgain, twice]) {
+      for (const record of [paidAgain, tooSmall, twice]) {
         const requests = resolveRequests([stored as never], { rows: [], deposits: [record] })
         const items = feedOf({ requests, deposits: [record] }).items
         expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual([`deposit:${SIPA}`, "paidLink:link"])

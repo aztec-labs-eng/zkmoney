@@ -1561,11 +1561,16 @@ async function scanOne(due: DueScan): Promise<void> {
     // A listed sweep the observation no longer shows is dropped here.
     const scanned = covered(due)
     const paidAgain = funding.balance > 0n && !!before && claimedBefore(before)
+    // A new payment to a claimed address: the claimed one stays in the ledger, and the record's
+    // own fields describe the new one, whose clock starts now, with no sweep yet.
+    const reopened = paidAgain
+      ? { startTime: run.now, endTime: undefined, netAmount: undefined, sweepTxHash: undefined }
+      : {}
     const resweepable = (before?.origin ?? fallback.origin)?.resweepable !== false
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
       // unpriced pass — holding here would pin the record short of every recovery entry point.
-      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1
     } else if (undecided && funding.balance > 0n) {
       run.incomplete()
@@ -1574,7 +1579,7 @@ async function scanOne(due: DueScan): Promise<void> {
       // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
       // exceeds the per-transaction cap — or a second payment to an address that refuses a second
       // sweep. No sweep moves it.
-      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1
     } else if (paidAgain) {
       // Publish first: the record keeps its claim until then, so a failed publish retries next scan.
@@ -1585,16 +1590,7 @@ async function scanOne(due: DueScan): Promise<void> {
         logger.warn(`[sipaScan] ${sipaAddress} republish failed, retrying next scan:`, err)
         return
       }
-      // The record now tracks the new payment: the stuck clock starts now, with no sweep yet.
-      observe(deps, sipaAddress, {
-        phase: "sweeping",
-        ...funded,
-        ...scanned,
-        startTime: run.now,
-        endTime: undefined,
-        netAmount: undefined,
-        sweepTxHash: undefined,
-      })
+      observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned, ...reopened })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
       await republishIfOverdue(deps, run, sipaAddress)

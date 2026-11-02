@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
-import { DAI, L2_TOKEN, pipelineWorld, type PipelineWorld } from "./world"
+import { DAI, L2_TOKEN, RECOVERY_ACCOUNT, pipelineWorld, type PipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
 const NET_1 = (975n * ONE) / 100n
@@ -44,6 +44,37 @@ describe("an address paid twice", () => {
       ["7", "9.75", "claimed"],
       ["own", "6.75", "claimed"],
     ])
+  })
+
+  it("reads a second payment too small to sweep as its own, through its recovery", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1, { resweepable: true })
+    w.pay(sipa.address, 10n * ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 1_000n, credit: NET_1 })
+    await w.pass()
+
+    w.l1.head += 10n
+    w.pay(sipa.address, ONE / 20n, DAI, w.l1.head - 5n)
+    expect(await w.scan()).toMatchObject({ recoverable: 1 })
+    expect(await payments(w, sipa.address)).toEqual([
+      ["7", "9.75", "claimed"],
+      ["own", "0.05", "recoverable"],
+    ])
+    const record = (await w.get(sipa.address))!
+    expect([record.netAmount, record.sweepTxHash, record.endTime]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+
+    w.l1.head += 10n
+    const recovery = w.l1.transfer(DAI, sipa.address, RECOVERY_ACCOUNT, ONE / 20n, w.l1.head - 5n)
+    await w.scan()
+    expect(await payments(w, sipa.address)).toEqual([
+      ["7", "9.75", "claimed"],
+      ["own", "0.05", "recovered"],
+    ])
+    expect(await w.get(sipa.address)).toMatchObject({ recoveryTxHash: recovery })
   })
 
   it("rebuilds both payments on a fresh device, each dated by its sweep", async () => {

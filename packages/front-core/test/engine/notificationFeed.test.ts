@@ -252,6 +252,19 @@ describe("bridge entries", () => {
     expect(isNativeEth(record.tokenAddress)).toBe(false)
   })
 
+  it("reports a later payment recovered unswept apart from the claim before it", () => {
+    const first = { inboxIndex: "3", sweepTxHash: "0xs3", netAmount: (20n * E18).toString() }
+    const recovered = deposit({
+      phase: "recovered",
+      amount: "0.05",
+      netAmount: undefined,
+      claimedInboxIndexes: ["3"],
+      sweeps: [first],
+    } as never)
+    const done = (index: string) => `bridge:sipaDeposit:${addr("d1")}:${index}:done`
+    expect(ids(sources({ deposits: loaded([recovered]) }))).toEqual([done("3"), done("")])
+  })
+
   it("states a waiting deposit's reason on its live row once shown", () => {
     const processing = new Map([[addr("d1"), { reason: { kind: "capacity" } }]]) as never
     const [live] = select(
