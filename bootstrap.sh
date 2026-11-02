@@ -35,6 +35,9 @@ export PATH=$HOME/.aztec/current/bin:$PATH
 # The image's Playwright browsers, when it has them, are the ones @playwright/test is pinned to.
 [ -d /opt/ms-playwright ] && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 export E2E_WORLD_SNAPSHOT=$root/.test-all/e2e-world
+# Set for the steps after web-deps (the Makefile orders them after it): its dists are current, so the E2E scripts
+# leave them alone instead of rebuilding them under running tests.
+export WEB_DEPS_BUILT=1
 
 ### CACHE ##############################################################################################################
 # A build step's output: restored from CI3's cache entry <name>-<hash>, else built by the build function and uploaded

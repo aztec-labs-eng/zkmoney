@@ -23,8 +23,8 @@ if [ ! -f "$E2E_WORLD_SNAPSHOT/profile-placeholder.json" ]; then
   (cd "$SANDBOX_ENV" && pnpm exec tsx scripts/e2e-world/generate.ts "$E2E_WORLD_SNAPSHOT")
 fi
 
-# The specs import the harness from its dist.
-(cd "$ROOT/packages/e2e-harness" && pnpm build)
+# The specs import the harness from its dist (current after pnpm build:web-deps, WEB_DEPS_BUILT).
+[ -n "${WEB_DEPS_BUILT:-}" ] || (cd "$ROOT/packages/e2e-harness" && pnpm build)
 
 # The build bakes the placeholder profile, so one build serves every world; rebuilt only when its inputs change.
 # The wallet build reads its workspace packages from their dist, so their sources are inputs too.
@@ -40,7 +40,10 @@ STAMP_KEY=$(cd "$WALLET" && { git ls-files -s src index.html vite.config.ts bake
     "$ROOT"/node_modules/.pnpm/@aztec-labs+kv-store@*/node_modules/@aztec-labs/kv-store/dest/sqlite-opfs/*.js
   } | sha256sum | cut -c1-16)
 if [ "$(cat "$WALLET/dist/.e2e-light-stamp" 2>/dev/null)" != "$STAMP_KEY" ]; then
-  (cd "$ROOT" && pnpm $(for p in $DEP_PACKAGES; do printf -- '--filter @obsidion/%s ' "$p"; done) run build)
+  # Not after pnpm build:web-deps (WEB_DEPS_BUILT, the CI3 bootstrap.sh): their dists are current, and a rebuild would
+  # delete them under tests already running against them.
+  [ -n "${WEB_DEPS_BUILT:-}" ] ||
+    (cd "$ROOT" && pnpm $(for p in $DEP_PACKAGES; do printf -- '--filter @obsidion/%s ' "$p"; done) run build)
   ENV_SH=$(mktemp)
   (cd "$WALLET" && node --input-type=module -e '
     import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
