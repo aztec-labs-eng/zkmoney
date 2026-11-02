@@ -4,7 +4,7 @@
  * every minute while visible, and reports whether its latest rebuild read every link.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import { startRuntime, type ReadonlyStore } from "@obsidion/front-core"
+import { startRuntime, type ReadonlyStore, type Task } from "@obsidion/front-core"
 import { paylinkSweep, type SweepPass } from "../../../src/features/paylink/paylinkTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 
@@ -38,7 +38,8 @@ function harness(pass: SweepPass, milestones?: Parameters<typeof sessions>[1]) {
     token: later<never>("token"),
     contractService: later<never>("contractService"),
   }
-  const h = sessions(startRuntime, milestones)
+  let runtime: ReturnType<typeof startRuntime> | undefined
+  const h = sessions((tasks, deps) => (runtime = startRuntime(tasks, deps)), milestones)
   ends.push(h.end)
   const sweep = paylinkSweep(
     {
@@ -48,6 +49,7 @@ function harness(pass: SweepPass, milestones?: Parameters<typeof sessions>[1]) {
       contractService: needs.contractService.resource,
     },
     () => pass,
+    (task: Task) => runtime!.wake(task),
   )
   h.tasks.push(sweep.task)
   const ready = () => Object.values(needs).forEach((need) => need.ready({} as never))
@@ -104,37 +106,37 @@ it("reads unknown before a pass, incomplete after a failed rebuild, and still sw
   expect([h.sweep.rescanned.get(), calls.reconciles]).toEqual([true, 3])
 })
 
-it("checks while a woken pass runs, not while the cadence's does", async () => {
+it("checks from a recheck until the pass it asked for ends, even one queued behind a run", async () => {
   vi.useFakeTimers()
-  let finish: (complete: boolean) => void = () => {}
-  const { pass } = fakePass(() => new Promise<boolean>((resolve) => (finish = resolve)))
+  const finishes: Array<(complete: boolean) => void> = []
+  const { pass, calls } = fakePass(() => new Promise<boolean>((resolve) => finishes.push(resolve)))
   const h = harness(pass)
   const checking = seen(h.sweep.checking)
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.sweep.checking.get()).toBe(true)
-  finish(true)
-  await vi.advanceTimersByTimeAsync(0)
-  expect(h.sweep.checking.get()).toBe(false)
+  expect([h.sweep.checking.get(), calls.rescans]).toEqual([false, 1])
 
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(h.sweep.checking.get()).toBe(false)
-  finish(true)
+  h.sweep.recheck()
+  expect(h.sweep.checking.get()).toBe(true)
+  finishes.shift()!(true)
   await vi.advanceTimersByTimeAsync(0)
+  expect([h.sweep.checking.get(), calls.rescans]).toEqual([true, 2])
+  finishes.shift()!(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.sweep.checking.get()).toBe(false)
   expect(checking).toEqual([true, false])
 })
 
-it("a pass aborted mid-rebuild records nothing, sweeps nothing and stops checking", async () => {
+it("a pass aborted mid-rebuild ends at once, records nothing and sweeps nothing", async () => {
   vi.useFakeTimers()
-  let finish: (complete: boolean) => void = () => {}
-  const { pass, calls } = fakePass(() => new Promise<boolean>((resolve) => (finish = resolve)))
+  const { pass, calls } = fakePass(() => new Promise<boolean>(() => {}))
   const h = harness(pass)
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
+  h.sweep.recheck()
   h.lose()
-  finish(true)
   await vi.advanceTimersByTimeAsync(0)
   expect([h.sweep.rescanned.get(), calls.reconciles]).toEqual([undefined, 0])
   expect(h.sweep.checking.get()).toBe(false)

@@ -7,6 +7,7 @@ import {
   memoryStore,
   rebuildPaylinks,
   task,
+  within,
   type Activity,
   type After,
   type Database,
@@ -30,8 +31,17 @@ export interface PaylinkSweep {
   task: Task
   /** Undefined before a pass ends; false while the latest pass failed or deferred a link. */
   rescanned: ReadonlyStore<boolean | undefined>
-  /** A woken pass is in flight: an open link's recovery waits for its answer. */
+  /** A recheck asked for is in flight: an open link's recovery waits for its answer. */
   checking: ReadonlyStore<boolean>
+  /** Runs a pass now, as when a sent link's detail opens; `checking` until it ends. */
+  recheck(): void
+}
+
+/** A visitor's: it made no links, so nothing is rescanned or checked. */
+export const NO_SWEEP: Omit<PaylinkSweep, "task"> = {
+  rescanned: memoryStore<boolean | undefined>(undefined).readonly,
+  checking: memoryStore(false).readonly,
+  recheck() {},
 }
 
 /** One pass over the sent links: the rebuild from chain, then the claim sweep. */
@@ -56,6 +66,7 @@ type NeedValues = { [K in keyof SweepNeeds]: SweepNeeds[K] extends Resource<infe
 export function paylinkSweep(
   needs: SweepNeeds,
   open: (values: NeedValues) => SweepPass,
+  wake: (task: Task) => Promise<void>,
 ): PaylinkSweep {
   const rescanned = memoryStore<boolean | undefined>(undefined)
   const checking = memoryStore(false)
@@ -63,20 +74,26 @@ export function paylinkSweep(
     needs,
     after: RESCAN_AFTER,
     every: SWEEP_MS,
-    async run({ signal, woken, wallet, account, token, contractService }) {
-      checking.set(woken)
-      try {
-        const pass = open({ wallet, account, token, contractService })
-        const complete = (await bestEffort("unknown", pass.rescan(signal))) ?? false
-        if (signal.aborted) return
-        rescanned.set(complete)
-        await pass.reconcile()
-      } finally {
-        checking.set(false)
-      }
+    async run({ signal, wallet, account, token, contractService }) {
+      const pass = open({ wallet, account, token, contractService })
+      const rescan = within(pass.rescan(signal), "paylink rescan", { signal })
+      const complete = (await bestEffort("unknown", rescan)) ?? false
+      if (signal.aborted) return
+      rescanned.set(complete)
+      await within(pass.reconcile(), "paylink sweep", { signal })
     },
   })
-  return { task: sweep, rescanned: rescanned.readonly, checking: checking.readonly }
+  let asked = 0
+  return {
+    task: sweep,
+    rescanned: rescanned.readonly,
+    checking: checking.readonly,
+    recheck() {
+      const mine = ++asked
+      checking.set(true)
+      void wake(sweep).finally(() => mine === asked && checking.set(false))
+    },
+  }
 }
 
 export interface ChainPassDeps {

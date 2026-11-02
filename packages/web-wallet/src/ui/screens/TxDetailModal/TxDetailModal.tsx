@@ -17,8 +17,8 @@
 import { useState, useSyncExternalStore } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  bestEffort,
   isRefundInFlight,
-  memoryStore,
   onRefundInFlightChanged,
   paylinkRowView,
   refundInFlightVersion,
@@ -71,8 +71,6 @@ const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
   Expired: "failed",
 }
 
-const NOT_CHECKING = memoryStore(false).readonly
-
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
 
 function expiryLabel(untilSec: number | undefined, nowSec: number): string {
@@ -102,7 +100,7 @@ export function TxDetailModal({
   const deps = usePaylinkDeps()
   const session = useSession()
   const networkId = useResource(session.wallet)?.networkId
-  const checking = useStore(session.paylinkSweep?.checking ?? NOT_CHECKING)
+  const checking = useStore(session.paylinkSweep.checking)
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause()
 
@@ -326,12 +324,14 @@ export function TxDetailModal({
                   buttonStyle="dark"
                   leadingIcon="share"
                   onClick={() => {
-                    void navigator
-                      .share({
+                    // A dismissed share sheet rejects too.
+                    void bestEffort(
+                      "unknown",
+                      navigator.share({
                         text: fmt(copy.shareText, { amount: amountFace }),
                         url: paylinkRowShareUrl(row.paylink!),
-                      })
-                      .catch(() => {})
+                      }),
+                    )
                   }}
                 />
               )}

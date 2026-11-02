@@ -60,7 +60,7 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
-import { chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
+import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
@@ -228,6 +228,7 @@ export function sessionTasks(
         secretKey: () => deps.auth.getSecretKey(),
         endpointScope: () => deps.endpointScope,
       }),
+      wake,
     )
     const rescan = rescanWithdrawals({
       store: withdrawals,
@@ -480,13 +481,8 @@ export function sessionTasks(
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
-      /** The sent links' rescan and claim sweep; null for a visitor. */
-      paylinkSweep: work && {
-        rescanned: work.paylinks.rescanned,
-        checking: work.paylinks.checking,
-        /** Runs the sweep now, as when a link's detail opens. */
-        wake: () => void wake(work.paylinks.task),
-      },
+      /** The sent links' rescan and claim sweep. */
+      paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
     close() {
       for (const stop of stops) stop()

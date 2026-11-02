@@ -282,7 +282,7 @@ export function ActivityDetailHost({
     (target: DetailTarget) => {
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
       if (target.kind === "tx" && (target.item.tx as PaylinkTransaction).emailPaymentAction)
-        sweep?.wake()
+        sweep.recheck()
       setSheet({ detail: target })
     },
     [sweep],

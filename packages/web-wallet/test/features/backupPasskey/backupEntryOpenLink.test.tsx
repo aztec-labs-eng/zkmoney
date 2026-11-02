@@ -141,7 +141,11 @@ beforeEach(async () => {
   wake.mockClear()
   const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   Object.assign(open, {
-    paylinkSweep: { rescanned: rescanned.readonly, checking: memoryStore(false).readonly, wake },
+    paylinkSweep: {
+      rescanned: rescanned.readonly,
+      checking: memoryStore(false).readonly,
+      recheck: wake,
+    },
   })
   const { activity } = open
   for (const row of await activity.all()) await activity.remove(row.id)

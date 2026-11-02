@@ -3,7 +3,6 @@ import {
   backupLinks,
   fundingFits,
   isSavingsMoveSettled,
-  memoryStore,
   unreadDeposits,
   useAfter,
   useCachedRecords,
@@ -119,8 +118,6 @@ export async function readChainReads(
   return { funding, ...main!, others }
 }
 
-const NOT_RESCANNED = memoryStore<boolean | undefined>(undefined).readonly
-
 /**
  * The open paylinks `account` made that the add takes back in `rows`, and what holds it instead.
  * Undefined until a rescan has rebuilt every link the account made; `unreadable` while the latest
@@ -141,7 +138,7 @@ function useBackupLinks(
   account: string | undefined,
   token: string | undefined,
 ): { open: PaylinkTransaction[]; hold?: BackupLinkHold } | "unreadable" | undefined {
-  const rescanned = useStore(useSession().paylinkSweep?.rescanned ?? NOT_RESCANNED)
+  const rescanned = useStore(useSession().paylinkSweep.rescanned)
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
@@ -232,7 +229,7 @@ export function useBackupEntryFacts(
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
-    sweep?.wake()
+    sweep.recheck()
     retryMoves()
   }, [sweep, retryMoves])
   if (typeof chain === "string") return { facts: chain, refresh }
