@@ -9,6 +9,7 @@ import {
   type Address,
   type Chain,
   type PublicClient,
+  zeroAddress,
 } from "viem"
 import {
   acrossFillIn,
@@ -56,19 +57,22 @@ export interface BridgeRoute {
   tokens: OriginToken[]
 }
 
-export const tokenAddress = (token: OriginToken): Address | undefined =>
-  "address" in token ? (token.address as Address) : undefined
+/** The token's contract; a chain's gas token is the zero address, as Across takes it. */
+export const tokenAddress = (token: OriginToken): Address =>
+  "address" in token ? (token.address as Address) : zeroAddress
+
+export const isNativeToken = (address: Address) => isAddressEqual(address, zeroAddress)
 
 /**
- * The chains a bridge-in can start from, in profile order: a chain lists its ERC-20s and its
- * coming-soon tokens, and needs one it can bridge now. None when no L1 coin is the landing one.
+ * The chains a bridge-in can start from, in profile order: a chain lists its tokens, its gas token
+ * among them, and needs one it can bridge now. None when no L1 coin is the landing one.
  */
 export function bridgeRoutes(bridge: ConfigBridge, landing: DepositTokenOption | undefined) {
   if (!landing) return []
   return bridge.chains
     .map((chain) => ({
       chain,
-      tokens: chain.in.filter((t) => t.comingSoon || tokenAddress(t) !== undefined),
+      tokens: chain.in,
     }))
     .filter((route) => route.tokens.some((t) => !t.comingSoon))
 }
@@ -176,10 +180,7 @@ export function bridgeInDeposits(): BridgeInDepositLookup | undefined {
 /** The symbol the profile lists for `token` on bridge chain `chainId`. */
 export function listedBridgeSymbol(chainId: number, token: Address): string | undefined {
   const chain = profileBridge()?.chains.find((c) => c.chainId === chainId)
-  return chain?.in.find((t) => {
-    const address = tokenAddress(t)
-    return address !== undefined && isAddressEqual(address, token)
-  })?.symbol
+  return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
 /** Reads bridge fills from funding receipts on `client`'s L1. */

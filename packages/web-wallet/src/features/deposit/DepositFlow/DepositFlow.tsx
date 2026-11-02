@@ -14,7 +14,7 @@ import { PickerList } from "../../../ui/PickerList"
 import type { SavedL1Wallet } from "../../withdraw/WithdrawScreen"
 import { tokenName } from "../../withdraw/withdrawAssets"
 import type { BridgeRoute } from "../bridgeChains"
-import { CoinIcon } from "../DepositAddressSheet"
+import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import { mockDeposit } from "../../../dev/mockDeposit"
 import type { DepositTokenOption } from "../loadDepositFacts"
@@ -145,15 +145,10 @@ export function DepositFlow({
           icon: <CoinIcon token={coin} size={size} badge={false} />,
         }))
       : (routes.find((r) => r.chain.chainId === id)?.tokens ?? []).map((t) => {
-          const coin = coins.find((c) => c.symbol === t.symbol)
           return {
             symbol: t.symbol,
             name: tokenName(t.symbol),
-            icon: coin ? (
-              <CoinIcon token={coin} size={size} badge={false} />
-            ) : (
-              <ChainIcon chainId={0} name={t.symbol} size={size} />
-            ),
+            icon: <OriginTokenIcon symbol={t.symbol} coins={coins} size={size} />,
             comingSoon: t.comingSoon,
           }
         })

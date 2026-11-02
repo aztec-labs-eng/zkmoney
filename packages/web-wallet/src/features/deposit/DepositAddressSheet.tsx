@@ -55,6 +55,24 @@ export function CoinIcon({
   )
 }
 
+/**
+ * A bridge-in token's icon: a listed coin's own, Ethereum's for ETH and WETH, else its initial.
+ * Never another coin's logo.
+ */
+export function OriginTokenIcon({
+  symbol,
+  coins,
+  size = 32,
+}: {
+  symbol: string
+  coins: readonly DepositTokenOption[]
+  size?: number
+}) {
+  const coin = coins.find((c) => c.symbol === symbol)
+  if (coin) return <CoinIcon token={coin} size={size} badge={false} />
+  return <ChainIcon chainId={/^W?ETH$/.test(symbol) ? 1 : 0} name={symbol} size={size} />
+}
+
 /** One label and value line of the limits drawer. */
 export function LimitsRow({
   label,

@@ -46,13 +46,14 @@ import {
 } from "../../ui/format"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../platform/session"
-import { CoinIcon } from "./DepositAddressSheet"
+import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet"
 import { WalletCallout } from "./WaitingBlock"
 import { BridgeInStatus, bridgeInUnits, type BridgeInWatch } from "./BridgeInStatus/BridgeInStatus"
 import {
   bridgeChainFor,
   bridgeLanding,
   bridgeRoutes,
+  isNativeToken,
   originChainReader,
   tokenAddress,
 } from "./bridgeChains"
@@ -310,6 +311,16 @@ export function BridgeInModal({
     }
     let stale = false
     const reader = createPublicClient({ chain: originChain, transport: http() })
+    if (isNativeToken(originAddress)) {
+      setOriginDecimals(originChain.nativeCurrency.decimals)
+      reader
+        .getBalance({ address: account })
+        .then((value) => !stale && setBalance(value))
+        .catch(() => !stale && setBalance(undefined))
+      return () => {
+        stale = true
+      }
+    }
     const token = { address: originAddress, abi: erc20Abi } as const
     reader
       .readContract({ ...token, functionName: "balanceOf", args: [account] })
@@ -556,6 +567,10 @@ export function BridgeInModal({
     : undefined
 
   const inFigure = (atomic: bigint) => tokenFigure(formatUnits(atomic, inDecimals), symbol ?? "")
+  // A dollar coin reads in dollars; ETH or BTC reads in its own units.
+  const dollars = coins.some((c) => c.symbol === symbol)
+  const inValue = (atomic: bigint) =>
+    dollars ? usdFigure(formatUnits(atomic, inDecimals)) : inFigure(atomic)
   const chainName = route?.chain.name ?? ""
   const from = fmt(copy.from, { wallet: walletName, address: shortL1Addr(account) })
   const minutes = route?.chain.etaMinutes
@@ -605,8 +620,7 @@ export function BridgeInModal({
             <>
               {fixedAmount !== undefined && quote
                 ? fmt(copy.youSend, { amount: inFigure(charged(quote)) })
-                : balance !== undefined &&
-                  fmt(copy.balance, { amount: usdFigure(formatUnits(balance, inDecimals)) })}
+                : balance !== undefined && fmt(copy.balance, { amount: inValue(balance) })}
               {balance !== undefined && fixedAmount === undefined && (
                 <button
                   type="button"
@@ -619,7 +633,7 @@ export function BridgeInModal({
             </>
           ),
           asset: {
-            icon: <CoinIcon token={originCoin ?? landing ?? coins[0]} size={32} badge={false} />,
+            icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} />,
             symbol: origin.symbol,
             chain: chainName,
             onPick: onChangeOrigin ?? (() => setStep("chain")),
@@ -644,10 +658,7 @@ export function BridgeInModal({
               />
             ),
           note: quote
-            ? [
-                fmt(copy.fee, { fee: usdFigure(formatUnits(quote.fee, inDecimals)) }),
-                minutes && fmt(copy.eta, { minutes }),
-              ]
+            ? [fmt(copy.fee, { fee: inValue(quote.fee) }), minutes && fmt(copy.eta, { minutes })]
                 .filter(Boolean)
                 .join(" · ")
             : quoting
@@ -702,7 +713,7 @@ export function BridgeInModal({
           lands: landedText(quote.outputAmount) ?? "",
         })}
         feeLabel={copy.progress.bridgeFee}
-        fee={usdFigure(formatUnits(quote.fee, inDecimals))}
+        fee={inValue(quote.fee)}
         total={inFigure(charged(quote))}
         network={
           <>
@@ -817,17 +828,14 @@ export function BridgeInModal({
             selected={symbol}
             items={route.tokens.map((token) => {
               const address = tokenAddress(token)
-              const coin = coins.find((c) => c.symbol === token.symbol)
               return {
                 id: token.symbol,
-                icon: coin ? (
-                  <CoinIcon token={coin} size={32} badge={false} />
-                ) : (
-                  <ChainIcon chainId={0} name={token.symbol} />
-                ),
+                icon: <OriginTokenIcon symbol={token.symbol} coins={coins} />,
                 title: tokenName(token.symbol),
                 tag: token.symbol,
-                detail: `${route.chain.name} · ${address ? shortL1Addr(address) : "native"}`,
+                detail: `${route.chain.name} · ${
+                  isNativeToken(address) ? "native" : shortL1Addr(address)
+                }`,
                 comingSoon: token.comingSoon,
               }
             })}

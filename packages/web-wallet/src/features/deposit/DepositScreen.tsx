@@ -1517,7 +1517,7 @@ function DepositScreenBody({
                   <b>Bridge in</b>
                   <small>
                     <IconStack>
-                      {bridgeChains.map((chain) => (
+                      {bridgeChains.slice(0, 4).map((chain) => (
                         <ChainIcon
                           key={chain.chainId}
                           chainId={chain.chainId}
@@ -1526,7 +1526,11 @@ function DepositScreenBody({
                         />
                       ))}
                     </IconStack>
-                    From {bridgeChains.length} {bridgeChains.length > 1 ? "networks" : "network"}
+                    {bridgeChains.length > 4
+                      ? `+${bridgeChains.length - 4} more`
+                      : `${bridgeChains.length} ${
+                          bridgeChains.length > 1 ? "networks" : "network"
+                        }`}
                   </small>
                 </span>
                 <RowChevron />
