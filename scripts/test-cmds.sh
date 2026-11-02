@@ -78,6 +78,10 @@ for (const file of await vitestFiles(`${root}/packages/tooling/l2-contracts-depl
 // front-core's L1 tests, each on its own in-process L1 sim.
 for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vitest.l1.config.ts"]))
   medium.push(runTest("packages/front-core", file))
+// front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The others
+// still need what the light node lacks: an L1 reorg, the config service and relayer, a v5 generation.
+for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan"])
+  slow.push(runTest("packages/front-core", `test/e2e/${file}.e2e.ts`))
 }
 
 if (want("unit")) {
@@ -86,6 +90,9 @@ medium.push(runTest("packages/tooling/sandbox-env", "test:native"))
 medium.push(runTest("packages/backend/account-service", "test:pg"))
 medium.push(runTest("packages/backend/zkmoney-api", "test:pg"))
 medium.push(runTest("packages/web-wallet", "test:reports"))
+
+// The web wallet's QR scanner card, under its own vitest config.
+medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))

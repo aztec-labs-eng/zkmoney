@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
 case "$1" in
   test/fpc/*)
-    TEST_TIMEOUT_MS=120000 exec "$root/scripts/run_vitest.sh" --config test/fpc/vitest.lightnode.config.ts "$@"
+    TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} exec "$root/scripts/run_vitest.sh" \
+      --config test/fpc/vitest.lightnode.config.ts "$@"
     ;;
   *.test.* | *.spec.*) exec "$root/scripts/run_vitest.sh" "$@" ;;
   *) exec pnpm run "$@" ;;
