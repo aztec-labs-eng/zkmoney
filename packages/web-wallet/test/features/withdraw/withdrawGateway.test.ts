@@ -83,6 +83,10 @@ vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+// The L1 token a burn pays out; its symbol differs from the L2 token's.
+vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
+  tokenMetadata: async () => ({ symbol: "DAI", decimals: 18 }),
+}))
 // The escrow's recovery account and salt derive from the passkey secret; an unlocked session
 // answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
@@ -130,7 +134,7 @@ const deps = () =>
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
-      fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+      fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,
@@ -154,6 +158,7 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.rawAmount).toBe(parseUnits("120", 18).toString())
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.tokenSymbol).toBe("DAI")
     const stored = await withdrawals().get(record.localId)
     expect(stored?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
   })
@@ -430,6 +435,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(rebuilt).toHaveLength(1)
     // The events name the address the burn pays, so a rebuilt escrow burn shows the escrow.
     expect(rebuilt[0]).toMatchObject({
+      tokenSymbol: "DAI",
       l2TxHash: `0x${"0b".repeat(32)}`,
       phase: "l2_mined",
       amount: "60",

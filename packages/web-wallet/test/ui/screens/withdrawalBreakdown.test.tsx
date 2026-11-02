@@ -103,16 +103,6 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     )
   })
 
-  it("names the released asset, not the L2 token, on a record that stored the L2 symbol", async () => {
-    await show(record({ tokenSymbol: "oxDAI" }))
-    expect(rows()).toEqual(
-      expect.arrayContaining([
-        ["Token", "DAI"],
-        ["Recipient receives", "119.9 DAI"],
-      ]),
-    )
-  })
-
   // A migration's recipient is the new balance, which also pays the arrival's fee on the way in.
   it("prices a migration down to what the new balance receives", async () => {
     await show(

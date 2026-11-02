@@ -14,7 +14,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
-import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   type ContractService,
   createWithdrawEventSource,
@@ -60,6 +60,7 @@ import {
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { tokenMetadata } from "../deposit/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
@@ -211,6 +212,8 @@ async function rescanToken(
   const deployment = tuple ?? (await getOxideTuple(getConfig()))
   const wiring = resolveWithdrawalWiring(deployment)
   if (!wiring) return []
+  // The L1 token the burns pay out, not the L2 token's own symbol.
+  const paid = await tokenMetadata(getConfig(), deployment.token as Address)
   // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
@@ -226,7 +229,7 @@ async function rescanToken(
         }),
     }),
     store: session().withdrawals,
-    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenSymbol: paid.symbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
@@ -554,8 +557,9 @@ export async function burnContext(deps: WithdrawDeps, recipient: Address) {
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
   const tuple = await getOxideTuple(getConfig())
+  const paid = await tokenMetadata(getConfig(), tuple.token as Address)
   return {
-    tokenSymbol: WALLET_TOKEN_SYMBOL,
+    tokenSymbol: paid.symbol,
     tokenDecimals: token.decimals,
     sponsor,
     tuple,

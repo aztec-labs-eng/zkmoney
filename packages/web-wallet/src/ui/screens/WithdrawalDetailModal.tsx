@@ -102,11 +102,8 @@ export function WithdrawalDetailModal({
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
-  // An older record holds the L2 token's own symbol (`oxDAI`); its burn released the direct asset.
   const tokenOption =
-    swapOption ??
-    WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol) ??
-    WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.direct)
+    swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
