@@ -61,7 +61,7 @@ describe("requireNameClaim", () => {
   it("keeps the reservation the screen shows in step with a re-issued claim", async () => {
     const record = {
       ...RECORD,
-      terms: { deadline: 1, fee: "1", minDeposit: "4", feeWaived: true, depositAmount: "5" },
+      terms: { deadline: 1, fee: "1", minDeposit: "4", feeWaived: true, proverTip: "5" },
     }
     await seedRegistration(record)
     const deadline = String(Math.floor(Date.now() / 1000) + 3600)
@@ -74,7 +74,7 @@ describe("requireNameClaim", () => {
         deadline: Number(deadline),
         fee: "1",
         feeWaived: true,
-        depositAmount: "5",
+        proverTip: "5",
       }),
     )
   })

@@ -38,6 +38,7 @@ function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
     depositAdmitted: false,
     refunded: false,
     depositSeen: 0n,
+    shown: 0n,
     sweepFee: 0n,
     expectedEarned: false,
     feeWaived: false,

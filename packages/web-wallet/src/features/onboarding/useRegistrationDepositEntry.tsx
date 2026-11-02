@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -18,10 +18,9 @@ import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
-import { useDepositAdmission } from "../registration/admission"
+import { useDepositAdmission, useDepositShown } from "../registration/admission"
 import {
   quotedRegistrationKind,
-  recordRegistrationDeposit,
   registrationDepositCredit,
   registrationDepositGross,
   registrationQuote,
@@ -128,6 +127,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const record = registrationForFeed(own)
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
+  const shown = useDepositShown(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   // The detail this row opens is priced off the same reads, so they are held here and handed down.
@@ -135,17 +135,12 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     record !== null,
     unsignedFallback,
   )
-  // Before the sweep the address still holds the deposit; after it, the stamped terms or the
-  // funding transfer do.
+  // Before the sweep the address still holds the deposit; after it, the SIPA record or the funding
+  // transfer do.
   const watch = useDepositWatch(
     record && stage != null && depositOwed(stage) ? (record.sipaAddress as never) : null,
   )
   const live = watch.balance
-  // Stamp the live gross; the sweep empties the address.
-  useEffect(() => {
-    if (!record || live <= 0n) return
-    recordRegistrationDeposit(own.registrations, record, live)
-  }, [own, record, live])
   const funding = useFundingTransfer(record)
   const [open, setOpen] = useState(false)
   // Unknown while the withdrawals load: the row waits.
@@ -153,7 +148,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const gross = registrationDepositGross(
     live,
     funding === undefined ? undefined : funding?.normalized ?? 0n,
-    terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
+    shown,
   )
   const returned = refundedAwaitingPayment(own, record)
   const seen =

@@ -19,7 +19,8 @@ import { inRowUnits, readSipaBalance, readSipaHolding, type SipaFundingToken } f
 /**
  * A deposit whose committed fee cannot use the earned quote needs a refund first, then a restart.
  * `reached` is whether anything arrived at the address or was refunded from it: a live balance,
- * the funded stamp, the admission receipt or the confirmed refund. The receipt does not survive a
+ * the funded stamp, the admission receipt or the confirmed refund. `seen` is the most the address
+ * showed. The receipt does not survive a
  * sign-out; the balance and the refund do. `sweepFee` is the deployed relayer cut a committed fee
  * must clear for its sweep to land at all; a fee below it needs the refund whatever it covers.
  */
@@ -27,6 +28,7 @@ export function registrationNeedsRefund(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   reached: boolean,
+  seen: bigint,
   sweepFee?: bigint,
 ): boolean {
   if (
@@ -43,8 +45,7 @@ export function registrationNeedsRefund(
     terms.minDeposit !== undefined &&
     (record.fundedAt !== undefined ||
       record.phase === "funded" ||
-      BigInt(terms.depositAmount ?? "0") >=
-        registrationFloor({ min: BigInt(terms.minDeposit), fee: BigInt(fee) }))
+      seen >= registrationFloor({ min: BigInt(terms.minDeposit), fee: BigInt(fee) }))
   )
     return false
   if (terms?.fee !== undefined && terms.fee !== fee) return true
@@ -61,6 +62,8 @@ export interface RegistrationReachEvidence {
   depositAdmitted: boolean
   refunded: boolean
   reached?: boolean
+  /** The most the address showed. */
+  seen: bigint
 }
 
 /**
@@ -78,7 +81,7 @@ export function registrationRecoveryNeeded(
   if (record === null) return false
   if (!evidence.depositAdmitted && terms?.earnedExpected !== true) return false
   const reached = evidence.depositAdmitted || evidence.refunded || evidence.reached === true
-  return registrationNeedsRefund(record, terms, reached, sweepFee)
+  return registrationNeedsRefund(record, terms, reached, evidence.seen, sweepFee)
 }
 
 export interface RegistrationRefund {

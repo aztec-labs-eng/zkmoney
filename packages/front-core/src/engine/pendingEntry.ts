@@ -40,6 +40,8 @@ export interface PendingEntryFacts {
   refunded: boolean
   /** What the address holds now. */
   depositSeen: bigint
+  /** The most the address showed, sweeps included. */
+  shown: bigint
   sweepFee: bigint | undefined
   expectedEarned: boolean
   feeWaived: boolean
@@ -67,6 +69,7 @@ export function selectPendingEntry(f: PendingEntryFacts) {
       record,
       f.terms,
       f.depositAdmitted || f.refunded || depositSeenAny || record.fundedAt !== undefined,
+      f.shown,
       f.sweepFee,
     )
   // Wall clock against the claim's chain-time deadline. Custody keeps the machine's own recovery.

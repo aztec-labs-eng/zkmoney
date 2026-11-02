@@ -48,8 +48,8 @@ const TERMS = {
   minDeposit: String(5n * DAI),
   feeWaived: false,
   earnedExpected: true,
-  depositAmount: String(5n * DAI),
 }
+const SEEN = 5n * DAI
 const RAIL: SipaDeposit = {
   sipaAddress: SIPA,
   phase: "broadcast",
@@ -151,39 +151,42 @@ beforeEach(async () => {
 
 describe("registrationNeedsRefund", () => {
   it("offers recovery for a deposit at an address the earned quote cannot use", () => {
-    expect(registrationNeedsRefund(RECORD, TERMS, true)).toBe(true)
+    expect(registrationNeedsRefund(RECORD, TERMS, true, SEEN)).toBe(true)
     const earned = { ...TERMS, fee: String(DAI / 2n), minDeposit: String((45n * DAI) / 10n) }
-    expect(registrationNeedsRefund(RECORD, earned, true)).toBe(true)
-    expect(registrationNeedsRefund(RECORD, TERMS, false)).toBe(false)
-    expect(registrationNeedsRefund({ ...RECORD, phase: "confirmed" }, TERMS, true)).toBe(false)
+    expect(registrationNeedsRefund(RECORD, earned, true, SEEN)).toBe(true)
+    expect(registrationNeedsRefund(RECORD, TERMS, false, SEEN)).toBe(false)
+    expect(registrationNeedsRefund({ ...RECORD, phase: "confirmed" }, TERMS, true, SEEN)).toBe(
+      false,
+    )
     // A deposit clearing this schedule's floor completes at the price it committed to.
-    const covered = { ...TERMS, depositAmount: String(15n * DAI) }
-    expect(registrationNeedsRefund(RECORD, covered, true)).toBe(false)
-    expect(registrationNeedsRefund({ ...RECORD, fee: earned.fee }, earned, true)).toBe(false)
+    expect(registrationNeedsRefund(RECORD, TERMS, true, 15n * DAI)).toBe(false)
+    expect(registrationNeedsRefund({ ...RECORD, fee: earned.fee }, earned, true, SEEN)).toBe(false)
   })
 
   it("calls for a refund on the committed fee alone", () => {
     // A fee under the relayer's sweep cut, and one the terms disagree with, both stand on their own.
-    expect(registrationNeedsRefund(RECORD, TERMS, true, 20n * DAI)).toBe(true)
-    expect(registrationNeedsRefund(RECORD, { ...TERMS, fee: String(3n * DAI) }, true)).toBe(true)
+    expect(registrationNeedsRefund(RECORD, TERMS, true, SEEN, 20n * DAI)).toBe(true)
+    expect(registrationNeedsRefund(RECORD, { ...TERMS, fee: String(3n * DAI) }, true, SEEN)).toBe(
+      true,
+    )
     // With no minimum to price a floor, the committed fee decides it.
     const unpriced = { ...TERMS, minDeposit: undefined }
-    expect(registrationNeedsRefund({ ...RECORD, phase: "funded" }, unpriced, true)).toBe(true)
-    expect(registrationNeedsRefund(RECORD, unpriced, true)).toBe(true)
+    expect(registrationNeedsRefund({ ...RECORD, phase: "funded" }, unpriced, true, SEEN)).toBe(true)
+    expect(registrationNeedsRefund(RECORD, unpriced, true, SEEN)).toBe(true)
     // A legacy fee below the deployed sweep floor needs the refund however well the deposit covers.
     const legacy = { ...RECORD, fee: "0" }
     const legacyTerms = { ...TERMS, fee: "0", feeWaived: true }
-    expect(registrationNeedsRefund(legacy, legacyTerms, true)).toBe(false)
-    expect(registrationNeedsRefund(legacy, legacyTerms, true, DAI / 2n)).toBe(true)
-    expect(registrationNeedsRefund({ ...legacy, fundedAt: 1 }, legacyTerms, true, DAI / 2n)).toBe(
-      true,
-    )
+    expect(registrationNeedsRefund(legacy, legacyTerms, true, SEEN)).toBe(false)
+    expect(registrationNeedsRefund(legacy, legacyTerms, true, SEEN, DAI / 2n)).toBe(true)
+    expect(
+      registrationNeedsRefund({ ...legacy, fundedAt: 1 }, legacyTerms, true, SEEN, DAI / 2n),
+    ).toBe(true)
   })
 
   it("never flags a registration nobody promised the earned price", () => {
     const fee = String(5n * DAI)
     const standard = { deadline: 0, fee, minDeposit: String(10n * DAI), feeWaived: false }
-    expect(registrationNeedsRefund({ ...RECORD, fee }, standard, true, DAI / 10n)).toBe(false)
+    expect(registrationNeedsRefund({ ...RECORD, fee }, standard, true, SEEN, DAI / 10n)).toBe(false)
   })
 })
 

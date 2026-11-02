@@ -4,6 +4,7 @@
 
 import { registrationFloor } from "@obsidion/core/constants"
 import {
+  selectSipaDeposit,
   useStore,
   type PendingRegistrationRecord,
   type RecordSet,
@@ -42,7 +43,8 @@ function sweptInRowUnits(sweep: SIPASweep): bigint {
 }
 
 /** The most the address showed: its held balance, or what one of its sweeps took. */
-function shown(deposit: SipaDeposit): bigint {
+export function depositShown(deposit: SipaDeposit | undefined): bigint {
+  if (!deposit) return 0n
   const amounts = [
     BigInt(deposit.heldBalance ?? 0),
     ...(deposit.sweeps ?? []).map(sweptInRowUnits),
@@ -63,7 +65,11 @@ export function depositAdmitted(
   record: Pick<PendingRegistrationRecord, "terms" | "route">,
   deposit: SipaDeposit | undefined,
 ): boolean {
-  return deposit !== undefined && expectsEarned(record) && shown(deposit) >= admissionFloor(record)
+  return (
+    deposit !== undefined &&
+    expectsEarned(record) &&
+    depositShown(deposit) >= admissionFloor(record)
+  )
 }
 
 /** False until the session's deposits load, so a loaded view never takes an entry back. */
@@ -81,6 +87,12 @@ function admittedIn(
 
 export const useDepositAdmission = (record: PendingRegistrationRecord | null): boolean =>
   useStore(useSession().sipaDeposits.view, (view) => admittedIn(view, record))
+
+/** What the record's address showed, as the session's deposits hold it. */
+export const useDepositShown = (record: Pick<PendingRegistrationRecord, "sipaAddress"> | null) =>
+  useStore(useSession().sipaDeposits.view, (view) =>
+    depositShown(record ? selectSipaDeposit(view, record.sipaAddress) : undefined),
+  )
 
 export const hasDepositAdmission = (
   deposits: Pick<SipaDeposits, "view">,

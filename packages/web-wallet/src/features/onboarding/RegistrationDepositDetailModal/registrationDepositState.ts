@@ -14,10 +14,15 @@ export function registrationDepositState(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
   stage: RegistrationStage | undefined,
-  { depositAdmitted, refunded }: { depositAdmitted: boolean; refunded: boolean },
+  {
+    depositAdmitted,
+    refunded,
+    seen,
+  }: { depositAdmitted: boolean; refunded: boolean; seen: bigint },
   sweepFee?: bigint,
 ) {
-  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
+  const reached = depositAdmitted || refunded
+  const needsRefund = registrationNeedsRefund(record, terms, reached, seen, sweepFee)
   const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
   return {
     needsRefund,

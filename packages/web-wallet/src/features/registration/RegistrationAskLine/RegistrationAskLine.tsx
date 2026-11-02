@@ -15,6 +15,7 @@ import {
 import { useRegistrationPricing } from "../registrationPricing"
 import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { useDepositShown } from "../admission"
 import { useRegistrationPublishStalled } from "../webRegistration"
 import { fmt } from "../../../lib/fmt"
 import copy from "./RegistrationAskLine.copy"
@@ -45,6 +46,7 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   const chainAmounts = useRegistrationPricing(readSchedule, readSchedule).schedule
   const watch = useDepositWatch(record ? (record.sipaAddress as Address) : null)
   const stalled = useRegistrationPublishStalled(record)
+  const recorded = useDepositShown(record)
   if (!record || stalled) return null
   if (quoteExpired(terms, Date.now()) || (unsignedFallback && chainAmounts === null)) return null
   // A link's claim funds a ticket signup: no deposit is asked of the user.
@@ -58,7 +60,6 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   const quote = kind && registrationQuote(schedule, kind)
   const total = quote?.total
   const floor = quote?.floor
-  const recorded = terms?.depositAmount ? BigInt(terms.depositAmount) : 0n
   const seen = watch.balance > recorded ? watch.balance : recorded
   const remaining = total !== undefined && seen > 0n && seen < total ? total - seen : undefined
   const feeOwed = record.fee !== undefined ? BigInt(record.fee) : schedule?.fee

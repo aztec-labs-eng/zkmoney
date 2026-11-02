@@ -434,11 +434,8 @@ describe("DepositScreen — claiming gate", () => {
   it("asks only for what is left once part of the deposit is at the address", async () => {
     const seen = RANDOM_ASK / 2n
     await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-    await saveTerms({
-      deadline: 0,
-      feeWaived: true,
-      depositAmount: seen.toString(),
-    })
+    await saveTerms({ deadline: 0, feeWaived: true })
+    held.mockResolvedValue(seen)
     await render()
     expect(container.querySelector("[data-testid='deposit-registration-ask']")?.textContent).toBe(
       `${usd(seen)} of ${usd(RANDOM_ASK)} received. Deposit at least ${usd(
@@ -452,11 +449,8 @@ describe("DepositScreen — claiming gate", () => {
     extraCoins.push(tokenOption("USDC", MAINNET_USDC, 6, MANIFEST_TOKEN))
     try {
       await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
-      await saveTerms({
-        deadline: 0,
-        feeWaived: true,
-        depositAmount: (RANDOM_ASK / 2n).toString(),
-      })
+      await saveTerms({ deadline: 0, feeWaived: true })
+      held.mockResolvedValue(RANDOM_ASK / 2n)
       await act(async () => {
         root.render(
           <MemoryRouter initialEntries={["/"]}>

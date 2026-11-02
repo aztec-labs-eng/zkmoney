@@ -1,7 +1,7 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission } from "../../registration/admission"
+import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -153,13 +153,14 @@ export function RegistrationDepositDetailModal({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const depositAdmitted = useDepositAdmission(record)
+  const seen = useDepositShown(record)
   const refunded = useRegistrationRefunded(record)
   const stage = useRegistrationStage(record)
   const { needsRefund, publishing, fundingOpen } = registrationDepositState(
     record,
     terms,
     stage,
-    { depositAdmitted, refunded },
+    { depositAdmitted, refunded, seen },
     sweepFee,
   )
   const status = needsRefund

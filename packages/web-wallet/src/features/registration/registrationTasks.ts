@@ -18,6 +18,7 @@ import {
   type RegistrationRecovery,
   type RegistrationStore,
   type Resource,
+  type SipaDeposit,
   type SipaDeposits,
   type Store,
   type Task,
@@ -30,7 +31,7 @@ import {
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
-import { depositAdmitted, expectsEarned } from "./admission"
+import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
@@ -76,6 +77,19 @@ export function registrationDetection(
       return { nextMs: detectionCadence(open, nextMs) }
     },
   })
+}
+
+/** Whether a registration address that showed nothing in `before` shows funds in `after`. */
+export function registrationFundsLanded(
+  before: readonly SipaDeposit[],
+  after: readonly SipaDeposit[],
+): boolean {
+  const unfunded = new Set(
+    before
+      .filter((r) => r.intent === "registration" && depositShown(r) === 0n)
+      .map((r) => r.sipaAddress),
+  )
+  return after.some((r) => unfunded.has(r.sipaAddress) && depositShown(r) > 0n)
 }
 
 /** Seeding runs once per session; it waits for the identity and the secret it derives under. */
@@ -171,8 +185,6 @@ export function pendingEntry(
   const earned = expectsEarned(record)
   // A stored record without a signed schedule is no quote, so it waives nothing on its own.
   const signedWaiver = terms?.fee !== undefined ? terms.feeWaived === true : undefined
-  const held = BigInt(deposit?.heldBalance ?? 0)
-  const stamped = BigInt(terms?.depositAmount ?? "0")
   return selectPendingEntry({
     record,
     terms,
@@ -180,7 +192,8 @@ export function pendingEntry(
     paylinkStashed: linkFunds(record),
     depositAdmitted: depositAdmitted(record, deposit),
     refunded: own.registrationRecovery.refunded(record),
-    depositSeen: held > stamped ? held : stamped,
+    depositSeen: depositShown(deposit),
+    shown: depositShown(deposit),
     sweepFee: valueOf(own.sweepFee),
     expectedEarned: earned,
     feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),

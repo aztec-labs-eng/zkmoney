@@ -44,6 +44,7 @@ import {
   expectsEarned,
   hasDepositAdmission,
   useDepositAdmission,
+  useDepositShown,
 } from "../../registration/admission"
 import {
   PHONE_CREATION,
@@ -204,7 +205,6 @@ import {
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   wireTermsFundTicket,
-  recordRegistrationDeposit,
   rememberReissuedClaim,
   askedTotal,
   claimTerms,
@@ -499,13 +499,10 @@ export function OnboardingScreen({
     const chosen = draftTag ? signup.state.get().chosenTag : undefined
     return chosen && (chosen.route === "paid" || chosen.tag === draftTag) ? chosen : undefined
   })
-  // This signup's tag was drawn: the claim must come back at the free price.
-  const [drawn, setDrawn] = useState(restored ? restored.route !== "paid" : Boolean(draftTag))
-  // The drawn tag waiting on keep-or-choose: the passkey is named after the tag the visitor settles on.
-  // How the visitor got a tag of their own instead of the drawn one: paid, or a past user's grant.
-  const [ownTag, setOwnTag] = useState(restored?.route === "paid")
-  // The own tag came free through a past user's grant, so it claims like a kept drawn tag.
-  const [pastUserTag, setPastUserTag] = useState(restored?.route === "past_user")
+  // How this signup's tag came: drawn, paid for, or a past user's grant. A drawn or granted tag
+  // claims at the free price.
+  const [route, setRoute] = useState(restored?.route ?? (draftTag ? "random" : undefined))
+  const earnedRoute = route === "random" || route === "past_user"
   const pastUserVerified = useStore(pastUser.state, (s) => s.verified)
   const verifying = useStore(pastUser.state, (s) => s.open)
   const [pickingName, setPickingName] = useState(false)
@@ -953,11 +950,9 @@ export function OnboardingScreen({
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
     // Back from the terms sheet can return here after an own pick.
-    setDrawn(true)
-    setOwnTag(false)
     // A past user's pick became the draft, so a reload keeps it free.
     const pastUserPick = draftTag !== undefined && pastUser.state.get().verified?.tag === draftTag
-    setPastUserTag(pastUserPick)
+    setRoute(pastUserPick ? "past_user" : "random")
     setHandle(normalizeTag(draftTag ?? "") ?? "")
     setChosenTag(
       draftTag ? { tag: draftTag, route: pastUserPick ? "past_user" : "random" } : undefined,
@@ -997,9 +992,7 @@ export function OnboardingScreen({
       signup.setDrawnOffer(name)
     }
     setPickingName(false)
-    setDrawn(free)
-    setOwnTag(!free)
-    setPastUserTag(free)
+    setRoute(free ? "past_user" : "paid")
     setHandle(name)
     setChosenTag({ tag: name, route: free ? "past_user" : "paid" })
     fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
@@ -1073,29 +1066,20 @@ export function OnboardingScreen({
       addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
       fastRefusalsRef.current = 0
-      const route =
-        handle && (fromPaylink || drawn || ownTag)
-          ? fromPaylink
-            ? "ticket"
-            : pastUserTag
-            ? "past_user"
-            : ownTag
-            ? "paid"
-            : "random"
-          : undefined
+      const claimRoute = handle ? (fromPaylink ? "ticket" : route) : undefined
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
       fireOnboardingEvent("onboarding_account_created", {
         duration_ms: elapsed(),
         mode: lastAttempt.current === CREATE_PASSKEY ? "create" : "enter",
-        route,
+        route: claimRoute,
       })
       if (resumeTicketWithKeys(keys, before)) return
       if (reloadIfSessionSwitched(before, addressRef.current)) return abandonOp()
       setCreateBusyPhase("claim")
-      const { own, outcome } = await claimWithAnalytics(keys, route)
+      const { own, outcome } = await claimWithAnalytics(keys, claimRoute)
       await applyClaimOutcome(own, outcome)
       // Kept at signup: the tag is settled, so its address may be broadcast.
-      const claimed = drawn ? currentRegistration(own) : null
+      const claimed = earnedRoute ? currentRegistration(own) : null
       if (claimed) await own.confirmTag(claimed)
       // The account is entered: Home stops hosting the signup and opens on it.
       if (draftTag && enteredIdentity(own.identity.get(), own.device.get().passkeyMap))
@@ -2209,7 +2193,7 @@ export function OnboardingScreen({
   const expectedEarned =
     step === "pending" && record && !mock
       ? expectsEarned(record)
-      : terms?.earnedExpected === true || depositAdmitted || drawn
+      : terms?.earnedExpected === true || depositAdmitted || earnedRoute
   const signedTerms = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay": the stored expectation stands.
@@ -2302,6 +2286,7 @@ export function OnboardingScreen({
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
+  const shown = useDepositShown(record)
   const {
     ticketBlocked,
     depositSeenAny,
@@ -2319,6 +2304,7 @@ export function OnboardingScreen({
     depositAdmitted,
     refunded,
     depositSeen,
+    shown,
     sweepFee: relayerFee,
     expectedEarned,
     feeWaived,
@@ -2335,14 +2321,6 @@ export function OnboardingScreen({
   // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
   const depositReceived =
     depositSeenAny && pendingQuote.floor !== undefined && depositSeen >= pendingQuote.floor
-  const nudgedRef = useRef(false)
-  useEffect(() => {
-    if (!depositSeenAny || !record || mock) return
-    recordRegistrationDeposit(rendered.registrations, record, depositSeen)
-    if (nudgedRef.current || busy) return
-    nudgedRef.current = true
-    void checkPendingStatus(true)
-  }, [depositSeenAny, depositSeen, record, busy, mock])
   // A deposit covering the campaign's promised total buys pending access even if the signer
   // returned a higher quote. Keep the original terms and phase for sweep/recovery inside the app.
   useEffect(() => {
