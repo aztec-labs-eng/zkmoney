@@ -4,8 +4,6 @@ import {
   BroadcastDeferred,
   ContactStorage,
   TokenStorage,
-  contractServiceResource,
-  createOxideTeeSignerSource,
   getTokenServiceFactory,
   openDatabase,
   resolveAssetConstants,
@@ -24,8 +22,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
-import { fleetUrl } from "../config/oxideTuple"
+import { getConfig, type WebBootConfig } from "../config/env"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
@@ -44,11 +41,9 @@ import {
   userFlowActive,
 } from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
-import { connectFleetSigner } from "../features/token/oxideToken"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
-import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import {
   accountsOfSession,
   followSavedSession,
@@ -56,6 +51,7 @@ import {
   type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
+import { pageServices } from "./pageServices"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
@@ -70,56 +66,6 @@ const documentVisible: ReadonlyStore<boolean> = {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)
   },
-}
-
-/**
- * The page's Main-token co-signer, following the manifest tuple and sharing every token's fleet
- * signers, and its contract service over the page's wallet. Both outlive every session; the signer
- * is built when first demanded, so a session opens before the config resolves.
- */
-export function pageServices(): Pick<Page, "teeSignerSource" | "contractService"> {
-  let oxideSource: TeeSignerSource | undefined
-  const oxideSigner = (): TeeSignerSource => {
-    const config = getConfig()
-    return (oxideSource ??= createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
-      l1Chain: config.l1Chain,
-      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-      connect: connectFleetSigner,
-    }))
-  }
-  const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
-  return {
-    teeSignerSource: {
-      get label() {
-        return oxideSigner().label
-      },
-      load: () => oxideSigner().load(),
-      subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
-      refresh: () => oxideSigner().refresh?.(),
-    },
-    contractService(wallet) {
-      let service = contractServices.get(wallet)
-      if (!service) {
-        service = contractServiceResource({
-          wallet,
-          get network() {
-            return getConfig().network
-          },
-          get storage() {
-            return new BrowserContractServiceStorage(getConfig().network)
-          },
-          get options() {
-            return getContractServiceOptions()
-          },
-          // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-          registerSponsorFpc: false,
-        })
-        contractServices.set(wallet, service)
-      }
-      return service
-    },
-  }
 }
 
 /** A v4-canonical device builds the v4-origin service (`setTokenServiceFactory`). */

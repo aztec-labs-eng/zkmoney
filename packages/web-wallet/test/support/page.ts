@@ -1,5 +1,6 @@
 import { memoryStore, openDatabase, type Database } from "@obsidion/front-core"
-import { pageServices, type Page } from "../../src/app/sessionDeps"
+import { pageServices } from "../../src/app/pageServices"
+import type { Page } from "../../src/app/sessionDeps"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
