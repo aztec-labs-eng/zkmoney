@@ -35,6 +35,7 @@ import {
 import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
 import { mockOnboarding } from "../../../dev/mockOnboarding"
+import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
 import {
   failureCode,
@@ -1142,7 +1143,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
               io.fire("action_failed", { action: "pending_retry", code: failureCode(err) })
               return dispatch({
                 type: "pendingRefusal",
-                refusal: { name: err.name, message: err.message },
+                refusal: { name: err.name, message: errorMessage(err) },
               })
             }
           }

@@ -16,7 +16,7 @@ import {
   type RegistrationStage,
   useResource,
 } from "@obsidion/front-core"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"
 import {
@@ -492,13 +492,13 @@ export function ManualSweepAction({
     } catch (err) {
       setStage("idle")
       if (err instanceof WalletPromptOpenError) {
-        setError(err.message)
+        setError(errorMessage(err))
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
       fireEvent("action_failed", { action: "registration_deposit", code: failureCode(err) })
       if (isPasskeyPolicyError(err)) {
-        setRefusal({ name: err.name, message: err.message })
+        setRefusal({ name: err.name, message: errorMessage(err) })
         return
       }
       setError(errorCopy(err) ?? copy.sweepFailed)

@@ -235,7 +235,7 @@ export function classifyEntryFailure(
   if (e instanceof PasskeyMismatchError)
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { name: e.name, message: e.message },
+      refusal: { name: e.name, message: errorMessage(e) },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.

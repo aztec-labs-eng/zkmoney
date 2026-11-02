@@ -1,6 +1,7 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
 import { useEffect, useState } from "react"
 import { AccountServiceClient, composeWireNameHash, normalizeTag } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -34,7 +35,7 @@ export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBo
 
 async function readAvailability(handle: string, grantToken?: string) {
   const bare = normalizeTag(handle)
-  if (bare === null) throw new Error("Invalid tag")
+  if (bare === null) throw new WalletError("name.invalid", handle)
   const config = getConfig()
   const tuple = await getOxideTuple(config)
   const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
@@ -54,7 +55,7 @@ export function drawTag(): Promise<DrawnNameResponse> {
 /** A route grant is usable until revoked, including after it is bound to a passkey. */
 export async function routeGrantIsCurrent(handle: string, token: string): Promise<boolean> {
   const details = await readAvailability(handle, token)
-  if (!isStatus(details.status)) throw new Error("Invalid name availability status")
+  if (!isStatus(details.status)) throw new WalletError("name.statusUnread", String(details.status))
   return details.grantValid === true || details.grantBound === true
 }
 
