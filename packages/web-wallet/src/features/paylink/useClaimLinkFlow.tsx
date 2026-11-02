@@ -157,7 +157,7 @@ async function runClaim(
     let zkProof
     if (link.flavor === "email") {
       zkProof = await obtainEmailClaimProof(
-        session().auth,
+        session(),
         deps.account.getAddress(),
         {
           paylinkType: DEFAULT_CONTRACTS.paylinkEmail,

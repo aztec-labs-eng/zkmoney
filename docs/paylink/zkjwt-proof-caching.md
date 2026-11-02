@@ -12,8 +12,8 @@ and reuses it**: one sign-in can settle many claims to the same identity, OAuth-
 The catch is that a cached proof can silently go stale — Google/Apple rotate their signing keys, or
 governance delists an OAuth client — and the on-chain `PaylinkEmail.claim` would then **revert** on
 `assert_valid(h_iss, aud_hash, jwk_id, iat)`. That call also enforces a **14-day on-chain freshness
-window** from the verified JWT `iat`. `ZkJwtService` can check cached JWK and audience values against the same
-registry before a claim (§4); the contract performs the final check.
+window** from the verified JWT `iat`. The wallet checks only its own one-week TTL (§4); the contract performs the
+registry check.
 
 For the contract side of that check see [paylink-contracts.md](paylink-contracts.md) §5. For
 higher level architecture see [paylinks.md](paylinks.md).
@@ -22,9 +22,9 @@ higher level architecture see [paylinks.md](paylinks.md).
 
 **Web L1 withdrawals do not use this cache.** They call the storage-free `generateZkJwtProof` helper with `EthAddress.toField()` as the caller and a fresh nonce preimage. Google sign-in starts directly from the verification click. The returned proof stays in the active modal attempt's memory and is discarded on address/network/fragment changes, dismissal or completion. This path requires neither an account nor MSK access. The existing OAuth callback's transient localStorage token relay is unchanged; no new persistent proof store is introduced.
 
-`ZkJwtService` wraps the same generation helper with the existing encrypted storage and reuse checks for L2 claims. `ZkJwtStorage` continues to reject unencrypted adapters.
+L2 claims save the helper's proof in the account's `zkJwtProofs` store and reuse it.
 
-The prover returns, and the cache stores, one bundle per proof (`ZkJwtStorage.ProofBundle`):
+The prover returns, and the store keeps, one proof per claim (`ZkJwtProof`):
 
 ```ts
 { proof: string[/* 458 */], vkey: string[/* 115 */], publicInputs: string[/* 7 */], metadata }
@@ -41,18 +41,18 @@ The claim service passes outputs 1–6 to their matching arguments. It asserts t
 
 `pre_email_hash`, the intermediate `sub_hash` used inside `email_hash`, `aud_hash`, and `h_iss` are packed Poseidon2 commitments: the JWT claim bytes are packed little-endian into 31-byte field chunks, the hash arity is fixed by the claim's max length (`iss`: 2 fields, `sub`/`email`: 3 fields, `aud`: 5 fields), and bytes at or beyond the actual claim length are ignored. This is a breaking cache/registry migration: bundles or allowlist rows created before packed hashing are intentionally not reusable.
 
-Alongside the raw fields the cache keeps decoded `metadata` (`ZkJwtCacheMetadata`) so it can reason
+Alongside the raw fields the store keeps decoded `metadata` (`ZkJwtProofMetadata`) so it can reason
 about validity without re-parsing:
 
 
 | Field           | Source                                | Used for                                     |
 | --------------- | ------------------------------------- | -------------------------------------------- |
 | `hashVersion`   | client constant                       | invalidates legacy byte-per-field caches     |
-| `commitment`    | `public_inputs[2]` (`pre_email_hash`) | **cache key** — matches the paylink's note   |
-| `audHash`       | `public_inputs[3]`                    | registry re-check (`isAudAllowed`)           |
+| `commitment`    | `public_inputs[2]` (`pre_email_hash`) | matches the paylink's note                   |
+| `audHash`       | `public_inputs[3]`                    | the contract's registry check                |
 | `iat`           | `public_inputs[4]`                    | freshness TTL                                |
-| `jwkId`         | from JWK lookup at prove time         | registry re-check (`isValidJwk`)             |
-| `issHash`       | `public_inputs[6]` (`h_iss`)          | issuer scope for `isValidJwk`; layout marker |
+| `jwkId`         | from JWK lookup at prove time         | the contract's registry check                |
+| `issHash`       | `public_inputs[6]` (`h_iss`)          | the contract's issuer scope                  |
 | `callerAddress` | the claiming account                  | caller binding (proofs are address-specific) |
 | `cachedAt`      | wall clock at prove time              | cache TTL                                    |
 | `provider`      | `google` or `apple`                   | which OAuth button to skip on reuse          |
@@ -77,110 +77,30 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 
 ## 3. Where it lives
 
-`ZkJwtStorage` persists through an `EncryptedStorageAdapter` over an `IStorageAdapter` (localStorage
-on web):
-
-- `@obsidion/zkjwt/state` — the service state (`idle` / `proving` / `cached` / `error`).
-- `@obsidion/zkjwt/proof-cache` — a `Record<commitment, ProofBundle>`.
-
-The cache is **keyed by `commitment` (`pre_email_hash`)**, holds at most `MAX_CACHED_PROOFS = 10`,
-and evicts the oldest by `cachedAt` when full. So a user who has signed in once can hold valid
-proofs for several different email paylinks at the same time.
-
-The constructor calls `EncryptedStorageAdapter.isEncrypted` and throws if the adapter is not
-encrypted because each bundle stores the user's plaintext email and Aztec address. The web claim code uses an
-`EncryptedStorageAdapter` with `MskWebCryptoProvider`.
+`zkJwtProofs` (`packages/front-core/src/engine/zkJwtProofs.ts`) is a persistent store in the account's namespace, `acct/zkJwtProofs/<id>`. Each record holds its save time and the proof sealed with `MskWebCryptoProvider`, under the MSK-derived `zkjwt-store` key, because the proof carries the user's email and Aztec address. Record ids are random, so no key names a commitment. The store keeps the newest 10 proofs. Version 1 opened empty: the older `@obsidion/zkjwt/*` keys are not read, and a lost proof costs one more sign-in.
 
 ## 4. Reuse validation
 
-`getCachedZkProof(caller, commitment)` is the gate the claim path goes through. It loads the bundle
-for that commitment, rejects it if `metadata.callerAddress` differs, then runs `classifyBundle`,
-which returns one of three verdicts:
-
-- **valid** → hand the proof to the claim path.
-- **invalid** → evict the bundle and fall back to OAuth + a fresh proof.
-- **transient error** → keep the bundle, return nothing for now, retry next time.
-
-`classifyBundle` checks, in order:
-
-1. **Legacy bundle** with the wrong `hashVersion`, a non-7-field public-input layout, or missing `issHash`/`audHash` → invalid.
-2. **Local freshness** — either `iat` older than one week or `cachedAt` older than one week → invalid.
-3. **Optional registry pre-check** — when a registry dependency is present,
-   `isValidJwk(jwkId, issHash)` and `isAudAllowed(audHash)` run concurrently with
-   `Promise.allSettled`:
-   - either resolves `false` → invalid (the signing key or OAuth client is no longer allowlisted; an
-     on-chain claim would revert).
-   - either rejects (RPC hiccup) → transient error; the bundle is retained so a flaky node does not
-     wipe a good cache.
-
-`pruneExpiredProofs()` applies the same `classifyBundle` across every cached bundle (ignoring caller) to garbage-collect durably-invalid entries.
+`find(sealer, caller, commitment)` opens each saved proof. It removes a proof that is unreadable, has an older `hashVersion` or public-input layout, or whose `iat` or save time is over one week old. It returns the proof whose `callerAddress` and `commitment` match. The wallet does not pre-check the registry; the on-chain `OidcKeyRegistry` checks the JWK, audience and freshness.
 
 ## 5. The claim flow
 
-`emailClaim.ts` in the web wallet ties it together. It parses the link and asks for a cached proof; if
-one is valid the user gets a one-tap claim with no OAuth at all, otherwise sign-in produces a fresh
-proof that is itself cached for next time.
+`obtainEmailClaimProof` in `emailClaim.ts` asks the store for a proof. A match skips OAuth. Otherwise the user signs in with a nonce of `poseidon2(preimage, address)`, the browser proves, the store saves the proof, and the claim submits it.
 
-```mermaid
-sequenceDiagram
-  participant U as User
-  participant App as emailClaim
-  participant Svc as ZkJwtService
-  participant Reg as On-chain OidcKeyRegistry
-  participant C as PaylinkEmail escrow
-
-  U->>App: open paylink URL
-  App->>Svc: matchProofForPaylink caller, commitment
-  Note over App,Svc: valid cached proof, cached-claim shortcut appears, no OAuth
-  Note over U,App: on cache miss the user signs in instead
-  U->>App: OAuth with nonce poseidon2 of preimage and address
-  App->>Svc: proveInBackground jwt, provider, noncePreimage, caller
-  Svc-->>App: proof cached under commitment
-  App->>Svc: getCachedZkProof caller, commitment
-  Svc-->>App: vkey, proof, public_inputs
-  App->>C: claim with proof
-  C->>Reg: assert_valid(h_iss, aud_hash, jwk_id, iat)
-  C-->>U: funds released
-```
-
-
-
-- `matchProofForPaylink` only returns a proof for `paylinkEmail` links that carry a `commitment`;
-older links without one fall straight through to the OAuth path.
-- The cached path (`onClaimCached`) calls `claimZkPayment` with the stored bundle and skips OAuth
-entirely. The fresh path proves first, reloads the bundle via `getCachedZkProof`, then calls
-`claimZkPayment`.
-- Before the wallet starts an expensive fresh proof,
-  `assertJwtEmailMatchesCommitment` hashes the ID token's email and compares it with the link's
-  commitment. A wrong account throws `EmailMismatchError` immediately; the circuit also checks the
-  match.
-- `emailClaim.ts` creates its own
-  encrypted localStorage adapter, passes it to `ZkJwtStorage`, and passes that storage to
-  `ZkJwtService`. It obtains a Google ID token and creates the proof in the browser. It passes the
-  plaintext link email as `login_hint` and as mismatch-error context. Apple is not
-  supported on web because its email flow requires a server-side `form_post` callback.
-- The claim surface also threads proving progress, in-flight cancel, and crash recovery around these
-calls; those concerns are out of scope here.
-
-The client cache TTL is one week for both `iat` and `cachedAt`, less than the contract's 14-day
-maximum. The web claim code does not pass an allowlist checker to `ZkJwtService`; a cached
-web proof passes the local TTL/address/commitment checks. The on-chain `OidcKeyRegistry` checks the
-JWK, audience, and freshness.
+- Before the wallet starts an expensive fresh proof, `assertJwtEmailMatchesCommitment` hashes the ID token's email and compares it with the link's commitment. A wrong account throws `EmailMismatchError` immediately; the circuit also checks the match.
+- It passes the plaintext link email as `login_hint` and as mismatch-error context. Apple is not supported on web because its email flow requires a server-side `form_post` callback.
 
 ## 6. Invalidation triggers at a glance
 
 
-| Trigger                                  | Detected by                  | Result          |
-| ---------------------------------------- | ---------------------------- | --------------- |
-| Provider rotates signing keys (`jwk_id`) | `isValidJwk` returns false   | evict, re-OAuth |
-| OAuth client (`aud`) delisted            | `isAudAllowed` returns false | evict, re-OAuth |
-| Sign-in older than 1 week (`iat`)        | TTL check                    | evict, re-OAuth |
-| Cached longer than 1 week (`cachedAt`)   | TTL check                    | evict, re-OAuth |
-| Different claiming address               | `callerAddress` mismatch     | not reused      |
-| Wrong paylink                            | commitment is the cache key  | not found       |
-| Legacy byte-per-field hash bundle        | `hashVersion` / 7-input check | evict           |
-| Legacy bundle without `issHash`/`audHash` | presence check               | evict           |
-| Registry RPC error                       | `allSettled` rejection       | retained, retry |
+| Trigger                                  | Detected by                   | Result          |
+| ---------------------------------------- | ----------------------------- | --------------- |
+| Sign-in older than 1 week (`iat`)        | TTL check                     | removed, re-OAuth |
+| Saved longer than 1 week (`cachedAt`)    | TTL check                     | removed, re-OAuth |
+| Different claiming address               | `callerAddress` mismatch      | not reused      |
+| Wrong paylink                            | `commitment` mismatch         | not reused      |
+| Older hash version or input layout       | `hashVersion` / 7-input check | removed         |
+| Provider key or OAuth client delisted    | the contract's registry check | the claim reverts |
 
 
 ## 7. Key files
@@ -188,10 +108,9 @@ JWK, audience, and freshness.
 
 | Area                 | Path                                                                          |
 | -------------------- | ----------------------------------------------------------------------------- |
-| Service + state      | `packages/front-core/src/core/services/zkJwt/ZkJwtService.ts`                 |
-| Cache storage        | `packages/front-core/src/core/services/zkJwt/ZkJwtStorage.ts`                 |
+| Proof store          | `packages/front-core/src/engine/zkJwtProofs.ts`                               |
+| Proof generation     | `packages/front-core/src/core/services/zkJwt/generateZkJwtProof.ts`           |
 | Prover interface     | `packages/front-core/src/core/services/zkJwt/IZkJwtProver.ts`                 |
-| Registry-check iface | `packages/front-core/src/core/services/zkJwt/IZkJwtRegistryCheck.ts`          |
 | Claim flow           | `packages/web-wallet/src/features/paylink/emailClaim.ts`                       |
 | Registry allowlist   | `packages/sdk/src/services/oidc/OidcKeyRegistryService.ts`                         |
 | Email claim service  | `packages/sdk/src/services/paylink/claim/claimServices/PaylinkEmailClaimService.ts` |

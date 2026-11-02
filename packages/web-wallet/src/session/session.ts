@@ -16,6 +16,7 @@ import {
   createMilestones,
   createNotifications,
   createNameClaims,
+  createZkJwtProofs,
   createRegistrations,
   createSipaDeposits,
   createWithdrawals,
@@ -197,6 +198,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
+  const zkJwtProofs = createZkJwtProofs({ db })
   const identity = createIdentity({
     db,
     legacy: deps.database,
@@ -232,6 +234,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
+    zkJwtProofs,
     identity,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
@@ -295,6 +298,8 @@ export function openSession(deps: SessionDeps) {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
+    /** The account's sealed zkJWT proofs for email-locked links. */
+    zkJwtProofs: core.zkJwtProofs,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     ...features.services,
