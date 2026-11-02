@@ -67,7 +67,9 @@ export function hiddenBehindOwnWithdrawal(
   withdrawals: readonly WithdrawalRecord[],
   now: number,
 ): boolean {
-  if (record.phase === "failed" || record.phase === "recoverable") return false
+  // A stopped backup add's funding row shows its recovery, which the Passkeys panel runs.
+  const surfaces = record.phase === "failed" || record.phase === "recoverable"
+  if (surfaces && !isStoppedBackupDeposit(record)) return false
   // A backup passkey's sweep can wait far past the stuck clock, and its row offers no exit.
   if (isStuckSweep(record, now) && !isAccountMoveSipa(record)) return false
   const sipa = record.sipaAddress.toLowerCase()
@@ -276,6 +278,12 @@ export interface FundingRecovery {
 /** Whether a sweep ran at the address: for a backup passkey's, the account change ran. */
 const swept = (deposit: SipaDeposit) =>
   !!deposit.sweepTxHash || !!deposit.inboxIndex || !!deposit.claimedInboxIndexes?.length
+
+/** A backup passkey's deposit address that will never run the change: the add stopped. */
+export const isStoppedBackupDeposit = (deposit: SipaDeposit) =>
+  isAccountMoveSipa(deposit) &&
+  !swept(deposit) &&
+  (neverCreditsL2(deposit.phase) || deposit.phase === "failed")
 
 /**
  * A paid backup passkey funding whose attempt stopped without adding the backup: its money waits

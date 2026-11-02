@@ -363,6 +363,21 @@ describe("selectFeed", () => {
   it("files a SIPA the account pays itself as a backup passkey's arrival", () => {
     const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
     expect(item).toMatchObject({ kind: "deposit", intent: "backup" })
+    expect(item).not.toHaveProperty("stopped")
+  })
+
+  // The funding row carries a stopped add's recovery; the deposit alone must not claim the add.
+  it("keeps a stopped backup add's deposit behind its funding, and marks it stopped alone", () => {
+    const held = deposit({ sipaAddress: addr("07"), intent: "user-op", phase: "recoverable" })
+    const funding = burn({ recipient: addr("07"), intent: "backup" })
+    const shown = (d: SipaDeposit, withdrawals = [funding]) =>
+      feedOf({ deposits: [d], withdrawals }).items.filter((i) => i.kind === "deposit")
+    expect(shown(held)).toEqual([])
+    expect(shown({ ...held, phase: "failed" })).toEqual([])
+    expect(shown(held, [])).toEqual([expect.objectContaining({ intent: "backup", stopped: true })])
+    // Paid again after its sweep: the change ran, so the reopened deposit surfaces as the add.
+    const reopened = { ...held, sweepTxHash: `0x${"01".repeat(32)}` as Hex }
+    expect(shown(reopened)).toEqual([expect.not.objectContaining({ stopped: true })])
   })
 
   it("reads a stopped backup attempt's paid funding from its recovery, pending while sent", () => {

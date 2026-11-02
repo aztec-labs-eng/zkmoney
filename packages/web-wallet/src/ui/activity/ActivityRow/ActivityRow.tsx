@@ -329,13 +329,17 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           : intent === "migration"
           ? copy.counterparty.upgrade
           : intent === "backup"
-          ? copy.counterparty.backupPasskeyAdded
+          ? item.stopped
+            ? recoveryCopy.activity.notAdded
+            : copy.counterparty.backupPasskeyAdded
           : copy.counterparty.deposit
       }
       counterpartyBadge={
         intent === "registration"
           ? copy.badge.registration
-          : (intent === "migration" || intent === "backup") && isSettledSipaPhase(record.phase)
+          : (intent === "migration" || intent === "backup") &&
+            !item.stopped &&
+            isSettledSipaPhase(record.phase)
           ? copy.badge.arrived
           : undefined
       }

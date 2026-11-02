@@ -61,6 +61,7 @@ import {
   depositExitOffer,
   fundingRecovery,
   isSavingsMoveSettled,
+  isStoppedBackupDeposit,
   migrationAmounts,
   neverCreditsL2,
   registrationFor,
@@ -208,6 +209,8 @@ export type FeedItem = Base &
         credit?: string
         processing?: SipaProcessingState
         intent: "deposit" | "registration" | "migration" | "backup"
+        /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
+        stopped?: true
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -632,6 +635,7 @@ function depositItems(
         : isAccountMoveSipa(record)
         ? "backup"
         : "deposit",
+      ...(isStoppedBackupDeposit(record) ? { stopped: true as const } : {}),
       tag,
       offer,
       subline,
