@@ -16,7 +16,9 @@ import { isPaylinkTransaction, type PaylinkTransaction, type Transaction } from 
  * `paylink`, missing `fallbackSecret` (a row that never finished creating), or a malformed link. A
  * `null` result drives a disabled refund CTA.
  */
-export async function refundParamsFromRow(row: PaylinkTransaction): Promise<PaylinkParams | null> {
+export async function refundParamsFromRow(
+  row: Pick<PaylinkTransaction, "paylink" | "fallbackSecret">,
+): Promise<PaylinkParams | null> {
   if (!row.paylink || !row.fallbackSecret) return null
   try {
     return await PaylinkService.parsePaylinkUrl(row.paylink)

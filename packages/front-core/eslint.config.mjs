@@ -10,6 +10,7 @@ export default migrated({
     "src/core/services/transactions/TransferEventScanner.ts",
     "src/core/services/transactions/WalletSyncCoordinator.ts",
     "src/core/services/paylink/paylinkRescan.ts",
+    "src/core/services/paylink/PaylinkClaimReconciler.ts",
     "src/core/services/bridge/withdrawalPhases.ts",
     "src/oxide/sipaClaim.ts",
     "src/oxide/sipaScan.ts",
