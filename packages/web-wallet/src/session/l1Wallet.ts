@@ -21,6 +21,7 @@ import {
   getAccount,
   switchChain as wagmiSwitchChain,
 } from "wagmi/actions"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
 import { l1ChainFor } from "../config/env"
 import { wagmiConfig } from "./wagmi"
@@ -96,7 +97,7 @@ async function connectorProvider(): Promise<Eip1193> {
   const connector = liveConnector()
   if (connector) return (await connector.getProvider()) as Eip1193
   if (window.ethereum) return window.ethereum as Eip1193
-  throw new Error("No wallet connected")
+  throw new WalletError("unknown", "No wallet connected")
 }
 
 async function ensureChain(provider: Eip1193, chainId: number): Promise<void> {
@@ -117,7 +118,7 @@ async function requestAccountPermissions(): Promise<Hex[]> {
   const provider = await connectorProvider()
   await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
   const accounts = (await provider.request({ method: "eth_accounts" })) as Hex[]
-  if (!accounts[0]) throw new Error("No account selected")
+  if (!accounts[0]) throw new WalletError("unknown", "No account selected")
   return accounts
 }
 
@@ -150,7 +151,8 @@ export async function getL1Clients(chainId: number, from?: Hex): Promise<L1Clien
     ? addresses.find((a) => a.toLowerCase() === from.toLowerCase())
     : addresses[0]
   if (!account) {
-    throw new Error(
+    throw new WalletError(
+      "unknown",
       from
         ? "That account is no longer connected. Reconnect it in your wallet and try again."
         : "No account connected",
@@ -234,7 +236,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     // state only after the wallet answers, and a phone that dropped the session answers a
     // disconnect no sooner than it answers anything else — the button has to work anyway.
     const connector = liveConnector()
-    if (connector) void wagmiDisconnect(config, { connector }).catch(() => {})
+    if (connector) void bestEffort("unknown", wagmiDisconnect(config, { connector }))
     config.setState({
       ...config.state,
       connections: new Map(),

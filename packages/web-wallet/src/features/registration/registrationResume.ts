@@ -2,6 +2,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import type { PendingRegistrationRecord, SipaDeposits } from "@obsidion/front-core"
 
 import type { WebWalletConfig } from "../../config/env"
@@ -38,7 +39,8 @@ export async function registrationBroadcastSeen(
   sinceBlock?: number,
 ): Promise<boolean> {
   const salt = (await deposits.get(record.sipaAddress))?.messageSecret
-  if (!salt) throw new Error(`registration deposit ${record.sipaAddress} is not seeded`)
+  if (!salt)
+    throw new WalletError("unknown", `registration deposit ${record.sipaAddress} is not seeded`)
   const tuple = await getOxideTuple(config)
   const events = await fetchSipaEvents(
     wallet,

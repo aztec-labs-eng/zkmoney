@@ -38,7 +38,7 @@ import {
   type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, l1Transport } from "../../config/env"
 import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
@@ -187,7 +187,7 @@ export async function runRegistrationSweep(
 
   // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
   // from one that cannot price this address, so it decides whether the service is asked at all.
-  const controllerSchedule = await deps.schedule().catch(() => undefined)
+  const controllerSchedule = await bestEffort("unknown", deps.schedule())
   const claim = await deps.claim(record, opts.keys, {
     onNotice: opts.onNotice,
     controllerFee: controllerSchedule?.fee,
@@ -199,7 +199,7 @@ export async function runRegistrationSweep(
   const priced = schedule !== undefined && schedule.fee === BigInt(record.fee)
   const floor = priced ? registrationFloor(schedule) : undefined
   // The pre-flight checks the same cap the sweep enforces, the fee token row's, so an unread cap signs nothing.
-  const cap = await deps.cap().catch(() => undefined)
+  const cap = await bestEffort("registration.capUnread", deps.cap())
   // The SIPA swaps whichever accepted token it holds into the fee token at sweep time, and the
   // controller floors what lands, so a swapped deposit is judged on the least the swap may settle.
   const tokens = await deps.tokens()
@@ -320,7 +320,7 @@ export async function runRegistrationSweep(
 
   const hash = await submitSweep(channel, call.to, call.data)
   if (!(await channel.waitForReceipt(hash))) {
-    const state = await checkCapacity().catch(() => undefined)
+    const state = await bestEffort("unknown", checkCapacity())
     throw revertedSweepError(hash, state, [
       "registration.sweepReverted",
       "registration.sweepRevertedCapacity",

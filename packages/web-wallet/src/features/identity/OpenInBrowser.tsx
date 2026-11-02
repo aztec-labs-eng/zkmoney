@@ -71,6 +71,7 @@ export function OpenInBrowser({
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
   useEffect(() => {
     if (counted) inAppCardShown(counted)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per card and screen
   }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {

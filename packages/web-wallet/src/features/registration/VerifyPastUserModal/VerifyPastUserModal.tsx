@@ -100,11 +100,11 @@ export function VerifyPastUserModal(props: {
     setVerifyOpen(false)
   }
 
-  const complete = ADDRESS_RE.test(address)
   // A retry is a new read of the same address.
+  const key = ADDRESS_RE.test(address) ? `${address}#${attempt}` : null
   const read = useMemo(
-    () => (complete ? typeAhead(LOOKUP_DEBOUNCE_MS, () => lookupPastUser(address as Hex)) : null),
-    [complete, address, attempt],
+    () => (key ? typeAhead(LOOKUP_DEBOUNCE_MS, () => lookupPastUser(address as Hex)) : null),
+    [key, address],
   )
   const answer = useStore(read ?? NOT_READ)
   const lookup: LookupState = !read

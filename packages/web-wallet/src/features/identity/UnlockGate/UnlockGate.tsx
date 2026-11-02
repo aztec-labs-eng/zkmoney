@@ -69,9 +69,9 @@ function sessionKeys(
     return { others: [{ label }] }
   }
   // The session's key opened the wallet last, whatever the records' stamps say.
-  const cards = (signInKeyChoices(recorded.map(({ usedAt: _, ...key }) => key)) ?? []).map((c) =>
-    c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c,
-  )
+  const cards = (
+    signInKeyChoices(recorded.map((key) => ({ ...key, usedAt: undefined }))) ?? []
+  ).map((c) => (c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c))
   const others = cards
     .filter((c) => c.credentialId !== failed)
     .map((c) => ({
