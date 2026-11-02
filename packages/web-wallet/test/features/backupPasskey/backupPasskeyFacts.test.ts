@@ -22,6 +22,9 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOri
   readMoveBalances: () => {},
 }))
 vi.mock("../../../src/features/savings/savingsMoveStore", () => ({ getSavingsMoveStore: () => {} }))
+vi.mock("../../../src/features/savings/savingsTasks", () => ({
+  useSavingsMovesReplayed: () => true,
+}))
 
 const { chainFacts, savingsMoving, withdrawalInFlight } = await import(
   "../../../src/features/backupPasskey/backupPasskeyFacts"
@@ -111,5 +114,15 @@ describe("savingsMoving", () => {
 
   it("counts a move out like a move in", () => {
     expect(savingsMoving([move({ direction: "out" })], [burn("done")])).toBe(true)
+  })
+
+  it("counts a Sky burn a rescan rebuilt until the settle pass adopts it", () => {
+    const rebuilt = { ...burn("done"), skyMove: { direction: "in" } } as WithdrawalRecord
+    expect(savingsMoving([], [rebuilt])).toBe(true)
+    expect(savingsMoving([], [{ ...rebuilt, phase: "failed" }])).toBe(false)
+    const claimed = { inboxIndex: "1", amount: "1", claimed: true }
+    expect(savingsMoving([move({ deposit: claimed })], [rebuilt])).toBe(false)
+    // A plain withdrawal is no Savings move.
+    expect(savingsMoving([], [burn("done")])).toBe(false)
   })
 })

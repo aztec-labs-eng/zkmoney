@@ -34,6 +34,7 @@ import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../onboarding/registrationResume"
 import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
+import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
 
@@ -128,14 +129,19 @@ export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "pha
 
 /**
  * Whether a Savings move has yet to land. A move whose burn failed funded nothing, and one stranded
- * on an old version can't finish here, so waiting on either would block the add for good.
+ * on an old version can't finish here, so waiting on either would block the add for good. A Sky
+ * burn a rescan rebuilt has no move record until the settle pass adopts it, so it counts as moving.
  */
 export function savingsMoving(
   moves: readonly SavingsMoveRecord[],
   burns: readonly WithdrawalRecord[],
 ): boolean {
   const byId = new Map(burns.map((burn) => [burn.localId, burn]))
-  return moves.some((move) => !isSavingsMoveSettled(move, byId.get(move.withdrawalLocalId)))
+  const adopted = new Set(moves.map((move) => move.withdrawalLocalId))
+  return (
+    moves.some((move) => !isSavingsMoveSettled(move, byId.get(move.withdrawalLocalId))) ||
+    burns.some((burn) => !!burn.skyMove && burn.phase !== "failed" && !adopted.has(burn.localId))
+  )
 }
 
 export type EntryFacts = ChainFacts & {
@@ -152,7 +158,8 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
 /**
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
  * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
- * read failed; `refresh` also starts a paylink rescan.
+ * read failed, the Savings moves replay included, since a move it missed would land on the old
+ * account; `refresh` also starts a paylink rescan.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -168,6 +175,7 @@ export function useBackupEntryFacts(
   const openLink = useOpenLink(identity)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const replayed = useSavingsMovesReplayed(identity)
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
@@ -190,8 +198,10 @@ export function useBackupEntryFacts(
     rescanPaylinks()
   }, [])
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (openLink === "unreadable") return { facts: "unreadable", refresh }
-  const loaded = withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated
+  if (openLink === "unreadable" || replayed === false || savingsMoves.failed)
+    return { facts: "unreadable", refresh }
+  const loaded =
+    withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated && replayed !== undefined
   if (!synced || !loaded || openLink === undefined) return { facts: "checking", refresh }
   return {
     facts: {
