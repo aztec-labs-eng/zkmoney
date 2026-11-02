@@ -1,5 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
@@ -41,7 +41,7 @@ import {
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
-import { useRegistrationSpeed, type RegistrationSpeed } from "../../paylink/registrationProverTip"
+import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
 import { type SignupStage } from "../oxideOnboarding"
@@ -102,7 +102,7 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
 import { retryChoiceFor } from "./createFailure"
-import { openSignupFlow } from "./signupFlow"
+import { openSignupFlow, type SignupInputs } from "./signupFlow"
 import type { InviteNote } from "./signupTransition"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { wallClock } from "../../../lib/clock"
@@ -219,30 +219,22 @@ export function OnboardingScreen({
   const { signup, pastUser, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
-  // The paylink's hooks below decide the ticket signup's hold and speed; the flow reads them at use.
-  const ticketHeldRef = useRef(false)
-  const ticketSpeedRef = useRef<RegistrationSpeed>(undefined)
-  const flow = useScreenFlow(() =>
-    openSignupFlow(
-      {
-        own: rendered,
-        navigate,
-        gate: { gate, cancel: cancelGate, dismiss: dismissGate },
-        ticket: { held: () => ticketHeldRef.current, speed: () => ticketSpeedRef.current },
-      },
-      {
-        embedded,
-        draftTag,
-        ticketSignup,
-        paylinkKit,
-        routeHandle,
-        pathname,
-        params,
-        next,
-        boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
-      },
-    ),
-  )
+  // The paylink's hooks below fill in the ticket signup's hold and speed.
+  const inputs: SignupInputs = {
+    navigate,
+    gate: { gate, cancel: cancelGate, dismiss: dismissGate },
+    ticketHeld: false,
+    embedded,
+    draftTag,
+    ticketSignup,
+    paylinkKit,
+    routeHandle,
+    pathname,
+    params,
+    next,
+    boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
+  }
+  const flow = useScreenFlow(inputs, (live) => openSignupFlow({ own: rendered }, live))
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)
   const { step, handle } = s
@@ -387,7 +379,7 @@ export function OnboardingScreen({
     },
     commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,
   })
-  ticketSpeedRef.current = ticketSpeed
+  inputs.ticketSpeed = ticketSpeed
   // Before the passkey the split is Standard's until the tip quote answers: the quote refines it,
   // and a passkey started before then commits Standard (`settle`). The review claims at the tip it
   // committed, so it waits for the quote.
@@ -696,7 +688,7 @@ export function OnboardingScreen({
     ticketUnpriced ||
     ticketUncovered ||
     (ticketThreshold !== undefined && ticketThreshold !== "eligible")
-  ticketHeldRef.current = ticketHeld
+  inputs.ticketHeld = ticketHeld
   const ticketAmount = ticketStash?.amount === undefined ? undefined : BigInt(ticketStash.amount)
   const ticketRows =
     fromPaylink && ticketStash ? (
@@ -920,7 +912,7 @@ export function OnboardingScreen({
           notice={inviteNotice}
           resuming={resuming || flow.leftoverTag !== undefined}
           grant={routeGrant}
-          boundGrantOwner={flow.boundGrantOwner}
+          boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}
           split={ticketRows}
           held={ticketHeld}
@@ -1199,7 +1191,7 @@ export function OnboardingScreen({
           checkAvailability={step === "invite"}
           grant={routeGrant}
           resuming={resuming}
-          boundGrantOwner={flow.boundGrantOwner}
+          boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}
           onUnlock={(h) => void flow.unlockAccess(h)}
           onLogIn={flow.logIn}

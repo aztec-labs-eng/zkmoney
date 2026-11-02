@@ -150,19 +150,24 @@ export const SIGNUP_IO = {
   drawTag,
   grantIsCurrent: routeGrantIsCurrent,
   reuse: reusePasskeyAccount,
+  viewLink,
+  claimLink: claimSponsoredLink,
+  ticketActivation,
 }
 
 export interface SignupDeps {
   /** The session the screen opened under. */
   own: Session
-  navigate: NavigateFunction
-  gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
-  /** The ticket signup's hold and speed, which the view reads from the paylink's hooks. */
-  ticket: { held(): boolean; speed(): RegistrationSpeed | undefined }
   io?: Partial<typeof SIGNUP_IO>
 }
 
+/** The screen's latest render: what the flow reads when it acts, not when it opened. */
 export interface SignupInputs {
+  navigate: NavigateFunction
+  gate: { gate: CeremonyGate; cancel(): void; dismiss(): void }
+  /** The ticket signup's hold and speed, from the paylink's hooks. */
+  ticketHeld: boolean
+  ticketSpeed?: RegistrationSpeed
   embedded: boolean
   draftTag?: string
   ticketSignup: boolean
@@ -230,10 +235,11 @@ function previewOf(mock: ReturnType<typeof mockOnboarding>): {
   }
 }
 
-export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
+export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const io = { ...SIGNUP_IO, ...deps.io }
-  const { navigate, gate } = deps
-  const { draftTag, routeHandle, params, pathname } = inputs
+  // What the signup is decides at open; the rest is read as it acts.
+  const inputs = live()
+  const { draftTag, routeHandle, params } = inputs
   const config = getConfig()
   const { signup, pastUser } = deps.own
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
@@ -259,7 +265,10 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   const openRecord = ticketFragment
     ? ticketSignupRegistration(ticketFragment, resumedTicket ? ticketAttempt.l2Address : undefined)
     : latestOpenRegistration(loadedRegistrations(own.registrations))
-  const hasRouteGrant = () => Boolean(routeHandle && signup.grantToken(routeHandle))
+  const hasRouteGrant = () => {
+    const tag = live().routeHandle
+    return Boolean(tag && signup.grantToken(tag))
+  }
   // A visitor with nothing here yet: no account, no record, no link naming a tag.
   const freshStart =
     !mock &&
@@ -368,7 +377,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
         { auth: own.auth, accounts: signedInAccount },
         address,
         hints,
-        gate.gate,
+        live().gate.gate,
         signal,
         scope,
       ),
@@ -376,9 +385,9 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   }
 
   const go = (to: string) =>
-    navigate(to, { replace: true, ...(inputs.next ? { state: { next: inputs.next } } : {}) })
+    live().navigate(to, { replace: true, ...(live().next ? { state: { next: live().next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
-  const intoWallet = () => go(peekClaimStash() ? "/" : inputs.next ?? "/")
+  const intoWallet = () => go(peekClaimStash() ? "/" : live().next ?? "/")
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const report = () =>
@@ -506,7 +515,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   }
   /** The link's own signup, which pays for the name when the link can. */
   const toLinkSignup = (fragment: string) =>
-    navigate(`/link#${fragment}`, { replace: true, state: RECEIVE_TO_ACCOUNT })
+    live().navigate(`/link#${fragment}`, { replace: true, state: RECEIVE_TO_ACCOUNT })
 
   /** The settled tag, kept for the tab; a draw still in flight changes nothing after it. */
   const choose = (chosen: ChosenTag | undefined, handle = s().handle) => {
@@ -533,7 +542,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
       signup.stashDrawnGrant(tag, grantToken)
       // Home holds the keep-or-choose, and the passkey runs from there.
       signup.setDrawnOffer(tag)
-      navigate("/")
+      live().navigate("/")
     } catch (err) {
       if (signal.aborted) return
       const code = failureCode(err)
@@ -564,8 +573,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
 
   /** Keeps the drawn tag: the passkey and the claim run under it. */
   const keepDrawnTag = () => {
-    // Home shows the latest draw, which a shuffle replaces under this flow.
-    const drawn = draftTag && (signup.state.get().drawnOffer ?? draftTag)
+    const drawn = live().draftTag
     // A past user's pick became the draft, so a reload keeps it free.
     const route = drawn && pastUser.state.get().verified?.tag === drawn ? "past_user" : "random"
     choose(drawn ? { tag: drawn, route } : undefined, normalizeTag(drawn || "") ?? "")
@@ -666,7 +674,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
       const claimed = route === "random" || route === "past_user" ? record() : null
       if (claimed) await own.confirmTag(claimed)
       // The account is entered: Home stops hosting the signup and opens on it.
-      if (draftTag && enteredIdentity(own.identity.get(), own.device.get().passkeyMap))
+      if (live().draftTag && enteredIdentity(own.identity.get(), own.device.get().passkeyMap))
         signup.setDrawnOffer(undefined)
       signup.setTagDraft("")
       signup.setChosenTag(undefined)
@@ -727,11 +735,11 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     // no sheet, so the way back to one is dropped.
     const restarting = restartId
     restartId = undefined
-    if (deps.ticket.held()) {
+    if (live().ticketHeld) {
       reopen = undefined
       return
     }
-    if (fromPaylink) deps.ticket.speed()?.settle()
+    if (fromPaylink) live().ticketSpeed?.settle()
     const identity = own.identity.get().value
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     const { handle } = s()
@@ -802,7 +810,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
         unheld = undefined
         const back = reopen
         reopen = undefined
-        const { choice, route, reach, creation } = await gate.gate({
+        const { choice, route, reach, creation } = await live().gate.gate({
           purpose: "create",
           ...(pick ? { unheld: pick } : {}),
           ...back,
@@ -996,7 +1004,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     markAttempts("userCancelled", true)
     const { step, busyPhase } = s()
     abandonOp()
-    gate.cancel()
+    live().gate.cancel()
     dispatch({
       type: "cancelled",
       toTerms: step === "create" && busyPhase === "passkey" && gateOpen,
@@ -1006,15 +1014,12 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   /** Back to the invitation page, retaining the name on a grant link. */
   const steerToInvite = (note?: InviteNote) => {
     abandonOp()
-    gate.cancel()
+    live().gate.cancel()
     dispatch({ type: "steered", note, step: fromPaylink ? "tag" : "invite" })
+    const { pathname, routeHandle: tag } = live()
     if (!pathname.startsWith("/claim")) return
     const query = resuming ? "?resume=1" : ""
-    go(
-      hasRouteGrant() && routeHandle
-        ? `/claim/${encodeURIComponent(routeHandle)}${query}`
-        : `/claim${query}`,
-    )
+    go(hasRouteGrant() && tag ? `/claim/${encodeURIComponent(tag)}${query}` : `/claim${query}`)
   }
   /** The user's own close of a sheet: back to the invitation, the running attempt cancelled. */
   const closeToInvite = () => {
@@ -1158,14 +1163,14 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     fragment: string,
     account: SponsoredPaylinkDeps["account"] | undefined,
   ) => {
-    const kit = inputs.paylinkKit
+    const kit = live().paylinkKit
     const signer = account ?? (own.account && valueOf(own.account))
     if (!kit || !signer) throw new WalletError("wallet.notReady")
-    const live: SponsoredPaylinkDeps = { ...kit, account: signer }
-    const link = await viewLink(live, fragment)
+    const paying: SponsoredPaylinkDeps = { ...kit, account: signer }
+    const link = await io.viewLink(paying, fragment)
     const zkProof =
       link.flavor === "email"
-        ? await obtainEmailClaimProof(own.auth, live.account.getAddress(), {
+        ? await obtainEmailClaimProof(own.auth, paying.account.getAddress(), {
             paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
             commitment: link.commitment,
             email: link.email,
@@ -1174,7 +1179,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     // Home offers no prompt for a link this claim is spending, even once the wizard has gone.
     startClaim(fragment)
     try {
-      await claimSponsoredLink(live, fragment, undefined, zkProof, { fundRegistration: true })
+      await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
       if (err instanceof TxInFlightError) clearClaimStash(fragment)
@@ -1200,7 +1205,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     const burns = own.withdrawals.list.get()
     if (!burns.hydrated) return
     const terms = loadRegistrationTerms(own.registrations, rec.account, rec.tag)
-    const ticket = ticketActivation(rec, terms, burns.records)
+    const ticket = io.ticketActivation(rec, terms, burns.records)
     if (!ticket) return
     if (ticket.state !== "ready")
       return dispatch({
@@ -1214,11 +1219,11 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
       async () => {
         try {
           dispatch({ type: "note" })
-          const signer = inputs.paylinkKit && own.account && valueOf(own.account)
+          const signer = live().paylinkKit && own.account && valueOf(own.account)
           if (!s().keys && (!signer || fromPaylink) && !(await recoverKeys(rec, s().recovered)))
             return
           dispatch({ type: "busyStage", stage: "claiming" })
-          await deps.ticket.speed()?.saved()
+          await live().ticketSpeed?.saved()
           await consumeStashedPaylink(fragment, s().keys?.account)
           await enterPastClaim(rec.tag)
         } catch (err) {
@@ -1350,7 +1355,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
 
   /** Terms accepted: the passkey is created right away, then the claim, then the address. */
   const leaveTerms = (wantsDeposit: boolean) => {
-    if (deps.ticket.held() || inAppHold()) return
+    if (live().ticketHeld || inAppHold()) return
     dispatch({ type: "to", step: "create" })
     if (mock) return
     io.fire("registration_terms_accepted", { deposit_intent: wantsDeposit })
@@ -1358,7 +1363,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   }
 
   const continueSignup = () => {
-    if (deps.ticket.held()) return
+    if (live().ticketHeld) return
     const { ticketAttempt } = s()
     if (isTicketSignupCreating(ticketAttempt) && !restartTicketAttempt(ticketAttempt.attemptId))
       return
@@ -1390,7 +1395,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     if (rec.phase !== "awaiting_deposit" && left !== rec.sipaAddress) {
       left = rec.sipaAddress
       markAttempts("superseded")
-      gate.dismiss()
+      live().gate.dismiss()
     }
     const identity = own.identity.get()
     const device = own.device.get()
@@ -1434,7 +1439,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     openRecord,
     mock,
     resuming,
-    boundGrantOwner: resuming && inputs.boundGrantOwner === routeHandle,
+    boundGrantOwner: () => resuming && live().boundGrantOwner === live().routeHandle,
     sweepAttempt,
     record,
     expectedEarned,
@@ -1445,7 +1450,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
         op.abort()
         invite.abort()
         draw.abort()
-        gate.cancel()
+        live().gate.cancel()
         markAttempts("unmounted")
         stopState()
         watching?.stop()
@@ -1550,7 +1555,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     logOut: () => signOutTo(),
     /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
     backToSheet(openOn?: SignUpChoice) {
-      if (deps.ticket.held()) return
+      if (live().ticketHeld) return
       const refused = s().modalRefusal
       if (refused?.ticketAttemptId && !restartTicketAttempt(refused.ticketAttemptId)) return
       unheld = undefined
@@ -1570,7 +1575,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
     cancelPendingGate() {
       markAttempts("userCancelled", true)
       fastRefusals = 0
-      gate.cancel()
+      live().gate.cancel()
     },
   }
 }

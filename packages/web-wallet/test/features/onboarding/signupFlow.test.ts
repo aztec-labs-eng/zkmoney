@@ -1,11 +1,16 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
+
 import {
   createPasskeyTelemetry,
   type PasskeyCeremonyProps,
   type PasskeyRequestScope,
 } from "@obsidion/passkey-web"
-import { openSignupFlow } from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
+import {
+  openSignupFlow,
+  type SignupInputs,
+} from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
 import type { GateResult } from "../../../src/features/identity/ceremonyGate"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
@@ -19,6 +24,7 @@ import {
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
@@ -71,22 +77,29 @@ async function open(
     drawTag,
     getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
     createAccount: vi.fn(),
+    viewLink: vi.fn(async () => ({ flavor: "direct" })),
+    claimLink: vi.fn(async () => {}),
+    ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
   }
   const gate = { gate: vi.fn(async () => LAPTOP), cancel: vi.fn(), dismiss: vi.fn() }
   const navigate = vi.fn()
-  const flow = openSignupFlow(
-    { own, navigate, gate, ticket: { held: () => false, speed: () => undefined }, io: io as never },
-    {
-      embedded: draftTag !== undefined,
-      draftTag,
-      ticketSignup: false,
-      pathname: "/claim",
-      params: new URLSearchParams(),
-    },
-  )
+  /** The screen's latest render. */
+  let inputs: SignupInputs = {
+    navigate,
+    gate,
+    ticketHeld: false,
+    embedded: draftTag !== undefined,
+    draftTag,
+    ticketSignup: false,
+    pathname: "/claim",
+    params: new URLSearchParams(),
+  }
+  const flow = openSignupFlow({ own, io: io as never }, () => inputs)
+  /** A rerender: a new inputs object, as the screen makes each render. */
+  const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
   ended = new AbortController()
   flow.start(ended.signal)
-  return { flow, io, gate, navigate, own }
+  return { flow, io, gate, navigate, own, rerender }
 }
 
 /** The next create asks the browser once and waits for the test. */
@@ -221,12 +234,13 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get().inviteBusy).toBe(false)
   })
 
-  it("keeps the tag a shuffle drew, not the one Home opened on", async () => {
-    const { flow } = await open(
+  it("keeps the tag Home shows now, not the one it opened on", async () => {
+    const { flow, rerender } = await open(
       vi.fn(async () => ({ tag: "shuffled", grantToken: "g2" })),
       "drawn",
     )
     await flow.rerollDrawnTag()
+    rerender({ draftTag: "shuffled" })
     flow.keepDrawnTag()
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
   })
@@ -273,6 +287,17 @@ describe("the pending step's exits", () => {
     await seedRegistration({ ...record, phase: "funded", fundedAt: 1 })
     await flush()
     expect(navigate).toHaveBeenCalledWith(`/enter?handle=${record.tag}`, { replace: true })
+  })
+
+  it("claims a stashed link with the kit that arrived after it opened", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord())
+    const { flow, io, rerender, own } = await open()
+    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    await flow.settlePendingPaylink()
+    expect(io.report).not.toHaveBeenCalled()
+    expect(io.viewLink).toHaveBeenCalledWith(expect.objectContaining({ kit: true }), "frag")
   })
 
   it("steers a failed record back to the invitation", async () => {
