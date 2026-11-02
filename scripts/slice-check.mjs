@@ -282,7 +282,9 @@ for (const [file, text] of contents) {
     layout.add(`engine ${path.posix.relative(SRC, file)}`)
 }
 
-// Each component a lint list names, by path or by glob, has its folder, copy file and CSS module.
+// Each component a lint list names, by path or by glob, has its folder and copy file, and a CSS
+// module when it has styles of its own: it imports a CSS module, or one of its class names appears in
+// no other file. A component styled only by shared sheets needs none.
 const LINT_CONFIG = "packages/web-wallet/eslint.config.mjs"
 const globToRegExp = (glob) =>
   new RegExp(
@@ -296,13 +298,27 @@ const lintGlobs = [...readFileSync(LINT_CONFIG, "utf8").matchAll(/"(src\/[^"]+)"
   globToRegExp(`packages/web-wallet/${glob}`),
 )
 const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
+const classesOf = (text) =>
+  new Set(
+    text
+      .split("\n")
+      .filter((row) => row.includes("className"))
+      .flatMap((row) => [...row.matchAll(/["'`]([^"'`]*)["'`]/g)].flatMap(([, s]) => s.split(/\s+/)))
+      .filter((name) => /^[a-z][\w-]*$/i.test(name)),
+  )
+const classUsers = new Map()
+for (const [file, text] of contents)
+  for (const name of classesOf(text)) classUsers.set(name, (classUsers.get(name) ?? 0) + 1)
+const ownStyles = (text) =>
+  /\.module\.css["']/.test(text) || [...classesOf(text)].some((name) => classUsers.get(name) === 1)
 for (const file of linted) {
   const name = path.posix.basename(file, ".tsx")
   const dir = path.posix.dirname(file)
   const where = path.posix.relative(SRC, file)
   if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
   if (!headFiles.has(`${dir}/${name}.copy.ts`)) layout.add(`folder ${where} no-copy`)
-  if (!headFiles.has(`${dir}/${name}.module.css`)) layout.add(`folder ${where} no-css`)
+  if (!headFiles.has(`${dir}/${name}.module.css`) && ownStyles(contents.get(file)))
+    layout.add(`folder ${where} no-css`)
 }
 
 // A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps.
