@@ -200,10 +200,10 @@ function TxRow({ item }: { item: Of<"tx"> }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, exit, registrationTag, delayed, recovery, cost } = item
-  const migration = record.intent === "migration"
+  const { record, intent, exit, registrationTag, delayed, recovery, cost } = item
+  const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key.
-  const backup = record.intent === "backup"
+  const backup = intent === "backup"
   const ensName = useEnsName(record.recipient, ensClient)
   const hash = record.l2TxHash
   return (

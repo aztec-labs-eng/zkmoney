@@ -495,9 +495,11 @@ export function ActivityDetailHost({
         )[0]
         const recovery = item?.recovery
         const cost = item?.cost
+        const intent = item?.intent
         return (
           <WithdrawalDetailModal
             record={record}
+            intent={intent}
             amount={withdrawalHeroAmount(record, cost)}
             cost={cost}
             recovery={recovery}

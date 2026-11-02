@@ -96,6 +96,7 @@ export function withdrawalHeroAmount(
 
 export function WithdrawalDetailModal({
   record,
+  intent = record.intent,
   amount,
   cost,
   onCheckAgain,
@@ -108,6 +109,8 @@ export function WithdrawalDetailModal({
   /** Full text of the notification that opened this detail. */
   notice?: string
   record: WithdrawalRecord
+  /** What the burn paid for, as the feed row reads it: a rebuilt record names none. */
+  intent?: WithdrawalRecord["intent"]
   /** Headline figure, as the feed row shows it. */
   amount: string
   cost?: BackupAddCost
@@ -134,15 +137,15 @@ export function WithdrawalDetailModal({
   // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
   // A migration's recipient is the new balance, which also pays the arrival's fee.
-  const migration = record.intent === "migration" ? migrationAmounts(record) : undefined
+  const migration = intent === "migration" ? migrationAmounts(record) : undefined
   // A registration's or a backup passkey's burn has no recipient to receive a net: the address it
   // pays is swept for the name or the key, so the sheet states what was sent and leaves the
   // withdrawal arithmetic out.
   const showBreakdown =
     !swap &&
-    record.intent !== "migration" &&
-    record.intent !== "registration" &&
-    record.intent !== "backup" &&
+    intent !== "migration" &&
+    intent !== "registration" &&
+    intent !== "backup" &&
     amounts.feeKnown &&
     amounts.netAtomic > 0n &&
     !unpaid
@@ -155,8 +158,8 @@ export function WithdrawalDetailModal({
     : "0"
   const recipientUrl = l1AddressUrl(record.recipient)
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
-  const registration = record.intent === "registration"
-  const backup = record.intent === "backup"
+  const registration = intent === "registration"
+  const backup = intent === "backup"
   const recipientAlias = registration
     ? "Registration address"
     : backup
@@ -200,7 +203,7 @@ export function WithdrawalDetailModal({
         </DepositFact>
         <DepositFact label="To">
           {/* A migration pays this wallet's own arrival address, which means nothing to a user. */}
-          {record.intent === "migration" ? (
+          {intent === "migration" ? (
             <b>{record.recipientAlias}</b>
           ) : (
             <b>
