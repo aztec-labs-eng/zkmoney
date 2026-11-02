@@ -18,7 +18,11 @@ import {
   passkeyTelemetryHarness,
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
-import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import {
+  pendingRecord,
+  seedRegistration,
+  seedRegistrationRail,
+} from "../../support/registrationFixtures"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 import { setIdentity } from "../../support/identity"
@@ -248,6 +252,21 @@ describe("the pending step's exits", () => {
     await flush()
     // No passkey record opened it here: the account is recovered on /enter.
     expect(navigate.mock.calls).toEqual([[`/enter?handle=${record.tag}`, { replace: true }]])
+  })
+
+  it("has detection read the address's first funds at once, and once", async () => {
+    const record = await account()
+    const { own } = await open()
+    const wake = vi.spyOn(own, "wake")
+    const woken = () =>
+      wake.mock.calls.filter(([task]) => task === own.tasks.registrationDetection).length
+    await seedRegistrationRail(record, { phase: "resolved" }, { heldBalance: "0" })
+    await flush()
+    expect(woken()).toBe(0)
+    await seedRegistrationRail(record, { phase: "resolved" }, { heldBalance: "5" })
+    await seedRegistrationRail(record, { phase: "resolved" }, { heldBalance: "6" })
+    await flush()
+    expect(woken()).toBe(1)
   })
 
   it("steers a failed record back to the invitation", async () => {

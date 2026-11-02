@@ -11,6 +11,7 @@ import {
   normalizeTag,
   readyValue,
   selectPendingExit,
+  selectSipaDeposit,
   TxInFlightError,
   valueOf,
   WalletError,
@@ -93,7 +94,7 @@ import {
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { runUserFlow } from "../../provingGate"
-import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
+import { depositShown, expectsEarned, hasDepositAdmission } from "../../registration/admission"
 import { drawTag, routeGrantIsCurrent } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
@@ -1369,6 +1370,7 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
   let exited: string | undefined
   let left: string | undefined
   let woken: string | undefined
+  let seen: string | undefined
   /** The stores of the session commands now run under: a hand-off can open another. */
   let watching: { session: Session; stop(): void } | undefined
   const watch = () => {
@@ -1390,6 +1392,16 @@ export function openSignupFlow(deps: SignupDeps, inputs: SignupInputs) {
       left = rec.sipaAddress
       markAttempts("superseded")
       gate.dismiss()
+    }
+    // The first funds at the address: detection reads them now, not at its unfunded pace.
+    const deposit = selectSipaDeposit(own.sipaDeposits.view.get(), rec.sipaAddress)
+    if (
+      rec.phase === "awaiting_deposit" &&
+      depositShown(deposit) > 0n &&
+      seen !== rec.sipaAddress
+    ) {
+      seen = rec.sipaAddress
+      void own.wake(own.tasks.registrationDetection)
     }
     const identity = own.identity.get()
     const exit = selectPendingExit({
