@@ -59,6 +59,8 @@ import { fireRequestOpened } from "./requestOpened"
 import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
 import { errorMessage } from "../../errors/catalog"
+import { fmt } from "../../lib/fmt"
+import copy from "./RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
@@ -414,8 +416,13 @@ function AccountlessRequest({
           }
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
-          if (e instanceof WalletError && FINAL_CODES.has(e.code))
-            return { kind: "error", final: errorMessage(e) }
+          if (e instanceof WalletError && FINAL_CODES.has(e.code)) {
+            const final =
+              e.code === "contact.requestMismatch"
+                ? fmt(copy.requestMismatch, { tag: e.data?.tag ?? "" })
+                : errorMessage(e)
+            return { kind: "error", final }
+          }
           console.error("Payment address failed to prepare", e)
           return { kind: "error" }
         }

@@ -243,6 +243,21 @@ describe("RequestLandingScreen accountless landing", () => {
     expect(container.textContent).not.toContain("Try again")
   })
 
+  it("words a mismatched requester with the page's own copy", async () => {
+    const { WalletError } = await import("@obsidion/core/errors")
+    const { fmt } = await import("../../../src/lib/fmt")
+    const { default: copy } = await import(
+      "../../../src/features/requests/RequestLandingScreen.copy"
+    )
+    resolve.mockRejectedValue(
+      new WalletError("contact.requestMismatch", "moved", { data: { tag: "alice" } }),
+    )
+    await render(fragmentFor())
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      fmt(copy.requestMismatch, { tag: "alice" }),
+    )
+  })
+
   it("ends on a registry identity refusal with its words and no retry", async () => {
     const { WalletError } = await import("@obsidion/core/errors")
     const { errorMessage } = await import("../../../src/errors/catalog")
