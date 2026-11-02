@@ -34,7 +34,6 @@ import {
 } from "@obsidion/passkey-web"
 import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
-import { mockOnboarding } from "../../../dev/mockOnboarding"
 import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
 import {
@@ -156,10 +155,32 @@ export const SIGNUP_IO = {
   ticketActivation,
 }
 
+/** A dev build's `?mock=` preview (`dev/mockOnboarding.ts`): it fakes every backend step. */
+export interface OnboardingMock {
+  step: "create" | "claim" | "pending"
+  busy: boolean
+  handle: string
+  /** Set only for the deposit-panel previews; seeds a synthetic record instead of hitting the chain. */
+  depositPhase?: "awaiting_deposit" | "funded"
+  free?: boolean
+  /** The synthetic claim's deadline is already past, so the pending step shows the lapsed reservation. */
+  expired?: boolean
+  /** The schedule the previews quote: its minimum and its fee, in base units. */
+  min: bigint
+  fee: bigint
+  /** The deposit token. A token other than the settlement one adds the panel's note about the
+   *  opening balance. */
+  tokenSymbol: string
+  /** A deposit already seen at the address, in base units; absent means nothing sent yet. */
+  received?: bigint
+}
+
 export interface SignupDeps {
   /** The session the screen opened under. */
   own: Session
   io?: Partial<typeof SIGNUP_IO>
+  /** The page's preview, in a dev build that asked for one. */
+  mock?: OnboardingMock | null
 }
 
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
@@ -195,7 +216,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
 }
 
 /** Dev preview only: a claim and record the deposit panel renders, never written anywhere. */
-function previewOf(mock: ReturnType<typeof mockOnboarding>): {
+function previewOf(mock: OnboardingMock | null): {
   claim: NameClaimResponse | undefined
   record: PendingRegistrationRecord | null
 } {
@@ -261,7 +282,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const resuming = params.get("resume") === "1"
   const recoveryVisit = params.get("recovery") === "1"
   const entryCohort = routeHandle ? "link" : "direct"
-  const mock = mockOnboarding()
+  const mock = deps.mock ?? null
   const preview = previewOf(mock)
   const openRecord = ticketFragment
     ? ticketSignupRegistration(ticketFragment, resumedTicket ? ticketAttempt.l2Address : undefined)

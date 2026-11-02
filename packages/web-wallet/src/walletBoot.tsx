@@ -44,7 +44,10 @@ async function resolveAndSeed(): Promise<PageBoot> {
   if (seeded) return withSponsorAccounts({ ...resolved, page: seeded })
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
   const config = scenario ? await resolveBootConfig(await previewInput({ bakedProfile })) : resolved
-  return withSponsorAccounts({ ...config, page: openPage(getConfig()) })
+  const onboardingMock = import.meta.env.DEV
+    ? (await import("./dev/mockOnboarding")).mockOnboarding
+    : undefined
+  return withSponsorAccounts({ ...config, page: openPage(getConfig(), { onboardingMock }) })
 }
 
 /** Sponsored batches name their payer through the page's auth service. */

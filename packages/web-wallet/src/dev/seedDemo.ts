@@ -61,6 +61,7 @@ import {
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -196,7 +197,7 @@ function demoHelp(): string {
  */
 export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   const config = getConfig()
-  const page = openPage(config)
+  const page = openPage(config, { onboardingMock })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)

@@ -139,7 +139,10 @@ function views(core: SessionCore) {
 }
 
 /** Builds the session's feature tasks, services and views over `core`. */
-export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pastUser">) {
+export function sessionTasks(
+  core: SessionCore,
+  page: Pick<Page, "signup" | "pastUser" | "onboardingMock">,
+) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
@@ -412,6 +415,7 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      onboardingMock: page.onboardingMock,
       /** This page sends the address's broadcast itself: the task leaves it until released. */
       holdBroadcast(address: string) {
         const release = broadcasts.hold(address)

@@ -33,6 +33,7 @@ import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
+import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import {
@@ -198,12 +199,17 @@ export interface Page {
   pastUser: PastUser
   teeSignerSource: TeeSignerSource
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  /** A dev build's onboarding preview, read when the signup screen opens. */
+  onboardingMock?: () => OnboardingMock | null
 }
 
 /** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
 
-export function openPage(config: Parameters<typeof createAuthService>[0]): Page {
+export function openPage(
+  config: Parameters<typeof createAuthService>[0],
+  dev: Pick<Page, "onboardingMock"> = {},
+): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   followOperationScope(core.device)
@@ -216,6 +222,7 @@ export function openPage(config: Parameters<typeof createAuthService>[0]): Page 
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
     ...pageServices(),
+    ...dev,
   }
   const sessions = pageSessionDeps(page)
   return page
