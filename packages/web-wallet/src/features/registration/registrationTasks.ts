@@ -82,19 +82,6 @@ export function registrationDetection(
   })
 }
 
-/** Whether a registration address that showed nothing in `before` shows funds in `after`. */
-export function registrationFundsLanded(
-  before: readonly SipaDeposit[],
-  after: readonly SipaDeposit[],
-): boolean {
-  const unfunded = new Set(
-    before
-      .filter((r) => r.intent === "registration" && depositShown(r) === 0n)
-      .map((r) => r.sipaAddress),
-  )
-  return after.some((r) => unfunded.has(r.sipaAddress) && depositShown(r) > 0n)
-}
-
 /** Seeding runs once per session; it waits for the identity and the secret it derives under. */
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 

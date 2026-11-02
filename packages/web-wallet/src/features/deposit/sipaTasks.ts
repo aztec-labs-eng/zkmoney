@@ -49,7 +49,6 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { registrationFundsLanded } from "../registration/registrationTasks"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
@@ -137,8 +136,6 @@ export interface SipaPipelineDeps {
   refreshBalance(): Promise<void>
   /** Owes the landed broadcast of `sipa` again from L2 block `sinceBlock`; false when none landed. */
   republish(sipa: Address, sinceBlock: number): Promise<boolean>
-  /** A registration address showed its first funds. */
-  registrationFunded(): void
 }
 
 /** A pass's inputs read once per run. */
@@ -340,7 +337,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     // Capped near the pace, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
     async run({ wallet, keys, pace, signal, wake }) {
-      const before = await loadRecords(store.view)
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(store, wallet.networkId)
@@ -354,7 +350,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         { signal },
       )
       await observed(result)
-      if (registrationFundsLanded(before, await loadRecords(store.view))) deps.registrationFunded()
       // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
       return { nextMs: pace }

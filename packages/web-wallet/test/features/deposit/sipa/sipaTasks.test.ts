@@ -56,7 +56,6 @@ function start() {
     stamps: createFundingStamps(store),
     refreshBalance: async () => {},
     republish: async () => false,
-    registrationFunded: () => {},
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
   stops.push(
