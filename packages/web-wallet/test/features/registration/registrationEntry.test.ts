@@ -88,6 +88,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
     sipaDeposits.adopt({
       sipaAddress: pendingRecord().sipaAddress,
       phase: "resolved",
+      networkId: "0xnet",
       amount: "0",
       startTime: 0,
       heldBalance: amount,

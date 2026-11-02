@@ -114,7 +114,6 @@ rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sour
 rank features/deposit/recovery/previousVersionSipa.ts -> features/migration/sourceSipaSources.ts
 rank features/identity/OpenInBrowser.tsx -> features/contacts/connectReceive.ts
 rank features/identity/OpenInBrowser.tsx -> features/paylink/claimStash.ts
-rank features/identity/OpenInBrowser.tsx -> features/registration/nameGrant.ts
 rank features/limits/aboutLimitsFacts.ts -> features/deposit/fundingCapacity.ts
 rank features/limits/aboutLimitsView.ts -> features/deposit/fundingCapacity.ts
 rank features/limits/capacitySources.ts -> features/deposit/targetCapacity.ts

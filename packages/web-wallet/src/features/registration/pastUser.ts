@@ -13,7 +13,7 @@ import {
   type PastUserProof,
 } from "./pastUserClaim"
 import { NotPastUserError, signPastUserMessage } from "./pastUserProver"
-import { readJson } from "./signupStash"
+import { readStash } from "./signupStash"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
@@ -74,7 +74,7 @@ export function createPastUser(stash: typeof tabStash) {
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
     open: false,
-    verified: readJson<PastUserVerified>(stash, VERIFIED_KEY),
+    verified: readStash<PastUserVerified>(stash, VERIFIED_KEY, JSON.parse),
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
@@ -87,7 +87,9 @@ export function createPastUser(stash: typeof tabStash) {
   }
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
-    const saved = owner ? readJson<PastUserState>(stash, checkKey(owner)) : state.get().verified
+    const saved = owner
+      ? readStash<PastUserState>(stash, checkKey(owner), JSON.parse)
+      : state.get().verified
     return saved && (!owner || (saved as PastUserState).step === "confirmed")
       ? { step: "confirmed", account: saved.account }
       : { step: "connect" }

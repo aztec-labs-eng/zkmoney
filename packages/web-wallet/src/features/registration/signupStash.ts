@@ -28,25 +28,22 @@ export interface SignupStashState {
   tagDraft: string
 }
 
-const read = (stash: TabStash, key: string): string | undefined => {
+/** A tab key's value, parsed; undefined when absent or unreadable. */
+export function readStash<T = string>(
+  stash: TabStash,
+  key: string,
+  parse = (raw: string) => raw as T,
+) {
   try {
-    return stash.get(key) ?? undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function readJson<T>(stash: TabStash, key: string): T | undefined {
-  try {
-    const saved = stash.get(key)
-    return saved ? (JSON.parse(saved) as T) : undefined
+    const raw = stash.get(key)
+    return raw ? parse(raw) : undefined
   } catch {
     return undefined
   }
 }
 
 /** The drawn tag a reload resumes, read before the page opens. */
-export const readDrawnOffer = (stash: TabStash) => read(stash, KEYS.drawnOffer)
+export const readDrawnOffer = (stash: TabStash) => readStash(stash, KEYS.drawnOffer)
 
 /** The tag a claim route names, if the path is one. */
 function claimRouteHandle(pathname: string): string | undefined {
@@ -64,12 +61,12 @@ function claimRouteHandle(pathname: string): string | undefined {
  * keeps them for this page only.
  */
 export function createSignupStash(stash: TabStash) {
-  const token = read(stash, KEYS.token)
+  const token = readStash(stash, KEYS.token)
   const state = memoryStore<SignupStashState>({
-    grant: token ? { token, handle: read(stash, KEYS.handle) } : undefined,
+    grant: token ? { token, handle: readStash(stash, KEYS.handle) } : undefined,
     drawnOffer: readDrawnOffer(stash),
-    chosenTag: readJson<ChosenTag>(stash, KEYS.chosenTag),
-    tagDraft: read(stash, KEYS.tagDraft) ?? "",
+    chosenTag: readStash<ChosenTag>(stash, KEYS.chosenTag, JSON.parse),
+    tagDraft: readStash(stash, KEYS.tagDraft) ?? "",
   })
   const write = (next: Partial<SignupStashState>, keys: Record<string, string | undefined>) => {
     state.set({ ...state.get(), ...next })

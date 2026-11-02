@@ -33,6 +33,7 @@ import {
   registrationDetection,
   registrationFundsLanded,
   registrationHeal,
+  registrationIdentity,
   registrationRederive,
   registrationRefunds,
   sponsoredRail,
@@ -301,6 +302,49 @@ describe("registrationRederive", () => {
     )
     expect(seeded.every((r) => r.intent === "registration")).toBe(true)
     expect(await deposits.get(tracked)).toEqual(before)
+  })
+})
+
+describe("registrationIdentity", () => {
+  function entering(record = pendingRecord({ phase: "funded", fundedAt: 1 }), signedIn = true) {
+    const h = harness()
+    const identity = memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
+    const save = vi.fn(async (value: IdentityView["value"]) =>
+      identity.set({ ...identity.get(), value }),
+    )
+    h.tasks.push(
+      registrationIdentity({
+        registrations: { view: view([record]).readonly },
+        sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+        identity: identity.readonly,
+        signedIn: () => signedIn,
+        save,
+      }),
+    )
+    h.start()
+    return { save, record }
+  }
+
+  it("names a settled record's tag in the identity once, pending until it confirms", async () => {
+    const r = entering()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(r.save.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          handle: r.record.tag,
+          address: r.record.l2Address,
+          pending: true,
+        }),
+      ],
+    ])
+  })
+
+  it("enters nothing for a record still owed its deposit, or for a signed-out session", async () => {
+    const owed = entering(pendingRecord())
+    const out = entering(undefined, false)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(owed.save).not.toHaveBeenCalled()
+    expect(out.save).not.toHaveBeenCalled()
   })
 })
 

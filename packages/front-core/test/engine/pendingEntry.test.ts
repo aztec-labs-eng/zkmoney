@@ -9,7 +9,9 @@ import type { RegistrationStage } from "../../src/core/services/registration"
 import {
   pendingRecordState,
   selectPendingEntry,
+  selectPendingExit,
   type PendingEntryFacts,
+  type PendingExitFacts,
 } from "../../src/engine/pendingEntry"
 import type { RegistrationTerms } from "../../src/engine/registrationRecord"
 import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
@@ -167,5 +169,49 @@ describe("a refund", () => {
     expect(selectPendingEntry(facts({ depositSeen: 1n })).depositSeenAny).toBe(true)
     const custody = facts({ depositSeen: 1n, stage: "received" })
     expect(selectPendingEntry(custody).depositSeenAny).toBe(false)
+  })
+})
+
+describe("the pending step's exit", () => {
+  const exit = (over: Partial<PendingExitFacts> = {}, phase = record.phase) =>
+    selectPendingExit({
+      record: { ...record, phase },
+      identityTag: undefined,
+      entered: false,
+      admitted: false,
+      refunded: false,
+      keysHeld: false,
+      recoveryVisit: false,
+      entryFailed: false,
+      ...over,
+    })
+  const named = { identityTag: record.tag }
+
+  it.each([
+    ["failed_taken", {}, "restart"],
+    ["failed_terminal", {}, "failed"],
+    ["awaiting_deposit", { keysHeld: true }, "stay"],
+    ["awaiting_deposit", { admitted: true, keysHeld: true }, "enterWithKeys"],
+    ["funded", { keysHeld: true }, "enterWithKeys"],
+    ["funded", {}, "stay"],
+    ["funded", { ...named, entered: true }, "intoWallet"],
+    ["funded", named, "recover"],
+    ["confirmed", { ...named, entered: true }, "intoWallet"],
+    ["confirmed", { identityTag: "other", entered: true }, "stay"],
+  ] as const)("at %s with %o: %s", (phase, over, expected) => {
+    expect(exit(over, phase)).toBe(expected)
+  })
+
+  it("stays on a recovery visit while the deposit is the one to recover", () => {
+    const visit = { recoveryVisit: true, keysHeld: true }
+    expect(exit({ ...visit, admitted: true })).toBe("stay")
+    expect(exit({ ...visit, refunded: true }, "funded")).toBe("stay")
+    expect(exit(visit, "funded")).toBe("enterWithKeys")
+    expect(exit({ ...visit, admitted: true }, "confirmed")).toBe("enterWithKeys")
+  })
+
+  it("stands down after a failed identity save, and holds without a record", () => {
+    expect(exit({ entryFailed: true, keysHeld: true }, "confirmed")).toBe("stay")
+    expect(exit({ record: null })).toBe("stay")
   })
 })

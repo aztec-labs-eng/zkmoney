@@ -14,7 +14,9 @@ import {
   task,
   valueOf,
   within,
+  type IdentityView,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationRecovery,
   type RegistrationStore,
   type Resource,
@@ -22,6 +24,7 @@ import {
   type SipaDeposits,
   type Store,
   type Task,
+  type WalletIdentity,
 } from "@obsidion/front-core"
 import {
   waitForRegistrationMessage,
@@ -234,6 +237,55 @@ export function registrationEntry(
       await Promise.all(prices.map((r) => readyValue(r, signal)))
       if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
       await within(own.confirmTag(record), "registrationEntry", { signal })
+    },
+  })
+}
+
+/** The newest record, when it is confirmed, funded or holds an admitted deposit. */
+export function settledRegistration(
+  records: readonly PendingRegistrationRecord[],
+  deposits: readonly SipaDeposit[],
+): PendingRegistrationRecord | null {
+  const newest = records.reduce<PendingRegistrationRecord | null>(
+    (a, r) => (!a || r.startTime > a.startTime ? r : a),
+    null,
+  )
+  if (!newest) return null
+  const deposit = selectSipaDeposit({ records: deposits }, newest.sipaAddress)
+  const settled = newest.phase === "confirmed" || newest.phase === "funded"
+  return settled || depositAdmitted(newest, deposit) ? newest : null
+}
+
+/**
+ * Enters the wallet on a settled registration: the identity names its tag, and the screens move
+ * on from it. A signed-out session keeps no key, so it enters nothing.
+ */
+export function registrationIdentity(own: {
+  registrations: Pick<RegistrationStore, "view">
+  sipaDeposits: Pick<SipaDeposits, "view">
+  identity: ReadonlyStore<IdentityView>
+  signedIn(): boolean
+  save(identity: WalletIdentity): Promise<void>
+}): Task {
+  return task("registrationIdentity", {
+    needs: {},
+    every: 5_000,
+    whenHidden: "pause",
+    backoff: { baseMs: 5_000, maxMs: 60_000 },
+    async run({ signal }) {
+      const { registrations, sipaDeposits } = own
+      const read = Promise.all([loadRecords(registrations.view), loadRecords(sipaDeposits.view)])
+      const record = settledRegistration(...(await within(read, "registrations", { signal })))
+      const identity = own.identity.get()
+      if (!record || !identity.loaded || identity.failed || !own.signedIn()) return
+      if (identity.value?.handle === record.tag) return
+      const saved = own.save({
+        handle: record.tag,
+        address: record.l2Address,
+        claimedAt: Date.now(),
+        ...(record.phase === "confirmed" ? {} : { pending: true }),
+      })
+      await within(saved, "registrationIdentity", { signal })
     },
   })
 }
