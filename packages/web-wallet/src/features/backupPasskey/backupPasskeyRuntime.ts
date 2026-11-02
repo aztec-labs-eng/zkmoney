@@ -83,6 +83,7 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
@@ -572,10 +573,11 @@ export async function buildBackupFlowDeps(input: {
       if (!plan || !sipa) throw new Error("nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
       const tokenService = await sponsoredTokenService(wallet, keys.account, l2Token)
-      const [token, sponsor, deployment] = await Promise.all([
+      const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
         currentDeployment(envTuple),
+        withdrawalExecutorFee(envTuple),
       ])
       const { result } = await runOperation(
         {
@@ -595,6 +597,8 @@ export async function buildBackupFlowDeps(input: {
               amount: formatUnits(amount, token.decimals),
               rawAmount: amount.toString(),
               relayerTip: WITHDRAW_RELAYER_TIP.toString(),
+              // What the add's cost is checked against: the release is the gross less these.
+              ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
               tokenSymbol: token.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",

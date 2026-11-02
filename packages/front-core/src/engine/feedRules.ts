@@ -374,8 +374,8 @@ export interface BackupAddCost {
  * What adding a backup passkey cost. The funding sends more than the change needs, and the deposit
  * address credits the rest to the new account on a deposit the feed hides as the account's own
  * move, so the funding's gross overstates the cost. Undefined for a burn that did not land, until
- * that credit is claimed, and when the address took more than this funding, since a shared credit
- * cannot be split by payment.
+ * that credit is claimed, and unless the sweep took exactly what this funding released, since a
+ * shared credit cannot be split by payment.
  */
 export function backupAddCost(
   record: WithdrawalRecord,
@@ -387,14 +387,15 @@ export function backupAddCost(
   // record's own.
   const [sweep, ...more] = deposit.sweeps ?? []
   if (!sweep || more.length > 0 || sweep.fee == null) return undefined
-  const sent = withdrawalAmounts(record).grossAtomic
+  const released = withdrawalAmounts(record)
   const fee = BigInt(sweep.fee)
   const returned = BigInt(sweep.netAmount)
-  const reached = returned + fee
-  if (reached > sent) return undefined
+  // Other money paid to the address before the sweep would read as returned.
+  if (!released.feeKnown || returned + fee !== released.netAtomic) return undefined
+  const sent = released.grossAtomic
   const display = (atomic: bigint) => formatUnits(atomic, record.tokenDecimals)
   return {
-    withdrawalFeeDisplay: display(sent - reached),
+    withdrawalFeeDisplay: released.feeDisplay,
     accountChangeFeeDisplay: display(fee),
     returnedDisplay: display(returned),
     costDisplay: display(sent - returned),

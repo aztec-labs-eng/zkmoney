@@ -300,6 +300,8 @@ describe("backupAddCost", () => {
     phase: "done",
     amount: "1.3",
     rawAmount: cents(130n),
+    relayerTip: cents(5n),
+    withdrawalFee: cents(15n),
     tokenDecimals: 18,
   } as WithdrawalRecord
   // 1.10 reached the address: 0.50 ran the change and 0.60 came back.
@@ -342,6 +344,17 @@ describe("backupAddCost", () => {
     expect(backupAddCost(funding, { ...credit, sweeps: twice })).toBeUndefined()
     expect(backupAddCost({ ...funding, intent: "registration" }, credit)).toBeUndefined()
     expect(backupAddCost(funding, { ...credit, intent: undefined })).toBeUndefined()
+  })
+
+  // Someone else's 0.10 swept with the funding's 1.10 would read as 0.10 more returned.
+  it("prices nothing when the sweep took other money with this funding's", () => {
+    const shared = [{ ...sweep, netAmount: cents(70n) }]
+    expect(backupAddCost(funding, { ...credit, sweeps: shared })).toBeUndefined()
+  })
+
+  it("prices nothing while the funding's fees are unknown", () => {
+    expect(backupAddCost({ ...funding, withdrawalFee: undefined }, credit)).toBeUndefined()
+    expect(backupAddCost({ ...funding, relayerTip: undefined }, credit)).toBeUndefined()
   })
 
   // A retry pays the same address, so a failed burn would otherwise take the add's price.

@@ -393,6 +393,11 @@ describe("selectFeed", () => {
     const sweep = { inboxIndex: "1", sweepTxHash: `0x${"01".repeat(32)}`, ...credit }
     return deposit({ sipaAddress: addr("05"), intent: "user-op", ...credit, sweeps: [sweep] })
   }
+  // 1.30 sent, 1.10 released to the address.
+  const backupFees = {
+    relayerTip: (E18 / 20n).toString(),
+    withdrawalFee: ((15n * E18) / 100n).toString(),
+  }
 
   it("prices a backup passkey add's one row at its cost, once the leftover is credited back", () => {
     const leftover = backupLeftover()
@@ -401,6 +406,7 @@ describe("selectFeed", () => {
       intent: "backup",
       amount: "1.3",
       tokenDecimals: 18,
+      ...backupFees,
     })
     const { items } = feedOf({ deposits: [leftover], withdrawals: [funding] })
     expect(items).toEqual([
@@ -414,7 +420,13 @@ describe("selectFeed", () => {
   it("lists a backup passkey funding rebuilt from chain as the add, priced at its cost", () => {
     // A fresh device rebuilds the burn from the previous account's events, with no intent.
     const leftover = backupLeftover()
-    const funding = burn({ recipient: addr("05"), amount: "1.3", tokenDecimals: 18, rebuilt: true })
+    const funding = burn({
+      recipient: addr("05"),
+      amount: "1.3",
+      tokenDecimals: 18,
+      rebuilt: true,
+      ...backupFees,
+    })
     const plain = burn({ localId: "w2", recipient: addr("e2"), tokenDecimals: 18, rebuilt: true })
     const { items } = feedOf({ deposits: [leftover], withdrawals: [funding, plain] })
     expect(items).toEqual([
