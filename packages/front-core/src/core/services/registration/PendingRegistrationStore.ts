@@ -13,7 +13,7 @@
  * (unencrypted) storage on every platform. Writes are strict: a failed adapter write rejects the
  * mutation so the machine never proceeds believing a bookmark is durable when it is not.
  *
- * Singleton + IStorageAdapter pattern over the RecordStorage kernel (mirrors SIPADepositStore).
+ * Singleton + IStorageAdapter pattern over the RecordStorage kernel.
  */
 
 import type { Hex } from "viem"

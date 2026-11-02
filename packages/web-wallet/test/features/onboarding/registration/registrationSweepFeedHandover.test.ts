@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
 
 const identity = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
 vi.mock("../../../../src/features/identity/walletIdentity", async (importOriginal) => ({
@@ -14,8 +14,9 @@ const { getPendingStore } = await import("../../../../src/features/onboarding/we
 const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
-const { sweptPhase } = await import("../../../../src/features/onboarding/registrationSweep")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const SIPA = "0x00000000000000000000000000000000000000c3"
@@ -37,24 +38,20 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     ...over,
   } as PendingRegistrationRecord)
 
-const rail = () => SIPADepositStore.get(webStorage)
-
 const seedDeposit = async (phase: string, amount = "15") => {
-  await rail().load()
-  await rail().upsert(
-    SIPA as never,
-    { phase, amount } as never,
-    {
-      networkId: "0xnet",
-      amount,
-      startTime: Date.now(),
-    } as never,
-  )
+  await seedSipaDeposit({
+    sipaAddress: SIPA,
+    phase,
+    networkId: "0xnet",
+    amount,
+    startTime: Date.now(),
+  } as never)
+  await loadRecords(testSipaDeposits().view)
 }
 
 beforeEach(async () => {
   localStorage.clear()
-  ;(SIPADepositStore as unknown as { instance: unknown }).instance = null
+  openTestSession()
   ;(
     (await import("@obsidion/front-core")).PendingRegistrationStore as unknown as {
       instance: unknown
@@ -63,6 +60,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   await getPendingStore().upsert(ACCOUNT, {}, record())
 })
+afterEach(closeSession)
 
 /**
  * One deposit must produce one row. The registration speaks for it until the rail holds the funds;
@@ -115,28 +113,6 @@ describe("registration deposit hands over to the rail exactly once", () => {
 
   it("speaks when the rail has no record of the deposit at all", async () => {
     expect(registrationForFeed()?.tag).toBe("taga")
-  })
-})
-
-/** The receipt the manual sweep waited for is what moves the rail; nothing else may be waiting. */
-describe("a landed manual sweep advances the rail itself", () => {
-  it("moves every pre-sweep phase to sweeping", () => {
-    for (const phase of ["resolved", "funding", "funded", "broadcast"] as const) {
-      expect(sweptPhase(phase), `from ${phase}`).toBe("sweeping")
-    }
-  })
-
-  it("never walks a further-along or terminal phase backwards", () => {
-    for (const phase of [
-      "sweeping",
-      "pendingClaim",
-      "claimed",
-      "recoverable",
-      "recovered",
-      "failed",
-    ] as const) {
-      expect(sweptPhase(phase), `from ${phase}`).toBe(phase)
-    }
   })
 })
 

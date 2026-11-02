@@ -24,7 +24,6 @@ vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
-  SIPADepositStore: { get: () => ({}) },
   BalanceStorage: { get: () => ({ updateBalance: h.updateBalance }) },
   readSavingsPrice: h.readSavingsPrice,
   readSavingsVault: h.readSavingsVault,
@@ -104,6 +103,8 @@ async function sourceFor(destination = current, withdrawal?: { tipRecipient?: `0
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
+    deposits: { get: async () => undefined },
+    handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
@@ -221,6 +222,8 @@ it("passes an ordinary-recovery queue role through to the shared session", async
   await createWebMetadataMigration({
     wallet: {} as never,
     account,
+    deposits: { get: async () => undefined },
+    handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
     historic,
@@ -250,6 +253,8 @@ describe("a manifest that can't be read", () => {
   const params = {
     wallet: {} as never,
     account,
+    deposits: { get: async () => undefined },
+    handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
     historic,

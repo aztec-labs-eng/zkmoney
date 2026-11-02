@@ -1,38 +1,43 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react"
+import { useEffect } from "react"
 import type { Address } from "viem"
-import { SIPADepositStore, useCachedRecords } from "@obsidion/front-core"
-import type { SIPADepositRecord } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { lastPassAt, observeNow, subscribePasses, watchDeposits } from "../deposit/depositPasses"
+import { memoryStore, useStore, type SipaDeposit } from "@obsidion/front-core"
+import { useSession } from "../../platform/session"
+
+const NEVER_READ = memoryStore<number | undefined>(undefined).readonly
 
 /** What the address holds, in fee-token units, and the token holding it once there is one. */
 export interface DepositWatch {
   balance: bigint
   token?: Address
   /** The address's rail record, once it has one. */
-  record?: SIPADepositRecord
+  record?: SipaDeposit
   /** When the rail last read the address, unix ms. */
   readAt?: number
-  /** Observes now, ahead of the cadence. Settles once the pass lands or fails. */
+  /** Reads L1 now, ahead of the cadence. Settles once the pass lands or fails. */
   read: () => Promise<void>
 }
 
 /** The address's rail record as it changes, without speeding the rail up. */
-export function useSipaRecord(address: string | null): SIPADepositRecord | undefined {
-  const store = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(store)
+export function useSipaRecord(address: string | null): SipaDeposit | undefined {
   const key = address?.toLowerCase()
-  return key ? records.find((r) => r.sipaAddress.toLowerCase() === key) : undefined
+  return useStore(useSession().sipaDeposits.view, ({ records }) =>
+    key ? records.find((r) => r.sipaAddress.toLowerCase() === key) : undefined,
+  )
 }
 
 /**
- * The deposit address's balance as its rail record holds it. While watched, the deposit loop
- * observes L1 on the watch cadence, so the screen says "received" within a few seconds of the block.
+ * The deposit address's balance as its rail record holds it. While watched, `sipaCheck` reads L1
+ * every few seconds, so the screen says "received" within a few seconds of the block.
  */
 export function useDepositWatch(address: Address | null): DepositWatch {
   const record = useSipaRecord(address)
-  const passAt = useSyncExternalStore(subscribePasses, lastPassAt)
-  useEffect(() => (address ? watchDeposits() : undefined), [address])
+  const { sipaPipeline, tasks, wake } = useSession()
+  const passAt = useStore(sipaPipeline?.observedAt ?? NEVER_READ)
+  const read = tasks.sipaCheck
+  useEffect(
+    () => (address && sipaPipeline ? sipaPipeline.watch() : undefined),
+    [address, sipaPipeline],
+  )
   const balance = BigInt(record?.heldBalance ?? 0)
   return {
     balance,
@@ -40,6 +45,6 @@ export function useDepositWatch(address: Address | null): DepositWatch {
     record,
     // A record the rail has not read yet has no time to show.
     readAt: record?.observedFrom ? passAt : undefined,
-    read: observeNow,
+    read: () => (read ? wake(read) : Promise.resolve()),
   }
 }

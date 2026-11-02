@@ -754,10 +754,10 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: SIPA deposits, Savings moves, old-version withdrawals, pending registrations, upgrades, the SIPA processing observer, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
-| Page-wide legacy singletons (`ContactStorage.get`, `SIPADepositStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, pending registrations, upgrades, the wallet identity key, the replaced-registration key | Converting each domain; its adapter is deleted with it. |
+| Page-wide legacy singletons (`ContactStorage.get`, `PendingRegistrationStore.get`, …) hold one account's records for the page; one account per page depends on the reload | Converting those domains into the session. |
 | `AccountStorage`, `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | Converting those stores. |
-| Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | The SIPA slice (ZKM-1624) decides how to bound request payments once deposit records are on the `Database`, without storing a computed "paid" (§4.4 rule 3). |
+| Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
@@ -766,4 +766,12 @@ What the code still holds that the design above does not. A change that resolves
 | A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
-| React components report milestones: `useSipaDeposits` marks `depositsReplayed`, `MigrationDetectionMount` marks `oldVersionsRead` | The SIPA slice (ZKM-1624) and the generations slice (ZKM-1625), when those become tasks. |
+| A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |
+| No handling for an L1 sweep reorg after its SIPA deposit is claimed | ZKM-1680. |
+| A deposit already stored but still `pendingClaim` counts twice until the next claim run, and a PXE store lost under a surviving wallet DB leaves the balance under-counted | ZKM-1684: an oxide `stored_deposits` token utility. |
+| `registrationClaimBurn.test.ts` mocks `registrationExecutor`, because the test session takes no custom broadcast deps | ZKM-1681. |
+| The SIPA tasks have no lifecycle test tables (§11 shape D) | ZKM-1682. |
+| `SipaBroadcast.shownAt` is read only by its own setters | ZKM-1679, in its store migration. |
+| A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
+| English `Error`s: the "wallet is locked" callers and `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671. |
+| `useOweRegistrationBroadcast` owes from an effect (§11 shape A) | ZKM-1631. |

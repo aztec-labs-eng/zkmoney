@@ -44,7 +44,7 @@ Every path ends in [`.github/scripts/web-wallet-publish.sh`](../../.github/scrip
 
 | From | Command |
 | --- | --- |
-| CI, manual staging publish | Dispatch `CD — Web Wallet` |
+| CI, manual staging publish | Dispatch `Deploy zkMoney` with only `web_wallet` |
 | CI, any tier | `Deploy zkMoney` with `web_wallet` ticked (prod: the release, or a code-only dispatch from `main`) |
 | Workstation, after building the bundle | `pnpm deployctl web deploy --target <env>` |
 
@@ -86,7 +86,7 @@ Add `-u user:pass` while the basic-auth gate is on. In a browser: `crossOriginIs
 
 Old hashed assets are never deleted, so the three HTML entry pages decide which release users get.
 
-The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`, or `CD — Web Wallet` on staging at that commit).
+The simple way: re-publish the last good commit (`Deploy zkMoney` with only `web_wallet`).
 
 The fast way, by hand:
 

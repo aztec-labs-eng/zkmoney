@@ -62,7 +62,7 @@ import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../deposit/loadDepositFacts"
 import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
-import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { registrationAddressPublished } from "../webRegistration"
 import {
   DepositAddressRow,

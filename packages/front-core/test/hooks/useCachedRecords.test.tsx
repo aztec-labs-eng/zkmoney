@@ -67,6 +67,23 @@ describe("useCachedRecords", () => {
     const { result } = renderHook(() => useCachedRecords(source))
     await waitFor(() => expect(result.current.hydrated).toBe(true))
     expect(result.current.records).toEqual([])
+    expect(result.current.failed).toBe(true)
+  })
+
+  it("reports a load that read nothing as failed, and a clean one as not", async () => {
+    const { source, release } = makeSource()
+    let loaded = false
+    const retrying = { ...source, isLoaded: () => loaded }
+    release()
+
+    const unread = renderHook(() => useCachedRecords(retrying))
+    await waitFor(() => expect(unread.result.current.hydrated).toBe(true))
+    expect(unread.result.current.failed).toBe(true)
+
+    loaded = true
+    const read = renderHook(() => useCachedRecords({ ...retrying }))
+    await waitFor(() => expect(read.result.current.hydrated).toBe(true))
+    expect(read.result.current.failed).toBe(false)
   })
 
   it("stops updating after unmount", async () => {

@@ -8,7 +8,7 @@ import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classA
  * the subscribe leg's eligibility is the NameClaim. A ticket-funded registration's claim sends it,
  * on this rail or in the claim's own batch.
  *
- * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same `SIPA` event
+ * The plain-SIPA analogue is `slotExecutor`'s broadcast; registration rides the same `SIPA` event
  * and sweep broadcast — it is just one more intent (the registration record + its
  * consent/domain/waiver proofs) — and caches the fresh claim here so the subscribe leg can find it
  * (it can't be recovered from the `NameClaimed` log before registration).

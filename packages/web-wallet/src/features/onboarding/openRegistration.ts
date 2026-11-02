@@ -4,25 +4,29 @@
  * aside read it here, and combine it with the facts a stage does not cover.
  */
 import { useSyncExternalStore } from "react"
-import type { Address } from "viem"
 import {
   depositOwed,
+  derived,
+  legacyStore,
   registrationStage,
-  SIPADepositStore,
   type FundingBurn,
+  type Loaded,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
+  type RecordSet,
   type RegistrationStage,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import { session } from "../../platform/session"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRouteFor } from "./registrationFunnel"
 import { getPendingStore, registrationAddressPublished } from "./webRegistration"
 
 /**
- * Undefined while the session's withdrawals load and the stage would read `reserved`: a funding burn
- * may be among them. A caller passing `burns` passes loaded ones.
+ * Undefined until the session's deposits load, and while its withdrawals load and the stage would
+ * read `reserved`: a funding burn may be among them. A caller passing `burns` passes loaded ones,
+ * and reads the deposits as they are.
  */
 export function readRegistrationStage(
   record: PendingRegistrationRecord,
@@ -35,9 +39,20 @@ export function readRegistrationStage(
   record: PendingRegistrationRecord,
   burns?: readonly FundingBurn[],
 ): RegistrationStage | undefined {
-  const list = burns ? { records: burns, hydrated: true } : session().withdrawals.list.get()
+  const deposits = session().sipaDeposits.view.get()
+  if (burns) return stageOf(record, deposits, { records: burns, hydrated: true })
+  if (!deposits.loaded || deposits.failed) return undefined
+  return stageOf(record, deposits, session().withdrawals.list.get())
+}
+
+function stageOf(
+  record: PendingRegistrationRecord,
+  deposits: RecordSet<SipaDeposit>,
+  list: Loaded<FundingBurn>,
+): RegistrationStage | undefined {
+  const id = record.sipaAddress.toLowerCase()
   const stage = registrationStage(record, {
-    deposit: SIPADepositStore.get(webStorage).get(record.sipaAddress as Address),
+    deposit: deposits.records.find((d) => d.sipaAddress.toLowerCase() === id) ?? null,
     burns: list.records,
   })
   return stage === "reserved" && !list.hydrated ? undefined : stage
@@ -55,14 +70,17 @@ export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistrati
   const record = getPendingStore().current()
   if (!identity?.pending || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
-  return { record, stage: burns ? readRegistrationStage(record, burns) : readRegistrationStage(record) }
+  return {
+    record,
+    stage: burns ? readRegistrationStage(record, burns) : readRegistrationStage(record),
+  }
 }
 
 /** Every store a stage reads. */
 export function subscribeRegistrationStage(onChange: () => void): () => void {
   const offs = [
     getPendingStore().onListChanged(onChange),
-    SIPADepositStore.get(webStorage).onListChanged(onChange),
+    session().sipaDeposits.view.subscribe(onChange),
     session().withdrawals.list.subscribe(onChange),
   ]
   return () => offs.forEach((off) => off())
@@ -105,14 +123,24 @@ export function useNameClaimPending(): boolean {
 
 /**
  * The L2 account whose registration still has funds to move, from the address it shows until its
- * deposit is credited. Read off the pending record alone, so a signup reloaded before it saved the
- * wallet identity still has one. The deposit sync runs on signup for that long.
+ * deposit is credited, over one session's deposits and withdrawals. Read off the pending record
+ * alone, so a signup reloaded before it saved the wallet identity still has one. The deposit sync
+ * runs on signup for that long.
  */
-export function useRegistrationInCustody(): string | null {
-  return useSyncExternalStore(subscribeRegistrationStage, () => {
-    const record = getPendingStore().current()
+export function registrationCustody(
+  deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+  withdrawals: ReadonlyStore<Loaded<FundingBurn>>,
+): ReadonlyStore<string | null> {
+  const pending = legacyStore(
+    {
+      read: () => getPendingStore().current(),
+      subscribe: (onChange) => getPendingStore().onListChanged(() => onChange()),
+    },
+    null,
+  )
+  return derived([pending, deposits, withdrawals], ({ value: record }, view, list) => {
     if (!record) return null
-    const stage = readRegistrationStage(record)
+    const stage = view.loaded && !view.failed ? stageOf(record, view, list) : undefined
     return stage !== "registered" && stage !== "failed" ? record.l2Address : null
   })
 }

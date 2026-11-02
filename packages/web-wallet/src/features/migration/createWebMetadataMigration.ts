@@ -6,9 +6,9 @@ import {
   readSavingsPrice,
   readSavingsVault,
   savingsValue,
-  SIPADepositStore,
   UpgradeActivity,
   WalletSyncCoordinator,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
@@ -72,6 +72,10 @@ export async function webAccountRecordStale(account: ObsidionAccount): Promise<b
 export async function createWebMetadataMigration(params: {
   wallet: ObsidionWallet
   account: ObsidionAccount
+  /** The session's deposit records: the rail claims the migration's direct deposits. */
+  deposits: Pick<SipaDeposits, "get">
+  /** The account's name: its registration addresses are found from it. */
+  handle: string | undefined
   contractService: ContractService
   toTokenService: TokenService
   historic: OxideEnvTuple
@@ -115,6 +119,7 @@ export async function createWebMetadataMigration(params: {
       publicClient: client,
       masterSecret: keys.secretKey,
       scanHead: await client.getBlockNumber({ cacheTime: 0 }),
+      handle: params.handle,
     }
     const [sipas, savings] = await Promise.all([
       sourceSweptDeposits(scan),
@@ -172,7 +177,7 @@ export async function createWebMetadataMigration(params: {
     secretKey: keys.secretKey,
     key,
     activity: UpgradeActivity.get(webStorage),
-    deposits: SIPADepositStore.get(webStorage),
+    deposits: params.deposits,
     confirmBalance: () => WalletSyncCoordinator.confirmBalance(),
     holdings: async (amount, anchor) => {
       checkSession()

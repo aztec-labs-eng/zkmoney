@@ -161,8 +161,7 @@ run; wallets on their next load.
 The wallet bucket is versioned and old hashed assets are never deleted, so restoring the three HTML
 entry pages restores the whole app.
 
-- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`,
-  or `CD — Web Wallet` on staging).
+- **Easiest:** re-run the publish at the last good commit (`Deploy zkMoney` with only `web_wallet`).
 - **Fast, by hand:** restore the previous versions of `index.html`, `link.html`, `request.html` and
   `pay.html`, then invalidate `/`, `/index.html`, `/link`, `/link.html`, `/request`,
   `/request.html`, `/pay/*`, `/pay.html`. See

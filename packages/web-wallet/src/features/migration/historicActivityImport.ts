@@ -7,7 +7,6 @@
 import {
   importHistoricActivity,
   importHistoricContacts,
-  SIPADepositStore,
   task,
   type ContactStorage,
   type HistoricActivityImported,
@@ -43,7 +42,7 @@ export function importHistoricActivityOnce(
         ? async (read) => [read(await from.read())]
         : (read) => webStorage.readOtherDatabases(read),
       transactions: session().activity,
-      sipaDeposits: SIPADepositStore.get(webStorage),
+      sipaDeposits: session().sipaDeposits,
       withdrawals: session().withdrawals,
       savingsMoves: getSavingsMoveStore(),
       ownsStorage: () => getActiveStorageId() === storageId,
