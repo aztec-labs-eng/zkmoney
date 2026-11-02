@@ -358,7 +358,7 @@ export function DepositFlow({
         </div>
         <div
           key={allNetworks ? "networks" : shownChain}
-          className={swapped ? styles.fade : undefined}
+          className={`${styles.lists} ${swapped ? styles.fade : ""}`}
         >
           {allNetworks ? (
             <PickerList
