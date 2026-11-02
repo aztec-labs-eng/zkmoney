@@ -1,16 +1,27 @@
-import { useEffect, useRef, useState } from "react"
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  ProgressSpinner,
+  Spinner,
+  StatusBadge,
+} from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   cancelRotation,
   cancellable,
+  createClock,
   fundingLanding,
   fundRotation,
+  LATE_SEND_MS,
   moveDeclined,
+  moveStartsAt,
   noteRecovery,
   recordMoved,
   RotationFlowError,
   signRotation,
+  useStore,
   type BackupRotationRecord,
   type FlowRefusal,
 } from "@obsidion/front-core"
@@ -110,8 +121,8 @@ function Steps({
 }: {
   record: BackupRotationRecord
   approver?: string
-  /** The line for a step that waits on the user, in place of the step's own. */
-  waiting?: string
+  /** The line for a step that waits on the user or the hold, in place of the step's own. */
+  waiting?: React.ReactNode
 }) {
   const current =
     record.phase === "attention" || record.phase === "conflict" ? -1 : stepIndex(record)
@@ -147,6 +158,22 @@ function Steps({
         )
       })}
     </ol>
+  )
+}
+
+/** The move's hold after the change: a ring that fills until the move starts, on the flow's clock. */
+function MoveHold({ startsAt, now }: { startsAt: number; now: () => number }) {
+  const clock = useMemo(() => createClock(1_000, now), [now])
+  const at = useStore(clock)
+  return (
+    <span className="ww-backup__hold" data-testid="backup-move-hold">
+      <ProgressSpinner
+        progress={1 - Math.max(0, startsAt - at) / LATE_SEND_MS}
+        size={12}
+        color="currentColor"
+      />
+      {moveCopy.hold}
+    </span>
   )
 }
 
@@ -428,6 +455,7 @@ export function BackupPasskeyPanel({
   const checking = record.phase !== "created" && resume === undefined
   // Only once the driver answers `declined`: an earlier chunk in flight comes first.
   const declinedMove = moveDeclined(record) && wait === "declined"
+  const holdEnds = wait === "arrivals" ? moveStartsAt(record) : undefined
   // Worded here so a declined approval names the approver as it stands. A wrong passkey ends the
   // prompt the way a closed one does.
   const stepLine =
@@ -658,11 +686,13 @@ export function BackupPasskeyPanel({
           record={record}
           approver={approver}
           waiting={
-            wait === "approval" || declinedMove
-              ? moveCopy.line(record)
-              : wait === "link"
-              ? moveCopy.linkExpiring
-              : undefined
+            holdEnds !== undefined ? (
+              <MoveHold startsAt={holdEnds} now={deps.now} />
+            ) : wait === "approval" || declinedMove ? (
+              moveCopy.line(record)
+            ) : wait === "link" ? (
+              moveCopy.linkExpiring
+            ) : undefined
           }
         />
       )}

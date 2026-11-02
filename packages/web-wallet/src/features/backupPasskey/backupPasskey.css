@@ -82,6 +82,11 @@
 .ww-backup__detail {
   color: var(--text-secondary);
 }
+.ww-backup__hold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .ww-backup__fund {
   display: flex;
   flex-direction: column;

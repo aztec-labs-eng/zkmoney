@@ -232,6 +232,8 @@ export type FlowWait =
   | "approval"
   /** A paylink too close to its expiry to cancel waits for it, then is reclaimed. */
   | "link"
+  /** The move holds until a send to the one-key account made before the change has landed. */
+  | "arrivals"
 
 export interface FlowResult {
   record: BackupRotationRecord
@@ -364,11 +366,12 @@ const sweepKept = (sweep: SweepSeen): NonNullable<BackupRotationRecord["sweep"]>
 })
 
 /** The sweep recorded; which funding it took is judged by the reconciliation, not here. */
-const sweptPatch = (sweep: SweepSeen): Patch => {
+const sweptPatch = (sweep: SweepSeen, at: number): Patch => {
   const kept = sweepKept(sweep)
   return (c) => ({
     ...(before(c, "swept") ? { phase: "swept", ...CLEARED } : {}),
     sweep: kept,
+    appliedAt: c.appliedAt ?? at,
     recovery: undefined,
   })
 }
@@ -393,9 +396,11 @@ const installedPatch = async (
 ): Promise<Patch> => {
   const block = await deps.l1.finalizedBlock()
   const held = await depositHeld(deps, rotation.sipa)
-  return () => ({
+  const at = deps.now()
+  return (c) => ({
     phase: "installed",
     installed: { blockHash: block.hash },
+    appliedAt: c.appliedAt ?? at,
     ...CLEARED,
     ...(held ? { unswept: true } : {}),
     recovery: undefined,
@@ -605,7 +610,7 @@ export async function watchRotation(
         record,
         fenced((c) => ({
           fundings,
-          ...(corrupt ? attention(c, "corrupt") : sweptPatch(sweep)(c)),
+          ...(corrupt ? attention(c, "corrupt") : sweptPatch(sweep, deps.now())(c)),
         })),
       ),
     }
@@ -615,7 +620,7 @@ export async function watchRotation(
       record: await save(
         deps,
         record,
-        fenced(() => ({ phase: "funded", sweep: undefined, ...CLEARED })),
+        fenced(() => ({ phase: "funded", sweep: undefined, appliedAt: undefined, ...CLEARED })),
       ),
     }
   }
@@ -757,11 +762,30 @@ async function cut(deps: RotationFlowDeps, token: string, owed: bigint) {
 }
 
 /**
- * `rerooted` → `moved` → `done`: the one-key account's open paylinks taken back first, then its
- * balance forwarded in chunks, one sponsored transfer per chunk, each re-cut from the live shape and
- * sent only while no chunk of the run is in flight and the user has not closed the run's last
- * prompt. `moved` once every chunk is included; `done` once every chunk is checkpointed and nothing
- * is left to move. With `prompt` off, or its `signal` aborted, the next send waits at `approval`.
+ * How long a send that read the one-key account's address just before the change can take to land:
+ * its proving and inclusion take up to about a minute.
+ */
+export const LATE_SEND_MS = 2 * 60 * 1000
+
+/**
+ * When the move may start: `LATE_SEND_MS` after the change ran, so a send still on its way to the
+ * one-key account lands before the move lists or reads anything. None once the move started, or
+ * with no time kept.
+ */
+export function moveStartsAt(
+  record: Pick<BackupRotationRecord, "appliedAt" | "refunds" | "move">,
+): number | undefined {
+  if (record.refunds || record.move?.runs.length || record.appliedAt === undefined) return undefined
+  return record.appliedAt + LATE_SEND_MS
+}
+
+/**
+ * `rerooted` → `moved` → `done`: once `moveStartsAt` has passed, the one-key account's open
+ * paylinks taken back first, then its balance forwarded in chunks, one sponsored transfer per
+ * chunk, each re-cut from the live shape and sent only while no chunk of the run is in flight and
+ * the user has not closed the run's last prompt. `moved` once every chunk is included; `done` once
+ * every chunk is checkpointed and nothing is left to move. With `prompt` off, or its `signal`
+ * aborted, the next send waits at `approval`.
  */
 export async function moveRotation(
   deps: RotationFlowDeps,
@@ -775,6 +799,9 @@ export async function moveRotation(
   let run = runs.at(-1)
   let current = record
   if (!run) {
+    const startsAt = moveStartsAt(current)
+    if (startsAt !== undefined && deps.now() < startsAt)
+      return { record: current, wait: "arrivals" }
     const links = await takeBackLinks(deps, current, { prompt, signal })
     if ("stop" in links) return links.stop
     current = links.settled
@@ -1310,7 +1337,7 @@ async function resumeOnce(
       } else if (rotation && beforeSweep) {
         const sweep = await deps.l1.sweep(sipa, fromBlock)
         if (sweep && (await deps.l1.isFinal(sweep))) {
-          then = sweptPatch(sweep)
+          then = sweptPatch(sweep, deps.now())
         } else if (!sweep) {
           const verdict = await readFundability(deps, rotation)
           if (verdict === "applied") {

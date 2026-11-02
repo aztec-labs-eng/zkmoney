@@ -13,7 +13,9 @@ import {
   finishRotation,
   fundRotation,
   FundingCheckpointError,
+  LATE_SEND_MS,
   moveRotation,
+  moveStartsAt,
   noteRecovery,
   PUBLISH_BOUND,
   PUBLISH_INTERVAL_MS,
@@ -95,6 +97,11 @@ interface World {
   /** The open paylinks the one-key account made. */
   links: string[]
   refundable: Record<string, "now" | "later" | "spent">
+}
+
+/** Moves the wallet's clock past the move's hold after the change ran. */
+const pastHold = (world: World) => {
+  world.clock.t += LATE_SEND_MS
 }
 
 function harness(over: Partial<World> = {}) {
@@ -312,11 +319,14 @@ describe("the happy path", () => {
     expect(swept.phase).toBe("swept")
     expect(swept.sweep).toEqual({ index: "3", blockHash: word(0x60), credited: "1400" })
     expect(swept.fundings[0]?.outcome).toBe("swept")
+    expect(swept.appliedAt).toBe(world.clock.t)
 
     const rerooted = await rerootRotation(deps, swept)
     expect(rerooted.phase).toBe("rerooted")
     expect(rerooted.reroot).toEqual({ switched: true, rebound: true })
 
+    expect(await moveRotation(deps, rerooted)).toEqual({ record: rerooted, wait: "arrivals" })
+    pastHold(world)
     const first = await moveRotation(deps, rerooted)
     expect(first.wait).toBe("chunk")
     expect(deps.move.send).toHaveBeenCalledWith("tok", 2n * DAI, expect.any(Function), undefined)
@@ -362,6 +372,8 @@ describe("the happy path", () => {
     const swept = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(swept.record.phase).toBe("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
+    expect((await resumeRotation(deps, swept.record)).wait).toBe("arrivals")
+    pastHold(world)
     const asking = await resumeRotation(deps, swept.record)
     expect(asking.wait).toBe("approval")
     expect(deps.move.send).not.toHaveBeenCalled()
@@ -1366,10 +1378,11 @@ describe("the watch", () => {
     })
     world.final = true
     const swept = (await watchRotation(deps, (await store.get(OWNER))!)).record
-    expect(swept.phase).toBe("swept")
+    expect(swept).toMatchObject({ phase: "swept", appliedAt: 2000 })
     world.sweep = undefined
     const back = (await watchRotation(deps, swept)).record
-    expect(back).toMatchObject({ phase: "funded", sweep: undefined })
+    // A sweep gone takes its time with it: the next sweep holds the move from when it is seen.
+    expect(back).toMatchObject({ phase: "funded", sweep: undefined, appliedAt: undefined })
   })
 
   it("returns a stranded record whose recorded sweep vanished to funded, readable from a fresh store", async () => {
@@ -1528,10 +1541,12 @@ describe("the watch", () => {
     expect(rerooted).toMatchObject({
       phase: "rerooted",
       installed: { blockHash: word(0xf1) },
+      appliedAt: 2000,
       attention: undefined,
       suspended: undefined,
       unswept: true,
     })
+    pastHold(world)
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({
       phase: "attention",
@@ -1561,6 +1576,7 @@ describe("the watch", () => {
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(rerooted.phase).toBe("rerooted")
     expect(rerooted.unswept).toBeUndefined()
+    pastHold(world)
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "done" })
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
@@ -1605,9 +1621,10 @@ describe("the watch", () => {
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
     await store.put(strandedRecord([funding({ expiresAtMs: 5000 })]))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    pastHold(world)
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
-    world.clock.t = 5001
+    // The wallet's clock is already past the expiry; the finalized tip follows.
     world.finalizedAt = 5001
     const dead = (await resumeRotation(deps, parked)).record
     expect(dead).toMatchObject({ phase: "attention", fundings: [{ outcome: "dead" }] })
@@ -1632,6 +1649,7 @@ describe("the watch", () => {
     const stale = watchRotation(deps, (await store.get(OWNER))!)
     await new Promise((r) => setTimeout(r, 0))
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    pastHold(world)
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
     release()
@@ -1898,6 +1916,89 @@ const finish = (record: ReturnType<typeof signedRecord>) => {
   const { envelope: _v, ...addRest } = add
   return { ...record, backup, rotation: { ...rotation, add: addRest } }
 }
+
+describe("the hold after the change", () => {
+  it("lists and plans nothing for two minutes after the change ran, then takes back links first", async () => {
+    const { deps, store, world } = harness({ links: ["row-a"] })
+    await store.put(signedRecord("rerooted", { appliedAt: world.clock.t }))
+    const held = (await store.get(OWNER))!
+    expect(moveStartsAt(held)).toBe(world.clock.t + LATE_SEND_MS)
+    world.clock.t += LATE_SEND_MS - 1
+    expect(await moveRotation(deps, held)).toEqual({ record: held, wait: "arrivals" })
+    const tapped = await resumeRotation(deps, held, { prompt: true })
+    expect(tapped.wait).toBe("arrivals")
+    expect(tapped.record.refunds).toBeUndefined()
+    expect(tapped.record.move).toBeUndefined()
+    expect(deps.move.links).not.toHaveBeenCalled()
+    expect(deps.move.tokens).not.toHaveBeenCalled()
+    expect(deps.move.shape).not.toHaveBeenCalled()
+
+    world.clock.t += 1
+    const started = await moveRotation(deps, tapped.record)
+    expect(started.record.refunds?.links).toMatchObject([{ link: "row-a", state: "submitted" }])
+    expect(deps.move.refund).toHaveBeenCalledTimes(1)
+    expect(moveStartsAt(started.record)).toBeUndefined()
+  })
+
+  it("plans the move once two minutes have passed since the sweep was counted", async () => {
+    const { deps, store, world } = harness()
+    await store.put(signedRecord("published"))
+    await fundRotation(deps, (await store.get(OWNER))!)
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(rerooted).toMatchObject({ phase: "rerooted", appliedAt: 2000 })
+    expect((await resumeRotation(deps, rerooted)).wait).toBe("arrivals")
+    pastHold(world)
+    const planned = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(planned.wait).toBe("approval")
+    expect(planned.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual([
+      "planned",
+      "planned",
+    ])
+  })
+
+  it("resumes the hold with the time left after a reload, neither restarting nor skipping it", async () => {
+    const { deps, store, world, storage } = harness()
+    await store.put(signedRecord("published"))
+    await fundRotation(deps, (await store.get(OWNER))!)
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    await resumeRotation(deps, (await store.get(OWNER))!)
+    world.clock.t += 90_000
+
+    const reloaded = { ...deps, store: new BackupRotationStore(storage), session: "life-2" }
+    const saved = (await reloaded.store.get(OWNER))!
+    expect(saved).toMatchObject({ phase: "rerooted", appliedAt: 2000 })
+    expect((await resumeRotation(reloaded, saved)).wait).toBe("arrivals")
+    expect((await reloaded.store.get(OWNER))?.appliedAt).toBe(2000)
+
+    world.clock.t += LATE_SEND_MS - 90_000
+    const planned = await resumeRotation(reloaded, (await reloaded.store.get(OWNER))!)
+    expect(planned.wait).toBe("approval")
+    expect(planned.record.move?.runs).toHaveLength(1)
+  })
+
+  it("keeps the time the sweep was first counted when the sweep is read again", async () => {
+    const { deps, store, world } = harness()
+    world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
+    await store.put(signedRecord("funded", { fundings: [funding()] }))
+    const swept = (await watchRotation(deps, (await store.get(OWNER))!)).record
+    world.clock.t += 60_000
+    const again = (await watchRotation(deps, swept)).record
+    expect(again).toMatchObject({ phase: "swept", appliedAt: 2000 })
+  })
+
+  it("holds a change installed without this wallet's sweep from when the install is seen", async () => {
+    const { deps, store, world } = harness()
+    world.shape = { notes: [], depositTotal: 0n, balance: 0n }
+    ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
+    await store.put(signedRecord("published"))
+    const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(rerooted).toMatchObject({ phase: "rerooted", installed: {}, appliedAt: 2000 })
+    expect((await resumeRotation(deps, rerooted)).wait).toBe("arrivals")
+    pastHold(world)
+    expect((await resumeRotation(deps, rerooted)).record.phase).toBe("done")
+  })
+})
 
 describe("the move", () => {
   it("waits on a submitted chunk and plans nothing new", async () => {

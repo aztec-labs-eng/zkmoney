@@ -349,6 +349,12 @@ export interface BackupRotationRecord {
   installed?: { blockHash: Hex }
   /** The sweep that ran the change, counted once its block is final. */
   sweep?: { index: string; blockHash: Hex; credited: string }
+  /**
+   * When this wallet counted the change as run, on the clock the move's hold is measured by: from
+   * then on the registry names the two-key account. Kept so a reload holds the move for the time
+   * left, not a fresh wait.
+   */
+  appliedAt?: number
   /** Money held at the deposit address when the change ran without a sweep: reported as stranded once the attempt ends, the salt kept for its recovery. */
   unswept?: true
   /** The L1 transaction that sent the deposit address's money back out. */
@@ -572,6 +578,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     )
   )
     return false
+  if (!optional(v.appliedAt, isNum)) return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
   if (

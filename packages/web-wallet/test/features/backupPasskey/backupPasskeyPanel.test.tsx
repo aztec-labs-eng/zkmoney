@@ -4,6 +4,7 @@ import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   type BackupRotationStore,
   fundingLocalId,
+  LATE_SEND_MS,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import { BackupCredentialIdLengthError, type PersistedRotationVerdict } from "@obsidion/sdk"
@@ -29,6 +30,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   Icon: () => null,
   IconCircle: () => null,
+  ProgressSpinner: ({ progress }: { progress: number }) => (
+    <span role="progressbar" aria-valuenow={Math.round(progress * 100)} />
+  ),
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="badge">{label}</span>,
 }))
@@ -61,9 +65,15 @@ vi.mock("../../../src/features/deposit/DepositExitModal/DepositExitModal", () =>
   ),
 }))
 
-import { BackupPasskeyPanel, errorLine } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
+import {
+  BackupPasskeyPanel,
+  errorLine,
+} from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import { startBackupAdd } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
+import {
+  DepositReadError,
+  EmptyDepositError,
+} from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
 import {
@@ -221,6 +231,9 @@ const badge = () => container.querySelector('[data-testid="badge"]')?.textConten
 
 const FIRST_HASH = word(0x101)
 const DONE_LINE = "Your backup passkey is ready."
+const HOLD_LINE = "Your funds move to your new account in a moment."
+const holdRing = () =>
+  container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")
 const DECLINED = "The passkey request was closed or timed out."
 
 /** Past the re-root, its funding swept, with nothing moved yet. */
@@ -313,6 +326,8 @@ describe("BackupPasskeyPanel", () => {
     await swept(made)
     await untilPhase(store, "rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
+    await untilText(HOLD_LINE)
+    made.world.clock.t += LATE_SEND_MS
     await untilText("Approve moving part 1 of 2 of your balance to your new account.")
     expect(steps()).toEqual(["done", "done", "done", "done", "current"])
     expect(button("Cancel")).toBeUndefined()
@@ -324,6 +339,24 @@ describe("BackupPasskeyPanel", () => {
     await click("Done")
     expect(onFinished).toHaveBeenCalledTimes(1)
     expect(await store.get(OWNER)).toBeNull()
+  })
+
+  it("shows the move's hold as a filling ring with its line and no button, then asks for the move", async () => {
+    // The change ran 30 s before the panel opens.
+    const made = await mount({ ...rerooted(), appliedAt: 2000 - 30_000 })
+    await untilText(HOLD_LINE)
+    expect(steps()).toEqual(["done", "done", "done", "done", "current"])
+    expect(current()).toContain(HOLD_LINE)
+    expect(holdRing()).toBe("25")
+    expect(container.querySelectorAll("button")).toHaveLength(0)
+    expect(made.deps.move.links).not.toHaveBeenCalled()
+
+    made.world.clock.t += 90_000
+    await untilText("Approve moving part 1 of 2 of your balance to your new account.")
+    expect(text()).not.toContain(HOLD_LINE)
+    expect(holdRing()).toBeUndefined()
+    expect(approveMove()).not.toBeNull()
+    expect(made.deps.move.send).not.toHaveBeenCalled()
   })
 
   it("keeps Check again and Cancel on a parked route whose only funding never went out", async () => {

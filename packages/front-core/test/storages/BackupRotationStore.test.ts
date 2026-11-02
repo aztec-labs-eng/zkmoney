@@ -176,6 +176,7 @@ describe("BackupRotationStore", () => {
         ],
         installed: { blockHash: word(41) },
         sweep: { index: "3", blockHash: word(42), credited: "1400" },
+        appliedAt: 55,
         unswept: true,
         recovery: { txHash: word(43) },
         reroot: { batch: word(44), switched: true, rebound: true, receiveCode: false },
@@ -297,6 +298,7 @@ describe("BackupRotationStore", () => {
       blob(key, { ...saved, plan: { ...saved.plan, deposited: "oops" } }),
       blob(key, { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } }),
       blob(key, { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } }),
+      blob(key, { ...saved, appliedAt: "soon" }),
       blob(key, { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } }),
       blob(key, {
         ...saved,

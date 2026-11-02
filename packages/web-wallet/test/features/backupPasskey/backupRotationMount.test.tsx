@@ -1,6 +1,7 @@
 import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { LATE_SEND_MS } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const boot = vi.hoisted(() => ({
@@ -107,6 +108,11 @@ describe("BackupRotationMount", () => {
     getRotationDriver().check(OWNER)
     await untilPhase("rerooted")
     expect(deps.reroot).toHaveBeenCalledTimes(1)
+    await flush(5)
+    expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "arrivals" })
+
+    world.clock.t += LATE_SEND_MS
+    getRotationDriver().check(OWNER)
     await flush(5)
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
     expect(deps.move.send).not.toHaveBeenCalled()

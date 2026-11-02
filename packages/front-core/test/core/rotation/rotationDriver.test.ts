@@ -119,6 +119,7 @@ describe("RotationDriver", () => {
     const cases: [Partial<BackupRotationRecord>, FlowResult["wait"] | Error, boolean][] = [
       [{}, "sweep", true],
       [{}, "chunk", true],
+      [{ phase: "rerooted" }, "arrivals", true],
       [{}, new Error("rpc down"), true],
       [{ phase: "attention", attention: "stranded", suspended: "funded" }, undefined, true],
       [{ phase: "published" }, "funding", false],
