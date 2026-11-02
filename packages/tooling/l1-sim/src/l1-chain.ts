@@ -181,6 +181,8 @@ export class L1Chain {
   private readonly txs = new Map<string, MinedTx>()
   private readonly txsByBlock: Hex[][] = []
   private readonly impersonated = new Set<string>()
+  /** Transactions waiting for their sender's earlier nonces, by sender and nonce (see submit). */
+  private readonly waiting = new Map<Hex, Map<bigint, TypedTransaction>>()
   /** See {@link L1ChainOptions.slotsInAnEpoch}. */
   slotsInAnEpoch = 32
   private readonly blockListeners = new Set<() => void>()
@@ -393,7 +395,29 @@ export class L1Chain {
     const bytes = hexToBytes(raw)
     const tx = createTxFromRLP(bytes, { common: this.common })
     this.admit(tx, bytes.length)
-    return this.mine([tx])
+    return this.submit(tx, tx.getSenderAddress().toString())
+  }
+
+  /**
+   * As anvil's pool: a transaction whose nonce is ahead of its sender's waits, its hash returned, and is mined once
+   * the ones before it are, so a deployer that sends a batch without waiting for each lands them all.
+   */
+  private async submit(tx: TypedTransaction, from: string): Promise<Hex> {
+    const sender = from.toLowerCase() as Hex
+    if (tx.nonce > (await this.getNonce(sender, this.store.head))) {
+      let waiting = this.waiting.get(sender)
+      if (!waiting) this.waiting.set(sender, (waiting = new Map()))
+      waiting.set(tx.nonce, tx)
+      return bytesToHex(tx.hash()) as Hex
+    }
+    const hash = await this.mine([tx])
+    const waiting = this.waiting.get(sender)
+    for (let nonce = tx.nonce + 1n; waiting?.has(nonce); nonce++) {
+      const next = waiting.get(nonce)!
+      waiting.delete(nonce)
+      await this.mine([next])
+    }
+    return hash
   }
 
   /**
@@ -424,7 +448,7 @@ export class L1Chain {
     if (keyIndex >= 0) {
       const tx = createTx(data, { common: this.common }).sign(hexToBytes(this.devKeys[keyIndex]))
       this.admit(tx, tx.serialize().length)
-      return this.mine([tx])
+      return this.submit(tx, from)
     }
     if (!this.impersonated.has(from)) throw rpcError(-32000, `l1-sim: ${from} is not unlocked`)
     const tx = impersonate(
@@ -433,7 +457,7 @@ export class L1Chain {
     )
     // The stand-in signature (r = s = 1) encodes 64 bytes shorter than a real one.
     this.admit(tx, tx.serialize().length + 64)
-    return this.mine([tx])
+    return this.submit(tx, from)
   }
 
   /** What geth checks before admitting a transaction to its pool, so a send mainnet would refuse fails here too. */
