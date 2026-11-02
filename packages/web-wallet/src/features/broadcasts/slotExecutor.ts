@@ -241,39 +241,35 @@ async function broadcastSipa(
   return receipt.txHash.toString()
 }
 
-/** What every broadcast of an account's own address needs: the keys, the deployment, the sponsor. */
-async function broadcastContext(wallet: ObsidionWallet) {
-  const keys = session().sipaKeys?.get()
-  if (keys?.status !== "ready")
-    throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
-  // The broadcast pays with the note a backup passkey's balance move spends.
-  if (await balanceMovingNow(keys.value.recipient.toString()))
-    throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
-  const tuple = await getOxideTuple(getConfig())
-  try {
-    const sponsor = await claimSponsorContext(
-      { wallet, account: keys.value.account, contractService: ContractService.getInstance() },
-      RAIL_REGISTERED,
-    )
-    return { keys: keys.value, tuple, sponsor }
-  } catch (err) {
-    if (!(err instanceof RegistrationPendingError)) throw err
-    throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "registration")
-  }
-}
-
 /** What the broadcasts task runs for the account's own deposit addresses. */
 export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
     landed: (job) => broadcastLanded(wallet, job.address, job.republishSince),
     send: async (job, attempt) => {
-      const record = await session().sipaDeposits.get(job.address)
-      if (!record?.slot) throw new WalletError("deposit.addressRetired", "not a deposit address")
-      const { keys, tuple, sponsor } = await broadcastContext(wallet)
+      const { sipaDeposits, sipaKeys } = session()
+      const record = await sipaDeposits.get(job.address)
+      if (!record) throw new WalletError("deposit.addressRetired", "no deposit record")
+      const keys = sipaKeys?.get()
+      if (keys?.status !== "ready")
+        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
+      // The broadcast pays with the note a backup passkey's balance move spends.
+      if (await balanceMovingNow(keys.value.recipient.toString()))
+        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
+      const tuple = await getOxideTuple(getConfig())
+      let sponsor: ClaimSponsorContext
+      try {
+        sponsor = await claimSponsorContext(
+          { wallet, account: keys.value.account, contractService: ContractService.getInstance() },
+          RAIL_REGISTERED,
+        )
+      } catch (err) {
+        if (!(err instanceof RegistrationPendingError)) throw err
+        throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "registration")
+      }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
-      if (job.kind === "pool" && record.slot.deployment !== sipaPoolDeployment(tuple))
+      if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
         throw new WalletError("deposit.addressRetired", "pool fill of a retired deployment")
-      return broadcastSipa(wallet, tuple, keys, record, record.slot, {
+      return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
         sponsor,
         operationId: attempt.operationId,
         onTxHash: attempt.onTxHash,
@@ -303,30 +299,11 @@ export async function oweRepublish(
     return false
   await store.oweBroadcast(sipa, {
     kind: "deposit",
-    source: { type: "record" },
+    source: { type: "slot" },
     fundedAt: at,
     republishSince: sinceBlock,
   })
   return true
-}
-
-/** What the broadcasts task runs for an address `oweRepublish` owed from its record. */
-export function recordExecutor(
-  wallet: ObsidionWallet,
-): BroadcastExecutor<BroadcastJobOf<"record">> {
-  return {
-    landed: (job) => broadcastLanded(wallet, job.address, job.republishSince),
-    send: async (job, attempt) => {
-      const record = await session().sipaDeposits.get(job.address)
-      if (!record) throw new WalletError("deposit.addressRetired", "no deposit record")
-      const { keys, tuple, sponsor } = await broadcastContext(wallet)
-      return broadcastSipa(wallet, tuple, keys, record, undefined, {
-        sponsor,
-        operationId: attempt.operationId,
-        onTxHash: attempt.onTxHash,
-      })
-    },
-  }
 }
 
 /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
