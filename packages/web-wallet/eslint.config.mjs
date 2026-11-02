@@ -34,6 +34,9 @@ export default migrated({
     "src/features/onboarding/OnboardingScreen/signupFlow.ts",
     "src/features/onboarding/OnboardingScreen/signupTransition.ts",
     "src/features/onboarding/OnboardingScreen/createFailure.ts",
+    "src/features/onboarding/EnterAppScreen/signInFlow.ts",
+    "src/features/onboarding/EnterAppScreen/signInTransition.ts",
+    "src/features/onboarding/EnterAppScreen/signInSettle.ts",
     "src/ui/useScreenFlow.ts",
     "src/features/broadcasts/registrationExecutor.ts",
     "src/features/onboarding/SecureNameNoticeCard/railStage.ts",
@@ -99,6 +102,7 @@ export default migrated({
     "src/ui/screens/HomeScreen/HomeScreen.tsx",
     "src/ui/screens/HomeTransactions/HomeTransactions.tsx",
     "src/features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
+    "src/features/onboarding/EnterAppScreen/EnterAppScreen.tsx",
   ],
   tests: [
     "test/features/accountTasks.test.ts",

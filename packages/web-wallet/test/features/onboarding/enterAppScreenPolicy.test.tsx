@@ -52,10 +52,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => h.navigate,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService: {} }),
-}))
+vi.mock("@obsidion/front-core", async (importOriginal) => {
+  const core = await importOriginal<typeof import("@obsidion/front-core")>()
+  return { ...core, contractServiceResource: () => core.fixed("contractService", {}) }
+})
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: h.getConfig,
