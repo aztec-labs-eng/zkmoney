@@ -199,7 +199,7 @@ describe("the seeding tasks", () => {
     const wallet = later<ObsidionWallet>("wallet")
     const identity = memoryStore<IdentityView>({ ...ALICE, failed: false })
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
-    const own = { identity, auth: { getSecretKey: secret } } as never
+    const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
     // No candidates for the rederive to seed; the heal's count is unread.
     const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
     h.tasks.push(factory({ wallet: wallet.resource }, own, work))
@@ -297,6 +297,7 @@ describe("registrationRederive", () => {
       identity: memoryStore<IdentityView>({ ...ALICE, failed: false }),
       auth: { getSecretKey: async () => Fr.ONE },
       sipaDeposits: deposits,
+      config: () => ({}),
     } as never
     h.tasks.push(
       registrationRederive({ wallet: wallet.resource }, own, async () => candidates as never),

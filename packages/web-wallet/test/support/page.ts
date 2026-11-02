@@ -1,5 +1,5 @@
 import { memoryStore, openDatabase, type Database } from "@obsidion/front-core"
-import type { Page } from "../../src/app/sessionDeps"
+import { pageServices, type Page } from "../../src/app/sessionDeps"
 import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
@@ -56,6 +56,7 @@ export function testPage(auth?: unknown): Page {
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
+    ...pageServices(),
   }
 }
 

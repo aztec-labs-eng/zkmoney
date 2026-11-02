@@ -84,7 +84,7 @@ import {
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
 import { countingLocalRefusals } from "./localRefusals"
-import { type RetiredSession, retiredSession } from "./retiredSession"
+import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
@@ -341,6 +341,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly withSessionLock: SessionLock
   readonly rpId: string
   private readonly rpName: string
+  private retired: RetiredSession | undefined
   private readonly posture: () => DevicePosture
   private readonly misreportsCrossDevice: () => boolean
   private readonly trustsAttachmentLabel: () => boolean
@@ -1802,7 +1803,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const { msk, authProvider, epoch } = this
     const credentialId = this.device.get().credentialId
     if (!msk && options?.restore !== false && !this.restoreSuppressed) {
-      const retired = retiredSession(this.device.get())
+      const retired = this.retiredSession()
       if (retired && this.sessionWritesInFlight === 0) return this.retiredRecovery(retired)
     }
     if (!msk || !authProvider || !credentialId) return undefined
@@ -1866,5 +1867,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.clear()
     this.fence++
     this.restoreSuppressed = true
+    this.retired = undefined
+  }
+
+  /** Reads a retired rollup's session (`retiredSession.ts`) once this tab holds the database. */
+  async findRetiredSession(): Promise<void> {
+    this.retired = await findRetiredSession(this.device, this.rpId)
+  }
+
+  /** The retired session, while this rollup holds no session of its own. */
+  retiredSession(): RetiredSession | undefined {
+    return this.retired && this.device.get().storageId === null ? this.retired : undefined
   }
 }

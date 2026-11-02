@@ -320,7 +320,7 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     },
     save: (identity) => saveIdentity(deps, identity),
   })
-  const seeding = { ...registrationBroadcasts, auth: deps.auth }
+  const seeding = { ...registrationBroadcasts, auth: deps.auth, config: getConfig }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
@@ -343,7 +343,12 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     ...broadcasting,
     executors: (wallet) => ({
       ...broadcasting.executors(wallet),
-      registration: registrationExecutor(wallet, getConfig(), registrationBroadcasts),
+      registration: registrationExecutor(
+        wallet,
+        getConfig(),
+        registrationBroadcasts,
+        contractService,
+      ),
     }),
     wallet,
     store: sipaDeposits,

@@ -63,7 +63,6 @@ import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
-import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
@@ -222,7 +221,7 @@ export function WalletEntryGate() {
   if (entered === null && !draft && !leaving)
     return (
       <>
-        <Navigate to={retiredSession(device) ? "/enter" : "/claim"} replace />
+        <Navigate to={session.auth.retiredSession() ? "/enter" : "/claim"} replace />
         {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
         {!ready && <BootSplash />}
       </>
