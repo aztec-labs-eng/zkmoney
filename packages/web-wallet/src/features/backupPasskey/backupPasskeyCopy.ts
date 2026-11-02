@@ -127,6 +127,13 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
+// Proposed: new copy for a Savings move held while an add has yet to switch the account.
+export const savingsWaitsCopy = {
+  title: "Finish adding your backup passkey",
+  message:
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+}
+
 export const fundCopy = {
   destination: "Your new account",
   fees: "Fees",
