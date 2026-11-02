@@ -74,7 +74,6 @@ import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
-import { endClaim, startClaim } from "../../paylink/runningClaims"
 import {
   claimSponsoredLink,
   viewLink,
@@ -259,7 +258,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
   const config = getConfig()
-  const { signup, pastUser } = deps.own
+  const { signup, pastUser, claims } = deps.own
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
   let own = deps.own
 
@@ -1198,7 +1197,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           })
         : undefined
     // Home offers no prompt for a link this claim is spending, even once the wizard has gone.
-    startClaim(fragment)
+    claims.start(fragment)
     try {
       await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
@@ -1206,7 +1205,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       if (err instanceof TxInFlightError) clearClaimStash(fragment)
       throw err
     } finally {
-      endClaim(fragment)
+      claims.end(fragment)
     }
     clearClaimStash(fragment)
   }

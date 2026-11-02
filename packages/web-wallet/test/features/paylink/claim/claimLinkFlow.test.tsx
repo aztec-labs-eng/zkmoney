@@ -1,5 +1,6 @@
 import React, { act } from "react"
 import { testPage, testCore } from "../../../support/page"
+import { useStore } from "@obsidion/front-core"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -320,9 +321,6 @@ vi.mock("../../../../src/lib/analytics", () => ({
 const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
   "../../../../src/features/paylink/useClaimLinkFlow"
 )
-const { setLinkFunding, takeClaimPromptRequest, useLinkFunding } = await import(
-  "../../../../src/features/paylink/claimPrompt"
-)
 const { VoucherReadError } = (await import(
   "../../../../src/features/paylink/sponsoredPaylink"
 )) as unknown as {
@@ -331,15 +329,16 @@ const { VoucherReadError } = (await import(
 const { TxInFlightError } = (await import("@obsidion/front-core")) as unknown as {
   TxInFlightError: new (txHash: string, cause?: unknown) => Error
 }
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession, session, useSession } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testWalletDbs } = await import("../../../support/fakeWalletDb")
 const { openTestSession } = await import("../../../support/session")
-beforeEach(
-  () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
-)
+const freshPage = () =>
+  void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+beforeEach(freshPage)
+const takeClaimPromptRequest = () => session().claims.take()
 afterEach(closeSession)
 const burns = () => session().withdrawals.list.get().records
 
@@ -379,7 +378,7 @@ function Harness({
 
 /** What the hero is told about the link and the open registration. */
 function FundingProbe() {
-  const funding = useLinkFunding()
+  const funding = useStore(useSession().claims.state, (s) => s.funding)
   return <i data-testid="funding" data-state={funding ? funding.state : "none"} />
 }
 
@@ -424,7 +423,6 @@ describe("useClaimLinkFlow", () => {
     registrationsLoad.value = Promise.resolve()
     skim.value = 5n
     speedActive.value = false
-    setLinkFunding(null)
     fireEvent.mockClear()
     resetRunningClaimsForTests()
     gate.upgrade = false
@@ -1026,6 +1024,8 @@ describe("useClaimLinkFlow", () => {
 
         // A read that keeps timing out is reported once the tries are spent.
         resetRunningClaimsForTests()
+        closeSession()
+        freshPage()
         claimSponsoredLink.mockClear()
         claimSponsoredLink.mockRejectedValue(new VoucherReadError("slow"))
         await render(null)

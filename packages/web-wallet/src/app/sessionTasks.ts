@@ -149,7 +149,7 @@ function views(core: SessionCore) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<Page, "signup" | "pastUser" | "claims" | "onboardingMock" | "demoDepositAddress">,
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
@@ -440,6 +440,7 @@ export function sessionTasks(
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      claims: page.claims,
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
       /** This page sends the address's broadcast itself: the task leaves it until released. */

@@ -38,20 +38,8 @@ import {
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
   useClaimCountdown,
 } from "./claimWindow"
-import { openClaimPrompt, setLinkFunding } from "./claimPrompt"
+import type { AutoClaimHold } from "./claims"
 import { clearClaimStash } from "./claimStash"
-import {
-  autoClaimGaveUp,
-  claimFailed,
-  endClaim,
-  holdAutoClaim,
-  isClaimRunning,
-  resetRunningClaims,
-  startClaim,
-  useClaimFailure,
-  useClaimRunning,
-  type AutoClaimHold,
-} from "./runningClaims"
 import { obtainEmailClaimProof } from "./emailClaim"
 import { GoogleSignInCancelled } from "./googleAuth"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "./linkStatus"
@@ -138,7 +126,6 @@ function retryable(e: unknown): boolean {
 
 /** Test seam. */
 export function resetRunningClaimsForTests(): void {
-  resetRunningClaims()
   autoClaimed.clear()
 }
 
@@ -265,12 +252,13 @@ export function useClaimLinkFlow(
   }, [])
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   // The signup moves under Home: its address publishes, or its burn goes out from another surface.
-  const { registrations, withdrawals } = useSession()
+  const { registrations, withdrawals, claims } = useSession()
   useStore(registrations.view)
   useStore(withdrawals.list)
   // A claim of this link at work, from this mount or an earlier one.
-  const running = useClaimRunning(fragment)
-  const failure = useClaimFailure(fragment)
+  const claimState = useStore(claims.state)
+  const running = fragment !== null && claimState.running.has(fragment)
+  const failure = fragment === null ? undefined : claimState.failures.get(fragment)
   // A registration took the link, its claim's burn went out, and it owes the link nothing more: the
   // link is done with, and so is its review.
   useEffect(() => {
@@ -321,7 +309,7 @@ export function useClaimLinkFlow(
     }
     // Already claiming: nothing to prompt for, the notification row owns it, unless the review was
     // asked for, which then reports the claim at work.
-    if (isClaimRunning(fragment) && !requested) {
+    if (claims.state.get().running.has(fragment) && !requested) {
       setLink(null)
       onDone()
       return
@@ -418,7 +406,7 @@ export function useClaimLinkFlow(
       !fragment ||
       !link ||
       link.status !== "unclaimed" ||
-      isClaimRunning(fragment) ||
+      claims.state.get().running.has(fragment) ||
       (auto ? claimWait : offeredWait) !== 0 ||
       // An entered account's link may fund its registration: nothing is claimed before the burns load.
       (!!accountAddress && !burnsLoaded)
@@ -443,7 +431,7 @@ export function useClaimLinkFlow(
     // The hand-off means the rest of the claim outlives this mount: its operation's row reports the
     // end, not component state.
     handedOff.current = false
-    startClaim(owned)
+    claims.start(owned)
     setClaiming(true)
     setTapped(!auto)
     setBeat(undefined)
@@ -464,7 +452,7 @@ export function useClaimLinkFlow(
         signIn.signal,
       ).then(
         () => {
-          endClaim(owned)
+          claims.end(owned)
           signInAbort.current = null
           if (live()) handOff()
         },
@@ -475,7 +463,7 @@ export function useClaimLinkFlow(
             setTimeout(() => attempt(tries + 1), AUTO_CLAIM_BACKOFF_MS * 2 ** tries)
             return
           }
-          endClaim(owned)
+          claims.end(owned)
           signInAbort.current = null
           // The claim reached the node and the bell follows it; offering Accept again would burn
           // the note twice.
@@ -488,8 +476,8 @@ export function useClaimLinkFlow(
           const autoRan = autoRun.current === owned
           if (autoRan) {
             autoRun.current = null
-            autoClaimGaveUp(owned)
-            openClaimPrompt(owned)
+            claims.gaveUp(owned)
+            claims.request(owned)
           }
           if (isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled) {
             if (live()) setClaiming(false)
@@ -501,7 +489,7 @@ export function useClaimLinkFlow(
             fundingRefusalCopy(e) ??
             (e instanceof Error ? errorMessage(e) : "Something went wrong")
           // The review says why wherever it opens next, its Claim the retry.
-          claimFailed(owned, reason)
+          claims.failed(owned, reason)
           // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.
           if (!live() && !autoRan) return
           if (live()) setClaiming(false)
@@ -543,7 +531,7 @@ export function useClaimLinkFlow(
       ? `claim window opens in ${claimWait}s`
       : !claimDeps
       ? "wallet loading"
-      : claiming || isClaimRunning(fragment)
+      : claiming || claims.state.get().running.has(fragment)
       ? "claim running"
       : autoClaimed.has(fragment)
       ? "already tried on this page"
@@ -561,26 +549,26 @@ export function useClaimLinkFlow(
     fragment === null ||
     autoClaimed.has(fragment) ||
     claiming ||
-    isClaimRunning(fragment)
+    claims.state.get().running.has(fragment)
       ? undefined
       : claimWait && countdown
       ? { countdown }
       : "preparing"
   const holdKey = typeof autoHold === "object" ? autoHold.countdown : autoHold
   useEffect(() => {
-    if (fragment) holdAutoClaim(fragment, autoHold)
+    if (fragment) claims.hold(fragment, autoHold)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key folds the hold in
   }, [fragment, holdKey])
   useEffect(() => {
     if (!fragment) return
-    return () => holdAutoClaim(fragment, undefined)
+    return () => claims.hold(fragment, undefined)
   }, [fragment])
   // What the automatic claim cannot get past on its own: the hero asks for the tap from here.
   const autoBlocked =
     continuation?.activation.state === "ready" &&
     (link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed"))
   useEffect(() => {
-    if (autoBlocked && fragment) autoClaimGaveUp(fragment)
+    if (autoBlocked && fragment) claims.gaveUp(fragment)
   }, [autoBlocked, fragment])
   // Home's own try of this link is still to come on this page, and the hero says so.
   const autoDue =
@@ -614,7 +602,7 @@ export function useClaimLinkFlow(
     }: ClaimToL1Choice,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<void> => {
-    if (!fragment || !link || isClaimRunning(fragment)) return Promise.resolve()
+    if (!fragment || !link || claims.state.get().running.has(fragment)) return Promise.resolve()
     if (link.status !== "unclaimed" || offeredWait !== 0) {
       return Promise.reject(new Error("This link is not currently claimable"))
     }
@@ -622,7 +610,7 @@ export function useClaimLinkFlow(
       return Promise.reject(new Error("The wallet is still loading — try again in a moment"))
     }
     const owned = fragment
-    startClaim(owned)
+    claims.start(owned)
     return claimLinkToL1(
       claimDeps,
       owned,
@@ -637,7 +625,7 @@ export function useClaimLinkFlow(
       proverTip,
     )
       .then(() => clearClaimStash(owned))
-      .finally(() => endClaim(owned))
+      .finally(() => claims.end(owned))
   }
 
   const dismiss = () => {
@@ -769,7 +757,7 @@ export function useClaimLinkFlow(
       : null
   useEffect(() => {
     if (!fragment) return
-    setLinkFunding(linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null)
+    claims.fund(linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null)
   }, [fragment, linkFunding, paylinkAmount])
   const fundAndClaim = () => {
     if (!unfunded || !fragment || fundQuote?.covers !== true || !voucher.uses) return

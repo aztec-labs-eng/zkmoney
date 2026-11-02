@@ -24,14 +24,8 @@ import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { getConfig } from "../../../config/env"
-import { openClaimPrompt, openTicketClaimReview, useLinkFunding } from "../../paylink/claimPrompt"
+import { openTicketClaimReview, type AutoClaimHold } from "../../paylink/claims"
 import { peekClaimStash } from "../../paylink/claimStash"
-import {
-  useAutoClaimGaveUp,
-  useAutoClaimHold,
-  useClaimRunning,
-  type AutoClaimHold,
-} from "../../paylink/runningClaims"
 import { decodeLink } from "../../paylink/sponsoredPaylink"
 import { ticketActivation } from "../../paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
@@ -166,10 +160,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash()
-  const claimRunning = useClaimRunning(stashed)
-  const autoGaveUp = useAutoClaimGaveUp(stashed)
-  const autoHold = useAutoClaimHold(stashed)
-  const linkFunding = useLinkFunding()
+  const claims = useStore(own.claims.state)
+  const claimRunning = stashed !== null && claims.running.has(stashed)
+  const autoGaveUp = stashed !== null && claims.gaveUp.has(stashed)
+  const autoHold = stashed === null ? undefined : claims.holds.get(stashed)
+  const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
@@ -234,7 +229,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={fmt(copy.activateLabel, { tag })}
-        onClick={() => openTicketClaimReview() || navigate(`/claim/${record.tag}`)}
+        onClick={() => openTicketClaimReview(own.claims) || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -307,7 +302,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           data-testid="claiming-notice"
           aria-label={fmt(copy.claiming, { tag: record.tag })}
           onClick={() =>
-            openTicketClaimReview() ||
+            openTicketClaimReview(own.claims) ||
             (selectSipaDeposit(deposits, record.sipaAddress)
               ? setDetailOpen(true)
               : navigate(`/claim/${record.tag}`))
@@ -366,7 +361,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
             : fmt(copy.linkFunding.claimLabel, { tag: record.tag })
         }
         disabled={checking}
-        onClick={() => openClaimPrompt(linkFunding.fragment)}
+        onClick={() => own.claims.request(linkFunding.fragment)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">

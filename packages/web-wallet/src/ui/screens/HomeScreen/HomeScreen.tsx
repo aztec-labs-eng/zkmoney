@@ -31,10 +31,6 @@ import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
-import {
-  takeClaimPromptRequest,
-  useClaimPromptRequest,
-} from "../../../features/paylink/claimPrompt"
 import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
@@ -392,13 +388,14 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const requestedClaim = useClaimPromptRequest()
+  const { claims } = useSession()
+  const requestedClaim = useStore(claims.state, (s) => s.requested)
   const [claimAsked, setClaimAsked] = useState(false)
   useEffect(() => {
     if (!requestedClaim) return
-    setClaimFragment(takeClaimPromptRequest())
+    setClaimFragment(claims.take())
     setClaimAsked(true)
-  }, [requestedClaim])
+  }, [requestedClaim, claims])
   const claim = useClaimLinkFlow(
     claimFragment,
     () => {

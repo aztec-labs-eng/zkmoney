@@ -21,7 +21,7 @@ import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
 import { useSession } from "../../session/session"
 import { operationIdOf } from "../../features/operations/operationEntries"
-import { openTicketClaimReview } from "../../features/paylink/claimPrompt"
+import { openTicketClaimReview } from "../../features/paylink/claims"
 import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
 import styles from "./NotificationsPanel.module.css"
@@ -120,7 +120,7 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
-  const sweep = useSession().paylinkSweep
+  const { paylinkSweep: sweep, claims } = useSession()
   return useCallback(
     (entry: NotificationEntry) => {
       const route = notificationRoute(entry)
@@ -128,13 +128,13 @@ export function useRouteOpener(): EntryOpener {
         ? () => {
             if (route.migration)
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
-            if (route.activate) openTicketClaimReview()
+            if (route.activate) openTicketClaimReview(claims)
             if (route.recheckLinks) sweep.recheck()
             if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null
     },
-    [navigate, sweep],
+    [navigate, sweep, claims],
   )
 }
 
