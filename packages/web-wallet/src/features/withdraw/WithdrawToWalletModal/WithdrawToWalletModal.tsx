@@ -79,6 +79,7 @@ export function WithdrawToWalletModal({
   receiveAssets,
   assetNote,
   recipientIsContract,
+  fixedAmount,
   recipientWarning,
   confirmRecipient,
   onClose,
@@ -96,6 +97,8 @@ export function WithdrawToWalletModal({
   assetNote?: string
   /** The ETH route pays with a plain transfer, which a contract can reject. */
   recipientIsContract?: boolean
+  /** An amount the recipient set, such as a ramp's sell order; the field cannot change it. */
+  fixedAmount?: string
   /** What the caller could not settle about the recipient, shown with the amount. */
   recipientWarning?: { title: string; body: string }
   /** Asked on confirm; false stops the withdrawal, the caller having sent the user elsewhere. */
@@ -118,7 +121,7 @@ export function WithdrawToWalletModal({
 
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
-  const [amount, setAmount] = useState("")
+  const [amount, setAmount] = useState(fixedAmount ?? "")
   // MAX sticks: the amount follows the asset and the priced fee until it is edited.
   const [maxed, setMaxed] = useState(false)
   const [receiveAsset, setReceiveAsset] = useState(initialAsset)
@@ -196,7 +199,10 @@ export function WithdrawToWalletModal({
       })
     : undefined
   const maxAmount =
-    wallet.readThisSession && max?.status === "available" && max.atomic >= minimum
+    fixedAmount === undefined &&
+    wallet.readThisSession &&
+    max?.status === "available" &&
+    max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -342,6 +348,7 @@ export function WithdrawToWalletModal({
                   autoFocus
                   data-autofocus
                   placeholder={copy.minimum}
+                  readOnly={fixedAmount !== undefined}
                   value={amount}
                   onChange={(e) => {
                     setMaxed(false)

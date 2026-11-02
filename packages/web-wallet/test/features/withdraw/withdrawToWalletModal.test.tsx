@@ -299,6 +299,30 @@ describe("WithdrawToWalletModal", () => {
     expect(row("Sending total")).toBe("$1.10")
   })
 
+  it("sends a fixed amount as set: the field is read-only and MAX is off", async () => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
+          <WithdrawToWalletModal
+            key="fixed"
+            recipient={RECIPIENT}
+            fixedAmount="2.50"
+            onClose={onClose}
+            onDone={onDone}
+          />
+        </ScreeningProvider>,
+      )
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 350))
+    })
+    expect(input().value).toBe("2.50")
+    expect(input().readOnly).toBe(true)
+    expect(button("MAX").disabled).toBe(true)
+    await click("Review")
+    expect(row("Send")).toBe("$2.50")
+  })
+
   it("says when the fee leaves less than the minimum of the balance", async () => {
     balance.walletAsset = { balanceAtomic: parseUnits("1.05", 18) }
     await click("MAX")

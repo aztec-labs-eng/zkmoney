@@ -1,0 +1,27 @@
+export default {
+  title: "Withdraw to fiat",
+  close: "Close",
+  subtitle: "Sell with Transak. zk.money sends the funds to the address Transak gives you.",
+  opening: "Opening Transak…",
+  sessionFailed: "Couldn't open Transak: {reason}",
+  incomplete: "Transak didn't send a deposit address in ETH on Ethereum. Start a new order.",
+  noAmount: "Transak's order has no fiat amount to withdraw.",
+  walletName: "Transak",
+  status: {
+    title: "Withdrawal sent to Transak",
+    body: "The funds reach Transak's address in about 15 to 40 minutes. Transak then pays out.",
+    order: "Transak order",
+    expires: "Order expires",
+    payout: "Payout",
+    settlement: "Demo settlement",
+    done: "Done",
+  },
+  settlement: {
+    "watching": "Waiting for the withdrawal to land",
+    "sending": "Paying the order in Sepolia ETH",
+    "sent": "Paid in Sepolia ETH",
+    "failed": "Sepolia ETH payment failed",
+    "gave-up": "The withdrawal didn't land in 2 hours",
+    "off": "Not started: {reason}",
+  },
+} as const

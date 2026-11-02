@@ -53,6 +53,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
+import { WithdrawTransakScreen } from "./features/withdraw/WithdrawTransakScreen/WithdrawTransakScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -448,6 +449,10 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <Route
                                             path="etherfi"
                                             element={<WithdrawEtherfiScreen />}
+                                          />
+                                          <Route
+                                            path="fiat"
+                                            element={<WithdrawTransakScreen />}
                                           />
                                         </Route>
                                         <Route path="fresh" element={<WithdrawFreshScreen />} />
