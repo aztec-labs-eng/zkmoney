@@ -76,11 +76,13 @@ describe("createUnresolvedSends", () => {
     expect(entries.has(LEGACY)).toBe(false)
   })
 
-  it("fails the open and keeps a legacy marker that is not one", async () => {
-    const { entries, holds } = open(new Map([[LEGACY, "{"]]))
-    await expect(holds.ready).rejects.toThrow()
-    expect(unresolvedSendState(holds.view.get())).toEqual({ status: "unreadable" })
-    expect(entries.get(LEGACY)).toBe("{")
+  it.each([
+    ["does not parse", "{"],
+    ["is no hold", JSON.stringify({ address: 7 })],
+  ])("drops a legacy marker that %s, and opens with no hold", async (_, legacy) => {
+    const { entries, holds } = open(new Map([[LEGACY, legacy]]))
+    expect(await loadRecords(holds.view)).toEqual([])
+    expect(entries.has(LEGACY)).toBe(false)
   })
 
   it("leaves a marker no address names: the account's own key is the only one carried", async () => {

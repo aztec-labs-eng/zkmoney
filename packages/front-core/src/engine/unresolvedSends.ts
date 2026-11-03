@@ -80,11 +80,19 @@ export function holdArrival(
   return deposits.find((r) => same(r.sipaAddress, send.address) && !isUnfundedSipaDeposit(r))
 }
 
-/** The legacy marker an older build saved under the page's root, as this store keeps it. */
-function carried(raw: string): UnresolvedSend {
-  const parsed = decodeRecord(raw) as Partial<UnresolvedSend> | null
+/**
+ * The legacy marker an older build saved under the page's root, as this store keeps it; undefined
+ * for one that does not read as a hold.
+ */
+function carried(raw: string): UnresolvedSend | undefined {
+  let parsed: Partial<UnresolvedSend> | null
+  try {
+    parsed = decodeRecord(raw) as Partial<UnresolvedSend> | null
+  } catch {
+    return undefined // the decode boundary: an unreadable marker reads as no hold
+  }
   if (!parsed || typeof parsed.address !== "string" || typeof parsed.at !== "number")
-    throw new WalletError("unknown", "unresolvedSends: the saved hold is not one")
+    return undefined
   const send: UnresolvedSend = { id: HOLD, address: parsed.address, at: parsed.at }
   if (typeof parsed.submission === "string") send.submission = parsed.submission
   return send
@@ -93,7 +101,8 @@ function carried(raw: string): UnresolvedSend {
 /**
  * The account's hold, in its namespace. Version 1 carries the marker older builds saved under the
  * page's root for this network and account, and removes it in the same write: the chain cannot say
- * that a desktop approval may still send.
+ * that a desktop approval may still send. A marker that does not read as a hold is dropped, so the
+ * open never fails on it.
  */
 export function createUnresolvedSends({
   page,
@@ -118,7 +127,8 @@ export function createUnresolvedSends({
       if (!key) return
       const raw = await w.get(key)
       if (raw === undefined) return
-      w.put(`${namespace}acct/unresolved-send/${HOLD}`, encodeRecord(carried(raw)))
+      const send = carried(raw)
+      if (send) w.put(`${namespace}acct/unresolved-send/${HOLD}`, encodeRecord(send))
       w.remove(key)
     },
   })
