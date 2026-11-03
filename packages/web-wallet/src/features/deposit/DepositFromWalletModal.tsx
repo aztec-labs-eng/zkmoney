@@ -360,16 +360,21 @@ export function DepositFromWalletModal({
         setPhase("form")
         return
       }
+      // Stopped before any transfer: the form shows why.
+      if (isHoldRefusal(e)) {
+        setPreflightNote(errorMessage(e))
+        setPhase("form")
+        return
+      }
       // Stopped before any transfer: the form shows the new capacity and fee.
       if (
         e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
-        e instanceof DesktopSendOpenError ||
-        isHoldRefusal(e)
+        e instanceof DesktopSendOpenError
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
-        setPreflightNote(e instanceof WalletError ? errorMessage(e) : e.message)
+        setPreflightNote(e.message)
         setPhase("form")
         return
       }
