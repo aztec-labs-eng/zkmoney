@@ -73,6 +73,12 @@ describe("operationTransition", () => {
       { type: "failed", at: 6, cause: "dropped" },
       { state: "failed", cause: "dropped", endedAt: 6 },
     ],
+    [
+      "failed keeps the flow's code",
+      local,
+      { type: "failed", at: 6, error: "x", code: "timeout" },
+      { state: "failed", error: "x", code: "timeout", endedAt: 6 },
+    ],
     ["failed leaves an ended record", settled, { type: "failed", at: 9, error: "x" }, undefined],
     [
       "resumed runs a resumable record afresh",

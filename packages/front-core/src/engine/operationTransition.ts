@@ -1,3 +1,5 @@
+import type { ErrorCode } from "./errors"
+
 /**
  * `local`: proving or submitting in this tab, which closing loses. `sent`: the hash is on the flow's
  * own record, so the chain decides from here and the tab may close. Only a page that is still
@@ -51,6 +53,8 @@ export interface OperationRecord {
   txHash?: string
   /** The message a flow failed with. */
   error?: string
+  /** The `WalletError` code a flow failed with: a reader tells a retryable failure from a final one. */
+  code?: ErrorCode
   cause?: OperationFailureCause
   endedAt?: number
   /** The notifications panel showed its ending. */
@@ -70,7 +74,13 @@ export type OperationEvent =
   /** The flow's record holds the hash. */
   | { type: "sent"; txHash: string }
   | { type: "settled"; at: number; txHash?: string }
-  | { type: "failed"; at: number; error?: string; cause?: OperationFailureCause }
+  | {
+      type: "failed"
+      at: number
+      error?: string
+      code?: ErrorCode
+      cause?: OperationFailureCause
+    }
   | { type: "read"; at: number }
   | { type: "dismissed"; at: number }
 
@@ -113,7 +123,8 @@ export function operationTransition(
         : { ...r, state: "settled", txHash: e.txHash ?? r.txHash, endedAt: e.at }
     case "failed": {
       if (ended(r)) return undefined
-      return { ...r, error: e.error, cause: e.cause, state: "failed", endedAt: e.at }
+      const { error, code, cause, at: endedAt } = e
+      return { ...r, error, code, cause, state: "failed", endedAt }
     }
     case "read":
       return r.endedAt !== undefined && r.readAt === undefined ? { ...r, readAt: e.at } : undefined

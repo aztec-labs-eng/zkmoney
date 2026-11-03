@@ -140,7 +140,23 @@ describe("runOperation", () => {
     expect(operationRecord("op-f")).toMatchObject({
       state: "failed",
       error: teeDown.message,
+      code: "unknown",
     })
+  })
+
+  it("keeps the code a failure carries, its own or its cause's", async () => {
+    const fail = (operationId: string, err: Error) =>
+      expect(
+        runOperation({ operationId, flow: "send", summary: "$1" }, async () => {
+          provingProgress.emitStageStart(ProvingStage.Simulating, operationId)
+          await flush()
+          throw err
+        }),
+      ).rejects.toBe(err)
+    await fail("op-own", new WalletError("registration.ticketRefused"))
+    await fail("op-cause", new Error("prepare", { cause: new WalletError("timeout") }))
+    expect(operationRecord("op-own")?.code).toBe("registration.ticketRefused")
+    expect(operationRecord("op-cause")?.code).toBe("timeout")
   })
 
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {

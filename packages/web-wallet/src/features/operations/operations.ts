@@ -7,6 +7,8 @@ import {
   memoryStore,
   TxInFlightError,
   useStore,
+  WalletError,
+  type ErrorCode,
   type OperationEvent,
   type OperationRecord,
   type Operations,
@@ -39,6 +41,12 @@ export type OperationFlow =
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {
   return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
+}
+
+/** The `WalletError` code an error carries, its own or its cause's: a deadline wraps its timeout. */
+export function failureCodeOf(e: unknown): ErrorCode {
+  if (e instanceof WalletError) return e.code
+  return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
 export interface OperationInput {
@@ -140,7 +148,12 @@ async function operate<T>(
   } catch (err) {
     const record = await bestEffort("unknown", operations.get(operationId))
     const message = err instanceof Error ? err.message : String(err)
-    const failed = { type: "failed", error: message, at: Date.now() } as const
+    const failed = {
+      type: "failed",
+      error: message,
+      code: failureCodeOf(err),
+      at: Date.now(),
+    } as const
     if (err instanceof TxInFlightError) {
       await toChain(err.txHash)
     } else if (record?.state === "sent") {
