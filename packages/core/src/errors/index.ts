@@ -102,6 +102,8 @@ export type ErrorCode =
   | "onboarding.alreadyClaimed"
   | "onboarding.alreadyClaimedOther"
   | "onboarding.tagMismatch"
+  | "pastUser.unsigned"
+  | "pastUser.unchecked"
   | "refund.registrationChanged"
   | "refund.depositUnavailable"
   | "refund.depositReached"

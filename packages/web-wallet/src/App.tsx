@@ -1,6 +1,6 @@
 import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   BalanceStorage,
   ContactStorage,
@@ -42,7 +42,6 @@ import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "./features/registration/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
-import { drawnOfferTag, subscribeDrawnOffer } from "./features/registration/nameGrant"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
@@ -214,9 +213,9 @@ function AssetGate() {
  * rollup's session names goes to /enter, which signs it in from that session's key.
  */
 export function WalletEntryGate() {
-  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const ready = useBootReady()
   const session = useSession()
+  const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const device = useStore(session.device)
   const entered = enteredIdentity(useStore(session.identity), device.passkeyMap)
   const leaving = useStore(session.leaving)
@@ -240,9 +239,9 @@ function DraftHome({ tag }: { tag: string }) {
 
 function WalletGate() {
   const location = useLocation()
-  const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
   const session = useSession()
+  const draft = useStore(session.signup.state, (s) => s.drawnOffer)
   const { passkeyMap } = useStore(session.device)
   const entered = enteredIdentity(useStore(session.identity), passkeyMap)
   if (entered === null && draft) return <DraftHome tag={draft} />

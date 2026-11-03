@@ -4,7 +4,10 @@ import {
   WebAlphaAuthService,
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
+import { createPastUser } from "../../src/features/registration/pastUser"
+import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
+import { tabStash } from "../../src/platform/storage/tabStash"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 
@@ -51,6 +54,8 @@ export function testPage(auth?: unknown): Page {
     auth: (auth as WebAlphaAuthService) ?? testAuth(),
     visible: memoryStore(true).readonly,
     leaving: memoryStore(false),
+    signup: createSignupStash(tabStash),
+    pastUser: createPastUser(tabStash),
   }
 }
 

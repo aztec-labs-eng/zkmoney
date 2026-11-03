@@ -97,7 +97,6 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { attributeInboundInvite } from "../invite/inboundInvite"
-export { nameGrantToken, stashInboundNameGrant } from "../registration/nameGrant"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -514,6 +513,7 @@ export type ClaimSession = Pick<
   | "registrationRecovery"
   | "registrationPayloads"
   | "accountRecord"
+  | "signup"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */

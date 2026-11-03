@@ -7,7 +7,7 @@ import { pendingRecord } from "../../../support/registrationFixtures"
 import { RANDOM } from "../../../support/registrationPrices"
 
 const record = pendingRecord({ broadcast: false })
-const nothing = { depositAdmitted: false, refunded: false }
+const nothing = { depositAdmitted: false, refunded: false, seen: 0n }
 const short = BigInt(RANDOM.fee) + 1n
 
 describe("the deposit detail", () => {
@@ -52,7 +52,7 @@ describe("the deposit detail", () => {
   })
 
   it("offers the refund, not the pay block, for a reached deposit its fee cannot sweep", () => {
-    const refunded = { depositAdmitted: false, refunded: true }
+    const refunded = { depositAdmitted: false, refunded: true, seen: 0n }
     expect(registrationDepositState(record, null, "reserved", refunded, short)).toEqual({
       needsRefund: true,
       publishing: false,
@@ -67,7 +67,7 @@ describe("the deposit detail", () => {
   })
 
   it("closes the pay block once the deposit is admitted", () => {
-    const admitted = { depositAdmitted: true, refunded: false }
+    const admitted = { depositAdmitted: true, refunded: false, seen: 0n }
     expect(registrationDepositState(record, null, "reserved", admitted)).toMatchObject({
       needsRefund: false,
       fundingOpen: false,

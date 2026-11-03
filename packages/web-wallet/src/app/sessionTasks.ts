@@ -67,6 +67,7 @@ import {
   registrationDetection,
   registrationEntry,
   registrationHeal,
+  registrationIdentity,
   registrationRederive,
   registrationRefunds,
   sponsoredRail,
@@ -82,7 +83,9 @@ import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
+import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
+import type { Page } from "./sessionDeps"
 import type { SessionCore, SignInDeps } from "../session/session"
 import {
   activityReads,
@@ -136,7 +139,7 @@ function views(core: SessionCore) {
 }
 
 /** Builds the session's feature tasks, services and views over `core`. */
-export function sessionTasks(core: SessionCore) {
+export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pastUser">) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
@@ -299,6 +302,7 @@ export function sessionTasks(core: SessionCore) {
     database: deps.database,
     device: deps.device,
     identity: core.identity,
+    signup: page.signup,
   }
   const registrationReads = resource(
     "registrationReads",
@@ -306,6 +310,16 @@ export function sessionTasks(core: SessionCore) {
     () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
   )
   const detection = registrationDetection(core.registrations, registrationReads)
+  const entering = registrationIdentity({
+    registrations: core.registrations,
+    sipaDeposits,
+    identity: core.identity,
+    signedIn: () => {
+      const { storageId, msk } = deps.device.get()
+      return storageId === namespace.id && msk !== null
+    },
+    save: (identity) => saveIdentity(deps, identity),
+  })
   const seeding = { ...registrationBroadcasts, auth: deps.auth }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
@@ -342,6 +356,7 @@ export function sessionTasks(core: SessionCore) {
   const tasks = [
     broadcasts.task,
     detection,
+    entering,
     refunds,
     entry,
     ...(account
@@ -381,6 +396,7 @@ export function sessionTasks(core: SessionCore) {
       sipaScan: pipeline?.scan ?? null,
       sipaClaim: pipeline?.claim ?? null,
       registrationDetection: detection,
+      registrationIdentity: entering,
       registrationRefunds: refunds,
     },
     /** Called once the session's runtime runs these tasks. */
@@ -389,6 +405,8 @@ export function sessionTasks(core: SessionCore) {
     },
     views: open,
     services: {
+      signup: page.signup,
+      pastUser: page.pastUser,
       /** This page sends the address's broadcast itself: the task leaves it until released. */
       holdBroadcast(address: string) {
         const release = broadcasts.hold(address)

@@ -9,7 +9,9 @@ import type { RegistrationStage } from "../../src/core/services/registration"
 import {
   pendingRecordState,
   selectPendingEntry,
+  selectPendingExit,
   type PendingEntryFacts,
+  type PendingExitFacts,
 } from "../../src/engine/pendingEntry"
 import type { RegistrationTerms } from "../../src/engine/registrationRecord"
 import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
@@ -38,6 +40,7 @@ function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
     depositAdmitted: false,
     refunded: false,
     depositSeen: 0n,
+    shown: 0n,
     sweepFee: 0n,
     expectedEarned: false,
     feeWaived: false,
@@ -166,5 +169,71 @@ describe("a refund", () => {
     expect(selectPendingEntry(facts({ depositSeen: 1n })).depositSeenAny).toBe(true)
     const custody = facts({ depositSeen: 1n, stage: "received" })
     expect(selectPendingEntry(custody).depositSeenAny).toBe(false)
+  })
+})
+
+describe("the pending step's exit", () => {
+  const exit = (over: Partial<PendingExitFacts> = {}, phase = record.phase) =>
+    selectPendingExit({
+      record: { ...record, phase },
+      identityTag: undefined,
+      entered: false,
+      admitted: false,
+      refunded: false,
+      keysHeld: false,
+      signedIn: true,
+      recoveryVisit: false,
+      entryFailed: false,
+      ...over,
+    })
+  const named = { identityTag: record.tag }
+
+  it.each([
+    ["failed_taken", {}, "restart"],
+    ["failed_terminal", {}, "failed"],
+    ["awaiting_deposit", { keysHeld: true }, "stay"],
+    ["awaiting_deposit", { admitted: true, keysHeld: true }, "enter"],
+    ["funded", { keysHeld: true }, "enter"],
+    ["funded", {}, "stay"],
+    ["funded", { ...named, entered: true }, "wallet"],
+    ["funded", named, "recover"],
+    ["funded", { signedIn: false }, "recover"],
+    ["confirmed", { signedIn: false }, "recover"],
+    ["awaiting_deposit", { signedIn: false }, "stay"],
+    ["confirmed", { ...named, entered: true }, "wallet"],
+    ["confirmed", { identityTag: "other", entered: true }, "stay"],
+  ] as const)("at %s with %o: %s", (phase, over, expected) => {
+    expect(exit(over, phase)).toBe(expected)
+  })
+
+  it("sends an account that holds another name to sign-in, keys or not", () => {
+    const held = { ...record, phase: "confirmed" as const, notice: { recovery: true as const } }
+    for (const keysHeld of [true, false])
+      expect(
+        selectPendingExit({
+          record: held,
+          identityTag: record.tag,
+          entered: true,
+          admitted: false,
+          refunded: false,
+          keysHeld,
+          signedIn: true,
+          recoveryVisit: false,
+          entryFailed: false,
+        }),
+      ).toBe("held")
+  })
+
+  it("stays on a recovery visit while the deposit is the one to recover", () => {
+    const visit = { recoveryVisit: true, keysHeld: true }
+    expect(exit({ ...visit, admitted: true })).toBe("stay")
+    expect(exit({ ...visit, refunded: true }, "funded")).toBe("stay")
+    expect(exit(visit, "funded")).toBe("enter")
+    expect(exit({ ...visit, admitted: true }, "confirmed")).toBe("enter")
+  })
+
+  it("stands down after a failed identity save, and holds without a record", () => {
+    expect(exit({ entryFailed: true, keysHeld: true }, "confirmed")).toBe("stay")
+    expect(exit({ record: null })).toBe("stay")
   })
 })

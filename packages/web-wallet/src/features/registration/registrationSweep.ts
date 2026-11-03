@@ -117,7 +117,10 @@ export interface RegistrationSweepDeps {
 
 /** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  own: Pick<Session, "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver">,
+  own: Pick<
+    Session,
+    "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup"
+  >,
   record: PendingRegistrationRecord,
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {

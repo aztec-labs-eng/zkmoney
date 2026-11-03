@@ -23,7 +23,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
-const showErrorModal = vi.fn()
+const { showErrorModal } = vi.hoisted(() => ({ showErrorModal: vi.fn() }))
 vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/errors/errorModal")>()),
   showErrorModal,

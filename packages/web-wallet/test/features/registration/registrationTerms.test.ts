@@ -7,7 +7,6 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   commitRegistrationProverTip,
   loadRegistrationTerms,
-  recordRegistrationDeposit,
   registrationOffer,
   rememberReissuedClaim,
 } from "../../../src/features/registration/registrationTerms"
@@ -46,7 +45,7 @@ async function after(
 }
 
 describe("a re-issued claim against the stored quote", () => {
-  const stored = { deadline: 100, fee: "1", minDeposit: "10", feeWaived: true, depositAmount: "7" }
+  const stored = { deadline: 100, fee: "1", minDeposit: "10", feeWaived: true, proverTip: "7" }
 
   it("replaces the schedule when the claim prices the committed fee", async () => {
     const claim = {
@@ -173,7 +172,7 @@ describe("a link-funded registration's binding", () => {
 })
 
 describe("the terms actions", () => {
-  it("commit a review's tip and speed, and the deposit the watcher saw", async () => {
+  it("commit a review's tip and speed", async () => {
     const terms = { deadline: 1 }
     expect(
       await after(terms, (r) =>
@@ -183,12 +182,6 @@ describe("the terms actions", () => {
       deadline: 1,
       proverTip: "4",
       speed: "faster",
-    })
-    expect(
-      await after(terms, (r) => recordRegistrationDeposit(session().registrations, r, 12n)),
-    ).toEqual({
-      deadline: 1,
-      depositAmount: "12",
     })
   })
 

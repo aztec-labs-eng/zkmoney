@@ -31,6 +31,8 @@ import { followOperationScope, getOperationStore } from "../features/operations/
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
+import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import {
@@ -57,6 +59,7 @@ import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
+import { tabStash } from "../platform/storage/tabStash"
 import { opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
 
@@ -187,6 +190,9 @@ export interface Page {
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
   sessionLock: SessionLock
+  /** This tab's signup before its passkey. */
+  signup: SignupStash
+  pastUser: PastUser
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -197,7 +203,14 @@ export function openPage(config: Parameters<typeof createAuthService>[0]): Page 
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
   followOperationScope(core.device)
   const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
-  const page = { ...core, auth, visible: documentVisible, leaving: memoryStore(false) }
+  const page = {
+    ...core,
+    auth,
+    visible: documentVisible,
+    leaving: memoryStore(false),
+    signup: createSignupStash(tabStash),
+    pastUser: createPastUser(tabStash),
+  }
   const sessions = pageSessionDeps(page)
   return page
 }
@@ -232,7 +245,7 @@ export const pageSessionDeps =
       broadcasts: pageBroadcasts,
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks,
+      features: (core) => sessionTasks(core, page),
       page: pageSessionDeps(page),
       ...(namespace.id
         ? {

@@ -31,6 +31,7 @@ import {
   detectionCadence,
   registrationDetection,
   registrationHeal,
+  registrationIdentity,
   registrationRederive,
   registrationRefunds,
   sponsoredRail,
@@ -136,7 +137,7 @@ describe("registrationDetection", () => {
 })
 
 describe("a session's detection", () => {
-  it("runs at once when a record opens, and not for a change to an open one", async () => {
+  it("runs at once when a record opens or its address shows its first funds, and not again", async () => {
     let runs = 0
     const probe = task("registrationDetection", {
       needs: {},
@@ -144,7 +145,7 @@ describe("a session's detection", () => {
       run: async () => void runs++,
     })
     const features = (core: SessionCore) => {
-      const real = sessionTasks(core)
+      const real = sessionTasks(core, testPage())
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
     const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
@@ -163,6 +164,27 @@ describe("a session's detection", () => {
     await own.registrations.apply(record.sipaAddress, { type: "funded" })
     await flush()
     expect(runs).toBe(2)
+    // Its address's first funds, as a SIPA pass saves them, and not a later rise.
+    const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amount: "0" }
+    await own.sipaDeposits.adopt({
+      ...fields,
+      phase: "resolved",
+      startTime: 0,
+      intent: "registration",
+    } as never)
+    const held = (heldBalance: string) =>
+      own.db.write((w) =>
+        own.sipaDeposits.applyAll(
+          [[record.sipaAddress, { type: "observed", fields: { heldBalance } }]],
+          w,
+        ),
+      )
+    await held("5")
+    await flush()
+    expect(runs).toBe(3)
+    await held("6")
+    await flush()
+    expect(runs).toBe(3)
   })
 })
 
@@ -289,6 +311,55 @@ describe("registrationRederive", () => {
     )
     expect(seeded.every((r) => r.intent === "registration")).toBe(true)
     expect(await deposits.get(tracked)).toEqual(before)
+  })
+})
+
+describe("registrationIdentity", () => {
+  function entering(record = pendingRecord({ phase: "funded", fundedAt: 1 }), signedIn = true) {
+    const h = harness()
+    const identity = memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
+    const save = vi.fn(async (value: IdentityView["value"]) =>
+      identity.set({ ...identity.get(), value }),
+    )
+    h.tasks.push(
+      registrationIdentity({
+        registrations: { view: view([record]).readonly },
+        sipaDeposits: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+        identity: identity.readonly,
+        signedIn: () => signedIn,
+        save,
+      }),
+    )
+    h.start()
+    return { save, record }
+  }
+
+  it("names a settled record's tag in the identity once, pending until it confirms", async () => {
+    const r = entering()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(r.save.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          handle: r.record.tag,
+          address: r.record.l2Address,
+          pending: true,
+        }),
+      ],
+    ])
+  })
+
+  it("saves no name for an account that holds another one", async () => {
+    const r = entering(pendingRecord({ phase: "confirmed", notice: { recovery: true } }))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(r.save).not.toHaveBeenCalled()
+  })
+
+  it("enters nothing for a record still owed its deposit, or for a signed-out session", async () => {
+    const owed = entering(pendingRecord())
+    const out = entering(undefined, false)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(owed.save).not.toHaveBeenCalled()
+    expect(out.save).not.toHaveBeenCalled()
   })
 })
 

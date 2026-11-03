@@ -168,10 +168,10 @@ const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
 /**
- * What a session builds before its features: its stores, resources and milestones. `opened` hears
- * a registration record opening.
+ * What a session builds before its features: its stores, resources and milestones. `detect` wakes
+ * registration detection: a record opened, or its address showed its first funds.
  */
-function openCore(deps: SessionDeps, wake: Runtime["wake"], opened: () => void) {
+function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) {
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
@@ -179,6 +179,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], opened: () => void) 
   const sipaDeposits = createSipaDeposits({
     db,
     account: namespace.id !== null,
+    funded: detect,
     legacy: {
       db: deps.database.scoped(WEB_STORAGE_PREFIX),
       scope: namespace.id,
@@ -192,7 +193,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], opened: () => void) 
     account: namespace.id !== null,
     committed(changes) {
       deps.registrationCommitted?.(changes)
-      if (changes.some(({ first }) => first.includes("startTime"))) opened()
+      if (changes.some(({ first }) => first.includes("startTime"))) detect()
     },
   })
   const nameClaims = createNameClaims({ db })

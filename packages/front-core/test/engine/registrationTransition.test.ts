@@ -257,9 +257,9 @@ describe("registrationTransition", () => {
     void terms
     const change = registrationTransition(
       bare,
-      { type: "termsUpdated", terms: { depositAmount: "7" } },
+      { type: "termsUpdated", terms: { proverTip: "7" } },
       NOW,
     )
-    expect(change?.record.terms).toEqual({ deadline: 0, depositAmount: "7" })
+    expect(change?.record.terms).toEqual({ deadline: 0, proverTip: "7" })
   })
 })

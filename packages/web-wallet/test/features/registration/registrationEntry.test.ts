@@ -83,7 +83,17 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
     (await loadRecords(registrations.view)).find((r) => r.sipaAddress === sipa)
   const owed = async (sipa = pendingRecord().sipaAddress) =>
     (await sipaDeposits.get(sipa))?.broadcast
-  return { h, fee, schedule, linkFunds, confirmTag, registrations, open, record, owed }
+  /** The address shows `amount`, as the SIPA pass reads it. */
+  const held = (amount: string) =>
+    sipaDeposits.adopt({
+      sipaAddress: pendingRecord().sipaAddress,
+      phase: "resolved",
+      networkId: "0xnet",
+      amount: "0",
+      startTime: 0,
+      heldBalance: amount,
+    } as never)
+  return { h, fee, schedule, linkFunds, confirmTag, registrations, open, record, owed, held }
 }
 
 describe("registrationEntry", () => {
@@ -127,8 +137,8 @@ describe("registrationEntry", () => {
     ],
     [
       "the earned price must refund a deposit its route expects",
-      { route: "random", terms: { ...signed(RANDOM, true), depositAmount: "1" } },
-      (e) => e.fee.ready(RANDOM.fee + 1n),
+      { route: "random", terms: signed(RANDOM, true) },
+      (e) => void e.held("1").then(() => e.fee.ready(RANDOM.fee + 1n)),
     ],
     [
       "the signer priced its earned route at standard",

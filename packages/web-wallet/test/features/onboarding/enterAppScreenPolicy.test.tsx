@@ -35,7 +35,6 @@ const h = vi.hoisted(() => ({
   saveIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
-  nameGrantToken: vi.fn(),
   boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
   /** What the confirm modal stand-in submits; its seed when unset. */
@@ -65,7 +64,6 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
-    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
@@ -368,7 +366,6 @@ beforeEach(() => {
   h.fireEvent.mockClear()
   h.saveIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
-  h.nameGrantToken.mockReset().mockReturnValue(undefined)
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.confirmTag.mockReset()
   h.typedTag = undefined

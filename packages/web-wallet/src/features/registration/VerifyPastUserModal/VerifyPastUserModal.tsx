@@ -21,10 +21,11 @@ import {
   type LookupState,
 } from "../PastUserAddressInput/PastUserAddressInput"
 import { lookupPastUser } from "../pastUserProver"
-import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
+import { usePastUserCheck } from "../pastUser"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./VerifyPastUserModal.copy"
+import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 
 /** Text that can still become an address as the user types. */
@@ -76,10 +77,13 @@ export function VerifyPastUserModal(props: {
   onKeepRandom?: () => void
   onPickInstead?: () => void
 }) {
-  const { state, check, reset } = usePastUserCheck()
+  const { state, owner } = usePastUserCheck()
   const wallet = useL1Wallet()
   const session = useSession()
+  const { pastUser } = session
   const obsidionAccount = useResource(session.account)
+  const check = (account: Hex) => void pastUser.check(account, obsidionAccount ?? undefined)
+  const setVerifyOpen = pastUser.setOpen
   const obsidionWallet = useResource(session.wallet)
   const [address, setAddress] = useState<string>(state.account ?? "")
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
@@ -91,7 +95,7 @@ export function VerifyPastUserModal(props: {
   const pending = useRef<"fill" | "sign" | null>(null)
 
   const close = () => {
-    reset()
+    pastUser.reset(owner)
     setVerifyOpen(false)
   }
 
@@ -211,7 +215,7 @@ export function VerifyPastUserModal(props: {
           type="button"
           className="zkm-btn-reset ww-verify__pill"
           onClick={() => {
-            reset()
+            pastUser.reset(owner)
             setAddress("")
           }}
         >
@@ -328,7 +332,7 @@ export function VerifyPastUserModal(props: {
       />
       {state.error && (
         <p className="ww-invite__error" role="alert">
-          {state.error}
+          {errorMessage(new WalletError(state.error))}
         </p>
       )}
       {lookup.kind === "found" && (

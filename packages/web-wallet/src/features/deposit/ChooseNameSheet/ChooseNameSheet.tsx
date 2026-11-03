@@ -2,7 +2,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { normalizeTag, useResource } from "@obsidion/front-core"
+import { normalizeTag, useResource, useStore } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../../ui/Modal"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
@@ -15,7 +15,7 @@ import { useNameAvailability, type NameAvailability } from "../../registration/n
 import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
 import { TagAvailabilityNotes } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
-import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "../../registration/usePastUserCheck"
+import { usePastUserCheck } from "../../registration/pastUser"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -76,7 +76,7 @@ export function ChooseNameSheet({
   const [error, setError] = useState<string>()
   const [route, setRoute] = useState<"invite" | "past-user" | "pay">("pay")
   const verified = usePastUserCheck().state.step === "confirmed"
-  const verifying = useVerifyOpen()
+  const verifying = useStore(session.pastUser.state, (s) => s.open)
   const invite = useInvite()
   const name = normalizeTag(typed)
   const fresh = name !== null && name !== tag
@@ -174,7 +174,7 @@ export function ChooseNameSheet({
           className="zkm-btn-reset ww-choose-name__route"
           onClick={() => {
             setRoute("past-user")
-            if (!verified) setVerifyOpen(true)
+            if (!verified) session.pastUser.setOpen(true)
           }}
         >
           <span className="ww-choose-name__dot" />
@@ -221,7 +221,7 @@ export function ChooseNameSheet({
             isLoading={busy}
             onClick={() =>
               route === "past-user" && !verified
-                ? setVerifyOpen(true)
+                ? session.pastUser.setOpen(true)
                 : void claim(route === "past-user")
             }
           />

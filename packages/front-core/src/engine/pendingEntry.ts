@@ -40,6 +40,8 @@ export interface PendingEntryFacts {
   refunded: boolean
   /** What the address holds now. */
   depositSeen: bigint
+  /** The most the address showed, sweeps included. */
+  shown: bigint
   sweepFee: bigint | undefined
   expectedEarned: boolean
   feeWaived: boolean
@@ -67,6 +69,7 @@ export function selectPendingEntry(f: PendingEntryFacts) {
       record,
       f.terms,
       f.depositAdmitted || f.refunded || depositSeenAny || record.fundedAt !== undefined,
+      f.shown,
       f.sweepFee,
     )
   // Wall clock against the claim's chain-time deadline. Custody keeps the machine's own recovery.
@@ -117,4 +120,47 @@ export function selectPendingEntry(f: PendingEntryFacts) {
     paylinkPending,
     settles,
   }
+}
+
+/** Where the pending step goes once its record moves. */
+export type PendingExit = "restart" | "failed" | "enter" | "wallet" | "recover" | "held" | "stay"
+
+export interface PendingExitFacts {
+  record: PendingRegistrationRecord | null
+  /** The tag the session's identity names; undefined for none. */
+  identityTag: string | undefined
+  /** This browser entered the identity: its passkey's breadcrumb is here. */
+  entered: boolean
+  /** The earned deposit buys entry. */
+  admitted: boolean
+  /** The address's refund settled. */
+  refunded: boolean
+  /** The signup's own passkey made the keys this step holds. */
+  keysHeld: boolean
+  /** The device holds the session's key, so the session can save the identity itself. */
+  signedIn: boolean
+  /** The step opened to recover a deposit, so a funded record keeps it. */
+  recoveryVisit: boolean
+  /** An identity save failed: only its retry enters. */
+  entryFailed: boolean
+}
+
+/**
+ * The pending step's exit. A lost or failed record leaves; a confirmed, funded or admitted one
+ * enters, with the signup's keys or, once the session's identity names its tag, without them. A
+ * signed-out tab, or an account that holds another name, goes to sign-in.
+ */
+export function selectPendingExit(f: PendingExitFacts): PendingExit {
+  const { record } = f
+  if (!record || f.entryFailed) return "stay"
+  if (record.phase === "failed_taken") return "restart"
+  if (record.phase === "failed_terminal") return "failed"
+  if (record.notice?.recovery) return "held"
+  if (record.phase !== "confirmed" && record.phase !== "funded" && !f.admitted) return "stay"
+  const recovering = f.admitted || (record.phase === "funded" && f.refunded)
+  if (f.recoveryVisit && record.phase !== "confirmed" && recovering) return "stay"
+  if (f.keysHeld) return "enter"
+  if (!f.signedIn) return "recover"
+  if (f.identityTag !== record.tag) return "stay"
+  return f.entered ? "wallet" : "recover"
 }

@@ -32,7 +32,6 @@ const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
-  nameGrantToken: vi.fn(),
   boundNameGrantOwner: vi.fn(),
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(async () => ({})),
@@ -64,7 +63,6 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     enterWithPasskey: h.enterWithPasskey,
-    nameGrantToken: h.nameGrantToken,
     confirmTag: h.confirmTag,
     claimTag: h.claimTag,
     checkpointRegistrationTerms: (account: string, tag: string, claim: { deadline: string }) => ({
@@ -307,6 +305,12 @@ const seedDevice = async (values: Record<string, string | null>) =>
 /** The account the mocked sign-in commits, which the identity it enters is saved under. */
 const committedSignIn = () => seedDevice({ storageId: "storage-a" })
 
+/** A bound-grant link for @alice, as the tab keeps it. */
+const boundGrant = () => {
+  sessionStorage.setItem("obsidion.name-grant", "bound-token")
+  sessionStorage.setItem("obsidion.name-grant-handle", "alice")
+}
+
 async function openPage() {
   // The page loads its device keys from what storage holds, as a boot does.
   const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
@@ -510,7 +514,7 @@ beforeEach(() => {
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
-  h.nameGrantToken.mockReset().mockReturnValue(undefined)
+  sessionStorage.clear()
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
   h.claimTag.mockReset().mockResolvedValue({
     kind: "pending",
@@ -1582,7 +1586,7 @@ describe("the pinned sign-in", () => {
   })
 
   it("returns the bound grant's passkey to its unfinished claim", async () => {
-    h.nameGrantToken.mockReturnValue("bound-token")
+    boundGrant()
     await reachFound("/enter?handle=alice&bound=1")
     h.boundNameGrantOwner.mockResolvedValue(true)
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
@@ -1604,7 +1608,7 @@ describe("the pinned sign-in", () => {
   })
 
   it("keeps a different passkey out of the bound grant's signup", async () => {
-    h.nameGrantToken.mockReturnValue("bound-token")
+    boundGrant()
     await reachFound("/enter?handle=alice&bound=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
 
@@ -1617,7 +1621,7 @@ describe("the pinned sign-in", () => {
   })
 
   it("retries a bound grant owner-check outage without another passkey prompt", async () => {
-    h.nameGrantToken.mockReturnValue("bound-token")
+    boundGrant()
     await reachFound("/enter?handle=alice&bound=1")
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.boundNameGrantOwner.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true)

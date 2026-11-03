@@ -170,19 +170,6 @@ export async function commitRegistrationProverTip(
   await updateRegistrationTerms(registrations, record, { proverTip: tip.toString(), speed })
 }
 
-/** Stamp the deposit the L1 watcher saw onto the record's terms. */
-export function recordRegistrationDeposit(
-  registrations: TermsWriter,
-  record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
-  amount: bigint,
-): void {
-  if (record.terms?.depositAmount === amount.toString()) return
-  void bestEffort(
-    "unknown",
-    updateRegistrationTerms(registrations, record, { depositAmount: amount.toString() }),
-  )
-}
-
 export function useRegistrationTerms(
   account: string | undefined,
   tag?: string,
@@ -195,8 +182,8 @@ export function useRegistrationTerms(
 
 /**
  * The gross a registration deposit is credited against: the live balance while the address still
- * holds it, else the summed on-chain funding (all tranches), with the stamped terms amount only as
- * the pre-read fallback. A single funding tranche must never stand in for a topped-up total — the
+ * holds it, else the summed on-chain funding (all tranches), with what the SIPA record showed only
+ * as the pre-read fallback. A single funding tranche must never stand in for a topped-up total — the
  * credit projection subtracts the fee from this, so a short gross would misreport the credit as the
  * first tranche instead of the whole deposit.
  *

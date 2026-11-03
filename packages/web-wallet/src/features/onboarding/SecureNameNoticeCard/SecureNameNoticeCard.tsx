@@ -35,7 +35,7 @@ import {
 import { decodeLink } from "../../paylink/sponsoredPaylink"
 import { ticketActivation } from "../../paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositAdmission } from "../../registration/admission"
+import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
   loadedRegistrations,
   useRegistrationEscalated,
@@ -168,6 +168,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearTimeout(timer)
   }, [stuckAt])
   const depositAdmitted = useDepositAdmission(record)
+  const seen = useDepositShown(record)
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
@@ -265,7 +266,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const needsRefund = registrationRecoveryNeeded(
     record,
     terms,
-    { depositAdmitted, refunded },
+    { depositAdmitted, refunded, seen },
     sweepFee || undefined,
   )
   // A past refund holds this hero only while the restart it calls for is still owed: a registration

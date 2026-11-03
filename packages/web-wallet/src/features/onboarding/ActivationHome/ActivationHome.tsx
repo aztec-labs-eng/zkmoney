@@ -2,7 +2,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
-import { depositOwed, useResource } from "@obsidion/front-core"
+import { depositOwed, useResource, useStore } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../../config/env"
@@ -20,12 +20,7 @@ import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "../oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet"
-import {
-  setVerifyOpen,
-  usePastUserCheck,
-  usePastUserVerified,
-  useVerifyOpen,
-} from "../../registration/usePastUserCheck"
+import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
@@ -35,7 +30,6 @@ import {
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
 import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
-import { saveTagDraft } from "../tagPick"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
@@ -204,6 +198,7 @@ function PasskeyHero(props: { onCreate: () => void }) {
 
 /** The past-user offer beside a step: Verify until the old wallet checks out, then a welcome back. */
 function PastUserBanner(props: { verified: boolean }) {
+  const { pastUser } = useSession()
   const { step, error } = usePastUserCheck().state
   const checking = (step === "sign" || step === "check") && !error
   return (
@@ -211,7 +206,7 @@ function PastUserBanner(props: { verified: boolean }) {
     <div
       className="ww-past-user"
       data-verified={props.verified || undefined}
-      onClick={props.verified ? undefined : () => setVerifyOpen(true)}
+      onClick={props.verified ? undefined : () => pastUser.setOpen(true)}
     >
       <img
         className="ww-past-user__art"
@@ -259,9 +254,10 @@ export function ActivationDraft(props: {
   /** Drops the drawn tag and returns to the landing. */
   onBack: () => void
 }) {
-  const verifying = useVerifyOpen()
+  const { pastUser } = useSession()
+  const verifying = useStore(pastUser.state, (s) => s.open)
   // Verified and not yet spent: the own tag is free.
-  const verified = usePastUserVerified()
+  const verified = useStore(pastUser.state, (s) => s.verified)
   const free = verified !== undefined && verified.tag === undefined
   // A chosen name is paid unless it is the drawn one kept, or this past user's proof earned it.
   const earned =
@@ -326,10 +322,10 @@ export function ActivationHome() {
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
   const terms = useRegistrationTerms(open?.record?.account, open?.record?.tag)
-  const verified = usePastUserVerified()
-  const verifying = useVerifyOpen()
-  const free = usePastUserCheck().state.step === "confirmed"
   const session = useSession()
+  const verified = useStore(session.pastUser.state, (s) => s.verified)
+  const verifying = useStore(session.pastUser.state, (s) => s.open)
+  const free = usePastUserCheck().state.step === "confirmed"
   const obsidionAccount = useResource(session.account)
   const obsidionWallet = useResource(session.wallet)
   const [own, setOwn] = useState(false)
@@ -436,7 +432,7 @@ export function ActivationHome() {
           free={free}
           current={record.tag}
           submitLabel={free ? copy.claimFree : fmt(copy.makeDeposit, { price: PAY_PRICE })}
-          onVerify={() => setVerifyOpen(true)}
+          onVerify={() => session.pastUser.setOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {
             if (!obsidionAccount || !obsidionWallet) throw new WalletError("wallet.notReady")
@@ -444,7 +440,7 @@ export function ActivationHome() {
             const over = claimChosenName(session, obsidionWallet, free, route)
             await chooseOwnName(session, name, obsidionAccount, over)
             fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
-            saveTagDraft("")
+            session.signup.setTagDraft("")
             setOwn(false)
           }}
         />

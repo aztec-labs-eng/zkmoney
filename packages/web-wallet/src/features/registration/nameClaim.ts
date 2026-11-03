@@ -20,6 +20,7 @@ import { getConfig } from "../../config/env"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor } from "./registrationDeps"
 import { rememberReissuedClaim } from "./registrationTerms"
+import type { SignupStash } from "./signupStash"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -45,6 +46,7 @@ export async function requireNameClaim(
   own: {
     nameClaims: Pick<NameClaims, "get" | "put">
     registrations: Pick<RegistrationStore, "apply">
+    signup?: Pick<SignupStash, "grantToken">
   },
   record: Pick<
     PendingRegistrationRecord,
@@ -78,7 +80,7 @@ export async function requireNameClaim(
 
   let fresh: NameClaimResponse
   try {
-    const accountService = accountServiceFor(getConfig(), keys, record.tag)
+    const accountService = accountServiceFor(getConfig(), keys, own.signup?.grantToken(record.tag))
     fresh = await withClaimRetry(
       () =>
         accountService.signDomain({

@@ -176,9 +176,6 @@ export interface RegistrationTerms {
   speed?: "standard" | "faster"
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
-  /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
-   *  so the feed keeps the number from here. */
-  depositAmount?: string
 }
 
 /** A ticket signup: a link's ticket bought the terms, and the link's claim funds the address. */

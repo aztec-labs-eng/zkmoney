@@ -14,13 +14,17 @@ import {
   task,
   valueOf,
   within,
+  type IdentityView,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationRecovery,
   type RegistrationStore,
   type Resource,
+  type SipaDeposit,
   type SipaDeposits,
   type Store,
   type Task,
+  type WalletIdentity,
 } from "@obsidion/front-core"
 import {
   waitForRegistrationMessage,
@@ -30,7 +34,7 @@ import {
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
-import { depositAdmitted, expectsEarned } from "./admission"
+import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
 import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
@@ -171,8 +175,6 @@ export function pendingEntry(
   const earned = expectsEarned(record)
   // A stored record without a signed schedule is no quote, so it waives nothing on its own.
   const signedWaiver = terms?.fee !== undefined ? terms.feeWaived === true : undefined
-  const held = BigInt(deposit?.heldBalance ?? 0)
-  const stamped = BigInt(terms?.depositAmount ?? "0")
   return selectPendingEntry({
     record,
     terms,
@@ -180,7 +182,8 @@ export function pendingEntry(
     paylinkStashed: linkFunds(record),
     depositAdmitted: depositAdmitted(record, deposit),
     refunded: own.registrationRecovery.refunded(record),
-    depositSeen: held > stamped ? held : stamped,
+    depositSeen: depositShown(deposit),
+    shown: depositShown(deposit),
     sweepFee: valueOf(own.sweepFee),
     expectedEarned: earned,
     feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),
@@ -221,6 +224,55 @@ export function registrationEntry(
       await Promise.all(prices.map((r) => readyValue(r, signal)))
       if (!pendingEntry(own, record, Date.now(), own.linkFunds).settles) return
       await within(own.confirmTag(record), "registrationEntry", { signal })
+    },
+  })
+}
+
+/** The newest record when confirmed, funded or admitted; a recovery close names another tag. */
+export function settledRegistration(
+  records: readonly PendingRegistrationRecord[],
+  deposits: readonly SipaDeposit[],
+): PendingRegistrationRecord | null {
+  const newest = records.reduce<PendingRegistrationRecord | null>(
+    (a, r) => (!a || r.startTime > a.startTime ? r : a),
+    null,
+  )
+  if (!newest || newest.notice?.recovery) return null
+  const deposit = selectSipaDeposit({ records: deposits }, newest.sipaAddress)
+  const settled = newest.phase === "confirmed" || newest.phase === "funded"
+  return settled || depositAdmitted(newest, deposit) ? newest : null
+}
+
+/**
+ * Enters the wallet on a settled registration: the identity names its tag, and the screens move
+ * on from it. A signed-out session keeps no key, so it enters nothing.
+ */
+export function registrationIdentity(own: {
+  registrations: Pick<RegistrationStore, "view">
+  sipaDeposits: Pick<SipaDeposits, "view">
+  identity: ReadonlyStore<IdentityView>
+  signedIn(): boolean
+  save(identity: WalletIdentity): Promise<void>
+}): Task {
+  return task("registrationIdentity", {
+    needs: {},
+    every: 5_000,
+    whenHidden: "pause",
+    backoff: { baseMs: 5_000, maxMs: 60_000 },
+    async run({ signal }) {
+      const { registrations, sipaDeposits } = own
+      const read = Promise.all([loadRecords(registrations.view), loadRecords(sipaDeposits.view)])
+      const record = settledRegistration(...(await within(read, "registrations", { signal })))
+      const identity = own.identity.get()
+      if (!record || !identity.loaded || identity.failed || !own.signedIn()) return
+      if (identity.value?.handle === record.tag) return
+      const saved = own.save({
+        handle: record.tag,
+        address: record.l2Address,
+        claimedAt: Date.now(),
+        ...(record.phase === "confirmed" ? {} : { pending: true }),
+      })
+      await within(saved, "registrationIdentity", { signal })
     },
   })
 }
