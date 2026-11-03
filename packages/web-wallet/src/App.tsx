@@ -5,7 +5,6 @@ import {
   BalanceStorage,
   ContactStorage,
   IssuedConnectStorage,
-  NameClaimStore,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -150,9 +149,6 @@ function createAppServices(node: AztecNode) {
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
   PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
-  // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
-  // Registry's log, so it is seeded here purely so later get() calls need no adapter.
-  NameClaimStore.get(storageAdapter)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => deviceState.get().analyticsConsent)
   wireTxTimingAnalytics()

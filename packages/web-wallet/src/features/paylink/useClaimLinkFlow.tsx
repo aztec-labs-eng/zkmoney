@@ -89,6 +89,7 @@ import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
 import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
 import { session, useSession } from "../../session/session"
+import { errorMessage } from "../../errors/catalog"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */
@@ -357,9 +358,7 @@ export function useClaimLinkFlow(
       },
       (e) =>
         showReportableError(e, "paylink:status", {
-          message: `Could not check the link's status: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
+          message: `Could not check the link's status: ${errorMessage(e)}`,
         }),
       (noteRead) => {
         setReadSettled(true)
@@ -497,7 +496,7 @@ export function useClaimLinkFlow(
           const reason =
             windowCopy?.message ??
             fundingRefusalCopy(e) ??
-            (e instanceof Error ? e.message : "Something went wrong")
+            (e instanceof Error ? errorMessage(e) : "Something went wrong")
           // The review says why wherever it opens next, its Claim the retry.
           claimFailed(owned, reason)
           // Failed before the hand-off: the reopened prompt is the retry, and the sheet says why.

@@ -35,7 +35,6 @@ import {
   startOxideRegistrationSession,
   StoredAddressMismatchError,
   type AnchorTier,
-  NameClaimStore,
   type PendingRegistrationRecord,
   type NameTakenReason,
   type OxideL1Reader,
@@ -1034,7 +1033,7 @@ export async function claimTag(
     case "awaiting_deposit": {
       // A manual sweep needs the claim cached, and this session's own broadcast may never cache it.
       if (prior) {
-        await NameClaimStore.get().put({
+        await session().nameClaims.put({
           address: prior.l2Address,
           handle,
           nameHash: prior.nameHash,

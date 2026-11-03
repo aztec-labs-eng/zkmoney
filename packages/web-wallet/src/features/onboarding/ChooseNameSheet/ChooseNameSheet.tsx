@@ -20,6 +20,7 @@ import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
+import { errorMessage } from "../../../errors/catalog"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
@@ -98,7 +99,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorMessage(e))
       setBusy(false)
     }
   }

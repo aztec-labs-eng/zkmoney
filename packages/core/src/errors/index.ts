@@ -40,6 +40,8 @@ export type ErrorCode =
   | "deposit.belowFee"
   | "deposit.overCap"
   | "deposit.fundingReverted"
+  | "deposit.fundingFailed"
+  | "deposit.switchNetwork"
   | "deposit.mintUnavailable"
   | "savings.feeUnsettled"
   | "config.invalid"

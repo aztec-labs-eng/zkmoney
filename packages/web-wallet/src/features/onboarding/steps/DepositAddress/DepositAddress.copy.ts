@@ -13,10 +13,8 @@ export default {
   },
   pay: {
     walletHolding: "Your wallet still holds this payment. Approve or reject it there.",
-    switchNetwork: "Switch to the registration network first.",
     lowBalance:
       "This wallet holds {held}, and this payment needs {needed} {symbol}. Add {symbol} to it, or send from another wallet to the address above.",
-    txFailed: "The funding transaction failed or was replaced. Try again.",
     disconnectedTitle: "Wallet disconnected",
     disconnectedMessage: "Your wallet disconnected during the payment. Connect it again to pay.",
     wrongNetwork: "Your wallet is on another network. Switch it to {network} and try again.",

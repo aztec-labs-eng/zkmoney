@@ -203,7 +203,7 @@ describe("sponsorAccounts", () => {
       record: record({ feePayer: { [FPC]: { address: "0xa", passkey: KEY_A } } }),
       sessionKey: null,
     })
-    await expect(payerOf(h)).rejects.toThrow("locked")
+    await expect(payerOf(h)).rejects.toMatchObject({ code: "account.locked" })
   })
 
   it("lets a one-key account pay itself without probing", async () => {

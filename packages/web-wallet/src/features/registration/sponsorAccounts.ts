@@ -5,6 +5,7 @@
  * subscribed, on a device that opened it with the backup passkey too; a wallet that never rotated
  * pays with its own note and sees no change.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "@obsidion/front-core"
@@ -126,7 +127,7 @@ export async function singleKeyAccount(
   mode: "held" | "sign" = "held",
 ): Promise<ObsidionAccount> {
   const keys = await deps.session.sessionKeys()
-  if (!keys) throw new Error("wallet is locked — cannot resolve the fee payer")
+  if (!keys) throw new WalletError("account.locked", "no session keys to resolve the fee payer")
   const address = await deps.wallet.deriveAccountAddress(keys.secretKey, [passkey])
   return oneAtATime(deps.wallet, address.toString(), async () => {
     if (mode === "held") {

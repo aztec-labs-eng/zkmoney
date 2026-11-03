@@ -772,5 +772,5 @@ What the code still holds that the design above does not. A change that resolves
 | The SIPA tasks have no lifecycle test tables (§11 shape D) | ZKM-1682. |
 | `SipaBroadcast.shownAt` is read only by its own setters | ZKM-1679, in its store migration. |
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
-| English `Error`s: the "wallet is locked" callers and `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671. |
+| English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1671, in PR9. |
 | The pending step owes its registration's broadcast from the effect that shows the address (§11 shape A): the step has no single entry action | One entry action for the pending step. |

@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
@@ -431,7 +431,7 @@ export function ActivationHome() {
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {
-            if (!obsidionAccount || !obsidionWallet) throw new Error(copy.walletStarting) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
+            if (!obsidionAccount || !obsidionWallet) throw new WalletError("wallet.notReady")
             await chooseOwnName(
               name,
               obsidionAccount,

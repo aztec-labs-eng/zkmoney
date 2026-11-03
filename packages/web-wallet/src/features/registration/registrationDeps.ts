@@ -73,7 +73,7 @@ async function requireCredentialId(): Promise<string> {
   if (!credentialId) {
     throw new WalletError(
       "account.noPasskeyCredential",
-      "no passkey credential id for the current account — cannot install the r1 key on registration",
+      "the signed-in account has no passkey credential",
     )
   }
   return credentialId

@@ -6,7 +6,7 @@ export default {
   "account.replaceUnconfirmed":
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
-  "account.locked": "wallet is locked — cannot continue onboarding",
+  "account.locked": "the wallet is locked",
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
@@ -32,6 +32,8 @@ export default {
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
   "deposit.overCap": "This amount is over the network's maximum per deposit",
   "deposit.fundingReverted": "Funding transfer {hash} reverted",
+  "deposit.fundingFailed": "The funding transaction failed or was replaced. Try again.",
+  "deposit.switchNetwork": "Switch to the registration network first.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
 } as const satisfies Partial<Record<ErrorCode, string>>
