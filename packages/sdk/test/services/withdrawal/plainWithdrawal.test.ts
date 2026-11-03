@@ -1,9 +1,15 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+vi.mock("@obsidion/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/contracts")>()),
+  ensureContractRegisteredInPXE: async () => {},
+  BroadcasterContract: { at: () => ({ broadcaster: true }) },
+}))
+
 import {
   planPayout,
   plainUserPayload,
@@ -59,5 +65,22 @@ describe("planPayout", () => {
         }),
       ).rejects.toThrow("no plain withdrawal executor or broadcaster")
     }
+  })
+})
+
+describe("planPayout with a multi-step route", () => {
+  it("pays the route's executor its payload and broadcasts nothing", async () => {
+    const executor = `0x${"77".repeat(20)}` as const
+    const userPayload = Buffer.from("route")
+    const payout = await planPayout(wallet, service, token, burn, {
+      ...options,
+      route: { executor, userPayload, withdrawalFee: 0n },
+    })
+    expect(payout.plainWithdrawal.executor.equals(EthAddress.fromString(executor))).toBe(true)
+    expect(payout.plainWithdrawal.fee).toBe(0n)
+    expect(payout.userPayload).toBe(userPayload)
+    expect(payout.memo.length).toBe(0)
+    expect(payout.broadcasts).toEqual([])
+    expect(payout.finalizationRequest.portal.equals(EthAddress.fromString(tuple.portal))).toBe(true)
   })
 })
