@@ -56,6 +56,7 @@ import {
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -1360,6 +1361,8 @@ export async function deployLocalOxideSandbox(params: {
           },
         })
       : undefined
+    const multiStep =
+      sky && (await deployMultiStep({ client: extendedClient, daiUsds: sky.daiUsds }))
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
     // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
@@ -1503,6 +1506,14 @@ export async function deployLocalOxideSandbox(params: {
                   skyEscrowFactory: sky.skyEscrowFactory,
                 },
               },
+              ...(multiStep && {
+                multistep: {
+                  project: "multi_step",
+                  bridges: {},
+                  contracts: { ...multiStep },
+                  variables: {},
+                },
+              }),
             },
           }
         : {}
