@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 
 /**
  * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
@@ -82,6 +83,27 @@ export const PER_INSTANCE_CONTRACTS = [
   "linkLocator",
 ] as const
 
+const nonZeroL1Address = l1Address.refine(
+  (value) => !isAllZeroHex(value),
+  "expected a non-zero L1 address",
+)
+const text = z.string().regex(/\S/, "expected non-blank text")
+
+const positionEntry = z.strictObject({
+  featureId: z.string().regex(/^fea-[a-z0-9]+-\S+$/, "feature id: fea-<key>-<tag>"),
+  /** The ERC-4626 vault, or the token of a token position. */
+  vault: nonZeroL1Address,
+  /** The position bridge's portal. */
+  portal: nonZeroL1Address,
+  name: text,
+  curator: text.optional(),
+  riskText: text,
+  /** Held positions users can only move out of. */
+  exitOnly: z.boolean().optional(),
+})
+
+export type ConfigPositionEntry = z.infer<typeof positionEntry>
+
 export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
 export type ConfigL2ContractEntry = z.infer<typeof l2ContractEntry>
@@ -143,6 +165,12 @@ const versionSchema = z.strictObject({
       }),
     )
     .optional(),
+  /**
+   * The positions the wallet shows, in order: each names a feature of `oxide`'s pinned deployment.
+   * `vault` and `portal` must match what that feature binds, so swapping the feature cannot point
+   * the wallet at another vault. A position the manifest lacks does not show.
+   */
+  positions: z.array(positionEntry).optional(),
   /**
    * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
    * Pre-field clients prune this as an additive version key in their served-profile wire parser;
@@ -337,6 +365,24 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         )
       if (isOxides(asset.portal) && asset.expectedGitSha !== version.oxide.expectedGitSha)
         issue(`pins ${asset.symbol} to oxide's deployment at another oxide cut`, "expectedGitSha")
+    })
+    const featureIds = new Set<string>()
+    const positionPortals = new Set<string>()
+    version.positions?.forEach((position, index) => {
+      const issue = (message: string, field: string) =>
+        ctx.issues.push({
+          code: "custom",
+          message: `version "${id}" ${message}`,
+          input: position,
+          path: ["versions", id, "positions", index, field],
+        })
+      const portal = position.portal.toLowerCase()
+      if (featureIds.has(position.featureId))
+        issue(`lists the position ${position.featureId} twice`, "featureId")
+      if (positionPortals.has(portal))
+        issue(`lists the portal ${position.portal} for two positions`, "portal")
+      featureIds.add(position.featureId)
+      positionPortals.add(portal)
     })
   }
 
