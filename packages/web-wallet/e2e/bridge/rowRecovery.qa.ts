@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process"
 import { e2eBuildEnv } from "@obsidion/e2e-harness/build-env"
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
-import { L1_RPC } from "../support/l1"
+import { L1_RPC, L1_WALLET as WALLET, injectWallet } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/wallet"
 
@@ -14,8 +14,6 @@ import { navigateTo, openDepositSheet, waitForDepositAddress } from "../support/
  * provider that forwards to anvil, which signs for its own dev account.
  */
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-/** Anvil dev account 7: no sandbox service sends from it. */
-const WALLET = "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
 const MINT_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const AMOUNT = 5n * 10n ** 18n
 
@@ -46,49 +44,6 @@ async function unlistedToken(): Promise<string> {
     if (!rows.includes(asset.toLowerCase())) return asset
   }
   throw new Error("the sandbox lists no row over another token")
-}
-
-async function injectWallet(page: Page) {
-  await page.addInitScript(
-    ({ rpc, account }) => {
-      const send = async (method: string, params: unknown[] = []) => {
-        const res = await fetch(rpc, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
-        })
-        const body = await res.json()
-        if (body.error) throw Object.assign(new Error(body.error.message), body.error)
-        return body.result
-      }
-      // RainbowKit lists only its configured wallets; an injected provider flagged as Rabby is one.
-      const provider = {
-        isRabby: true,
-        on: () => provider,
-        removeListener: () => provider,
-        request: async ({ method, params }: { method: string; params?: unknown[] }) => {
-          switch (method) {
-            case "eth_requestAccounts":
-            case "eth_accounts":
-              return [account]
-            case "wallet_requestPermissions":
-            case "wallet_getPermissions":
-              return [{ parentCapability: "eth_accounts" }]
-            case "wallet_switchEthereumChain":
-              return null
-            case "eth_sendTransaction": {
-              const [tx] = params as [Record<string, unknown>]
-              return send(method, [{ ...tx, from: account }])
-            }
-            default:
-              return send(method, params)
-          }
-        },
-      }
-      Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
-    },
-    { rpc: L1_RPC, account: WALLET },
-  )
 }
 
 test("a token with no row sent to a deposit address is recovered from Settings", async ({

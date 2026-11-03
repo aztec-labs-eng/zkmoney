@@ -198,3 +198,50 @@ export async function fundWalletBalance(page: Page, l2Address: string, amount: b
   if (!params) throw new Error(`funding script produced no DEPOSIT_PARAMS:\n${out.slice(-800)}`)
   await writeWalletKey(page, "webwallet.pendingDeposits", JSON.stringify([JSON.parse(params[1]!)]))
 }
+
+/** Anvil dev account 7: no sandbox service sends from it. */
+export const L1_WALLET = "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
+
+/** An injected L1 wallet that forwards to anvil, which signs for {@link L1_WALLET}. */
+export async function injectWallet(page: Page) {
+  await page.addInitScript(
+    ({ rpc, account }) => {
+      const send = async (method: string, params: unknown[] = []) => {
+        const res = await fetch(rpc, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
+        })
+        const body = await res.json()
+        if (body.error) throw Object.assign(new Error(body.error.message), body.error)
+        return body.result
+      }
+      // RainbowKit lists only its configured wallets; an injected provider flagged as Rabby is one.
+      const provider = {
+        isRabby: true,
+        on: () => provider,
+        removeListener: () => provider,
+        request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+          switch (method) {
+            case "eth_requestAccounts":
+            case "eth_accounts":
+              return [account]
+            case "wallet_requestPermissions":
+            case "wallet_getPermissions":
+              return [{ parentCapability: "eth_accounts" }]
+            case "wallet_switchEthereumChain":
+              return null
+            case "eth_sendTransaction": {
+              const [tx] = params as [Record<string, unknown>]
+              return send(method, [{ ...tx, from: account }])
+            }
+            default:
+              return send(method, params)
+          }
+        },
+      }
+      Object.defineProperty(window, "ethereum", { value: provider, configurable: true })
+    },
+    { rpc: L1_RPC, account: L1_WALLET },
+  )
+}
