@@ -1,23 +1,22 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { NO_WAIT, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
-import { getGasLimits } from "@aztec/wallet-sdk/base-wallet"
-import { Gas } from "@aztec/stdlib/gas"
-import { waitForTx, type AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
-import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
-import type { Capsule } from "@aztec/stdlib/tx"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { NO_WAIT, type NoWait } from "@aztec-labs/aztec.js/contracts"
+import { getGasLimits } from "@aztec-labs/wallet-sdk/base-wallet"
+import { Gas } from "@aztec-labs/stdlib/gas"
+import { waitForTx, type AztecNode } from "@aztec-labs/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { TxHash, type TxReceipt } from "@aztec-labs/stdlib/tx"
+import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
+import type { Capsule } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal.js"
-import { buildTokenOperationCall } from "../../src/services/tokenOperationCall.js"
+import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
-import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import {
-  OxideTokenContract,
-  ContractService,
+  type OxideTokenContract,
+  type ContractService,
   TokenService,
   buildTeeOperation,
   type FinalizedPayload,
@@ -25,12 +24,16 @@ import {
   type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { shouldProfile } from "../utils/testFlags.js"
-import { inspectTransaction } from "../utils/txInspector.js"
-import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
+import {
+  planWithdrawal,
+  type WithdrawalOptions,
+} from "../../src/services/withdrawal/plainWithdrawal.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { shouldProfile } from "../utils/bench/testFlags.js"
+import { inspectTransaction } from "../utils/bench/txInspector.js"
 
 const profile = shouldProfile()
 
@@ -49,10 +52,11 @@ describe("TokenService (OxideToken)", () => {
   let recipientAccount: BaseAccount
 
   let tokenContract: OxideTokenContract
-  let teeSigner: LocalTeeSigner
+  let teeSigner: RegisteredTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
   let plainWithdrawal: PlainWithdrawalContext
+  let withdrawal: WithdrawalOptions
 
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
@@ -71,13 +75,14 @@ describe("TokenService (OxideToken)", () => {
       resolveDepositSpendMetadata,
       tokenDecimals,
       fundPrivateBalance,
+      withdrawal,
     } = sandbox)
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
     plainWithdrawal = {
       executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-      ...sandbox.withdrawal.portal,
+      fee: HARNESS_WITHDRAWAL_FEE,
     }
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
@@ -87,24 +92,9 @@ describe("TokenService (OxideToken)", () => {
   })
 
   it("should get token information", async () => {
-    const simResult = await tokenContract.methods.name().simulate({
-      from: deployerAccount.getAddress(),
-    })
-    const tokenName = readFieldCompressedString(simResult.result)
-    const simResultSymbol = await tokenContract.methods.symbol().simulate({
-      from: deployerAccount.getAddress(),
-    })
-    const tokenSymbol = readFieldCompressedString(simResultSymbol.result)
-
     const tokenInfo = await tokenService.fetchTokenInformation()
-    // Name and symbol come from the wallet's own identity constant, NOT from the
-    // contract's views — the on-chain values read above are deliberately ignored,
-    // so the deployed token can be named anything without moving the UI.
-    expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenName).not.toBe(WALLET_TOKEN_SYMBOL)
-    expect(tokenSymbol).not.toBe(WALLET_TOKEN_SYMBOL)
-    // Address and decimals are real reads and must track the deployment.
+    expect(tokenInfo.name).toBe("DAI")
+    expect(tokenInfo.symbol).toBe("DAI")
     expect(tokenInfo.decimals).toBe(tokenDecimals)
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
@@ -195,26 +185,18 @@ describe("TokenService (OxideToken)", () => {
   })
 
   describe("Additional coverage tests", () => {
-    it("reports the wallet's display identity, not the deployed token's name", async () => {
+    it("a fresh service reads the deployed token's metadata from its immutables", async () => {
       const tempService = await TokenService.create(wallet, userAccount)
-      const tokenInfo = await tempService.fetchTokenInformation()
-      expect(tokenInfo).toBeDefined()
-      // The sandbox harness deploys this token under a different on-chain
-      // `name()`, and TokenService deliberately does not read that view — the
-      // wallet's identity comes from its own constant. Leaving the fixture name
-      // alone is what makes this assertion prove the independence.
-      expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
-      expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
-      // contractService is wired through TokenService.create — sanity check it's the shared instance.
-      expect(contractService).toBeDefined()
-      expect(sponsoredFeePaymentMethod).toBeDefined()
+      expect(await tempService.fetchTokenInformation()).toEqual(
+        await tokenService.fetchTokenInformation(),
+      )
     })
 
     it("should handle invalid amount formats", async () => {
       await expect(tokenService.parseAmount("not-a-number")).rejects.toThrowError(
         /Invalid amount format/,
       )
-      await expect(tokenService.formatAmount("not-a-number" as any)).rejects.toThrowError(
+      await expect(tokenService.formatAmount("not-a-number" as never)).rejects.toThrowError(
         /Invalid amount format/,
       )
     })
@@ -288,18 +270,19 @@ describe("TokenService (OxideToken)", () => {
       )
     }
 
-    /** A plain withdrawal offering no relayer tip, so the small amounts here clear the tip check. */
-    function withdrawOp(from: BaseAccount, amount: bigint): Operation {
+    /** A tipless plain withdrawal, with the finalization request its tx broadcasts. */
+    async function withdrawOp(from: BaseAccount, amount: bigint): Promise<Operation> {
+      const recipient = EthAddress.random()
+      const { operation } = await planWithdrawal(
+        wallet,
+        contractService,
+        tokenContract.address,
+        { from: from.getAddress(), recipient, amount },
+        withdrawal,
+      )
       return {
-        kind: "withdraw",
-        from: from.getAddress(),
-        executor: plainWithdrawal.executor,
-        userPayload: encodePlainWithdrawalPayload({
-          recipient: EthAddress.random(),
-          relayerTip: 0n,
-        }),
-        amount,
-        proverTip: 0n,
+        ...operation,
+        userPayload: encodePlainWithdrawalPayload({ recipient, relayerTip: 0n }),
       }
     }
 
@@ -333,7 +316,7 @@ describe("TokenService (OxideToken)", () => {
         finalize,
         wait: NO_WAIT,
       }
-      const result = await batchCall.send(sendOptions)
+      const result = await batchCall.send<TxReceipt, NoWait>(sendOptions)
       const receipt = await waitForTx(wallet.node, result.txHash)
       if (!capture) {
         throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
@@ -383,11 +366,11 @@ describe("TokenService (OxideToken)", () => {
     })
 
     it("withdraw: estimate stays exact with an exit message + withdrawal publishing log", async () => {
-      const amount = 5n
+      const amount = HARNESS_WITHDRAWAL_FEE + 5n
       const fromBefore = await tokenService.getBalance(deployerAccount)
 
       const { capture } = await dispatchStagedWithCapture(
-        [withdrawOp(deployerAccount, amount)],
+        [await withdrawOp(deployerAccount, amount)],
         deployerAccount,
       )
 
@@ -495,12 +478,12 @@ describe("TokenService (OxideToken)", () => {
 
       it("withdraw consumes the deposit and emits one DEPOSIT_EFFECT", async () => {
         await drainPrivateBalance(deployerAccount)
-        const depositAmount = 30n
+        const depositAmount = HARNESS_WITHDRAWAL_FEE + 30n
         await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
-        const spend = 12n
+        const spend = HARNESS_WITHDRAWAL_FEE + 12n
 
         const { capture } = await dispatchStagedWithCapture(
-          [withdrawOp(deployerAccount, spend)],
+          [await withdrawOp(deployerAccount, spend)],
           deployerAccount,
         )
 

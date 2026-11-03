@@ -4,36 +4,36 @@
 
 output "alb_dns_name" {
   description = "Internal ALB DNS. Origin for every CloudFront distribution; no public Route53 records point here directly. Kept for ad-hoc diagnostics (curl from inside the VPC, e.g. via the bastion)."
-  value       = module.core.alb_dns_name
+  value       = local.core.alb_dns_name
 }
 
 output "rds_master_secret_arn" {
   description = "Used by the per-service DB bootstrap step."
-  value       = module.core.rds_master_secret_arn
+  value       = local.core.rds_master_secret_arn
 }
 
 output "rds_endpoint" {
   description = "Used by rds-bootstrap.sh."
-  value       = module.core.rds_endpoint
+  value       = local.core.rds_endpoint
 }
 
 output "rds_port" {
-  value = module.core.rds_port
+  value = local.core.rds_port
 }
 
 output "ecr_url" {
   description = "Shared per-tier ECR repo. Push images with the convention <service>-<sha>."
-  value       = module.ecr.url
+  value       = local.ecr_url
 }
 
 output "ecs_cluster_name" {
   description = "The tier's ECS cluster — roll tooling resolves it from the facts bus."
-  value       = module.core.ecs_cluster_name
+  value       = local.core.ecs_cluster_name
 }
 
 output "buildcache_url" {
   description = "Registry buildcache repo, null on tiers that build from scratch. Its presence is what enables caching."
-  value       = one(module.ecr_buildcache[*].url)
+  value       = local.buildcache_url
 }
 
 output "backend_services" {
@@ -41,23 +41,22 @@ output "backend_services" {
   value = sort(compact([
     "account-service",
     var.enable_zkmoney_api ? "zkmoney-api" : "",
-    var.enable_oidc_jwk_cron ? "oidc-jwk-cron" : "",
   ]))
 }
 
 output "bastion_instance_id" {
   description = "Connect via `aws ssm start-session --target <id>` to run rds-bootstrap.sh or ad-hoc psql."
-  value       = module.bastion.instance_id
+  value       = local.bastion_instance_id
 }
 
 output "backend_waf_web_acl_arn" {
   description = "Shared backend CloudFront WAF ACL attached to account-service and zkmoney-api."
-  value       = module.waf_cloudfront.web_acl_arn
+  value       = one(module.waf_cloudfront[*].web_acl_arn)
 }
 
 output "backend_waf_log_group_name" {
   description = "CloudWatch log group receiving redacted shared-backend WAF logs."
-  value       = module.waf_cloudfront.log_group_name
+  value       = one(module.waf_cloudfront[*].log_group_name)
 }
 
 output "web_wallet_waf_web_acl_arn" {
@@ -72,7 +71,7 @@ output "web_wallet_waf_log_group_name" {
 
 output "waf_cloudfront_acl_arn" {
   description = "Deprecated alias for backend_waf_web_acl_arn."
-  value       = module.waf_cloudfront.web_acl_arn
+  value       = one(module.waf_cloudfront[*].web_acl_arn)
 }
 
 output "secret_path_prefixes" {
@@ -124,11 +123,6 @@ output "domain_owner_key_arn" {
 
 output "domain_owner_alias" {
   value = one(module.account_service_domain_owner[*].alias)
-}
-
-output "oidc_jwk_cron_log_group" {
-  description = "CloudWatch log group for the JWK cron worker."
-  value       = one(module.oidc_jwk_cron[*].log_group_name)
 }
 
 output "config_service_bucket" {

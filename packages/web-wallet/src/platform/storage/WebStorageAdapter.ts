@@ -1,27 +1,18 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
-import {
-  BROADCASTS_STORAGE_KEY,
-  NETWORK_STORAGE_KEY,
-  OPERATIONS_STORAGE_KEY,
-} from "@obsidion/front-core"
+import { NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY } from "@obsidion/front-core"
 import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
-import { readFromOtherDatabases, walletStorage } from "./walletStorage"
+import { loadFromOtherDatabases, walletStorage } from "./walletStorage"
 
 export { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX }
 
 /**
  * Per-device keys: written before any account exists (the consent prompt answers on the claim
- * page), shared by every account on this browser. Operations and broadcasts carry their own scope,
+ * page), shared by every account on this browser. Operations carry their own scope,
  * so a visitor's and an account's survive a sign-in between them.
  */
-const GLOBAL_KEYS = new Set([
-  PASSKEY_IDENTITY_MAP_KEY,
-  NETWORK_STORAGE_KEY,
-  OPERATIONS_STORAGE_KEY,
-  BROADCASTS_STORAGE_KEY,
-])
+const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY, OPERATIONS_STORAGE_KEY])
 const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
 
 /**
@@ -52,30 +43,45 @@ export class WebStorageAdapter implements IStorageAdapter {
   }
 
   /**
-   * What this account kept under `key` in every other rollup's database. A database it cannot read
-   * fails the read (`readFromOtherDatabases`'s `strict`).
+   * This account's part of every other rollup's database, each read whole under one open and handed
+   * to `read`: `get` is one of the account's keys there, `keys` lists them under a prefix. A database
+   * it cannot read fails the read.
    */
-  getItemFromOtherDatabases(key: string): Promise<string[]> {
-    return readFromOtherDatabases(this.scoped(key), { strict: true })
+  readOtherDatabases<T>(
+    read: (db: {
+      version: string
+      get(key: string): string | undefined
+      keys(prefix: string): string[]
+    }) => T,
+  ): Promise<T[]> {
+    return loadFromOtherDatabases(
+      ({ version, state }) =>
+        read({
+          version,
+          get: (key) => state.get(this.scoped(key)),
+          keys: (prefix) => {
+            const scoped = this.scoped(prefix)
+            const base = scoped.length - prefix.length
+            return [...state.keys()].filter((k) => k.startsWith(scoped)).map((k) => k.slice(base))
+          },
+        }),
+      { strict: true },
+    )
   }
 
   /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */
   async clear(): Promise<void> {
     const id = getActiveStorageId()
     if (!id) return
-    const prefix = `${WEB_STORAGE_PREFIX}${id}.`
-    await walletStorage.batch(() => {
-      for (const key of walletStorage.keys()) {
-        if (key.startsWith(prefix)) walletStorage.removeItem(key)
-      }
-    })
+    await walletStorage.commitRemoveUnder(`${WEB_STORAGE_PREFIX}${id}.`)
   }
 }
 
 /** Whether this browser holds any account-scoped key for `storageId` on this rollup. */
-export function holdsAccountRecords(storageId: string): boolean {
+export async function holdsAccountRecords(storageId: string): Promise<boolean> {
   const prefix = `${WEB_STORAGE_PREFIX}${storageId}.`
-  return walletStorage.keys().some((key) => key.startsWith(prefix))
+  if (walletStorage.keys().some((key) => key.startsWith(prefix))) return true
+  return (await walletStorage.rangeQueued(`${prefix}acct/`, { limit: 1 })).length > 0
 }
 
 /** The app-wide adapter instance. */

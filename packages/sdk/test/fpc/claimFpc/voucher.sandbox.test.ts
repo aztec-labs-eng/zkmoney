@@ -4,133 +4,62 @@
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
-import { keccak256, toBytes, type Hex } from "viem"
+import { beforeAll, describe, expect, it } from "vitest"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ExecutionPayload, TxHash } from "@aztec-labs/stdlib/tx"
+import { ClaimFPCContract } from "@obsidion/contracts"
 import {
-  TestTokenContract,
-  ClaimFPCContract,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  Network,
-  NodeContractServiceStorage,
-  claimFpcOverheadGas,
-  getHardcodedArtifact,
-} from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/server"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
-import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
-import {
-  fixtureVkeyHash,
-  registerFixtureRegistryEntries,
-  toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
-import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
-  type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpcSpends.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { readClaimFpcSubscriptionNotes } from "../../../src/services/claimFpc/claimFpcSpends.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { TIMEOUT } from "../../utils/index.js"
 import {
-  TIMEOUT,
-  deployTestToken,
-  getChainTimestamp,
-  mintTokensToPrivate,
-} from "../../utils/index.js"
-import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
-import {
-  derivePaylinkKeys,
-  registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
-import {
-  TEST_CLAIM_FPC_PASSWORD,
-  TEST_MAX_FEE_PER_GAS,
   TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
-  byAnyEntry,
   classWitnessFor,
   fixtureRail,
-  getClaimFPCArtifact,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   nameClaimGate,
-  makeTestRegistrant,
   noGate,
   openRailSpec,
-  registrationGate,
-  sendRegistrationMessage,
   setupClaimFPC,
-  testL1Client,
-  testNamePortalAccount,
   TEST_RAIL_VOUCHER,
-  type TestRegistrant,
   voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+} from "../../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import {
   BOOTSTRAP_PK,
   NAME_HASH,
   TRANSFER_AMOUNT,
   buildAuthorizeIntentsCall,
   buildSponsoredTransfer,
-  deliverRegistrationMessage,
   freshFundedUser,
-  intentsAuthWitHash,
-  railMaxTx,
-  repointContractService,
   s,
   setupClaimFpcSuite,
-  transferInteraction,
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let recipient: AztecAddress
   let user: ObsidionAccount
   let userAuthProvider: EcdsaK256AlphaAuthProvider
-  let token: TestTokenContract
-  let fpc: ClaimFPCFixture
-  let fpcContract: ClaimFPCContract
-  let paylinkArtifact: ContractArtifact
-  let emailArtifact: ContractArtifact
   let accountArtifact: ContractArtifact
-  let accountContract: Contract
   let accountWitness: ClassWitnessInput
-  let sponsoredRail: ClaimFpcRailPolicy
-  let singleShotRail: ClaimFpcRailPolicy
-  let messageRail: ClaimFpcRailPolicy
-  let messageRailAlt: ClaimFpcRailPolicy
-  let contractService: ContractService
-  let inboxAddress: Hex
-  let rollupVersion: number
-  let portalL1: ReturnType<typeof testL1Client>
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: false })
@@ -138,25 +67,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      recipient,
       user,
       userAuthProvider,
-      token,
-      fpc,
-      fpcContract,
-      paylinkArtifact,
-      emailArtifact,
       accountArtifact,
-      accountContract,
       accountWitness,
-      sponsoredRail,
-      singleShotRail,
-      messageRail,
-      messageRailAlt,
-      contractService,
-      inboxAddress,
-      rollupVersion,
-      portalL1,
     } = s)
   }, TIMEOUT)
 
@@ -250,7 +164,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         vfpc.fpcAddress,
       )
       const account = Contract.at(holder.getAddress(), accountArtifact, wallet)
-      const accountCall = account.methods.authorize_intents(padIntentHashes([intentHash]))
+      const accountCall = account.methods.authorize_intents!(padIntentHashes([intentHash]))
       const payload = await buildClaimSponsorPayload({
         fpcAddress: vfpc.fpcAddress,
         fpcArtifact: vfpc.fpcArtifact,
@@ -304,31 +218,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       })
       await wallet.sendTx(payload, sendAs(user.getAddress(), openRail))
     }, TIMEOUT * 2)
-
-    it(
-      "hands one use to an address that never subscribed, which spends it once",
-      async () => {
-        const before = await usesOf(user.getAddress(), openRail)
-        const { account: holder, provider } = await freshFundedUser()
-        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(false)
-
-        await gift(holder.getAddress())
-
-        // The batch and the use it handed over.
-        expect(await usesOf(user.getAddress(), openRail)).toBe(before - 2)
-        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(true)
-        expect(await usesOf(holder.getAddress(), voucherRail)).toBe(1)
-        expect(await holdsNote(holder.getAddress(), openRail)).toBe(false)
-
-        // The voucher pays the holder's first tx.
-        await spendVoucher(holder, provider, 1)
-        expect(await usesOf(holder.getAddress(), voucherRail)).toBe(0)
-
-        // Spent for good: the rail never refills.
-        await expect(spendVoucher(holder, provider, 2)).rejects.toThrow(/allowance exhausted/i)
-      },
-      TIMEOUT * 3,
-    )
 
     it(
       "reads back each note of the allowance with the tx that wrote it",
@@ -435,9 +324,11 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       "stacks several gifts as several notes, each one batch",
       async () => {
         const { account: holder, provider } = await freshFundedUser()
+        expect(await holdsNote(holder.getAddress(), voucherRail)).toBe(false)
         await gift(holder.getAddress())
         await gift(holder.getAddress())
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(2)
+        expect(await holdsNote(holder.getAddress(), openRail)).toBe(false)
 
         await spendVoucher(holder, provider, 1)
         expect(await usesOf(holder.getAddress(), voucherRail)).toBe(1)

@@ -10,13 +10,9 @@
  * replicated here byte-for-byte and pinned by a parity test against the server.
  */
 
-import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
-import type {
-  DrawnNameResponse,
-  NameClaimResponse,
-  SignedTermsResponse,
-} from "@obsidion/core/types"
+import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
 import type { PackedUserOperation } from "@oxide/l1-contracts"
 

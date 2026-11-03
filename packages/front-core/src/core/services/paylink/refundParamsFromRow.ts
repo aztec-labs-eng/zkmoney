@@ -1,12 +1,11 @@
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   PaylinkService,
   type CreatedPaylinkParams,
   type PaylinkParams,
   type PaylinkWindow,
 } from "@obsidion/sdk"
-import type { PaylinkTransaction, Transaction } from "src/types"
-import { isPaylinkTransaction } from "../notifications/PaylinkClaimedNotificationProducer"
+import { isPaylinkTransaction, type PaylinkTransaction, type Transaction } from "../../../types"
 import { isRefundInFlight } from "./refundInFlight"
 
 /**

@@ -1,7 +1,7 @@
-import { ContractArtifact } from "@aztec/stdlib/abi"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 
@@ -25,6 +25,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
+  [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

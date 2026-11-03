@@ -55,7 +55,7 @@ The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet
 
 ## Incoming transfers are chain-native (no XMTP)
 
-Transfers carry no XMTP message. The sender packs its bare tag (and any memo / payment-request id) into the on-chain `Transfer.meta` passthrough (`packages/sdk/src/services/transferMeta.ts`), and the recipient's `TransferEventScanner` (`packages/front-core/src/core/services/transactions/TransferEventScanner.ts`) polls the wallet's own private `Transfer` events from a persisted block cursor. Discovery needs no sender registration: the token's unconstrained delivery establishes a non-interactive handshake on the standard `HandshakeRegistry` inside the transfer transaction, and the recipient's PXE sync reads handshakes addressed to it back off the registry.
+Transfers carry no XMTP message. The sender packs its bare tag (and any memo / payment-request id) into the on-chain `Transfer.meta` passthrough (`packages/sdk/src/services/token/transferMeta.ts`), and the recipient's `TransferEventScanner` (`packages/front-core/src/core/services/transactions/TransferEventScanner.ts`) polls the wallet's own private `Transfer` events from a persisted block cursor. Discovery needs no sender registration: the token's unconstrained delivery establishes a non-interactive handshake on the standard `HandshakeRegistry` inside the transfer transaction, and the recipient's PXE sync reads handshakes addressed to it back off the registry.
 
 The claimed tag is display attribution only. The scanner forward-resolves it through the Registry and keeps it only when it resolves to the on-chain `Transfer.from`; otherwise the row shows the raw sender address and no contact is auto-added. The funds are credited either way — the note is real regardless of what the meta claims.
 
@@ -80,7 +80,7 @@ Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. In 
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the claimed requester's Registry bootstrap address is on the authenticated XMTP peer's inbox. It accepts a declined signal only when the stored contact's bootstrap address is.
 
-Fulfilment is joined on-chain. When a verified incoming transfer lands, `requestFulfillmentReconciler` reads the request id from its `Transfer.meta`, finds the pending outgoing row with that id, and marks it fulfilled when the token and amount satisfy the request — and, for a contact request, when the verified sender is that contact. Link requests accept any verified payer. The transfer itself is discovered by the chain scan.
+Fulfilment is read on-chain and never stored. `resolveRequests` in front-core's `engine/requests.ts` reads a request as paid while its payment exists: an incoming request while a send carrying its id in `Transfer.meta` has not failed, and an outgoing request, whatever the user or the payer did to it since, while a verified receive carrying its id covers the token and amount and, for a contact request, comes from that contact. A paid request cannot be cancelled, declined or reminded. Link requests accept any verified payer, and a claimed deposit to a request link's address pays one request there. A payment the network reverts leaves the request unpaid again. A receive that pays an outgoing request makes its payer a full contact. The transfer itself is discovered by the chain scan.
 
 ### Requests from non-contacts
 

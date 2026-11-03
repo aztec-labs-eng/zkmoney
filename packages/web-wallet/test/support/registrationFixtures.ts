@@ -3,14 +3,13 @@ import { isAddress, type Address, type Hex } from "viem"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
 import {
   PendingRegistrationStore,
-  SIPADepositStore,
   type PendingRegistrationRecord,
-  type SIPADepositRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { RegistrationTerms } from "../../src/features/onboarding/registrationTerms"
 import { RANDOM } from "./registrationPrices"
 import type { TicketSignupStash } from "../../src/features/paylink/claimStash"
-import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
+import { seedSipaDeposit } from "./sipaDeposits"
 
 export const DAI = 10n ** 18n
 /** DAI to the cent, in base units. */
@@ -91,15 +90,15 @@ export const ticketSignupStash = (over: Partial<TicketSignupStash> = {}): Ticket
 /** Seeds the rail record the registration's deposit address keeps. */
 export async function seedRegistrationRail(
   record: PendingRegistrationRecord,
-  patch: Parameters<SIPADepositStore["upsert"]>[1],
-  over: Partial<Omit<SIPADepositRecord, "sipaAddress" | "phase">> = {},
+  patch: Partial<SipaDeposit> & Pick<SipaDeposit, "phase">,
+  over: Partial<Omit<SipaDeposit, "sipaAddress" | "phase">> = {},
 ): Promise<void> {
   const sipa = record.sipaAddress
   if (!isAddress(sipa)) throw new Error(`not an address: ${sipa}`)
   const token: Address = record.depositToken
-  const rail = SIPADepositStore.get(webStorage)
-  await rail.load()
-  await rail.upsert(sipa, patch, {
+  await seedSipaDeposit({
+    sipaAddress: sipa,
+    networkId: "0xnet",
     recipientL2Address: record.l2Address,
     tokenAddress: token,
     tokenSymbol: "DAI",
@@ -111,11 +110,11 @@ export async function seedRegistrationRail(
     startTime: 1,
     intent: "registration",
     ...over,
+    ...patch,
   })
 }
 
-/** Drops the store singletons, so the next `get` reads storage afresh as a reloaded page would. */
+/** Drops the store singleton, so the next `get` reads storage afresh as a reloaded page would. */
 export function resetRegistrationStores(): void {
   Reflect.set(PendingRegistrationStore, "instance", null)
-  Reflect.set(SIPADepositStore, "instance", null)
 }

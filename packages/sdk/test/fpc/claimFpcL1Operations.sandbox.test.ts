@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract, type ContractBase } from "@aztec/aztec.js/contracts"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
 import { keccak256, toBytes, type Hex } from "viem"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import {
@@ -29,8 +29,8 @@ import {
   TEST_RAIL_REGISTERED,
   TEST_MAX_FEE_PER_GAS,
   type ClaimFPCFixture,
-} from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
 
 /** Every tier the wallet broadcasts, each sent by its own sandbox account under its own name. */
 const TIERS = [

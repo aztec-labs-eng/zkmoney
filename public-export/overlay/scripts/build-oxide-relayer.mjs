@@ -15,13 +15,13 @@ function run(command, args, cwd = root, env = process.env) {
 }
 
 if (!existsSync(tsc)) throw new Error("Run pnpm install before building the relayer")
-const builder = join(root, "node_modules/@aztec/builder")
-if (!existsSync(builder)) throw new Error("The @aztec/builder dependency is missing")
-const builderLink = join(project, "node_modules/@aztec/builder")
+const builder = join(root, "node_modules/@aztec-labs/builder")
+if (!existsSync(builder)) throw new Error("The @aztec-labs/builder dependency is missing")
+const builderLink = join(project, "node_modules/@aztec-labs/builder")
 mkdirSync(dirname(builderLink), { recursive: true })
 if (!existsSync(builderLink)) symlinkSync(relative(dirname(builderLink), builder), builderLink)
 const pin = JSON.parse(readFileSync(join(root, "EXPORT-MANIFEST.json"), "utf8")).oxidePin
-run("node", ["scripts/build-oxide-tee.mjs"], root, { ...process.env, OXIDE_VENDOR_SHA: pin })
+run("node", ["packages/oxide-build/scripts/build-oxide-tee.mjs"], root, { ...process.env, OXIDE_VENDOR_SHA: pin })
 
 for (const name of [
   "broadcaster_contract",

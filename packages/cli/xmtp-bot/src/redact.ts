@@ -31,7 +31,9 @@ export function scrubUrls(text: string): string {
  * escaped `\"` and leaves an unescaped quote `JSON.parse` rejects.
  */
 export function stringifyScrubbed(value: unknown): string {
-  return JSON.stringify(value, (_k, v) => (typeof v === "string" ? scrubUrls(v) : v))
+  return JSON.stringify(value, (_k, v: unknown) =>
+    typeof v === "string" ? scrubUrls(v) : typeof v === "bigint" ? v.toString() : v,
+  )
 }
 
 /**

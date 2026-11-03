@@ -14,27 +14,27 @@
  *   pnpm test:sandbox test/alpha_account/entrypoint-chain-binding.sandbox.test.ts
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AuthWitness, computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
-import { mergeExecutionPayloads, TxExecutionRequest } from "@aztec/stdlib/tx"
-import { EncodedAppEntrypointCalls } from "@aztec/entrypoints/encoding"
-import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import type { ChainInfo } from "@aztec/entrypoints/interfaces"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import type { PXE } from "@aztec/pxe/server"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AuthWitness, computeOuterAuthWitHash } from "@aztec-labs/stdlib/auth-witness"
+import { mergeExecutionPayloads, TxExecutionRequest } from "@aztec-labs/stdlib/tx"
+import { EncodedAppEntrypointCalls } from "@aztec-labs/entrypoints/encoding"
+import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
+import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { PXE } from "@aztec-labs/pxe/server"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   computeIntentsOnlyAuthWitHash,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
-} from "../../src/feePaymentMethod/sponsoredCall.js"
+} from "../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { getSandboxGasSettings, proveAndSendTxRequest } from "./helpers.js"
@@ -61,7 +61,7 @@ beforeAll(async () => {
 
 /** A cheap sponsored protocol call through `entrypoint`, with the hashes the entrypoint signs over. */
 async function buildRequest() {
-  const feeJuice = FeeJuiceContract.at((await node.getProtocolContractAddresses()).feeJuice, wallet)
+  const feeJuice = FeeJuiceContract.withWallet(wallet)
   const exec = mergeExecutionPayloads([
     await sponsoredFeePaymentMethod.getExecutionPayload(),
     await feeJuice.methods.check_balance(0n).request(),

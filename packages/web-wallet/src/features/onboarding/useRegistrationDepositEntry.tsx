@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
-  SIPADepositStore,
+  selectSipaDeposit,
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
@@ -10,9 +10,9 @@ import {
 } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal"
+import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "./registrationFunding"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -27,7 +27,6 @@ import {
   signedWithoutSchedule,
   useChainReadRetry,
   useDepositSkim,
-  useSweepDeductions,
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "./registrationTerms"
@@ -44,6 +43,8 @@ import { useRegistrationStage } from "./openRegistration"
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
 
+const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
+
 /**
  * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
  * the rail's own row and detail then keep the registration identity instead of morphing into an
@@ -54,7 +55,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
   if (pending) return pending.tag
   // Discovered from the note on another device: no registration record, but the rail's record
   // carries the intent, and the name a registration SIPA registered is this wallet's own.
-  const record = SIPADepositStore.get(webStorage).get(sipaAddress as Address)
+  const record = depositOf(sipaAddress)
   return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
@@ -71,7 +72,7 @@ export function registrationTagForDeposit(sipaAddress: string): string | undefin
  * the returned funds and the registration as two rows.
  */
 function refundedAwaitingPayment(record: PendingRegistrationRecord): boolean {
-  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
+  const deposit = depositOf(record.sipaAddress)
   return (
     deposit?.phase === "recovered" &&
     record.phase === "awaiting_deposit" &&
@@ -96,7 +97,7 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
     store.list().find((r) => r.phase === "confirmed" && mine(r)) ??
     null
   if (!speaking) return null
-  const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
+  const deposit = depositOf(speaking.sipaAddress)
   return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(speaking)
     ? speaking
     : null
@@ -122,7 +123,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const key = useSyncExternalStore(
     (onChange) => {
       const offRegistration = getPendingStore().onListChanged(onChange)
-      const offDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
+      const offDeposits = session().sipaDeposits.view.subscribe(onChange)
       return () => {
         offRegistration()
         offDeposits()
@@ -165,7 +166,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
   const watch = useDepositWatch(
-    record && stage !== null && depositOwed(stage) ? (record.sipaAddress as never) : null,
+    record && stage != null && depositOwed(stage) ? (record.sipaAddress as never) : null,
   )
   const live = watch.balance
   // Stamp the live gross; the sweep empties the address.
@@ -174,17 +175,16 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     recordRegistrationDeposit(record.account, record.tag, live)
   }, [record, live])
   const funding = useFundingTransfer(record, readAttempt)
-  const deductions = useSweepDeductions(config, record?.depositToken, undefined, readAttempt)
   useChainReadRetry(
     record !== null &&
       ((unsignedFallback && chainAmounts === undefined) ||
-        deductions === undefined ||
         funding === undefined ||
         sweepFee === undefined),
     retryReads,
   )
   const [open, setOpen] = useState(false)
-  if (!record || stage === null) return null
+  // Unknown while the withdrawals load: the row waits.
+  if (!record || stage == null) return null
   const gross = registrationDepositGross(
     live,
     funding === undefined ? undefined : funding?.normalized ?? 0n,
@@ -206,18 +206,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const scheduleUnavailable =
     schedule === undefined && !(unsignedFallback && chainAmounts === undefined)
   const feeOwed = committedFee ?? schedule?.fee
-  // Both figures wait on the kind: the floor decides whether the deposit is taken, the asked total
-  // is what a row still waiting for one quotes.
-  const kind = quotedRegistrationKind(terms?.feeWaived, schedule, deductions?.fpcCut)
-  const quote =
-    kind === undefined ? undefined : registrationQuote(schedule, kind, deductions?.fpcCut)
-  const floor = quote?.floor
-  const { credit, short } = registrationDepositCredit({
-    gross,
-    floor,
-    feeOwed,
-    fpcCut: deductions?.fpcCut,
-  })
+  // The floor decides whether the deposit is taken; the asked total is what a row still waiting for
+  // one quotes.
+  const kind = quotedRegistrationKind(terms?.feeWaived, schedule)
+  const quote = registrationQuote(schedule, kind)
+  const { credit, short } = registrationDepositCredit({ gross, floor: quote.floor, feeOwed })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
   const amountLabel = returned
@@ -239,11 +232,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
   // the modal's facts take over.
   const pay =
-    quote !== undefined &&
     // A deployment that prices no registration a sweep could take has nothing to ask for.
-    !(unsignedFallback && chainAmounts === null) &&
-    depositOwed(stage) &&
-    !depositAdmitted
+    !(unsignedFallback && chainAmounts === null) && depositOwed(stage) && !depositAdmitted
       ? {
           token: record.depositToken as Address,
           chainId: record.l1ChainId,
@@ -252,13 +242,12 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
           kind,
           heldToken: live > 0n ? watch.token : undefined,
           terms:
-            live > 0n || kind === undefined
+            live > 0n
               ? undefined
               : {
                   total: quote.total,
                   fee: feeOwed,
                   sweepFee,
-                  fpcCut: deductions?.fpcCut,
                   tokenSymbol: WALLET_TOKEN_SYMBOL,
                   tokenDecimals: decimals,
                   kind,
@@ -288,7 +277,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         terms={terms}
         funding={funding}
         sweepFee={sweepFee}
-        deductions={deductions}
         amount={amountLabel || "Deposit"}
         deposited={
           funding
@@ -298,12 +286,6 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
             : undefined
         }
         feeLabel={feeLabel}
-        cutLabel={
-          // The cut is taken off a credited deposit; a short one is never charged it.
-          credit !== undefined && deductions !== undefined && deductions.fpcCut > 0n
-            ? formatTokenAmount(deductions.fpcCut, decimals, WALLET_TOKEN_SYMBOL)
-            : undefined
-        }
         pay={pay}
         onClose={() => setOpen(false)}
       />

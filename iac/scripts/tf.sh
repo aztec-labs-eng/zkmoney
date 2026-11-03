@@ -21,8 +21,11 @@ shift 2 2>/dev/null || {
   exit 1
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../.github/scripts/target-env.sh" "${ENV}"
+ENV="${TARGET_ENVIRONMENT}"
+
 case "$ENV" in
-  dev | staging | prod) ;;
+  dev | staging | prod | playground) ;;
   *)
     echo "unknown environment: $ENV (dev|staging|prod)" >&2
     exit 1
@@ -45,10 +48,24 @@ case "$ENV" in
   dev) BUCKET="zkmoney-tfstate-dev" ;;
   staging) BUCKET="obsidion-tfstate-staging" ;;
   prod) BUCKET="obsidion-tfstate-prod" ;;
+  playground) BUCKET="$(jq -r .stateBucket "${TARGET_FILE}")" ;;
 esac
 
-export TF_DATA_DIR=".terraform-$ENV"
-export AWS_PROFILE="${AWS_PROFILE:-zkmoney-$ENV}"
+DIR="$REPO_ROOT/iac/$(jq -r .terraformRoot "${TARGET_FILE}")"
+KEY="$(jq -r .stateKey "${TARGET_FILE}")"
+export TF_VAR_service_domain="$(jq -r .domain "${TARGET_FILE}")"
+export TF_VAR_enable_zkmoney_api="$(jq -r .zkmoneyApi "${TARGET_FILE}")"
+if [ -n "${TARGET_DEPLOYMENT}" ]; then
+  export TF_VAR_deployment="${TARGET_DEPLOYMENT}"
+  export TF_VAR_profile_generation="${MANIFEST_AZTEC_VERSION}"
+  export TF_VAR_aws_account_id="$(jq -r .awsAccountId "${TARGET_FILE}")"
+  export TF_VAR_aws_region="${AWS_REGION}"
+  export TF_VAR_deployment_listener_priority="$(jq -r .listenerPriority "${TARGET_FILE}")"
+fi
+export TF_DATA_DIR=".terraform-${TARGET_PROFILE_PREFIX}"
+default_profile="zkmoney-$ENV"
+[ "$ENV" != playground ] || default_profile=zkmoney-dev
+export AWS_PROFILE="${AWS_PROFILE:-$default_profile}"
 cd "$DIR"
 
 CMD="${1:-}"
@@ -67,6 +84,9 @@ case "$CMD" in
     ;;
   plan | apply | destroy | refresh | import | console)
     shift
+    if [ "$ENV" = playground ]; then
+      exec terraform "$CMD" "$@"
+    fi
     exec terraform "$CMD" -var "environment=$ENV" "$@"
     ;;
   *)

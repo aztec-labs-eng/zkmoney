@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Build + push a tier's backend service images under the same contract as the deploy workflows:
 # <ecr-url>:<service>-<full-sha>, linux/amd64, registry buildcache unless the tier publishes the NONE
-# sentinel. Build recipes live in packages/backend/images.json. The images COPY
-# packages/contracts/src/artifacts, so contracts must be compiled first.
+# sentinel. Build recipes live in packages/backend/images.json.
 #
-# Usage: backend-build.sh <target> <full-source-commit> [csv-services]
+# Usage: backend-build.sh <target> <full-source-commit> <context-dir> [csv-services]
 
 set -euo pipefail
 
@@ -14,15 +13,15 @@ cd "${HERE}/../.."
 TARGET="${1:?target required}"
 SOURCE_COMMIT="${2:?full source commit required}"
 SHA="${SOURCE_COMMIT}"
-REQUESTED="${3:-}"
+CONTEXT="${3:?image context directory required}"
+REQUESTED="${4:-}"
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
-[ -d packages/contracts/src/artifacts/target ] ||
-  { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
+SERVICES="$("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}")"
+[ -n "${SERVICES}" ] || { echo "${TARGET} runs no backend services" >&2; exit 1; }
 
 ECR_URL="$("${HERE}/read-ssm-facts.sh" "${TARGET}" backend/ecr-url)"
 REGISTRY="${ECR_URL%%/*}"
@@ -34,7 +33,7 @@ ECR_ERR="$(mktemp)"
 trap 'rm -f "${ECR_ERR}"' EXIT
 logged_in=false
 
-for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
+for svc in ${SERVICES}; do
   dir="$(jq -r --arg s "${svc}" '.[$s].dir // empty' packages/backend/images.json)"
   entry="$(jq -r --arg s "${svc}" '.[$s].entry // empty' packages/backend/images.json)"
   max_bytes="$(jq -r --arg s "${svc}" '.[$s].maxBytes // empty' packages/backend/images.json)"
@@ -68,8 +67,8 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
     )
   fi
 
-  docker buildx build . \
-    --file packages/backend/Dockerfile.service \
+  docker buildx build "${CONTEXT}" \
+    --file "${CONTEXT}/packages/backend/Dockerfile.service" \
     --platform linux/amd64 \
     --provenance=false \
     --build-arg "SERVICE_DIR=${dir}" \

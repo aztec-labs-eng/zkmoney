@@ -1,27 +1,27 @@
 // Paylink types that depend on SDK-local runtime references (wallet, contract, and TEE
 // types) live here. The pure-data set lives in @obsidion/core/types and is re-exported
 // below so existing imports from this path keep working.
-export {
-  type EmailCommitmentInput,
-  type CommitmentInput,
-  type PayLinkAsset,
-  type BaseClaimInput,
-  type DirectClaimInput,
-  type ZkProofClaimInput,
-  type PaylinkWindow,
+export type {
+  EmailCommitmentInput,
+  CommitmentInput,
+  PayLinkAsset,
+  BaseClaimInput,
+  DirectClaimInput,
+  ZkProofClaimInput,
+  PaylinkWindow,
 } from "@obsidion/core/types"
 
-import { Account } from "@aztec/aztec.js/account"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractBase } from "@aztec/aztec.js/contracts"
-import { TxReceipt, TxHash } from "@aztec/aztec.js/tx"
-import { Fr } from "@aztec/aztec.js/fields"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import type { Account } from "@aztec-labs/aztec.js/account"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
+import type { TxReceipt, TxHash } from "@aztec-labs/aztec.js/tx"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import type { FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { MethodOptions } from "../ServiceBase.js"
-import type { TeeSigner } from "@oxide/oxide-lib/types.js"
-import type { TokenService } from "../TokenService.js"
-import type { PaylinkKeyMaterial } from "./paylinkKeys.js"
+import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import type { TokenService } from "../token/TokenService.js"
+import type { PaylinkKeyMaterial } from "./escrow/paylinkKeys.js"
 import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
 
 /**
@@ -43,7 +43,7 @@ import type { DirectClaimInput, ZkProofClaimInput } from "@obsidion/core/types"
  */
 export interface ClaimSubmitContext {
   tokenService: TokenService
-  teeSigner: TeeSigner
+  teeSigner: RegisteredTeeSigner
   paylinkInstance: ContractInstanceWithAddress
   paylinkKeys: PaylinkKeyMaterial
   /** The link's funding tx, when it carries one; otherwise the escrow note's creation tx serves. */
@@ -54,6 +54,8 @@ export interface ClaimSubmitContext {
    * Absent on `claim_to_l1`, whose burn carries no transfer meta.
    */
   transferMeta?: Fr[]
+  /** The trailing `terms` this escrow's claims take; empty on a class without them. */
+  claimTerms?: Fr[]
 }
 
 /**

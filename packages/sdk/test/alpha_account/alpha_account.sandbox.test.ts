@@ -13,15 +13,15 @@
  *   PROFILE=true pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
  */
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxStatus } from "@aztec/stdlib/tx"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
+import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
+import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -30,18 +30,18 @@ import {
 } from "../../src/index.js"
 import { afterAll } from "vitest"
 
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TestTokenContract, DepositContract } from "@obsidion/contracts"
-import { OxideTokenContract } from "../../src/index.js"
+import { type TestTokenContract, DepositContract } from "@obsidion/contracts"
+import type { OxideTokenContract } from "../../src/index.js"
 import { TIMEOUT, deployTestToken, shouldProfile } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { SANDBOX_URL } from "../utils/constants.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
 import {
   createAlphaTeeHelpers,
   getSandboxGasSettings,
@@ -76,7 +76,7 @@ async function deployDepositContract(
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   const result = await DepositContract.deploy(wallet, artifact).send({ from })
-  return ((result as any).contract ?? result) as DepositContract
+  return result.contract
 }
 
 let obsidionWallet: ObsidionWalletTest
@@ -103,7 +103,7 @@ beforeAll(async () => {
 /**
  * Helper: extract tx status from rc.4 send result ({ receipt: { status } }).
  */
-function getTxStatus(result: any): string | undefined {
+function getTxStatus(result: { receipt?: { status?: string }; status?: string }) {
   return result?.receipt?.status ?? result?.status
 }
 
@@ -204,9 +204,9 @@ describe("Alpha Account: tx nonce replay", () => {
 
       const replay = await buildRequest()
       expect(replay.salt.equals(first.salt)).toBe(false)
-      await expect(proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, replay)).rejects.toThrow(
-        /Existing nullifier/,
-      )
+      await expect(
+        proveAndSendTxRequest(obsidionWallet.pxe, obsidionWallet.node, replay),
+      ).rejects.toThrow(/Existing nullifier/)
     },
     TIMEOUT * 2,
   )

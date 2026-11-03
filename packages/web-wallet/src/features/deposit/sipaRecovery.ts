@@ -34,19 +34,18 @@ import {
   runSipaRecovery,
   STUCK_SWEEP_MS,
   sipaDeployArgCandidates,
-  SIPADepositStore,
-  type SIPADepositRecord,
+  type SipaDeposit,
+  type SipaDeposits,
   type SipaRecoverCandidate,
   type SipaRecoveryDeps,
   isNativeEth,
-  isSettledSipaPhase,
   NATIVE_ETH,
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
   encodeAccountInitCode,
-  IntraRollupMigrationService,
+  detectHistoricDeployments,
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -64,33 +63,18 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { getL1Clients } from "./l1Wallet"
+import { EmptyDepositError } from "./depositReadErrors"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
-import { sipaFundingTokens } from "./loadDepositFacts"
+import { recoveryProbeTokens } from "./loadDepositFacts"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
 
-/** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
-export type RecoveryReason = "unsweepable" | "stuck" | "registration-quote" | "stranded"
-
 /** Progress of one L1 submission — shared by both exits. */
 export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
-
-/**
- * Whether `record` offers the recovery exit, and on which grounds. The note's message secret is
- * half the recovery key, so a record discovered without one cannot sign at all.
- */
-export function recoveryReasonFor(
-  record: Pick<SIPADepositRecord, "phase" | "messageSecret" | "startTime" | "sweepTxHash">,
-  now: number = Date.now(),
-): RecoveryReason | null {
-  if (!record.messageSecret) return null
-  if (record.phase === "recoverable") return "unsweepable"
-  return isStuckSweep(record, now) ? "stuck" : null
-}
 
 /** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
 export interface L1ExitChannel {
@@ -104,7 +88,7 @@ export interface L1ExitChannel {
 export interface RecoveryDeps {
   channel: L1ExitChannel
   chainId: number
-  /** Every token the address accepts, the manifest token first. */
+  /** Every token any row of the table accepts, the manifest token first. */
   tokens: [SipaFundingToken, ...SipaFundingToken[]]
   readBalance: (sipa: Address, token: Address) => Promise<bigint>
   readEthBalance: (sipa: Address) => Promise<bigint>
@@ -112,7 +96,7 @@ export interface RecoveryDeps {
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
   /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
-  store: Pick<SIPADepositStore, "get" | "upsert" | "update">
+  store: Pick<SipaDeposits, "apply">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
@@ -130,10 +114,7 @@ export interface RecoveryDeps {
  * sweep has to move a token left at an address the recovery deploys. A token without a balance is
  * left out, because its recovery call reverts on the empty balance.
  */
-export async function recoverSipaDeposit(
-  record: SIPADepositRecord,
-  deps: RecoveryDeps,
-): Promise<Hex> {
+export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) {
     throw new Error(
       "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
@@ -192,14 +173,12 @@ export async function recoverSipaDeposit(
   let kept = false
   const store: RecoveryDeps["store"] = stranded
     ? {
-        get: (sipa) => deps.store.get(sipa),
-        update: (sipa, patch) => deps.store.update(sipa, patch),
-        upsert: async (sipa, patch) =>
-          (await deps.store.update(sipa, (current) => {
-            if (!isSettledSipaPhase(current.phase)) return patch
-            kept = true
-            return null
-          })) ?? record,
+        async apply(sipa, event) {
+          const unsettled = event.type === "recoverySent" ? { ...event, ifUnsettled: true } : event
+          const next = await deps.store.apply(sipa, unsettled)
+          kept ||= !next
+          return next
+        },
       }
     : deps.store
   const hash = await runRecovery(moved, [token.address, ...others], { ...deps, store })
@@ -215,7 +194,7 @@ export async function recoverSipaDeposit(
 }
 
 async function runRecovery(
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   tokens: [Address, ...Address[]],
   deps: RecoveryDeps,
 ) {
@@ -283,6 +262,8 @@ export interface DesktopBridgeChannelParams {
    * is the withdrawal's own recipient, which takes the relayer tip.
    */
   destination: Address
+  /** The only account the helper page may pay from. */
+  from?: Address
   chainId: number
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
@@ -300,7 +281,7 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
       params.onStage?.("awaiting-browser")
       return submitViaDesktopBridge({
         onHelperOpened: params.onHelperOpened,
-        tx: { to, data, chainId: params.chainId },
+        tx: { from: params.from, to, data, chainId: params.chainId },
         display: {
           title: params.display.title,
           lines: [...params.display.lines, ["Network", l1ChainFor(params.chainId).name]],
@@ -334,7 +315,7 @@ export interface RecoverDepositOptions {
 
 /** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
 export async function recoverDeposit(
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
@@ -376,12 +357,10 @@ export async function recoverDeposit(
     channel = await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
 
-  const auth = getAuthService()
-  const secret = await auth.getSecretKey()
-  if (!secret) throw new Error("Unlock the wallet before recovery")
-  const bootstrap = deriveBootstrapKey(secret)
-  const provider = await auth.getAuthProvider()
-  const passkey = provider ? await oxideAccountPasskey(provider) : undefined
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) throw new Error("Unlock the wallet before recovery")
+  const bootstrap = deriveBootstrapKey(keys.secretKey)
+  const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(publicClient)
   let accountInitCode: Hex | undefined
   if (record.origin?.protocol === "account") {
@@ -400,7 +379,7 @@ export async function recoverDeposit(
   return await recoverSipaDeposit(record, {
     channel,
     chainId: config.l1ChainId,
-    tokens: sipaFundingTokens(config.network, token),
+    tokens: await recoveryProbeTokens(config, token),
     readBalance: (sipa, token) =>
       publicClient.readContract({
         address: token,
@@ -411,7 +390,7 @@ export async function recoverDeposit(
     readEthBalance: (address) => publicClient.getBalance({ address }),
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
     deployment: await recoveryDeployment(publicClient, record, tuple),
-    store: SIPADepositStore.get(new WebStorageAdapter()),
+    store: session().sipaDeposits,
     stealthKey: webStealthKey,
     accountInitCode,
     stranded: opts.stranded,
@@ -427,16 +406,17 @@ export async function recoverDeposit(
  */
 async function recoveryDeployment(
   publicClient: PublicClient,
-  record: SIPADepositRecord,
+  record: SipaDeposit,
   tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
     const config = getConfig()
-    const { historic } = await IntraRollupMigrationService.detectHistoricDeployments({
+    const { historic } = await detectHistoricDeployments({
       ...config.oxideProfile,
       network: config.network,
       publicClient,
+      sourcePortals: new Set(config.sourceRollupNodes?.keys()),
     })
     for (const candidate of [tuple, ...historic]) {
       if (
@@ -447,11 +427,9 @@ async function recoveryDeployment(
         continue
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await readDepositSIPAImplementation(
-          publicClient,
-          candidate.sipaFactory as Address,
-          candidate.portal as Address,
-        ).catch(() => undefined))
+        (await readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address).catch(
+          () => undefined,
+        ))
       if (implementation)
         deployments.push({
           sipaFactory: candidate.sipaFactory as Address,
@@ -479,9 +457,7 @@ async function recoveryDeployment(
  * commits to the registration intent (registration implementation, non-resweepable), which the
  * pending record does not persist — it is re-derived from the unlocked master secret.
  */
-async function registrationCandidate(
-  record: SIPADepositRecord,
-): Promise<SipaRecoverCandidate | null> {
+async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
@@ -509,23 +485,27 @@ async function registrationCandidate(
 }
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
+export interface StrandedToken {
+  record: SipaDeposit
+  token: SipaFundingToken
+  balance: string
+}
+
 export async function readStrandedToken(
   sipa: Address,
   token: Address,
-): Promise<{ record: SIPADepositRecord; token: SipaFundingToken; balance: string }> {
+  networkId: string,
+): Promise<StrandedToken> {
   const config = getConfig()
-  const store = SIPADepositStore.get(new WebStorageAdapter())
-  const stored = async () => {
-    await store.load()
-    return store.get(sipa)
-  }
+  const stored = async () => (await session().sipaDeposits.get(sipa)) ?? null
   // A registration address has a deposit record only once one is seeded: from this device's
   // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
-  const healed = await healRegistrationDeposits(config).then(ok, failed)
+  const healed = await healRegistrationDeposits(config, networkId).then(ok, failed)
   const rederived =
-    (await stored()) !== null || (await rederiveRegistrationDeposit(config, sipa).then(ok, failed))
+    (await stored()) !== null ||
+    (await rederiveRegistrationDeposit(config, networkId, sipa).then(ok, failed))
   const record = await stored()
   if (!record) {
     throw new Error(
@@ -549,7 +529,7 @@ export async function readStrandedToken(
     .catch(() => {
       throw new Error("That address is not an ERC-20 token on this network.")
     })
-  if (balance === 0n) throw new Error("This deposit address holds none of that token.")
+  if (balance === 0n) throw new EmptyDepositError()
   const [symbol, decimals] = await Promise.all([
     client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
     client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
@@ -566,12 +546,17 @@ export async function readStrandedToken(
  * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
  * record. A claim's fee is the last try; a refused claim means this name's address is not found.
  */
-async function rederiveRegistrationDeposit(config: WebWalletConfig, sipa: Address) {
+async function rederiveRegistrationDeposit(
+  config: WebWalletConfig,
+  networkId: string,
+  sipa: Address,
+) {
   const identity = loadWalletIdentity()
   const secret = await getAuthService().getSecretKey()
   if (!identity?.handle || !secret) return
   const target = sipa.toLowerCase()
-  await seedRederivedRegistrations(config, secret, identity.handle, identity.address as Hex, {
+  const l2Address = identity.address as Hex
+  await seedRederivedRegistrations(config, networkId, secret, identity.handle, l2Address, {
     keep: async (found) =>
       found.filter((f) => f.derivation.sipaAddress.toLowerCase() === target).slice(0, 1),
     quotedFee: async (deps, owner, nameHash) => {

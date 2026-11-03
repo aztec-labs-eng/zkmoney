@@ -10,23 +10,25 @@ import { useSyncExternalStore } from "react"
 import {
   NameClaimStore,
   PendingRegistrationStore,
-  SIPADepositStore,
   matchWireNameHash,
   createOxideL1Reader,
   createRegistrationDepositReader,
   isRegistrationEscalated,
   isTerminalRegistrationPhase,
-  registrationSipaImplementation,
+  deploymentSipaRoute,
+  legacyStore,
   registrationUiState,
   resumeOxideRegistration,
   type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationScheduleAnswer,
   type ResumeOptions,
+  type Sourced,
 } from "@obsidion/front-core"
-import { readNameClaimLog } from "@obsidion/sdk"
+import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { loadRegistrationTerms, scheduleSource, signedSchedule } from "./registrationTerms"
 import { claimPublishesAddress } from "../paylink/ticketContinuation"
 import type { Address, Hex, PublicClient } from "viem"
@@ -41,25 +43,20 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../platform/storage/walletStorage"
+import { session } from "../../platform/session"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
   retractPendingWalletIdentity,
   type WalletIdentity,
 } from "../identity/walletIdentity"
-import { syncRegistrationRail } from "./registrationRailSync"
-import { oweRegistrationBroadcast, rememberRegistrationPayload } from "../broadcasts/broadcasts"
+import {
+  oweRegistrationBroadcast,
+  rememberRegistrationPayload,
+} from "../broadcasts/registrationExecutor"
 
 export function getPendingStore(): PendingRegistrationStore {
   return PendingRegistrationStore.get(webStorage)
-}
-
-/** Keeps the deposit rail in step with the records between ticks: a manual sweep stamps the record first. */
-export function watchRegistrationRail(): () => void {
-  const store = getPendingStore()
-  return store.onListChanged(() => {
-    void syncRegistrationRail(store.list()).catch(warnRailSync)
-  })
 }
 
 /**
@@ -121,13 +118,30 @@ export function forgetReplacedRegistration(sipaAddress: string): void {
   walletStorage.setItem(REPLACED_KEY, JSON.stringify(kept))
 }
 
-function replacedRegistrations(): PendingRegistrationRecord[] {
+function decodeReplaced(raw: string | null): PendingRegistrationRecord[] {
   try {
-    const raw = walletStorage.getItem(REPLACED_KEY)
     return raw ? (JSON.parse(raw) as PendingRegistrationRecord[]) : []
   } catch {
     return []
   }
+}
+
+export function replacedRegistrations(): PendingRegistrationRecord[] {
+  return decodeReplaced(walletStorage.getItem(REPLACED_KEY))
+}
+
+/** The replaced registrations, read again on every write. */
+export function replacedRegistrationRecords(): ReadonlyStore<Sourced<PendingRegistrationRecord[]>> {
+  return legacyStore(
+    {
+      read: replacedRegistrations,
+      subscribe: (onChange) =>
+        walletStorage.onCommit((ops) => {
+          if (ops.some(([key]) => key === REPLACED_KEY)) onChange()
+        }),
+    },
+    [],
+  )
 }
 
 /**
@@ -199,17 +213,12 @@ export async function buildWebDetectionDeps(
     publicClient,
     deposits: createRegistrationDepositReader({
       publicClient,
-      registrationImplementation: await registrationSipaImplementation(
-        publicClient,
-        requireTupleField(tuple, "sipaFactory") as `0x${string}`,
-        requireTupleField(tuple, "portal") as `0x${string}`,
-      ),
+      registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      portal: requireTupleField(tuple, "portal") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.
       registrationController: await scheduleSource(config, publicClient as never),
-      store: SIPADepositStore.get(webStorage),
+      store: { get: (sipa) => session().sipaDeposits.get(sipa) },
       // The record holds no bearer material; the saved terms carry the signed amounts. The record
       // names the tag those terms priced, which one device's shared account cannot.
       termsFor: (account: string) => {
@@ -224,6 +233,8 @@ export async function buildWebDetectionDeps(
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
+    sweepSent: async (sipa, txHash) =>
+      void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
     // Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on this
     // tab publishes the address itself, so it only keeps the fresh payload for that claim.
     oweBroadcast: async (record, owed) => {
@@ -266,15 +277,10 @@ export async function runDetectionTick(
       const record = getPendingStore().get(account)
       if (record) applyConfirmedSideEffects(deps, record)
     }
-    await syncRegistrationRail(getPendingStore().list()).catch(warnRailSync)
     return outcome
   } finally {
     markDetectionSettled()
   }
-}
-
-function warnRailSync(err: unknown): void {
-  console.warn("[webRegistration] registration rail write failed; next tick retries:", err)
 }
 
 /**
@@ -395,8 +401,6 @@ export async function runBootDetection(config: WebWalletConfig): Promise<OxideRe
   const store = getPendingStore()
   await store.load()
   reconcilePendingIdentity(store)
-  // A record another tab or an earlier page closed may have left its bell row running.
-  await syncRegistrationRail(store.list()).catch(warnRailSync)
   if (!store.current()) {
     markDetectionSettled()
     return "idle"

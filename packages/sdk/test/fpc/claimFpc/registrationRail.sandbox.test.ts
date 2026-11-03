@@ -4,98 +4,41 @@
  *
  * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { ExecutionPayload, type TxHash } from "@aztec/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
-import { keccak256, toBytes, type Hex } from "viem"
+import { beforeAll, describe, expect, it } from "vitest"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Contract } from "@aztec-labs/aztec.js/contracts"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { type TestTokenContract, ClaimFPCContract, type ContractService } from "@obsidion/contracts"
+import { claimFpcRegistrationSubscribed } from "../../../src/services/migration/migrationBootstrap.js"
+import { bootstrapKeyProof } from "../../../src/feePaymentMethod/claimFpc/bootstrapKeyWitness.js"
 import {
-  TestTokenContract,
-  ClaimFPCContract,
-  ContractService,
-  DEFAULT_CONTRACTS,
-  Network,
-  NodeContractServiceStorage,
-  claimFpcOverheadGas,
-  getHardcodedArtifact,
-} from "@obsidion/contracts"
-import type { PXE } from "@aztec/pxe/server"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { OidcKeyRegistryServer } from "../../../src/services/OidcKeyRegistryServer.js"
-import { GOOGLE_CLIENT_ID, restoreFetch } from "../../utils/index.js"
-import {
-  fixtureVkeyHash,
-  registerFixtureRegistryEntries,
-  toZkProofClaimInput,
-} from "../../utils/zkJwtFixtureHelpers.js"
-import { generateZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture.js"
-import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH,
-  type ClaimFpcMeasuredTx,
   type ClaimFpcRailPolicy,
-  type ClassWitnessInput,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcCallGas,
   claimFpcSponsoredFee,
-  computeIntentsOnlyAuthWitHash,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
-import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import type { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { TIMEOUT } from "../../utils/index.js"
 import {
-  TIMEOUT,
-  deployTestToken,
-  getChainTimestamp,
-  mintTokensToPrivate,
-} from "../../utils/index.js"
-import { setupTest } from "../../utils/helper.js"
-import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
+  linkAnnounceInteraction,
+  LinkKind,
+  randomLinkKey,
+} from "../../../src/services/paylink/link/linkLocator.js"
 import {
-  derivePaylinkKeys,
-  registerPaylinkContractWithKeys,
-} from "../../../src/services/paylink/paylinkKeys.js"
-import {
-  TEST_CLAIM_FPC_PASSWORD,
-  TEST_MAX_FEE_PER_GAS,
-  TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
-  byAnyEntry,
   classWitnessFor,
-  fixtureRail,
-  getClaimFPCArtifact,
-  makeNameClaimWitness,
-  makeTestClaimFpcConfig,
-  nameClaimGate,
   makeTestRegistrant,
-  noGate,
-  openRailSpec,
   registrationGate,
-  sendRegistrationMessage,
-  setupClaimFPC,
-  testL1Client,
-  testNamePortalAccount,
-  TEST_RAIL_VOUCHER,
   type TestRegistrant,
-  voucherRailSpec,
-} from "../../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpcShapes.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+} from "../../utils/claimFpc/claimFpcFixture.js"
+import { withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import {
-  BOOTSTRAP_PK,
-  NAME_HASH,
   TRANSFER_AMOUNT,
-  buildAuthorizeIntentsCall,
   buildSponsoredTransfer,
   deliverRegistrationMessage,
   freshFundedUser,
@@ -104,58 +47,31 @@ import {
   repointContractService,
   s,
   setupClaimFpcSuite,
-  transferInteraction,
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   let wallet: ObsidionWalletTest
-  let admin: BaseAccount
-  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let recipient: AztecAddress
-  let user: ObsidionAccount
-  let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
   let fpcContract: ClaimFPCContract
-  let paylinkArtifact: ContractArtifact
-  let emailArtifact: ContractArtifact
   let accountArtifact: ContractArtifact
-  let accountContract: Contract
-  let accountWitness: ClassWitnessInput
   let sponsoredRail: ClaimFpcRailPolicy
-  let singleShotRail: ClaimFpcRailPolicy
   let messageRail: ClaimFpcRailPolicy
   let messageRailAlt: ClaimFpcRailPolicy
   let contractService: ContractService
-  let inboxAddress: Hex
-  let rollupVersion: number
-  let portalL1: ReturnType<typeof testL1Client>
 
   beforeAll(async () => {
     await setupClaimFpcSuite({ fourRailFpc: true })
     ;({
       wallet,
-      admin,
-      sponsoredFeePaymentMethod,
-      recipient,
-      user,
-      userAuthProvider,
       token,
       fpc,
       fpcContract,
-      paylinkArtifact,
-      emailArtifact,
       accountArtifact,
-      accountContract,
-      accountWitness,
       sponsoredRail,
-      singleShotRail,
       messageRail,
       messageRailAlt,
       contractService,
-      inboxAddress,
-      rollupVersion,
-      portalL1,
     } = s)
   }, TIMEOUT)
 
@@ -174,11 +90,11 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     })
 
     it(
-      "onboards a user on the portal's message plus their binding, with a transfer",
+      "onboards a user on the portal's message plus their key proof, with a transfer",
       async () => {
         // No NameClaim anywhere: what admits this user is one L1->L2 message the pinned portal
-        // sent about their L1 account, plus that account's signature over this L2 address. Same
-        // batch as the NameClaim subscribe above, so the two measurements differ by the gate alone.
+        // sent about their bootstrap key, plus a proof that they hold that key. Same batch as the
+        // NameClaim subscribe above, so the two measurements differ by the gate alone.
         const fresh = await freshFundedUser()
         msgUser = fresh.account
         msgProvider = fresh.provider
@@ -195,9 +111,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           TRANSFER_AMOUNT,
         )
         const authorizeCall = (
-          await Contract.at(msgUser.getAddress(), accountArtifact, wallet)
-            .methods.authorize_intents(padIntentHashes(intentHashes))
-            .request()
+          await Contract.at(msgUser.getAddress(), accountArtifact, wallet).methods
+            .authorize_intents!(padIntentHashes(intentHashes)).request()
         ).calls[0]!
 
         const payload = await buildClaimSubscribePayload({
@@ -210,7 +125,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           classWitnesses: [await classWitnessFor(await msgUser.getContractInstance()), undefined],
           intentHashes,
           combinedAuthWitness: combinedWitness,
-          gate: await registrationGate(msgUser.getAddress(), msgRegistrant, { leafIndex }),
+          gate: registrationGate(msgRegistrant, { leafIndex }),
         })
 
         const flavor = "subscribe[registration,authorize_intents,test_token.transfer]"
@@ -239,9 +154,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // Nothing else rides the batch, so the account authorizes no intents at all.
         const intents: Fr[] = []
         const authorizeCall = (
-          await Contract.at(fresh.account.getAddress(), accountArtifact, wallet)
-            .methods.authorize_intents(padIntentHashes(intents))
-            .request()
+          await Contract.at(fresh.account.getAddress(), accountArtifact, wallet).methods
+            .authorize_intents!(padIntentHashes(intents)).request()
         ).calls[0]!
 
         const payload = await buildClaimSubscribePayload({
@@ -256,7 +170,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           combinedAuthWitness: await fresh.provider.createAuthWit(
             await intentsAuthWitHash(fresh.account, intents),
           ),
-          gate: await registrationGate(fresh.account.getAddress(), registrant, { leafIndex }),
+          gate: registrationGate(registrant, { leafIndex }),
         })
 
         const flavor = "subscribe[registration,authorize_intents]"
@@ -273,28 +187,87 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
-      "refuses to spend the same message on a second registration-gated rail",
+      "onboards a user whose first batch is a request link's announce",
       async () => {
-        // The other rail's one-subscription nullifier is untouched, so only the Inbox's own
-        // consumption nullifier can stop this — which is what makes a message single-use.
-        await expect(
+        // The wallet's first short request link from an account with no subscription yet.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const innerCalls = (
+          await (
+            await linkAnnounceInteraction(
+              wallet,
+              contractService,
+              LinkKind.Request,
+              randomLinkKey(),
+              new TextEncoder().encode("a synthetic request packet"),
+            )
+          ).request()
+        ).calls
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = "subscribe[registration,link_locator.announce]"
+        await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "admits one key on both registration-gated rails from one message, then refuses a repeat on either",
+      async () => {
+        // The gate never consumes the message, so the same leaf admits this key on each
+        // registration-gated rail. Each rail's one-subscription nullifier keys on the key, so a
+        // repeat on either rail fails, even for another L2 address.
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const subscribe = async (rail: ClaimFpcRailPolicy, account: ObsidionAccount) =>
           wallet.sendTx(
             await buildClaimSubscribePayload({
               fpcAddress: fpc.fpcAddress,
               fpcArtifact: fpc.fpcArtifact,
-              railId: messageRailAlt.railId,
-              policy: messageRailAlt.policy,
-              user: msgUser.getAddress(),
+              railId: rail.railId,
+              policy: rail.policy,
+              user: account.getAddress(),
               innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: await registrationGate(msgUser.getAddress(), msgRegistrant, {
-                leafIndex: msgLeafIndex,
-              }),
+              gate: registrationGate(registrant, { leafIndex }),
             }),
-            sendOptsFor(msgUser, messageRailAlt),
-          ),
-        ).rejects.toThrow()
+            sendOptsFor(account, rail),
+          )
+        // The wallet reads each rail's subscription from chain by the key alone.
+        const subscribed = (rail: ClaimFpcRailPolicy) =>
+          claimFpcRegistrationSubscribed(
+            wallet.node,
+            fpc.fpcAddress,
+            bootstrapKeyProof(BigInt(registrant.bootstrapPk)).keyWitness,
+            rail.railId,
+          )
+        expect(await subscribed(messageRail)).toBe(false)
+        await subscribe(messageRail, (await freshFundedUser()).account)
+        expect(await subscribed(messageRail)).toBe(true)
+        expect(await subscribed(messageRailAlt)).toBe(false)
+        await subscribe(messageRailAlt, (await freshFundedUser()).account)
+        expect(await subscribed(messageRailAlt)).toBe(true)
+        await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow()
+        await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow()
       },
-      TIMEOUT,
+      TIMEOUT * 4,
     )
 
     it(
@@ -314,7 +287,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               policy: messageRailAlt.policy,
               user: stranger.account.getAddress(),
               innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: await registrationGate(stranger.account.getAddress(), registrant, {
+              gate: registrationGate(registrant, {
                 leafIndex,
               }),
             }),
@@ -326,10 +299,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
-      "refuses a message about an L1 account the caller's key does not derive",
+      "refuses a message about a bootstrap key other than the one proven",
       async () => {
-        // The gate derives the owner from the bootstrap key it is handed, so pointing a subscribe
-        // at someone else's leaf recomputes a different content and the leaf is not in the tree.
+        // The gate hashes the proven key's address into the content, so pointing a subscribe at
+        // someone else's leaf recomputes a different content and the leaf is not in the tree.
         const claimant = await freshFundedUser()
         const other = makeTestRegistrant()
         const mine = makeTestRegistrant()
@@ -343,7 +316,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               policy: messageRailAlt.policy,
               user: claimant.account.getAddress(),
               innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: await registrationGate(claimant.account.getAddress(), mine, { leafIndex }),
+              gate: registrationGate(mine, { leafIndex }),
             }),
             sendOptsFor(claimant.account, messageRailAlt),
           ),
@@ -367,7 +340,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               policy: sponsoredRail.policy,
               user: stranger.account.getAddress(),
               innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: await registrationGate(stranger.account.getAddress(), msgRegistrant, {
+              gate: registrationGate(msgRegistrant, {
                 leafIndex: msgLeafIndex,
               }),
             }),
@@ -379,55 +352,52 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     )
 
     it(
-      "refuses a binding the message owner's key did not sign, then admits the one it did",
+      "refuses a key proof made with another key, then admits the owner's own",
       async () => {
         // Every message witness is public, and so is the bootstrap PUBKEY. This is the batch a
-        // stranger can build from them: the owner's real message, their own L2 address, and a
-        // binding signed by a key they actually hold. Only the bootstrap key's signature over the
-        // address being subscribed admits anybody, which is the whole of what the message does not
-        // say.
-        const { leafIndex } = await deliverRegistrationMessage(msgRegistrant)
-        const noop = (await token.methods.noop().request()).calls[0]!
+        // stranger can build from them: the owner's real message and pubkey, and a key witness from
+        // a key they actually hold. Only the owner's key proves, which is the whole of what the
+        // message does not say.
+        const owner = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(owner)
+        const user = (await freshFundedUser()).account
         const common = {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           railId: messageRailAlt.railId,
           policy: messageRailAlt.policy,
-          user: msgUser.getAddress(),
-          innerCalls: [noop],
+          user: user.getAddress(),
+          innerCalls: [(await token.methods.noop().request()).calls[0]!],
         }
         await expect(
           wallet.sendTx(
             await buildClaimSubscribePayload({
               ...common,
-              gate: await registrationGate(
-                msgUser.getAddress(),
-                msgRegistrant,
+              gate: registrationGate(
+                owner,
                 { leafIndex },
-                {
-                  signBindingWith: makeTestRegistrant().bootstrapPk,
-                },
+                { proveWith: makeTestRegistrant().bootstrapPk },
               ),
             }),
-            sendOptsFor(msgUser, messageRailAlt),
+            sendOptsFor(user, messageRailAlt),
           ),
         ).rejects.toThrow()
 
-        // The same batch with the owner's own signature: no account call, no authwit, nothing but
-        // the witnesses — the shape an account subscribes with after an FPC redeploy.
+        // The same batch with the owner's own key: no account call, no authwit, nothing but the
+        // witnesses — the shape an account subscribes with after an FPC redeploy.
         await wallet.sendTx(
           await buildClaimSubscribePayload({
             ...common,
-            gate: await registrationGate(msgUser.getAddress(), msgRegistrant, { leafIndex }),
+            gate: registrationGate(owner, { leafIndex }),
           }),
-          sendOptsFor(msgUser, messageRailAlt),
+          sendOptsFor(user, messageRailAlt),
         )
         expect(
           Boolean(
             (
               await fpcContract.methods
-                .has_subscription(msgUser.getAddress(), messageRailAlt.railId)
-                .simulate({ from: msgUser.getAddress() })
+                .has_subscription(user.getAddress(), messageRailAlt.railId)
+                .simulate({ from: user.getAddress() })
             ).result,
           ),
         ).toBe(true)
@@ -439,8 +409,8 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       "sponsors from a fresh PXE that re-synced the note, with no new message",
       async () => {
         // The phone-in-the-ocean case. The note delivers `onchain_unconstrained`, and the rail's
-        // witnesses were public to begin with, so a wallet rebuilt from the master secret alone
-        // keeps its subscription — the spent message is neither needed nor re-consumable.
+        // witnesses re-derive from the master secret and chain data, so a wallet rebuilt from them
+        // keeps its subscription without needing the message again.
         const freshWallet = await ObsidionWalletTest.create(wallet.node, {
           dataDirectory: `pxe-registration-resync-${Date.now()}`,
         })

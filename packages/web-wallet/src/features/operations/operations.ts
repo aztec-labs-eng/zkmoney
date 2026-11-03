@@ -3,7 +3,12 @@
  * {@link runOperation}, and everything that says whether the tab may close reads the store.
  */
 import { useCallback, useSyncExternalStore } from "react"
-import { OperationStore, TxInFlightError, type OperationRecord } from "@obsidion/front-core"
+import {
+  OperationStore,
+  TxInFlightError,
+  type OperationRecord,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId, onActiveStorageIdChange } from "../../platform/storage/activeStorage"
@@ -76,6 +81,23 @@ export function runOperation<T>(
 }
 
 /**
+ * Run `run` as one user operation that is NOT behind the gate: the bell lists it and it keeps the
+ * tab, as {@link runOperation} does, but it raises no user flow. Use it for a long flow that sends
+ * each transaction as its own gated step, such as an upgrade's send pass that waits for chain
+ * events: a user flow held for that time would stop every background proof. `run` may call
+ * {@link runUserFlow} for its own prompts, and may send through {@link runBackgroundOperation}
+ * outside of that call. It ends as a user operation would.
+ */
+export async function runListedOperation<T>(
+  input: OperationInput,
+  run: (op: OperationHandle) => Promise<T>,
+): Promise<T> {
+  const store = getOperationStore()
+  await store.begin({ ...input, scope: getActiveStorageId() })
+  return operate(store, input.operationId, run)
+}
+
+/**
  * Run `run` as one automatic operation no user started, such as an upgrade's transaction step: it
  * waits its turn on the background proving reservation, and its record is background, so nothing
  * lists it and leaving the page loses nothing. It ends as a user operation would.
@@ -142,10 +164,10 @@ async function operate<T>(
 
 /** This scope's operations that have not ended, newest first. */
 const inProgress = createExternalState<OperationRecord[]>([])
-/** This scope's ended operations the notifications panel still lists, newest first. */
-const endedShown = createExternalState<OperationRecord[]>([])
+/** This scope's ended operations, dismissed ones included, newest first. */
+const endedRecords = createExternalState<OperationRecord[]>([])
 /** The store has been read, so an empty list means none. */
-const operationsLoaded = createExternalState(false)
+const loadedState = createExternalState(false)
 /** The operations flows in this page run, in any scope. */
 const tabBound = createExternalState<OperationRecord | undefined>(undefined)
 let watching = false
@@ -162,8 +184,8 @@ function watchOperations(): void {
     // Background operations are the wallet's own bookkeeping: no notification lists them.
     const scoped = store.list().filter((r) => r.scope === scope && !r.background)
     const next = scoped.filter((r) => r.state === "local" || r.state === "sent")
-    const ended = scoped.filter((r) => r.endedAt !== undefined && r.dismissedAt === undefined)
-    if (JSON.stringify(ended) !== JSON.stringify(endedShown.get())) endedShown.set(ended)
+    const ended = scoped.filter((r) => r.endedAt !== undefined)
+    if (JSON.stringify(ended) !== JSON.stringify(endedRecords.get())) endedRecords.set(ended)
     const current = inProgress.get()
     const live = next.map((r) => store.isLive(r.operationId)).join()
     const same =
@@ -180,7 +202,7 @@ function watchOperations(): void {
   onActiveStorageIdChange(refresh)
   void store.load().then(() => {
     refresh()
-    operationsLoaded.set(true)
+    loadedState.set(true)
   })
   refresh()
 }
@@ -195,13 +217,25 @@ export function useOperationsInProgress(): OperationRecord[] {
   return useSyncExternalStore(inProgress.subscribe, inProgress.get)
 }
 
-/** This scope's ended operations, not cleared from the notifications panel. */
-export function useEndedOperations(): { ended: OperationRecord[]; loaded: boolean } {
-  watchOperations()
-  const ended = useSyncExternalStore(endedShown.subscribe, endedShown.get)
-  const loaded = useSyncExternalStore(operationsLoaded.subscribe, operationsLoaded.get)
-  return { ended, loaded }
-}
+const watched = <T>(state: { get(): T; subscribe(listener: () => void): () => void }) => ({
+  get(): T {
+    watchOperations()
+    return state.get()
+  },
+  subscribe: state.subscribe,
+})
+
+/** This scope's unfinished operations, newest first. */
+export const runningOperations: ReadonlyStore<OperationRecord[]> = watched(inProgress)
+
+/**
+ * This scope's ended operations, dismissed ones included: an entry one covers stays hidden after the
+ * user clears it.
+ */
+export const endedOperations: ReadonlyStore<OperationRecord[]> = watched(endedRecords)
+
+/** The store has been read, so an empty list means none. */
+export const operationsLoaded: ReadonlyStore<boolean> = watched(loadedState)
 
 /**
  * A `local` operation this page is running: closing, reloading or logging out would lose it. A

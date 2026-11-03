@@ -16,7 +16,12 @@ import {
 } from "viem"
 import { mineBlocks } from "../support/chain"
 import { continueToAmount, startExistingWithdrawal } from "../support/wallet"
-import { addVirtualAuthenticator, forwardBrowserProblems, walletEntries } from "../support/browser"
+import {
+  addVirtualAuthenticator,
+  forwardBrowserProblems,
+  storedRecords,
+  walletEntries,
+} from "../support/browser"
 import { L1_RPC, pinnedDeployment } from "../support/l1"
 import { onboard } from "../support/onboarding"
 
@@ -39,7 +44,7 @@ const SANDBOX_ENV_DIR = resolve(
   "../../../tooling/sandbox-env",
 )
 // The balance is the registration deposit's change: the asked total less the schedule fee, which the
-// sweep's own cut is carved out of, and less the portal's funding cut, zero in the sandbox — ≈$10.
+// sweep's own cut is carved out of — ≈$10.
 // `webwallet.pendingDeposits` is redeemed by the paylink rail only, so a parked portal deposit would
 // never reach a withdrawal.
 // 10 plus the relayer tip does not fit that balance, so enabling this spec needs a funding step
@@ -131,30 +136,22 @@ test("withdrawal swap: simulated tip and output → sponsored burn → L1 releas
   await confirm.click()
 
   // Once the burn is signed the modal hands off to the notifications panel, so the persisted
-  // record is the signal: WithdrawalTrackingService moves it past `finalizing_l1` only after the
+  // record is the signal: the withdrawal tracker moves it past `finalizing_l1` only after the
   // relayer's real L1 release — deliberately stronger than a UI toast. The proven tip only advances
   // with mined L2 blocks, so drive between checks. The record is also the documented recovery
   // handle: with the recipient it rebuilds the factory deploy args by hand.
   const swapRecord = async () => {
-    const [raw] = Object.entries(await walletEntries(page))
-      .filter(([k]) => k.endsWith("@obsidion/withdrawals/records"))
-      .map(([, v]) => v)
-    const records = Object.values(
-      JSON.parse(raw ?? "{}") as Record<
-        string,
-        {
-          phase: string
-          swapOutput?: string
-          swapEscrow?: string
-          swapNonce?: string
-          swapRecoveryCommitment?: string
-          swapRelayerTip?: string
-          swapEstimatedOut?: string
-          swapExecuteTxHash?: string
-          recipient: string
-        }
-      >,
-    )
+    const records = storedRecords<{
+      phase: string
+      swapOutput?: string
+      swapEscrow?: string
+      swapNonce?: string
+      swapRecoveryCommitment?: string
+      swapRelayerTip?: string
+      swapEstimatedOut?: string
+      swapExecuteTxHash?: string
+      recipient: string
+    }>(await walletEntries(page), "withdrawals")
     return records.find((r) => r.swapOutput) ?? null
   }
   // The release parks a swap record at `swapping` (the tracker now watches the escrow itself);

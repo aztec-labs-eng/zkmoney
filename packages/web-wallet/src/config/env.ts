@@ -2,9 +2,11 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
   createArtifactCatalog,
-  resolveWalletProfile,
   retiredRollupNodes,
+  resolveWalletProfile,
   type ConfigProfileErrorCode,
+  type WalletSourceRollup,
+  type WalletSourceRollupIssue,
   type ConfigVersion,
   type WalletProfileBoot,
   type ResolveWalletProfileInput,
@@ -21,15 +23,14 @@ import {
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import {
-  DEFAULT_FPC_REFUEL_THRESHOLD,
+  CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
-  MAINNET_CLAIM_FPC_FLOAT,
   PASSKEY_RP_NAME,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
-import type { PredicateScreeningConfig } from "@obsidion/front-core"
+import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -55,6 +56,11 @@ export type WebWalletConfig = {
    */
   nodeApiKey?: string
   /**
+   * The build's key alone, for the profile's retired rollup nodes: they sit behind the same gateway
+   * as the default node, and a Settings key never leaves the node it was saved beside.
+   */
+  sourceRollupApiKey?: string
+  /**
    * Per endpoint, provenance and default-equality. `source` drives the recovery actions; the
    * node's `isDefault` also decides its PXE store and scan cursors, and whether it takes the build's
    * API key.
@@ -62,7 +68,9 @@ export type WebWalletConfig = {
   endpoints: Record<EndpointKind, EndpointProvenance>
   /** Digest of the node's normalized endpoint; set only when the node is not the default. */
   nodeEndpointDigest?: string
-  /** The profile's `shared.rollupVersion`, read only by the rollup-skew report. */
+  /** The same for the old network's node, for the source rollup's PXE store. */
+  sourceNodeEndpointDigest?: string
+  /** The profile's `shared.rollupVersion`: checked by the rollup-skew report; a paylink from any other is retired. */
   profileRollupVersion: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
@@ -70,8 +78,18 @@ export type WebWalletConfig = {
    * Resolved once here so no call site re-derives a manifest URL.
    */
   oxideProfile: OxideEnvProfile
-  /** Node of each lowercase portal that a cutover moved off this rollup; absent means none. */
+  /**
+   * Source node for each lowercase portal selected by supported profile history. A saved old-network
+   * node replaces the node of every rollup a cutover left.
+   */
   sourceRollupNodes?: ReadonlyMap<string, string>
+  /** The rollups a cutover left, each with its version's contracts. */
+  sourceRollups?: readonly WalletSourceRollup[]
+  /**
+   * The previous-generation profiles boot could not read. Their rollups, and every older one, are
+   * missing from `sourceRollups`, so nothing here can say their deployments hold nothing.
+   */
+  sourceRollupIssues?: readonly WalletSourceRollupIssue[]
   /** L1 chain the accounts and the Registry live on. */
   l1ChainId: number
   /** Viem chain for `l1ChainId` (TEE signer source, injected-wallet clients). */
@@ -98,12 +116,10 @@ export type WebWalletConfig = {
    */
   accountServiceTestMode: boolean
   /**
-   * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
-   * appended. Empty means "use the manifest's own enclaveUrl verbatim".
+   * Base URL of the enclave fleet that co-signs every token's operations; `/rpc` is appended. Empty
+   * means "use each deployment's manifest enclaveUrl verbatim".
    */
   enclaveUrl: string
-  /** The Savings deployment's enclave base URL, the same way; it has its own TEE. */
-  savingsEnclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /** XMTP network from the selected config profile. */
@@ -149,7 +165,8 @@ function resolveAccountServiceTestMode(
   const raw = env.VITE_ACCOUNT_SERVICE_TEST_MODE
   const testMode = raw === undefined ? network === Network.SANDBOX : raw === "true"
   if (testMode && network === Network.MAINNET) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "VITE_ACCOUNT_SERVICE_TEST_MODE=true bypasses the personhood gate — not valid on mainnet",
     )
   }
@@ -166,14 +183,6 @@ function resolveAccountServiceTestMode(
  */
 function defaultEnclaveUrl(env: Record<string, string | undefined>, network: Network): string {
   return env.VITE_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave" : "")
-}
-
-/** Savings' enclave, by the same rule: sandbox's mock Sky TEE rides its own `/svc/enclave-sky` proxy. */
-function defaultSavingsEnclaveUrl(
-  env: Record<string, string | undefined>,
-  network: Network,
-): string {
-  return env.VITE_SAVINGS_ENCLAVE_URL ?? (network === Network.SANDBOX ? "/svc/enclave-sky" : "")
 }
 
 /**
@@ -194,7 +203,8 @@ function resolvePredicateConfig(
   // runs unscreened, so an explicit disable there is a misconfiguration, not a choice.
   if (env.VITE_PREDICATE_DISABLED === "true") {
     if (network === Network.MAINNET) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "VITE_PREDICATE_DISABLED=true turns off L1 address screening — not valid on mainnet",
       )
     }
@@ -205,13 +215,15 @@ function resolvePredicateConfig(
   const chain = env.VITE_PREDICATE_CHAIN
   if (!verificationHash) {
     if (network === Network.MAINNET) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "Mainnet requires L1 address screening — set VITE_PREDICATE_VERIFICATION_HASH and " +
           "VITE_PREDICATE_CHAIN (plus VITE_PREDICATE_API_KEY when no key-injecting proxy fronts the API)",
       )
     }
     if (apiKey) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         "Partial Predicate config — VITE_PREDICATE_API_KEY is set without " +
           "VITE_PREDICATE_VERIFICATION_HASH",
       )
@@ -219,7 +231,8 @@ function resolvePredicateConfig(
     return undefined
   }
   if (!chain) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "Partial Predicate config — VITE_PREDICATE_VERIFICATION_HASH requires VITE_PREDICATE_CHAIN",
     )
   }
@@ -301,6 +314,7 @@ export function loadConfig(
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
+    sourceRollupApiKey: env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined,
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     rpId: selectWebPasskeyRpId(env),
@@ -309,16 +323,13 @@ export function loadConfig(
     // Whole fee-juice units (1 FJ = 1e18 wei).
     fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
       ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
-      : network === Network.MAINNET
-      ? MAINNET_CLAIM_FPC_FLOAT
-      : DEFAULT_FPC_REFUEL_THRESHOLD,
+      : CLAIM_FPC_FUNDING[network].refuelBelow,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: "/svc/account",
     campaignUrl: "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: defaultEnclaveUrl(env, network),
-    savingsEnclaveUrl: defaultSavingsEnclaveUrl(env, network),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
@@ -326,13 +337,13 @@ export function loadConfig(
 }
 
 let cached: WebWalletConfig | undefined
-
 type LiveProfileRequest = Pick<
   ResolveWalletProfileInput,
   "profileUrl" | "expectedProfileId" | "expectedZkJwtVkeyHash"
 > & { network: Network }
 
 let liveProfileRequest: LiveProfileRequest | undefined
+let contractServiceOptions: ContractServiceOptions | undefined
 let liveProfileFetchImpl: typeof fetch | undefined
 
 /**
@@ -341,12 +352,20 @@ let liveProfileFetchImpl: typeof fetch | undefined
  */
 export function getConfig(): WebWalletConfig {
   if (!cached) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "getConfig() before resolveBootConfig() — the wallet boots from a config profile, and no " +
         "config exists until it has resolved.",
     )
   }
   return cached
+}
+
+/** The page's contract service options, seeded with `getConfig()`. */
+export function getContractServiceOptions(): ContractServiceOptions {
+  if (!contractServiceOptions)
+    throw new WalletError("invariant", "getContractServiceOptions() before resolveBootConfig()")
+  return contractServiceOptions
 }
 
 /** Test injections; every default reads the build's own `import.meta.env`. */
@@ -366,7 +385,7 @@ export interface ResolveBootConfigInput {
 
 export interface WebBootConfig {
   config: WebWalletConfig
-  /** Handed to ObsidionCoreProvider verbatim. */
+  /** The page's contract service options (`getContractServiceOptions`). */
   contractServiceOptions: ContractServiceOptions
   /** The version's zkJWT vkey hash differs from the bundled one. Reported at boot, never gating. */
   zkJwtVkeySkew: boolean
@@ -410,26 +429,56 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
+  // The retired rollup is read through the old-network node saved in Settings, else the v5 archive
+  // node the build names, over the node its profile document recorded: anchor-block reads need a
+  // node that keeps all historical state. The saved node is the default when it matches the one
+  // node the retired rollups would otherwise share.
+  const archiveNode = env.VITE_V5_ARCHIVE_NODE_URL || undefined
+  const sharedSourceNode = new Set(
+    boot.sourceRollups.map((source) => archiveNode ?? source.nodeUrl),
+  )
+  const sourceNode = resolveEndpoint(
+    stored.sourceNode,
+    sharedSourceNode.size === 1 ? [...sharedSourceNode][0] : "",
+  )
+  const sourceNodeUrl = stored.sourceNode ?? archiveNode
+  const sourceRollups = sourceNodeUrl
+    ? boot.sourceRollups.map((source) => ({ ...source, nodeUrl: sourceNodeUrl }))
+    : boot.sourceRollups
+  const sourceRollupNodes = retiredRollupNodes(boot.profile)
+  for (const source of sourceRollups) {
+    for (const { portal } of source.pins)
+      sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)
+  }
   return {
     ...base,
     nodeUrl: node.url,
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
+    sourceRollupApiKey: sourceNode.provenance.isDefault
+      ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
+      : undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
-    endpoints: { node: node.provenance, l1Rpc: l1Rpc.provenance, enclave: enclave.provenance },
+    endpoints: {
+      node: node.provenance,
+      sourceNode: sourceNode.provenance,
+      l1Rpc: l1Rpc.provenance,
+      enclave: enclave.provenance,
+    },
     // A stored URL the normalizer refuses still gets a stable digest; the dial fails later.
-    nodeEndpointDigest: node.provenance.isDefault
-      ? undefined
-      : endpointDigest(tryNormalizeEndpoint(node.url) ?? node.url),
+    nodeEndpointDigest: customDigest(node),
+    sourceNodeEndpointDigest: customDigest(sourceNode),
     profileRollupVersion: boot.profile.shared.rollupVersion,
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
     xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
-    sourceRollupNodes: retiredRollupNodes(boot.profile),
+    sourceRollupNodes,
+    sourceRollups,
+    sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
   }
@@ -453,6 +502,10 @@ function resolveEndpoint(
     source === "default" ||
     (defaultNormalized !== undefined && tryNormalizeEndpoint(url) === defaultNormalized)
   return { url, provenance: { source, isDefault } }
+}
+
+function customDigest({ url, provenance }: { url: string; provenance: EndpointProvenance }) {
+  return provenance.isDefault ? undefined : endpointDigest(tryNormalizeEndpoint(url) ?? url)
 }
 
 /** Browser-restricted SIP ports reach the profile's local service through the app proxy. */
@@ -482,7 +535,8 @@ export async function resolveBootConfig(
   // URL serve this build's profile rather than some other one.
   const profileUrl = runtime.configProfileUrl || env.VITE_CONFIG_PROFILE_URL
   if (!profileUrl) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
         "other address source.",
     )
@@ -512,6 +566,12 @@ export async function resolveBootConfig(
     console.error(
       `[bootConfig] zkJWT vkey skew: profile "${boot.profile.profileId}" serves ` +
         `${boot.version.vkeys?.zkJwtVkeyHash}, this build bundles ${ZKJWT_VKEY_HASH}`,
+    )
+  }
+  for (const issue of boot.sourceRollupIssues) {
+    console.warn(
+      `[bootConfig] migration source unavailable at ${issue.profileUrl} ` +
+        `(${issue.code}: ${issue.message})`,
     )
   }
   const bakedProfile: WebBootConfig["bakedProfile"] = boot.bootedFromBakedProfile
@@ -582,6 +642,7 @@ function seed(
   boot: WebBootConfig,
 ): WebBootConfig {
   cached = boot.config
+  contractServiceOptions = boot.contractServiceOptions
   liveProfileRequest = request
   liveProfileFetchImpl = fetchImpl
   return boot
@@ -589,7 +650,8 @@ function seed(
 
 export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<string> {
   if (!liveProfileRequest) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       "fetchLiveProfilePortal() before resolveBootConfig() — no profile request exists until the " +
         "wallet has booted from one.",
     )

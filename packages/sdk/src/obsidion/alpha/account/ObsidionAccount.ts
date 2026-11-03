@@ -1,25 +1,35 @@
-import { Account } from "@aztec/aztec.js/account"
-import { ChainInfo } from "@aztec/entrypoints/interfaces"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionAccountEntrypoint, AlphaEntrypointOptions } from "./ObsidionAccountEntrypoint.js"
-import { Fq, Fr } from "@aztec/aztec.js/fields"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { CompleteAddress, NodeInfo, type ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { TxExecutionRequest } from "@aztec/stdlib/tx"
-import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
-import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import type { Account } from "@aztec-labs/aztec.js/account"
+import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
+import type { GasSettings } from "@aztec-labs/stdlib/gas"
 import {
-  CallIntent,
+  ObsidionAccountEntrypoint,
+  type AlphaEntrypointOptions,
+} from "./ObsidionAccountEntrypoint.js"
+import { type Fq, Fr } from "@aztec-labs/aztec.js/fields"
+import { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
+import type {
+  CompleteAddress,
+  NodeInfo,
+  ContractInstanceWithAddress,
+} from "@aztec-labs/stdlib/contract"
+import type { TxExecutionRequest } from "@aztec-labs/stdlib/tx"
+import type { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
+import type { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import type { AlphaPasskeySet } from "./alphaPasskeySet.js"
+import {
+  type CallIntent,
   computeAuthWitMessageHash,
-  IntentInnerHash,
-} from "@aztec/aztec.js/authorization"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+  type IntentInnerHash,
+} from "@aztec-labs/aztec.js/authorization"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 
 /**
  * Alpha account implementation.
  * Non-modular: no module dispatch, no recovery, no delegation.
- * Signature verification is inline in the contract, against the key committed into the address.
+ * Signature verification is inline in the contract, against the passkey set committed into the
+ * address: any member of the set signs. The wallet keeps one instance per address and installs the
+ * provider of its newest request as the signer (`setAuthProvider`).
  */
 export class ObsidionAccount implements Account {
   private entrypoint: ObsidionAccountEntrypoint
@@ -132,6 +142,16 @@ export class ObsidionAccount implements Account {
 
   public getAuthProvider(): AlphaAuthProvider {
     return this.currentAuthProvider
+  }
+
+  /** The passkey set committed into this account's address. */
+  public async getPasskeySet(): Promise<AlphaPasskeySet> {
+    return this.manager.getPasskeySet()
+  }
+
+  /** Registers the account in the PXE once; a failed attempt is retried by the next call. */
+  public register(): Promise<void> {
+    return this.manager.register()
   }
 
   public async getContractInstance(): Promise<ContractInstanceWithAddress> {

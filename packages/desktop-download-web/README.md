@@ -53,7 +53,7 @@ code-signed).
 in CI and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
 Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
 who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A push to `main` hits the project's production slot; a push to `next` deploys to the
+member. A protected `v*` tag hits the project's production slot; a push to `main` deploys to the
 `staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
 and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
 and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
@@ -86,7 +86,7 @@ One-time setup:
   the project-specific target from the Domains tab), applied from a workstation; the live production
   `download` record was created by hand and is not managed there.
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
-  `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
+  `main` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
   `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
@@ -151,7 +151,7 @@ Product documentation lives in `content/` as plain markdown and is bundled at bu
 `marked` runs with no sanitizer because every source document is committed to this repository.
 Anything bundled here must stay repository-committed for that to hold.
 
-`scripts/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still resolves to this package and runs its declared checks; ordinary markdown remains documentation-only and schedules no package task.
+`packages/tooling/ci-planner/ci-plan.mjs` names these paths as bundled documentation, so a content-only change still resolves to this package and runs its declared checks; ordinary markdown remains documentation-only and schedules no package task.
 
 Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
 so on). They do not show on the page but they ship in its source, so the production build refuses

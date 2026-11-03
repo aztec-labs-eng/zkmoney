@@ -1,25 +1,26 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM } from "@aztec/aztec.js/account"
-import { NO_WAIT } from "@aztec/aztec.js/contracts"
-import { EthCheatCodes } from "@aztec/ethereum/test"
-import { Fr } from "@aztec/aztec.js/fields"
-import { DateProvider } from "@aztec/foundation/timer"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
+import { EthCheatCodes } from "@aztec-labs/ethereum/test"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { DateProvider } from "@aztec-labs/foundation/timer"
 import {
   createAztecNodeAdminClient,
   createAztecNodeDebugClient,
-} from "@aztec/stdlib/interfaces/client"
+} from "@aztec-labs/stdlib/interfaces/client"
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
-import { healNonceGaps, makeRpc } from "../../../../scripts/reorg-l1.mjs"
+import { healNonceGaps, makeRpc } from "./reorg-l1.mjs"
 import { AccountStorage } from "../../src/core/storages/AccountStorage"
-import { TransactionStorage } from "../../src/core/storages/TransactionStorage"
+import { createActivity, type Activity } from "../../src/engine/activity"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import {
   ReorgMonitor,
   type ConfirmationOutcome,
 } from "../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
-import { setActiveNetworkId } from "../../src/core/activeNetworkId"
-import { TRANSACTION_STATUS } from "../../src/core/services/transactions/constants"
 import type { TokenInTxService } from "../../src/types/tokens"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
@@ -99,7 +100,7 @@ const REORG_DETECT_MS = 240_000
 /** How often to poke the chain while waiting for it to notice something. */
 const NUDGE_INTERVAL_MS = 15_000
 
-/** What ReorgNotificationProducer would mint for an outcome (its unit suite pins the real mapping). */
+/** The id `reorgEvent` keys an outcome under (its unit suite pins the real mapping). */
 const notificationIdFor = (o: ConfirmationOutcome): string | null => {
   switch (o.type) {
     case "failed":
@@ -117,12 +118,12 @@ describe("reorg e2e (sandbox)", () => {
   let wallet: any
   let adminAddress: any
   let sendOptions: any
-  let storage: TransactionStorage
+  let storage: Activity
   let rollupAddress: string
 
   const txHashObjs = new Map<string, unknown>()
   const outcomes: ConfirmationOutcome[] = []
-  const activeMonitors = new Set<ReorgMonitor>()
+  const activeMonitors = new Set<PausableSerialTask>()
   let nonceHealer: PausableSerialTask
 
   const receiptNode = {
@@ -150,20 +151,24 @@ describe("reorg e2e (sandbox)", () => {
       }
     },
   }
-  const startMonitor = (graceWindowMs: number): ReorgMonitor => {
+  /** Passes every 400 ms, one at a time, against a sandbox the test drives. */
+  const startMonitor = (graceWindowMs: number): PausableSerialTask => {
     const monitor = new ReorgMonitor({
-      node: receiptNode,
       transactionStorage: storage,
-      pollIntervalMs: 400,
       graceWindowMs,
+      onOutcome: (o) => {
+        outcomes.push(o)
+        console.log("[reorg e2e] outcome", JSON.stringify(o))
+      },
     })
-    monitor.subscribe((o) => {
-      outcomes.push(o)
-      console.log("[reorg e2e] outcome", JSON.stringify(o))
-    })
-    monitor.start()
-    activeMonitors.add(monitor)
-    return monitor
+    const passes = new PausableSerialTask(
+      () => monitor.runPass({ node: receiptNode, networkId: rollupAddress }).then(() => {}),
+      400,
+      (error) => console.warn("[reorg e2e] pass failed", error),
+    )
+    passes.start()
+    activeMonitors.add(passes)
+    return passes
   }
 
   const tokenInTx = (amount: number): TokenInTxService => ({
@@ -253,8 +258,7 @@ describe("reorg e2e (sandbox)", () => {
   }
 
   const rowFor = async (hash: string) => {
-    const rows = await storage.getTransactions()
-    const row = rows.find((tx) => (tx.txHash ?? "").toLowerCase() === hash)
+    const row = await storage.byHash(hash)
     if (!row) throw new Error(`no row for ${hash}`)
     return row
   }
@@ -289,11 +293,10 @@ describe("reorg e2e (sandbox)", () => {
 
     const info = await node.getNodeInfo()
     rollupAddress = String(info.l1ContractAddresses.rollupAddress)
-    setActiveNetworkId(rollupAddress)
 
     const adapter = new InMemoryStorageAdapter()
     AccountStorage.get(adapter)
-    storage = TransactionStorage.get(adapter)
+    storage = createActivity({ db: openDatabase(memoryBackend()) })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
     // manager keeps counting; the next checkpoint parks behind the gap and the rollup freezes.
@@ -306,8 +309,8 @@ describe("reorg e2e (sandbox)", () => {
     nonceHealer.start()
   })
 
-  afterEach(() => {
-    for (const monitor of activeMonitors) monitor.stop()
+  afterEach(async () => {
+    await Promise.all([...activeMonitors].map((monitor) => monitor.stop()))
     activeMonitors.clear()
   })
 
@@ -317,23 +320,31 @@ describe("reorg e2e (sandbox)", () => {
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
     if (kind === "send") {
-      await storage.addTokenTransaction(
-        "send",
-        tokenInTx(25),
-        TRANSACTION_STATUS.SUCCESS,
-        hash,
-        "0xrecipient",
-      )
-    } else {
-      await storage.addIncomingTokenTransaction({
-        txHash: hash,
-        from: "reorg-sender",
-        senderL2Address: adminAddress.toString(),
-        to: adminAddress.toString(),
+      await storage.insertPending({
+        id: hash,
+        networkId: rollupAddress,
+        action: "send",
         token: tokenInTx(25),
+        amountAtomic: 25n,
         timestamp: Date.now(),
-        blockNumber,
+        status: "success",
+        txHash: hash,
+        to: "0xrecipient",
       })
+    } else {
+      await storage.record(
+        scannedRow({
+          amountAtomic: 25n,
+          txHash: hash,
+          from: "reorg-sender",
+          senderL2Address: adminAddress.toString(),
+          to: adminAddress.toString(),
+          token: tokenInTx(25),
+          timestamp: Date.now(),
+          blockNumber,
+          networkId: rollupAddress,
+        }),
+      )
     }
   }
 
@@ -530,7 +541,7 @@ describe("reorg e2e (sandbox)", () => {
           return false
         }
         const row = await rowFor(tx.hash)
-        return row.status === TRANSACTION_STATUS.SUCCESS && row.blockHash === receipt.blockHash
+        return row.status === "success" && row.blockHash === receipt.blockHash
       },
       180_000,
     )
@@ -552,12 +563,12 @@ describe("reorg e2e (sandbox)", () => {
 
     const row = await waitForCanonicalReinclusion(tx)
     expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
-    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.status).toBe("success")
     expect(row.blockHash).toBeDefined()
     expect(row.blockHash).not.toBe(anchorHash)
     expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: false, reorgEpoch: 1 })
     expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([])
-    monitor.stop()
+    await monitor.stop()
   }
 
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
@@ -592,7 +603,7 @@ describe("reorg e2e (sandbox)", () => {
     expect(alert).toMatchObject({ type: "grace-expired", reorgEpoch: 1 })
     expect(notificationIdFor(alert)).toBe(`reorg:failed:${tx.hash}:1`)
     expect(await rowFor(tx.hash)).toMatchObject({
-      status: TRANSACTION_STATUS.PENDING,
+      status: "pending",
       reorgEpoch: 1,
     })
 
@@ -602,13 +613,13 @@ describe("reorg e2e (sandbox)", () => {
     expect(reconfirmed).toMatchObject({ type: "re-confirmed", hadAlerted: true, reorgEpoch: 1 })
     expect(notificationIdFor(reconfirmed)).toBe(`reorg:reconfirmed:${tx.hash}:1`)
     expectEpochMatchesDemotions(tx.hash, row.reorgEpoch)
-    expect(row.status).toBe(TRANSACTION_STATUS.SUCCESS)
+    expect(row.status).toBe("success")
     expect(row.blockHash).not.toBe(anchorHash)
     expect(outcomesFor(tx.hash).map(notificationIdFor).filter(Boolean)).toEqual([
       `reorg:failed:${tx.hash}:1`,
       `reorg:reconfirmed:${tx.hash}:1`,
     ])
-    monitor.stop()
+    await monitor.stop()
   }
 
   it("sender payment reorged: demotes with epoch fence, no premature alert, quiet re-confirm when re-included", async () => {

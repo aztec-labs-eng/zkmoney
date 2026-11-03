@@ -16,9 +16,7 @@
 #                   `manifests` is checksum-keyed, so identical manifests hit
 #                   even though `manifests` itself re-ran. (A bind-mount RUN
 #                   was tried for this and keys on the WHOLE context.)
-#   3. `build`    — TypeScript compile of the @obsidion/sdk chain plus the three
-#                   leaves beside it. Invalidates only when one of those
-#                   packages changes, never on a service-only commit.
+#   3. `build`    — Build the backend dependency closure, then typecheck both services.
 #   4. `deploy`   — `pnpm deploy --prod` for this ONE service: a self-contained
 #                   tree holding only the packages it declares. MAX_BYTES caps
 #                   it so a stray dependency cannot silently refatten the image.
@@ -26,8 +24,7 @@
 #                   entry point directly; no transpile step at container boot.
 #
 # Base: Node 22 on trixie-slim, pinned to a patch release so a rebuild never
-# changes Node unseen. Node 22 ships Set.prototype.intersection (required
-# by @aztec/pxe). Alpine is out — musl can't load bb.js's glibc-linked
+# changes Node unseen. Alpine is out — musl can't load bb.js's glibc-linked
 # nodejs_module.node, which needs up to GLIBC_2.34 and statically links libstdc++.
 #
 # Requires BuildKit (default in Docker 20.10+).
@@ -40,9 +37,7 @@ ARG NODE_IMAGE=node:22.23.4-trixie-slim
 # yarn-project packages use `dest/` (not `dist/`) for build output — exclude
 # both so we don't capture stale build artifacts as manifests.
 #
-# Pairs with the repo-root .dockerignore (the context root's is the one that
-# applies) which keeps node_modules and other noise out of the context tarball
-# that arrives at the daemon.
+# Dockerfile.service.dockerignore filters the repo-root build context.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
@@ -91,20 +86,14 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
-# Compile the SDK dependency closure, including e2e-harness, plus the two leaves beside that chain:
-# config-client and service-runtime. `deploy` below resolves each service against the resulting
-# dist/ trees; nothing re-compiles later.
-#
-# Inputs: node_modules from `deps` + those packages' sources. Invalidates when one of them or a
-# package.json changes (the latter transitively through `deps`) — a service-only commit does not
-# reach it.
+# Build only the remaining services and their declared workspace dependencies.
 FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # yarn@4.5.2 is the packageManager pinned by vendor/oxide/l1-contracts/package.json;
-# build-oxide-tee.mjs (the SDK prebuild) shells out to `yarn install` there
-# to pull @aztec/l1-artifacts whose source TEEPortal.sol consumes via remappings.
+# build-oxide-tee.mjs (the Oxide build adapter) shells out to `yarn install` there
+# to pull @aztec-foundation/l1-artifacts whose source TEEPortal.sol consumes via remappings.
 # Pre-prepared at image-build time so the runtime yarn invocation doesn't
 # need to download yarn from corepack on first use.
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
@@ -144,64 +133,38 @@ COPY --from=deps /repo/packages ./packages
 # delete existing files at paths not present in src, so node_modules persists.
 COPY --from=deps /repo/vendor ./vendor
 
-# tsconfig.json at the workspace root is referenced via `"extends": "../../tsconfig.json"`
-# in every package tsconfig (proving-progress, sdk, contracts, …);
+# Workspace tsconfigs extend the root tsconfig.json;
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches patches
-# scripts/build-oxide-tee.mjs is exec'd by the in-container @obsidion/oxide-build adapter.
-COPY scripts scripts
-# vendor/oxide ships @oxide/* workspace packages (TS sources under
-# yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
-# pulls @oxide/* via workspace symlinks and runs build-oxide-tee.mjs which
-# compiles the l1-contracts sources + emits TS ABIs. The .dockerignore
-# allows the relevant vendor/ subtree while excluding nested .git,
-# node_modules, out, dest noise — the per-package node_modules from deps
+# vendor/oxide ships @oxide/* workspace packages and Foundry sources.
+# The Oxide build adapter runs build-oxide-tee.mjs, which
+# compiles the l1-contracts sources + emits TS ABIs. Dockerfile.service.dockerignore
+# drops vendor/'s node_modules, so the per-package node_modules from the deps
 # stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
-# Only the packages the compile below reads, so a commit that touches only an unrelated service
-# directory keeps the compile CACHED. None of these declare tsc project references — each is built
-# by its own script resolving the others' dist through node_modules — so the set is exactly the
-# @obsidion/sdk build chain plus the two leaves beside it.
+# Dependency sources precede service sources so service edits reuse the compiled closure.
+# lint-config holds the tsconfig base every package extends.
+COPY packages/lint-config packages/lint-config
 COPY packages/core packages/core
-COPY packages/contracts packages/contracts
-COPY packages/proving-progress packages/proving-progress
-COPY packages/sdk packages/sdk
-COPY packages/e2e-harness packages/e2e-harness
+COPY packages/oxide-build packages/oxide-build
 COPY packages/config-client packages/config-client
 COPY packages/service-runtime packages/service-runtime
+COPY packages/passkey-web packages/passkey-web
+
+RUN pnpm --filter '@obsidion/account-service^...' --filter '@obsidion/zkmoney-api^...' \
+    --filter '!@oxide/*' -r --if-present run build
+
 COPY packages/backend/account-service packages/backend/account-service
-
-# tsbuildinfo is captured in each dist/ so an incremental rebuild on the same cache hit can
-# short-circuit unchanged packages. node_modules is fully materialized by the deps stage, so no
-# store is needed here. Noir target/ directories are compile intermediates; remove them after the
-# generated artifacts have reached dist/ so pnpm deploy cannot copy duplicate circuits at runtime.
-RUN pnpm build:sdk \
- && find packages/contracts/circuits -type d -name target -prune -exec rm -rf '{}' +
-
-# The config contract is a leaf outside the SDK chain, so it needs its own build:
-# services that resolve their addresses from a served profile import its dist.
-RUN pnpm --filter @obsidion/config-client build
-
-# Second leaf outside the SDK chain. Every entrypoint imports its dist before it serves, so
-# leaving it unbuilt is a boot crash, not a typecheck failure.
-RUN pnpm --filter @obsidion/service-runtime build
-
-# The service sources, last: this is the only layer a backend-only commit invalidates. Nothing under
-# packages/ outside the chain above and packages/backend is a dependency of any service image —
-# every workspace member's package.json already arrived from `deps` so pnpm can still walk the
-# workspace.
-COPY packages/backend packages/backend
+COPY packages/backend/zkmoney-api packages/backend/zkmoney-api
+RUN pnpm --filter @obsidion/account-service --filter @obsidion/zkmoney-api -r run build
 
 # ── Stage 4: deploy ──────────────────────────────────────────────────────────
 # One service's own dependency closure, resolved from the built workspace. The whole-workspace
 # install that used to ship in the runtime stage carried every package the monorepo has —
 # web-wallet, design-system, vite, vitest — because pnpm resolves the workspace, not the
 # service. This resolves the service.
-#
-# The filter is the service's directory, not its package name: oidc-jwk-cron is unscoped and the
-# rest are @obsidion/*, so the name cannot be derived from SERVICE_DIR.
 #
 # --ignore-scripts matches every other install in this file. It also stops the workspace root's
 # `prepare` hook, which runs `git submodule update` and would move vendor/oxide out from under the
@@ -215,7 +178,7 @@ RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_
 
 # Fail the build, not the roll: an unnoticed dependency that drags the aztec stack back in costs
 # ~70s of Fargate image pull on every task start, which is invisible in a green deploy. The
-# ceilings sit above the measured trees — 47, 408 and 867 MiB — with room for the amd64 native
+# ceilings sit above the measured trees — 47 and 408 MiB — with room for the amd64 native
 # binaries and ordinary drift; a regression of the kind this catches is an order of magnitude up.
 RUN size=$(du -sb /out | cut -f1) \
  && echo "deploy tree: $((size / 1048576)) MiB (ceiling $((MAX_BYTES / 1048576)) MiB)" \

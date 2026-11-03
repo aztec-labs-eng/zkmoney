@@ -5,7 +5,7 @@ name: Deploy Desktop Download Web (Vercel)
 # no connected Git repository: this workflow is the only deploy path.
 #
 #   - push a protected `v*` tag -> production slot
-#   - push to `next`             -> `staging` custom environment
+#   - push to `main`             -> `staging` custom environment
 #   - PR preview                 -> from a completed `CI — Vercel Pages` run (drafts and fork PRs
 #                                   deploy nothing; the `vercel-deploy` label opts a draft in)
 #
@@ -43,7 +43,7 @@ on:
     workflows: ["CI — Vercel Pages"]
     types: [completed]
   push:
-    branches: [next]
+    branches: [main]
     # Path filters are not evaluated for tag pushes, so every production release republishes the
     # page from the same immutable commit even when its own sources did not change. Semver-exact,
     # matching deploy-prod-release.yml.
@@ -145,8 +145,8 @@ jobs:
             const touchesPage = (files) => files.some((f) => RELEVANT.some((p) => f.startsWith(p)));
 
             if (context.eventName === 'workflow_dispatch') {
-              if (context.ref !== 'refs/heads/next') {
-                core.setFailed(`Manual deploys are staging-only and must run from next, not ${context.ref}`);
+              if (context.ref !== 'refs/heads/main') {
+                core.setFailed(`Manual deploys are staging-only and must run from main, not ${context.ref}`);
                 return;
               }
               out('head_sha', context.sha);
@@ -157,7 +157,7 @@ jobs:
             }
 
             if (context.eventName === 'push') {
-              // The `on.push` filter already restricted the source to next or a release tag.
+              // The `on.push` filter already restricted the source to main or a release tag.
               out('head_sha', context.sha);
               out('trusted_ref', context.sha);
               out('slot', context.ref.startsWith('refs/tags/v') ? 'production' : 'staging');
@@ -247,7 +247,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "22.23.4"
       - uses: ./.github/actions/setup-pnpm
         with:
           install: false

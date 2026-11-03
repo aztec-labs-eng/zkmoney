@@ -58,8 +58,9 @@ import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
-import type { SipaOrigin } from "../core/services/deposits/SIPADepositStore"
-import { logger } from "src/utils/logger"
+import type { SipaOrigin } from "../engine/sipaDeposits"
+import { bestEffort } from "../engine/errors"
+import { logger } from "../utils/logger"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
@@ -489,6 +490,8 @@ export interface OxideResumeDeps {
     owed?: { payload?: RegistrationBroadcastPayload; now?: boolean },
   ) => Promise<void>
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
+  /** Files a sweep the tick saw on the address's deposit record. */
+  sweepSent?: (sipa: Address, txHash: Hex) => Promise<void>
   now?: () => number
 }
 
@@ -873,6 +876,7 @@ async function resumeTickBody(
         phase: "funded",
       })
       .catch(() => {})
+    if (deps.sweepSent) await bestEffort("unknown", deps.sweepSent(sipa, sweeps[0].txHash))
     return backoff(RESUME_DETECT_POLL_MS)
   }
   if (funded === true && record.fundedAt === undefined) {

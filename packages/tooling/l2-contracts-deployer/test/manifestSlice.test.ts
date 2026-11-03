@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   SchnorrAccountContractArtifact,
   SchnorrInitializerlessAccountContractArtifact,
-} from "@aztec/accounts/schnorr"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
+} from "@aztec-labs/accounts/schnorr"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractName } from "@obsidion/core/types"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
@@ -40,6 +40,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "paylinkDirect",
       "paylinkEmail",
       "obsidionAccountAlpha",
+      "linkLocator",
       "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
@@ -58,6 +59,7 @@ const CLASS_IDS: Record<string, string> = {
   paylinkDirect: CLASS(7),
   paylinkEmail: CLASS(8),
   obsidionAccountAlpha: CLASS(9),
+  linkLocator: CLASS(11),
 }
 
 const POLICY_MANIFEST = {
@@ -103,6 +105,7 @@ describe("manifest artifact mapping", () => {
       paylinkDirect: tagged("paylinkDirect"),
       paylinkEmail: tagged("paylinkEmail"),
       obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
+      linkLocator: tagged("linkLocator"),
     })
   })
 
@@ -135,6 +138,7 @@ describe("manifest slice", () => {
         paylinkDirect: { classId: CLASS(7) },
         paylinkEmail: { classId: CLASS(8) },
         obsidionAccountAlpha: { classId: CLASS(9) },
+        linkLocator: { classId: CLASS(11) },
       },
       vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
     })
@@ -143,7 +147,7 @@ describe("manifest slice", () => {
   it("gives the class-only entries a class id and no address", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"]) {
+    for (const name of ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha", "linkLocator"]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")
     }

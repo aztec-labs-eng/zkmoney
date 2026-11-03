@@ -1,35 +1,35 @@
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
-import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { type ContractArtifact, loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import {
   FPCPaymentType,
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
   getSponsoredFPCInstance,
   ClaimFPCContract,
-  ContractService,
+  type ContractService,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
-import { Network } from "@obsidion/core/constants"
-import { Fr } from "@aztec/aztec.js/fields"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import type { Network } from "@obsidion/core/constants"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
 // `aztec start --local-network`).
-import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 // Testnet has its own SponsorFPC pinned in this repo: after Aztec SDK bumps
 // the canonical artifact's class id drifts, but the on-chain testnet instance
 // still matches this pinned JSON. PXE's registerContract validates
 // `hash(artifact) === instance.currentContractClassId`, so the artifact must
 // match the deployment target.
 import TestnetSponsorFPCArtifactJson from "../../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { assertClaimFpcPin, requireClaimFpcPin } from "../claimFpcPin.js"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import assert from "assert"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 

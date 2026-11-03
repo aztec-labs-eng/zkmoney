@@ -1,9 +1,7 @@
 export { RecordStorage } from "./RecordStorage"
 export type { RecordStorageOptions } from "./RecordStorage"
 
-export { WithdrawalStorage, newWithdrawalLocalId } from "./WithdrawalStorage"
-
-export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
+export { WITHDRAWAL_RECORD_VERSION, WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
   WithdrawalCancelReason,
   WithdrawalPhase,
@@ -41,37 +39,14 @@ export type { WithdrawalPhaseCopy } from "./withdrawalCopy"
 export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
-  WithdrawalTrackingService,
-  revivePendingWithdrawal,
-  trackWithdrawalSubmission,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
+  isEscrowBurn,
   isWithdrawalDelayed,
-} from "./WithdrawalTrackingService"
-export type {
-  WithdrawalTrackerNode,
-  WithdrawalTrackingServiceOptions,
-} from "./WithdrawalTrackingService"
-
-export {
-  ActivityFeed,
-  BridgeActivityFeed,
-  bridgeItemEndTime,
-  bridgeItemStartTime,
-  isBridgeActivityItem,
-  itemStartTime,
-  itemEndTime,
-} from "./BridgeActivityFeed"
-export type {
-  ActivityItem,
-  BridgeActivityItem,
-  BridgeItem,
-  SipaProcessingSource,
-  TransferActivityItem,
-} from "./BridgeActivityFeed"
+} from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

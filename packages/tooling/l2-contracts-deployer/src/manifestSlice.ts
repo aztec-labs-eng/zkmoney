@@ -13,9 +13,9 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 
 /** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
@@ -27,6 +27,7 @@ const CATALOG_ENTRIES = [
   "paylinkDirect",
   "paylinkEmail",
   "obsidionAccountAlpha",
+  "linkLocator",
 ] as const satisfies readonly ContractName[]
 
 /**
@@ -36,7 +37,7 @@ const CATALOG_ENTRIES = [
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
 /** Entries pinned by class alone — no canonical instance is ever deployed for them. */
-const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha"] as const
+const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "obsidionAccountAlpha", "linkLocator"] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
@@ -81,7 +82,7 @@ export interface ClaimFpcMeta {
   /**
    * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
    * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like the intra-rollup migration.
+   * for cross-generation flows like a retired paylink's refund.
    */
   retired?: RetiredClaimFpcGeneration[]
 }
@@ -133,6 +134,7 @@ export interface ManifestSlice {
 
 /** Provenance of the oxide read this deployment bound itself to. */
 export interface ManifestOxideProvenance {
+  rollupVersion?: string
   manifestUrl: string
   portal: string
   timestamp: string
@@ -144,13 +146,14 @@ const FULL_GIT_SHA = /^[0-9a-f]{40}$/
 
 export function manifestOxideProvenance(read: {
   manifestUrl: string
-  tuple: { timestamp: string; gitSha: string; portal: string }
+  tuple: { timestamp: string; gitSha: string; portal: string; rollupVersion?: string }
 }): ManifestOxideProvenance {
   const { manifestUrl, tuple } = read
   return {
     manifestUrl,
     portal: tuple.portal,
     timestamp: tuple.timestamp,
+    ...(tuple.rollupVersion ? { rollupVersion: tuple.rollupVersion } : {}),
     ...(FULL_GIT_SHA.test(tuple.gitSha) && !/^0{40}$/.test(tuple.gitSha)
       ? { gitSha: tuple.gitSha }
       : {}),

@@ -28,7 +28,7 @@ space, never joinable to a device.
 
 The wallet's analytics have two streams.
 
-- **Onboarding**, from the "Create wallet" screen to the confirmed tag, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
 The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
@@ -75,12 +75,12 @@ The deposit that registers a new account's tag. Shown, funded, swept and lapsed 
 
 ### 1c. Signup funnel
 
-Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket signup, its payment link's offer) to the confirmed tag (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people, and a reload counts again.
+Every signup's steps, from the "Create wallet" screen (or, for a golden-ticket signup, its payment link's offer) to the confirmed tag (see [What consent lets the dashboards see](#what-consent-lets-the-dashboards-see)). The rows share one `distinct_id` and carry only the hour, so the panels count events per day, not people. The signup screen counts once per browser tab, so a reload does not count again.
 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Signup steps by day | HogQL table: one count per step per UTC day, each row counted once by `uuid` because the hourly send can repeat an hour. Each step is dated to its own hour, so a day's later steps can exceed its earlier ones. `onboarding_tag_drawn` with `shuffle` is a re-roll on the activation card and counts as `shuffles`, not a new draw. A ticket signup's start is its payment link's offer, and its passkey requests count as attempts (both carry `entry` = `ticket`). `accounts` counts only accounts made with a new passkey (`mode = create`): an account entered with an existing passkey, as after the reload that follows a session switch, reports `enter` | `onboarding_started`, `onboarding_create_attempted`, `onboarding_tag_drawn`, signup `passkey_ceremony` creations, `onboarding_account_created`, `wallet_entered`, `registration_deposit_opened`, `_shown`, `_funded`, `_swept`, `onboarding_tag_claimed` |
-| Landings by source | Trends, breakdown by `source` (`email` \| `x-post` \| `x-ads` \| `invite` \| `direct`) — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`) | `onboarding_started` |
+| Landings by source | Trends, breakdown by `source` — Create wallet screens and payment links that offered a ticket (`entry` = `ticket`). | `onboarding_started` |
 | Tag choice at passkey | HogQL table: accounts made with a new passkey (`mode = create`) per `route` (`random` \| `paid` \| `past_user` \| `ticket`) and each route's percent — the tag held when the passkey was made, so `paid` + `past_user` is the share that chose their own. A tag changed after the passkey shows in the name sheet routes | `onboarding_account_created` |
 | Deposit addresses by route | Trends, breakdown by `route` (`random` \| `paid` \| `invite` \| `past_user` \| `ticket`) — how the tag whose deposit address showed was got. A registration this browser did not start reports no route; a ticket signup asks no deposit | `registration_deposit_shown` |
 | Name sheet opens and routes | Trends — Choose your name sheets opened, by `screen` (`activation` \| `deposit` \| `settings`), and names chosen through it, by `route` (`pay` \| `invite` \| `past_user`) | `name_sheet_opened`, `name_route_chosen` |
@@ -106,6 +106,20 @@ How far signups and tag changes get. The same identifier-free events as §1c, re
 | Registration deposit conversion | HogQL table: addresses shown, funded, swept and lapsed, with funded as a percent of shown and swept as a percent of funded | `registration_deposit_shown`, `_funded`, `_swept`, `registration_lapsed` |
 | Tag-change conversion | HogQL table: opened → route chosen → confirmed → funded → registered, each with its percent of the step before, plus every exit | `tag_change_opened`, `_route_chosen`, `_confirmed`, `_funded`, `_registered`, `_abandoned` |
 | Time to change tag | Trends: median `duration_ms` from confirmed to funded, and from funded to registered | `tag_change_funded`, `tag_change_registered` |
+
+### 1e. Acquisition
+
+Every acquisition step carries `channel` (the link landed on) and `source` (utm tag, else referrer), kept for an hour (`web-wallet/src/lib/trafficSource.ts`). `unknown` is an older build.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
+| Accounts by link type | HogQL stacked bars: accounts with a new passkey per week by `channel` | `onboarding_account_created` |
+| Accounts by source | HogQL stacked bars: accounts with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
+| Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
+| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
+| Signups and logins by week | HogQL bars: accounts with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
+| Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
 ### 2. Send (contact send + pay-a-request)
 
@@ -171,12 +185,13 @@ shape; the view carries the number.
 ### 6. Activation (cross-flow)
 
 Across flows: does a device reach funding and a send, and how fast. Real
-per-device reads — every step carries the persistent anonymous device id. Week-active devices anchor
+per-device reads — every step carries the persistent anonymous device id, except the signup screen loads in Wallet page loads. Week-active devices anchor
 on `pxe_boot_completed` (fires every wallet boot), which keeps the identifier-free campaign/paylink
 streams out of the denominator. A new wallet is first seen at its first boot after consent, which is asked once onboarding ends; its signup steps are on the Signup funnel dashboard (§1c). "First" in these panels means first observed: a first event is looked up over all exported history, and events before consent or from another browser are not seen. The HogQL panels follow the dashboard date and property filters for the rows they report (boot weeks, or the week of the first observed funding), never for the first-event lookups.
 
 | Panel                       | Insight                                                                                                                                                                                                  | Events                                                    |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Wallet page loads (lower bound) | Trends formula `A + B`, daily: Create wallet screen loads (`entry` ≠ `ticket`), sent without consent and with no identifier, plus wallet boots from consenting browsers. Event counts, not devices: the two streams cannot be joined, so this is a sum, not a funnel. A lower bound: a visit from a browser without consent that skips the Create wallet screen sends nothing, and a consenting browser with no wallet counts twice there. Before 2026-10-15 the signup loads also needed consent, so a range across that date jumps | `onboarding_started`, `pxe_boot_completed` |
 | Wallet boot → deposit → send (30 days) | Funnel, 30-day window — the ULT-719 "started → deposit → payment" sequence, per device; funding and the send can lag the boot by days, so the steps can span several visits and this is not a session. A send is a contact send or a request payment; a paylink or a withdrawal does not count. A new wallet is seen from its first boot after consent | `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
 | First observed send share   | HogQL: devices that booted that week whose first observed send also lands that week / that week's booted devices — the numerator is a subset of the denominator by construction                          | `send_submitted`, `pxe_boot_completed`                    |
 | Time to first observed funding | HogQL: per device, first observed `pxe_boot_completed` → first observed `deposit_funded` (p50/p90 hours), with the time to the first swept deposit alongside, by week of funding — ULT-354's headline metric, reframed boot→funded since the web has no install; a device funded before its first observed boot is excluded | `pxe_boot_completed`, `deposit_funded`, `deposit_swept` |
@@ -194,7 +209,7 @@ which password-manager script wraps the page's passkey creation (`extension`, re
 sent), what the page-start lock did to the browser's own `create` and `get` (`native_lock_create`,
 `native_lock_get`, read the same way), on assertions where the passkey was made as its user handle claims (`made_on`), device
 class, and OS and browser families with majors. The values are the closed list in
-`packages/passkey-web/src/policy/passkeyTelemetryVocabulary.ts`.
+`packages/passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts`.
 
 This data comes from two collection methods, and `platform` tells them apart. A passkey step that the
 signup flow opened is identifier-free and no consent is asked for it — `campaign-web` on the
@@ -280,7 +295,9 @@ Caveats:
   place before any extension could replace it; `restored` is the browser's method, still on the
   prototype, put back over a wrapper a page script had assigned on the instance before the page's
   own scripts ran (Bitwarden's and Proton Pass's on Chromium, where their page scripts run at
-  document start and always win the race); `skipped_accessor` is an accessor already on the property when the page started,
+  document start and always win the race; a restored Proton Pass wrapper is also kept aside and
+  answers the backup add and the assertions that name this computer, which the props do not show);
+  `skipped_accessor` is an accessor already on the property when the page started,
   whatever its configurability and whoever put it there (1Password installs one before any page
   script; the prop does not name the vendor); `lost_race` is every case the slot was not the lock's
   to take: an override the prototype's method cannot replace (a prototype patch like Dashlane's,
@@ -416,6 +433,28 @@ UPDATE posthog_passkey_cursor
 SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
     attempts = 0, last_error = 'skipped by operator';
 ```
+
+### 7b. Backup passkeys
+
+Two consent-gated wallet usage events, on the `web` channel like the wallet's other usage events and never on the signup stream. `backup_passkey_add` is one per attempt to add a backup passkey, sent when the add step settles. `backup_passkey_sign_in` is one per sign-in whose answering passkey is a backup. A backup add runs on a ceremony the passkey tracker does not watch, so it never writes a `passkey_ceremony` row.
+
+| Prop | Values | Sent on |
+| --- | --- | --- |
+| `outcome` | `succeeded`, `cancelled`, `refused`, `failed` | both |
+| `provider` | the `passkey_ceremony` provider slugs | both |
+| `device_bound` | boolean: no other device can read the passkey; absent when its backup flag was not read | both |
+| `prf_at_create` | boolean: the creation returned key material with no second prompt; absent before a passkey was made | adds |
+| `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
+| `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
+
+Caveats:
+
+- **`succeeded` on an add means the whole add step finished**, not only that a passkey was made. A refusal or failure after the passkey was made still names its provider and `prf_at_create`; a saved passkey whose response could not be decoded names its provider without `prf_at_create`; one before any passkey reads `provider = unknown`.
+- **A sign-in's provider is the one this browser recorded for the key**, so it usually reads `unknown`: assertions carry no AAGUID.
+- **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
+- **Both events carry geography** like the other consented wallet events.
+- **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
+- **No panel reads them yet.** The seed lists both as exported without a panel.
 
 ### 8. Wallet geography
 

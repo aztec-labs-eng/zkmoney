@@ -4,11 +4,11 @@
 #
 # Built and run from a SELF-CONTAINED COPY of vendor/oxide/yarn-project under ./runtime
 # (gitignored) — see ../oxide-relayer/run.sh for why: an in-tree yarn build mixes
-# pnpm's and yarn's copies of @aztec/foundation and `instanceof EthAddress` checks fail at runtime.
+# pnpm's and yarn's copies of @aztec-labs/foundation and `instanceof EthAddress` checks fail at runtime.
 # This directory is deliberately NOT a pnpm workspace member for the same reason.
 #
 # Usage:
-#   ./run.sh [--rebuild]
+#   ./run.sh [--rebuild] [--build-only]
 #   Config comes from .env.sandbox (written by deploySandboxOxide.ts).
 set -euo pipefail
 
@@ -42,7 +42,14 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 
 REBUILD=0
-[[ "${1:-}" == "--rebuild" ]] && REBUILD=1
+BUILD_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --rebuild) REBUILD=1 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    *) echo "usage: ./run.sh [--rebuild] [--build-only]" >&2; exit 1 ;;
+  esac
+done
 
 if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" == "1" || "$(cat "$STAMP" 2>/dev/null)" != "$VENDOR_SHA" || ! -f "$RUNTIME_CIRCUIT_PINNED_JSON" || ! -f "$RUNTIME_CIRCUIT_PINNED_VK" ]]; then
   echo "== building resolver-service runtime copy in $WORKDIR (vendor $VENDOR_SHA) =="
@@ -58,7 +65,8 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
     cp "$REPO_ROOT/packages/contracts/src/artifacts/target/$pkg/"*.json "$WORKDIR/noir-projects/$pkg/target/"
   done
   # @oxide/noir-contracts.js also binds oxide's test contracts, which the wallet does not bundle;
-  # the vendor tree compiles them (scripts/dev-env/sandbox-up.sh runs that bootstrap).
+  # the vendor tree compiles them (packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh runs
+  # that bootstrap).
   for pkg in passkey_test_account_contract:PasskeyTestAccount name_notification_test_contract:NameNotificationTest; do
     dir="${pkg%%:*}"
     target="$VENDOR/noir-projects/$dir/target"
@@ -71,11 +79,12 @@ if [[ ! -f "$WORKDIR/yarn-project/resolver-service/dest/main.js" || "$REBUILD" =
   done
   # oxide-client's refund-proof re-export pulls in these checked-in stub artifacts too, even though
   # the resolver never exercises the frozen-archive refund path.
-  rsync -a "$VENDOR/noir-projects/frozen_deposit_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
+  rsync -a "$VENDOR/noir-projects/frozen_deposits_refund" "$VENDOR/noir-projects/frozen_notes_refund" \
     "$VENDOR/noir-projects/unprocessed_deposit_refund" "$WORKDIR/noir-projects/"
   (cd "$WORKDIR/yarn-project" && yarn install --immutable && yarn workspaces foreach -Rpt --from @oxide/resolver-service run build)
   echo "$VENDOR_SHA" > "$STAMP"
 fi
+[[ "$BUILD_ONLY" == "1" ]] && exit 0
 
 mkdir -p "$SERVICE_DIR/${OXIDE_RESOLVER_DATA_DIR:-data/sandbox-resolver}"
 cd "$SERVICE_DIR"

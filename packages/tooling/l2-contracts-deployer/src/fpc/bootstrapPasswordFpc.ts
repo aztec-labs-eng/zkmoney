@@ -20,25 +20,24 @@
  * nobody runs a deploy in order to top up an FPC, and folding it in would make every deploy carry a
  * bridge it almost never needs.
  */
-import { BatchCall } from "@aztec/aztec.js/contracts"
-import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
-import { L1FeeJuicePortalManager, type L2AmountClaim } from "@aztec/aztec.js/ethereum"
-import { Fr } from "@aztec/aztec.js/fields"
-import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { ProtocolContractAddress } from "@aztec/aztec.js/protocol"
-import type { Account } from "@aztec/aztec.js/account"
-import { createLogger } from "@aztec/foundation/log"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { BatchCall } from "@aztec-labs/aztec.js/contracts"
+import { publishContractClass, publishInstance } from "@aztec-labs/aztec.js/deployment"
+import type { L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { Account } from "@aztec-labs/aztec.js/account"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   getContractInstanceFromInstantiationParams,
   type ContractInstanceWithAddress,
-} from "@aztec/stdlib/contract"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { siloNullifier } from "@aztec/stdlib/hash"
-import { computeFeeJuiceMessageNullifier } from "@aztec/stdlib/messaging"
+} from "@aztec-labs/stdlib/contract"
+import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import { siloNullifier } from "@aztec-labs/stdlib/hash"
+import { computeFeeJuiceMessageNullifier } from "@aztec-labs/stdlib/messaging"
 import {
   computeFpcPasswordHash,
   getBlockBaseMaxFees,
@@ -78,7 +77,7 @@ export type BootstrapAction =
  * and folding it in would make every deploy carry a bridge it almost never needs. A live reserve
  * that has run dry is reported, not repaired.
  */
-export function planBootstrap(inv: BootstrapInventory, threshold: bigint): BootstrapAction {
+export function planBootstrap(inv: BootstrapInventory, _threshold: bigint): BootstrapAction {
   const whole = inv.classPublished && inv.instancePublished && inv.initialised
   if (!whole) {
     return {
@@ -334,10 +333,7 @@ async function feeJuiceBalance(
   owner: AztecAddress,
   from: AztecAddress,
 ): Promise<bigint> {
-  const feeJuice = await FeeJuiceContract.at(
-    AztecAddress.fromStringUnsafe(ProtocolContractAddress.FeeJuice.toString()),
-    wallet,
-  )
+  const feeJuice = FeeJuiceContract.withWallet(wallet)
   const { result } = await feeJuice.methods.balance_of_public(owner).simulate({ from })
   return BigInt(result.toString())
 }
@@ -388,10 +384,7 @@ export async function bootstrapBatchCalls(
   const sender = deps.admin.getAddress()
   const passwordHash = await computeFpcPasswordHash(params.password)
 
-  const feeJuice = await FeeJuiceContract.at(
-    AztecAddress.fromStringUnsafe(ProtocolContractAddress.FeeJuice.toString()),
-    deps.wallet,
-  )
+  const feeJuice = FeeJuiceContract.withWallet(deps.wallet)
   const calls: unknown[] = [
     feeJuice.methods.claim(
       instance.address,

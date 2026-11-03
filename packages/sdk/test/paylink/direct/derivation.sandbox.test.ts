@@ -1,36 +1,34 @@
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { deriveKeys } from "@aztec/stdlib/keys"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { TxHash } from "@aztec/stdlib/tx"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import type { ContractArtifact } from "@aztec-labs/aztec.js/abi"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import { deriveKeys } from "@aztec-labs/stdlib/keys"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
 import {
-  ContractService,
+  type ContractService,
   DEFAULT_CONTRACTS,
   TokenService,
   deriveDeterministicPaylinkKeys,
   derivePaylinkKeys,
   type PaylinkKeyMaterial,
-} from "../../../src"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { PaylinkService } from "../../../src/services/PaylinkService"
-import { epochDay } from "../../../src/utils/helper.js"
+} from "../../../src/index.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   getChainTimestamp,
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
-} from "../../utils"
-import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
+} from "../../utils/index.js"
+import { setupOxideTokenSandbox } from "../../utils/oxide/oxideTokenSandbox.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
@@ -114,7 +112,10 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> claim from the secret and the fallback key hash, without the fallback secret", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+    const creatorPaylinkKeys = await derivePaylinkKeys({
+      secretKey: Fr.random(),
+      fallbackSecret: Fr.random(),
+    })
     const defaultDerivedKeys = await deriveKeys(creatorPaylinkKeys.secretKey)
     expect(creatorPaylinkKeys.fallbackKeyHash.equals(defaultDerivedKeys.publicKeys.fbpkMHash)).toBe(
       false,
@@ -151,7 +152,9 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
     expect(parsedPaylinkParams.secret.equals(creatorPaylinkKeys.secretKey)).toBe(true)
-    expect(parsedPaylinkParams.fallbackKeyHash.equals(creatorPaylinkKeys.fallbackKeyHash)).toBe(true)
+    expect(parsedPaylinkParams.fallbackKeyHash.equals(creatorPaylinkKeys.fallbackKeyHash)).toBe(
+      true,
+    )
     expect("fallbackSecret" in parsedPaylinkParams).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -163,7 +166,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkDirect,
       parsedPaylinkParams,
-      {} as any,
+      {},
     )
     await claimResult.txHash
     await claimResult.txPromise
@@ -176,7 +179,10 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
   }, 600_000)
 
   it("deposit -> refund (in window) from the link alone", async () => {
-    const creatorPaylinkKeys = await derivePaylinkKeys({ secretKey: Fr.random(), fallbackSecret: Fr.random() })
+    const creatorPaylinkKeys = await derivePaylinkKeys({
+      secretKey: Fr.random(),
+      fallbackSecret: Fr.random(),
+    })
 
     // Claim window starts in the future; the refund window is open now.
     const now = await getChainTimestamp(node)
@@ -218,13 +224,13 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
     const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
       ...opts,
-      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0, DEFAULT_CONTRACTS.paylinkDirect))
-        .publicKeys,
+      publicKeys: (
+        await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0, DEFAULT_CONTRACTS.paylinkDirect)
+      ).publicKeys,
     })
 
     expect(withDefaults.initializationHash.equals(Fr.ZERO)).toBe(true)
     expect(withDerived.initializationHash.equals(Fr.ZERO)).toBe(true)
     expect(withDerived.address.equals(withDefaults.address)).toBe(false)
   })
-
 })

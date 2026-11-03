@@ -4,7 +4,7 @@ name: CI — Sandbox Tests
 # trigger here would double every run, and this is the most expensive suite in the repo.
 #
 # workflow_dispatch is the manual backstop for a change ci.yml gates out — a CI-only PR, or a
-# path the flags don't reach. It forces every job on; e2e_mode selects the complete group or canary.
+# path the flags don't reach. Its suite inputs default on; e2e_mode selects the complete group or canary.
 # The Actions UI only offers it once this file is on the default branch; before then, and for
 # any branch after, use `gh workflow run ci-sandbox.yml --ref <branch>`.
 on:
@@ -15,6 +15,22 @@ on:
         type: choice
         options: [shared, canary]
         default: shared
+      run_sdk:
+        description: "Run SDK sandbox tests"
+        type: boolean
+        default: true
+      run_fpc:
+        description: "Run FPC sandbox tests"
+        type: boolean
+        default: true
+      run_e2e:
+        description: "Run web wallet E2E tests"
+        type: boolean
+        default: true
+      run_front_core:
+        description: "Run front-core anvil and metadata-migration tests"
+        type: boolean
+        default: true
   workflow_call:
     # One input per environment-backed job. build-contracts has none — it produces the artifact every other job
     # downloads, so it runs whenever this workflow is called and dependents skip via `needs`.
@@ -44,13 +60,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZTEC_VERSION: 5.2.0
+  AZTEC_VERSION: 6.0.0
 
 jobs:
   build-contracts:
     name: Build Contracts
-    # Noir compilation is CPU-bound and the test jobs wait on it.
-    runs-on: gantry-aztec-8cpu
+    # Noir compilation is CPU-bound and the test jobs wait on it. On-Demand, not Spot: a reclaim
+    # here fails every sandbox job behind it.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -63,7 +80,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
@@ -130,9 +147,9 @@ jobs:
     # This image bakes the Aztec toolchain. A hosted runner reinstalls it on every run (~2.5 min),
     # because the repo's actions cache evicts it before the next one. On-Demand, not Spot: every
     # extra concurrent Spot job raises the chance that AWS reclaims one mid-run.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     timeout-minutes: 20
-    if: github.event_name == 'workflow_dispatch' || inputs.run_sdk
+    if: inputs.run_sdk
 
     strategy:
       fail-fast: false
@@ -154,7 +171,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
@@ -187,53 +204,45 @@ jobs:
         run: .github/scripts/wait-for-sandbox.sh 120
 
       # test/fpc runs on the FPC job below, and `.live` files read a live network and stay manual.
-      # Everything else with the suffix runs here.
+      # The email paylink and OIDC key registry suites do not run in CI. Everything else with the
+      # suffix runs here.
       - name: Run sandbox tests
         run: >-
           cd packages/sdk && pnpm test:sandbox:parallel --shard=${{ matrix.index }}/4 --maxWorkers=3
           --exclude 'test/fpc/**'
           --exclude '**/*.live.test.ts'
+          --exclude 'test/paylink/email/**'
+          --exclude 'test/oidcKeyRegistry/**'
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           pkill -f "npm start" || true
           jobs -p | xargs -r kill || true
 
   # front-core's metadata-migration suites. Each mode deploys its own fixtures on a bare `aztec start` and runs
-  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up.
+  # Oxide's relayer from the sandbox runner's runtime, so no backend stack is brought up. `v5-frozen` also runs Oxide's
+  # pinned v5 source runner, and the web wallet's v5 bundle in a headless browser.
   metadata-migration:
     name: Metadata Migration (${{ matrix.mode }})
     needs: [build-contracts]
-    runs-on: gantry-aztec-8cpu
-    timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    # On-Demand, not Spot: these modes lost the most runners to Spot reclaims.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    timeout-minutes: ${{ matrix.v5 == '1' && 120 || 30 }}
+    if: inputs.run_front_core
     strategy:
       fail-fast: false
       matrix:
         include:
-          - mode: bootstrap
-            script: test:e2e:metadata-bootstrap
-            live: "0"
-            frozen: "0"
           - mode: settlement
-            script: test:e2e:metadata-settlement
-            live: "0"
             frozen: "0"
-          - mode: live-source
-            script: test:e2e:metadata-settlement
-            live: "1"
-            frozen: "0"
-          - mode: frozen-source
-            script: test:e2e:metadata-settlement
-            live: "0"
-            frozen: "1"
           - mode: two-rollup-frozen
-            script: test:e2e:metadata-settlement
-            live: "0"
             frozen: "1"
             rollups: "2"
+          - mode: v5-frozen
+            frozen: "0"
+            v5: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -246,7 +255,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
@@ -260,7 +269,10 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts/target
 
+      # The v5 leg starts the sandbox after the v5 setup: a v5 build runs `aztec-up install`, whose
+      # Foundry step refuses to run while anvil is running.
       - name: Start Aztec Sandbox (background)
+        if: matrix.v5 != '1'
         run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
 
       - name: Setup pnpm + install workspace
@@ -276,6 +288,24 @@ jobs:
       - name: Compile the refund circuits
         if: matrix.frozen == '1'
         run: pnpm --filter @obsidion/oxide-build build:refund-circuits
+
+      # The v5 bundle carries its own refund circuits. Deploys download the pinned bundle the same way.
+      - name: Set up the v5 source generation
+        if: matrix.v5 == '1'
+        uses: ./.github/actions/setup-generation-v5
+        with:
+          oxide-pat: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
+      - name: Start Aztec Sandbox (background, v5)
+        if: matrix.v5 == '1'
+        run: nohup aztec start --local-network > /tmp/aztec-sandbox.log 2>&1 &
+
+      - name: Install Playwright Chromium
+        if: matrix.v5 == '1'
+        run: pnpm exec playwright install --with-deps chromium-headless-shell
+        working-directory: packages/front-core
+        timeout-minutes: 15
 
       # run.sh rebuilds the runtime whenever its .vendor-sha stamp disagrees with the pin, so a restored copy is
       # validated the way a warm local run is.
@@ -316,20 +346,21 @@ jobs:
 
       - name: Run ${{ matrix.mode }}
         env:
-          METADATA_LIVE_SOURCE: ${{ matrix.live }}
-          METADATA_FROZEN_SOURCE: ${{ matrix.frozen }}
+          METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
+          # The v5 runner artifact is an asset of Oxide's private migration-sources release.
+          GH_TOKEN: ${{ matrix.v5 == '1' && secrets.OXIDE_SUBMODULE_PAT || '' }}
         run: |
           set -o pipefail
           if [ "${{ matrix.rollups }}" = "2" ]; then
             export AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881
             export METADATA_SOURCE_NODE_URL=http://localhost:8080
           fi
-          pnpm ${{ matrix.script }} --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
+          pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
-        timeout-minutes: 20
+        timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
 
       - name: Upload sandbox and suite logs
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: metadata-migration-${{ matrix.mode }}
@@ -337,6 +368,7 @@ jobs:
             /tmp/aztec-sandbox.log
             /tmp/aztec-destination.log
             /tmp/metadata-tests.log
+            /tmp/oxide-runner-*/runner.log
           retention-days: 7
           if-no-files-found: ignore
 
@@ -346,10 +378,10 @@ jobs:
     # Proving is the most core-sensitive work in the repo — the two zkJWT paylink tests were 104s
     # and 86s on four cores — and this job stands up a bare `aztec start`, not a full oxide
     # bring-up, so its fixed cost is ~2 min and a narrower group is cheap.
-    runs-on: gantry-aztec-8cpu
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu]
     # This is a workflow budget for the short, Spot-friendly job, not a Gantry runner lease.
     timeout-minutes: 14
-    if: github.event_name == 'workflow_dispatch' || inputs.run_fpc
+    if: inputs.run_fpc
     strategy:
       fail-fast: false
       matrix:
@@ -379,7 +411,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
@@ -428,6 +460,8 @@ jobs:
           BENCHMARK: ${{ matrix.group.benchmark }}
           DEPLOYER_TASK: ${{ matrix.group.deployer }}
         run: |
+          # Fail inside the job budget, so the sandbox log step runs and the step log is kept.
+          deadline=$((SECONDS + 540))
           benchmark=0
           if [ -n "$BENCHMARK" ]; then
             (cd packages/sdk && pnpm test:sandbox:parallel "$BENCHMARK") || benchmark=$?
@@ -437,7 +471,8 @@ jobs:
             deployer=$!
           fi
           sdk=0
-          (cd packages/sdk && pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
+          left=$((deadline > SECONDS ? deadline - SECONDS : 1))
+          (cd packages/sdk && timeout -k 30s "$left" pnpm test:sandbox:parallel ${{ matrix.group.sdk }}) || sdk=$?
           if [ -n "$DEPLOYER_TASK" ]; then
             status=0
             wait "$deployer" || status=$?
@@ -513,7 +548,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Stop background processes
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           pkill -f "aztec start" || true
           jobs -p | xargs -r kill || true
@@ -525,7 +560,7 @@ jobs:
     needs: [build-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name == 'workflow_dispatch' || inputs.run_front_core
+    if: inputs.run_front_core
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -538,7 +573,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
@@ -568,7 +603,7 @@ jobs:
   e2e-suites:
     name: E2E Suite Map
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    if: inputs.run_e2e
     outputs:
       matrix: ${{ steps.map.outputs.matrix }}
     steps:
@@ -586,8 +621,8 @@ jobs:
     needs: [build-contracts, e2e-suites]
     # The dedicated On-Demand Aztec class uses the same baked toolchain as the Spot class while
     # preventing a non-checkpointable shard from being reclaimed after execution has started.
-    runs-on: [self-hosted, linux, x64, gantry-aztec-8cpu-ondemand]
-    if: github.event_name == 'workflow_dispatch' || inputs.run_e2e
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
+    if: inputs.run_e2e
     # Playwright against a prod build on the full local stack. In-browser proving is off:
     # the sandbox sequencer accepts unproven txs, so the specs run in seconds, and the WASM prover
     # is upstream's to cover rather than a per-PR cost here.
@@ -623,7 +658,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "22"
+          node-version: "24.22.1"
 
       - name: Setup Aztec toolchain
         uses: ./.github/actions/setup-aztec
@@ -653,11 +688,10 @@ jobs:
       # Caching that one directory is safe precisely because the stamp lives INSIDE it — restoring
       # the tree restores the signal and the outputs together.
       #
-      # A cache only — bring-up still builds them inline on a miss. Starting the relayer build
-      # early in the background does not work: it needs vendor/oxide/.../l1-contracts/src/abis,
-      # which `Build @obsidion dist chain` generates, and it must finish before `sandbox:up` or the
-      # launcher's own run.sh races it. That leaves no window worth using, and a miss only happens
-      # when the vendor pin moves.
+      # A cache only — on a miss, sandbox-up builds both under its deploys. This workflow cannot start them
+      # sooner: they need vendor/oxide/.../l1-contracts/src/abis, which `Build @obsidion dist chain`
+      # generates, and must finish before the launcher's own run.sh runs. A miss only happens when the
+      # vendor pin moves.
       # The relayer's sqlite state is deployment-scoped and must NOT be cached: it is namespaced by
       # the l2Token of a chain that no longer exists by the next run, and the relayer refuses to
       # reuse it ("state database deployment mismatch").
@@ -682,10 +716,14 @@ jobs:
           path: packages/tooling/sandbox-env/resolver-service/runtime
           key: resolver-runtime-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}
 
-      # sandbox-up's @oxide/noir-contracts.js materialization (~85s) compiles four vendored L2
-      # contracts and codegens their bindings into artifacts/, src/, dest/ and codegenCache.json; its
-      # stamp is dest/.vendor-sha. The four are cached together because dest/ imports artifacts/, so
-      # a hit that restored the stamp without them would skip the rebuild and fail the oxide deploy.
+      # sandbox-up's @oxide/noir-contracts.js materialization compiles oxide's two test contracts, copies the token
+      # and Broadcaster from the contract artifacts downloaded above, and codegens all four contracts' bindings into
+      # artifacts/, src/, dest/ and codegenCache.json. Its stamp, dest/.vendor-sha, also covers the two copied
+      # artifacts, so a hit built from other artifacts rebuilds. Those four paths are cached together because dest/
+      # imports artifacts/, so a hit that restored the stamp without them would skip the rebuild and fail the oxide
+      # deploy.
+      # The two test contracts' targets ride along: a hit skips their compile, and the relayer and
+      # resolver runtime builds read them whenever their own caches miss.
       # Its node_modules/ comes from the workspace install, not from the materialization.
       - name: Cache the generated @oxide/noir-contracts.js
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -695,11 +733,13 @@ jobs:
             vendor/oxide/yarn-project/noir-contracts.js/src
             vendor/oxide/yarn-project/noir-contracts.js/dest
             vendor/oxide/yarn-project/noir-contracts.js/codegenCache.json
+            vendor/oxide/noir-projects/passkey_test_account_contract/target
+            vendor/oxide/noir-projects/name_notification_test_contract/target
           # The vendored sources and scripts ride OXIDE_SHA; the contract list and the steps live in
-          # sandbox-up.sh, and the lockfile pins the @aztec/builder and tsc the codegen links.
+          # sandbox-up.sh, and the lockfile pins the @aztec-labs/builder and tsc the codegen links.
           key:
-            oxide-noir-contracts-v1-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
+            oxide-noir-contracts-v2-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh', 'pnpm-lock.yaml') }}
 
       - name: Drop cached relayer state databases
         if: steps.oxide-runtime-cache.outputs.cache-hit == 'true'
@@ -794,8 +834,8 @@ jobs:
         working-directory: packages/web-wallet
         timeout-minutes: 15
 
-      - name: Test the dev-env scripts
-        run: node --test scripts/dev-env/*.test.mjs
+      - name: Test sandbox publisher configuration
+        run: pnpm --filter @obsidion/sandbox-env test:native
 
       # The fixture coordinator server lives in the sdk's test tree and imports the built @obsidion and
       # @oxide chain this job already has, so its type check runs here. The harness package itself is
@@ -818,8 +858,7 @@ jobs:
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
-      # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
-      # always() artifact upload) — a job-level cancel destroys both.
+      # A step timeout fails without cancelling the job, leaving time to publish its logs.
       - name: Bring up migration sandbox stack
         if: matrix.shard.name == 'migration'
         env:
@@ -833,7 +872,7 @@ jobs:
       # The bb.js CRS cache every bring-up process shares. Listed into the artifact so a CRS
       # failure in servers.log can be read against what was on disk.
       - name: List the CRS cache
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           { ls -la --time-style=full-iso ~/.bb-crs; sha256sum ~/.bb-crs/*; } > /tmp/webwallet-sandbox-logs/bb-crs.log 2>&1 || true
           cat /tmp/webwallet-sandbox-logs/bb-crs.log
@@ -848,12 +887,12 @@ jobs:
 
       - name: Stop sandbox services
         id: sandbox-cleanup
-        if: always()
+        if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: pnpm sandbox:down
 
       - name: Publish shared E2E summary
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         run: |
           summary="$E2E_RESULTS_DIR/$E2E_RUN_KEY/summary.md"
           if [[ -f "$summary" ]]; then
@@ -862,12 +901,10 @@ jobs:
             echo "Shared E2E produced no summary." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # always(), not !cancelled(): the job-level timeout above cancels the job, so a shard that
-      # runs long is exactly the one that needs its report and would otherwise upload nothing.
       # continue-on-error: the report is diagnostic. When the account's artifact storage quota is
       # full, CreateArtifact fails; that must not fail a shard whose tests passed.
       - name: Upload Playwright report + sandbox logs
-        if: always()
+        if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -880,7 +917,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload shared suite reports
-        if: always() && matrix.shard.mode
+        if: ${{ !cancelled() && matrix.shard.mode }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shared-e2e-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}

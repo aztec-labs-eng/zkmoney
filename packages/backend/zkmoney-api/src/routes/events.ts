@@ -75,7 +75,38 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   // FORWARDED_PROPS. Campaign and signup results share the name and reach PostHog through
   // posthog/passkeyForward.ts.
   "passkey_ceremony",
+  // One per backup passkey add attempt and per backup passkey sign-in. Their `aaguid` is
+  // STORED_ONLY_PROPS: kept in Postgres, never sent to PostHog.
+  "backup_passkey_add",
+  "backup_passkey_sign_in",
 ])
+
+/**
+ * Props a wallet event sends that stay in Postgres and are never forwarded: they have no
+ * FORWARDED_PROPS rule, and the wallet's export contract test exempts exactly these pairs.
+ */
+export const STORED_ONLY_PROPS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["backup_passkey_add", new Set(["aaguid"])],
+  ["backup_passkey_sign_in", new Set(["aaguid"])],
+])
+
+/** The provider slugs passkey-web's vocabulary names; `passkey_ceremony` and the backup events share them. */
+const PASSKEY_PROVIDERS = [
+  "icloud_keychain",
+  "google_password_manager",
+  "chrome_profile",
+  "windows_hello",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+  "yubikey",
+  "not_reported",
+  "other",
+  "unknown",
+]
 
 /**
  * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
@@ -115,7 +146,11 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "campaign_phone_help_answer",
   // The onboarding stream and the hand-off diagnostics: stored and forwarded only through
   // ONBOARDING_EVENT_PROPS and the hourly job, never FORWARDED_PROPS.
+  "landing_viewed",
   "onboarding_started",
+  "login_opened",
+  "login_succeeded",
+  "login_failed",
   "onboarding_create_attempted",
   "onboarding_tag_drawn",
   "onboarding_failed",
@@ -216,6 +251,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // Opening the upgrade dialog.
+    "upgrade:open",
+    // Process manually on an old-version withdrawal no relayer sent.
+    "withdraw:old-version-self-refund",
     "withdraw:submit",
     "withdrawal:self-finalize",
     "withdrawal:swap-execute",
@@ -274,6 +313,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "passkey_wrong_credential",
     "registry_unanchored",
     "passkey_key_mismatch",
+    "backup_envelope_failed",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",
@@ -313,6 +353,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // With hardware_concurrency: the device class proving depends on.
   cross_origin_isolated: BOOL,
   custody_to_confirmed_ms: INT,
+  // backup_passkey_*: the backup passkey cannot be read by any other device.
+  device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
   email_locked: BOOL,
@@ -366,8 +408,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   notes_used: INT,
   // campaign_phone_help_*: the laptop's OS family, in passkey_ceremony's values.
   os: enumOf("ios", "macos", "android", "windows", "linux", "chromeos", "unknown"),
-  // admission_checked ("unreachable" is the wire name for a failed verify transport).
-  outcome: enumOf("granted", "queued", "unknown", "unreachable"),
+  // admission_checked ("unreachable" is the wire name for a failed verify transport), and how a
+  // backup passkey add or sign-in ended.
+  outcome: enumOf(
+    "granted",
+    "queued",
+    "unknown",
+    "unreachable",
+    "succeeded",
+    "cancelled",
+    "refused",
+    "failed",
+  ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
@@ -384,13 +436,18 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   phase: enumOf("awaiting_deposit", "funded", "none"),
   pooled: BOOL,
   prev_stage_ms: INT,
+  // backup_passkey_add: the creation itself returned key material, with no second prompt.
+  prf_at_create: BOOL,
+  // backup_passkey_*: the manager that holds the backup passkey.
+  provider: { kind: "enum", values: new Set(PASSKEY_PROVIDERS) },
   // request_paid: paid from an Ethereum wallet rather than the zk.money balance.
   route: enumOf("ethereum"),
   // profile_rollup_skew: the profile's rollup version.
   profile_version: INT,
   proving_ms: INT,
   // RecoveryReason (DepositExitModal) and SwapExitReason (SwapExitModal), plus the registration
-  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill.
+  // self-sweep. `stuck` is shared; the two exits differ on whether the escrow can still fill. A
+  // refused backup_passkey_add carries passkey-web's BACKUP_REFUSAL_KINDS.
   reason: enumOf(
     "registration",
     "stuck",
@@ -398,6 +455,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unsweepable",
     "registration-quote",
     "stranded",
+    "provider",
+    "no-prf",
+    "key-no-prf",
+    "unverified",
+    "other-credential",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
@@ -632,25 +694,11 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "signer_mismatch",
       "session_lost",
       "registry_unconfirmed",
+      "backup_envelope",
       "request_failed",
       "after_prompt",
     ],
-    provider: [
-      "icloud_keychain",
-      "google_password_manager",
-      "chrome_profile",
-      "windows_hello",
-      "1password",
-      "bitwarden",
-      "nordpass",
-      "dashlane",
-      "proton_pass",
-      "samsung_pass",
-      "yubikey",
-      "not_reported",
-      "other",
-      "unknown",
-    ],
+    provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],
@@ -807,6 +855,27 @@ export function projectPasskeyCeremony(body: z.infer<typeof PasskeyCeremonySchem
 const ENTRY = enumOf("direct", "link", "invite", "ticket")
 
 /**
+ * The landing's link and source (web-wallet lib/trafficSource.ts), on every acquisition step.
+ * `invite` as a source is an older build's.
+ */
+const ATTRIBUTION = {
+  channel: enumOf("paylink", "ticket", "request_link", "pay_page", "invite", "none"),
+  source: enumOf(
+    "email",
+    "x-post",
+    "x-ads",
+    "invite",
+    "search",
+    "telegram",
+    "discord",
+    "reddit",
+    "other",
+    "direct",
+  ),
+}
+const LOGIN_METHOD = enumOf("chooser", "pinned")
+
+/**
  * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
  * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
  * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
@@ -816,17 +885,22 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   Readonly<Record<string, ForwardedPropSpec>>
 > = new Map(
   Object.entries<Record<string, ForwardedPropSpec>>({
-    onboarding_started: {
-      entry: ENTRY,
-      source: enumOf("email", "x-post", "x-ads", "invite", "direct"),
+    landing_viewed: {
+      page: enumOf("signup", "login", "paylink", "request_link", "pay_page"),
+      ...ATTRIBUTION,
     },
+    onboarding_started: { entry: ENTRY, ...ATTRIBUTION },
+    login_opened: { ...ATTRIBUTION },
+    login_succeeded: { method: LOGIN_METHOD, ...ATTRIBUTION },
+    login_failed: { method: LOGIN_METHOD, code: FORWARDED_PROPS.code, ...ATTRIBUTION },
     // `entry` only on a ticket signup's passkey requests; a drawn Create wallet click sends none.
-    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY },
+    onboarding_create_attempted: { attempt: enumOf("1", "2+"), entry: ENTRY, ...ATTRIBUTION },
     onboarding_tag_drawn: { shuffle: BOOL },
     onboarding_account_created: {
       mode: enumOf("create", "enter"),
       duration_ms: INT,
       route: enumOf("random", "paid", "past_user", "ticket"),
+      ...ATTRIBUTION,
     },
     onboarding_oxide_stage: { stage: enumOf("derive", "claim", "broadcast"), prev_stage_ms: INT },
     // The ticket proof's phases.
@@ -838,8 +912,12 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       prove_ms: INT,
       total_ms: INT,
     },
-    onboarding_failed: { step: enumOf("draw", "account", "claim"), code: FORWARDED_PROPS.code },
-    wallet_entered: { entry: ENTRY },
+    onboarding_failed: {
+      step: enumOf("draw", "account", "claim"),
+      code: FORWARDED_PROPS.code,
+      ...ATTRIBUTION,
+    },
+    wallet_entered: { entry: ENTRY, ...ATTRIBUTION },
     registration_deposit_opened: {},
     name_sheet_opened: { screen: enumOf("deposit", "settings", "activation") },
     onboarding_handle_checked: { status: enumOf("available", "taken", "blocked") },
@@ -851,7 +929,7 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     registration_deposit_swept: { duration_ms: INT },
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
-    onboarding_completed: { total_duration_ms: INT, named: BOOL },
+    onboarding_completed: { total_duration_ms: INT, named: BOOL, ...ATTRIBUTION },
     registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     tag_change_opened: {},
     tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },

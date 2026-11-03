@@ -1,7 +1,7 @@
 import path from "path"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig, Plugin } from "vite"
-import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
+import { defaultClientConditions, defineConfig, type Plugin } from "vite"
+import { nodePolyfills, type PolyfillOptions } from "vite-plugin-node-polyfills"
 
 // https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
 const nodePolyfillsFix = (options?: PolyfillOptions): Plugin => ({
@@ -49,10 +49,14 @@ const stripShebang = (): Plugin => ({
   },
 })
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   base: "./",
   optimizeDeps: {
-    exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
+    exclude: [
+      "@aztec-foundation/bb.js",
+      "@aztec-foundation/noir-acvm_js",
+      "@aztec-foundation/noir-noirc_abi",
+    ],
   },
   plugins: [
     stripShebang(),
@@ -62,7 +66,13 @@ export default defineConfig({
     }),
     addCorsHeaders(),
   ],
+  // The dev server and the tests read workspace packages from their source; a build reads their dist.
+  // Vitest adds its own default conditions, so a test run sets only "source".
+  ...(mode === "test" ? { ssr: { resolve: { conditions: ["source"] } } } : {}),
   resolve: {
+    ...(command === "serve"
+      ? { conditions: mode === "test" ? ["source"] : ["source", ...defaultClientConditions] }
+      : {}),
     alias: {
       "src": path.resolve(__dirname, "src"),
       "util/types": "util",
@@ -100,4 +110,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

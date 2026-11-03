@@ -1,24 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import {
+  broadcastJobs,
   isUnfundedSipaDeposit,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  SIPADepositStore,
+  useStore,
   type AddressRoute,
-  type SIPADepositRecord,
-  useAztecContext,
-  useCachedRecords,
+  type SipaDeposit,
   useContractServiceContext,
+  useResource,
 } from "@obsidion/front-core"
-import { quotedDepositFee } from "@obsidion/core/constants"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { getConfig } from "../../config/env"
 import { useUserFlowActive } from "../provingGate"
 import { showReportableError } from "../../errors/errorModal"
+import { errorCopy } from "../../errors/catalog"
 import {
   amountBucket,
   failureCode,
@@ -27,7 +28,7 @@ import {
   lapTimer,
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { usdFigure, shortL1Addr } from "../../ui/format"
+import { shortL1Addr, tokenFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { RegistrationPendingError } from "../onboarding/registrationRail"
@@ -37,18 +38,24 @@ import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadc
 import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
 import { formatDepositDue } from "../onboarding/steps/DepositTermsRows"
 import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
-import { confirmRegistrationTag, useRegistrationTagConfirmed } from "../onboarding/openRegistration"
+import {
+  confirmRegistrationTag,
+  useOpenRegistration,
+  useRegistrationTagConfirmed,
+} from "../onboarding/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
-import { DepositCoinModal } from "./DepositCoinModal"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
 import { isDemoMode } from "../../dev/demoFlag"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
-  depositTokensFor,
+  depositCreditNote,
   loadDepositDisplayFacts,
+  settlementOf,
+  useDepositTokensRead,
   type DepositDisplayFacts,
   type DepositTokenOption,
+  type DepositTokens,
 } from "./loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimitsDetail } from "./AddressLimits"
@@ -76,11 +83,9 @@ import {
   type DepositSpottedProblem,
 } from "./DepositAddressSheet"
 import { CheckAgainPill } from "./WaitingBlock"
-import { getSipaDepositGateway, type DepositStage } from "./sipaGateway"
-import type { DepositTarget, ShownAddress } from "./depositTarget"
+import type { DepositStage } from "./sipaAddresses"
+import type { ShownAddress } from "./depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { getBroadcastLedger } from "../broadcasts/broadcasts"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
@@ -90,6 +95,7 @@ import {
 } from "./unresolvedSend"
 import { depositValuation } from "./depositValuation"
 import { useDepositArrivalMinutes } from "./depositArrival"
+import { useSession } from "../../platform/session"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -99,9 +105,6 @@ const COPIED_MS = 2_000
 
 /** The smallest deposit the relayer sweeps, as the limits drawer states it. */
 const MINIMUM_DEPOSIT = "$1"
-
-/** The coin list's order; any other token the network offers follows. */
-const COIN_ORDER = ["USDC", "USDT", "DAI"]
 
 /** The coin row's subtitle. */
 const COIN_NAMES: Record<string, string> = { USDT: "Tether" }
@@ -128,7 +131,7 @@ function friendlyError(e: unknown): string {
   if (/UserNotFound|User not found/i.test(msg)) {
     return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
   }
-  return msg
+  return errorCopy(e) ?? msg
 }
 
 /** The Fee row while the quote is still being read. */
@@ -137,27 +140,53 @@ export const QUOTE_PENDING = "Checking…"
 /** What to do when the fee read failed and the funding controls are held. */
 export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
 
-function coinOrder(tokens: DepositTokenOption[]): DepositTokenOption[] {
-  const rank = (t: DepositTokenOption) => {
-    const i = COIN_ORDER.indexOf(t.symbol)
-    return i === -1 ? COIN_ORDER.length : i
-  }
-  return [...tokens].sort((a, b) => rank(a) - rank(b))
-}
-
 /**
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
  * discovered and credited automatically by the SIPA sync loop mounted in WalletGate; the screen
  * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is a
- * modal over Home instead of a page: the coin pick, then the same address sheet. A `target` (an
- * owed registration's, or one the caller passes) takes the place of a fresh deposit address.
+ * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
+ * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen({
+export function DepositScreen(props: { onClose?: () => void } = {}) {
+  const owed = useOwedRegistration() !== null
+  // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
+  const open = useOpenRegistration()
+  const known = open === null || open.stage !== undefined
+  // A registration settles on the fee token's row.
+  const intent = owed ? "registration" : "deposit"
+  const { tokens, failed, retry } = useDepositTokensRead(intent)
+  if (known && tokens?.offered.length)
+    return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
+  const title = owed ? "Deposit to activate your account" : "Deposit funds"
+  // A table that offers Main no token has nothing to deposit, as when it cannot be read.
+  const status = (
+    <DepositTokensStatus failed={failed || (!!tokens && !tokens.offered.length)} onRetry={retry} />
+  )
+  if (props.onClose) {
+    return <DepositCoinModal title={title} status={status} onClose={props.onClose} />
+  }
+  return (
+    <div className="ww-panel ww-deposit">
+      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+        <GradientText size={24} weight={700}>
+          {title}
+        </GradientText>
+        {status}
+      </div>
+    </div>
+  )
+}
+
+function DepositScreenBody({
   onClose,
-  target: explicitTarget,
-  title,
-}: { onClose?: () => void; target?: DepositTarget; title?: string } = {}) {
+  tokens,
+  intent,
+}: {
+  onClose?: () => void
+  tokens: DepositTokens
+  intent: SipaIntentName
+}) {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
@@ -180,17 +209,16 @@ export function DepositScreen({
       else navigate("/", { replace: true })
     }
   }, [owed, navigate, onClose])
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
-  const gateway = getSipaDepositGateway()
+  const { sipaAddresses } = useSession()
   const config = getConfig()
   const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
   const chainName = l1ChainId === 1 ? "Ethereum Mainnet" : l1Chain.name
 
   const [deposit, setDeposit] = useState<ShownAddress>()
-  const registrationTarget = useRegistrationDepositTarget(registration, handle, registrationAsk)
-  const target = explicitTarget ?? registrationTarget
+  const target = useRegistrationDepositTarget(registration, handle, registrationAsk)
   // Read by callbacks the funding poll holds, so a new ask does not restart the poll.
   const targetRef = useRef(target)
   targetRef.current = target
@@ -217,8 +245,6 @@ export function DepositScreen({
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // A funding click made while disconnected, waiting on the wallet the picker is asking for.
   const [fundOnConnect, setFundOnConnect] = useState(false)
-  // A funding click waiting on the target's address.
-  const [fundWhenShown, setFundWhenShown] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
   const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
@@ -227,12 +253,11 @@ export function DepositScreen({
   )
   const unresolved = hold.status === "held" ? hold.send : undefined
   const [holdError, setHoldError] = useState(false)
-  const [discovered, setDiscovered] = useState<SIPADepositRecord>()
+  const [discovered, setDiscovered] = useState<SipaDeposit>()
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
-  const { records } = useCachedRecords(depositStore)
+  const { records } = useStore(useSession().sipaDeposits.view)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -263,22 +288,20 @@ export function DepositScreen({
     setHold({ status: "none" })
     setDiscovered(record)
   }, [unresolved, records, network, unresolvedScope])
-  const tokens = depositTokensFor(network)
-  // The first entry is the token the portal settles in.
-  const settlement = tokens[0]
-  const coins = coinOrder(tokens)
-  const [token, setToken] = useState<DepositTokenOption>(settlement)
+  const coins = tokens.offered
+  // The default pick, when Main offers it: a pinned product row is never offered.
+  const [token, setToken] = useState<DepositTokenOption>(
+    () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
+  )
+  const settlement = settlementOf(tokens, token)
   const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)
   const fee = facts?.fee
-  const manifestToken = facts?.token
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
-    facts && target?.fee !== undefined
-      ? { ...facts, sweepFeeAtomic: target.fee, fpcFundingCutAtomic: 0n }
-      : facts
+    facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
   const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, sentFacts) : undefined
   const { copied, copy } = useCopy()
   // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
@@ -297,12 +320,13 @@ export function DepositScreen({
     fireOnboardingEvent("registration_deposit_opened")
   }, [owed])
 
-  // Both halves of the quote are per-deployment immutables, so the read is redone only on Retry
-  // and when the deployment behind it changes.
+  // The quote is the picked token's row for the screen's intent, read again on Retry and when the row, the intent or
+  // the deployment changes.
   useEffect(() => {
     let stale = false
+    setFacts(undefined)
     setFactsFailed(false)
-    void loadDepositDisplayFacts()
+    void loadDepositDisplayFacts(token, intent)
       .then((next) => {
         if (!stale) setFacts(next)
       })
@@ -315,7 +339,7 @@ export function DepositScreen({
     return () => {
       stale = true
     }
-  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl])
+  }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
   // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
   // build-time literal, so a production build drops this body and the dynamic import with it.
@@ -332,12 +356,19 @@ export function DepositScreen({
     }
   }, [claiming, deposit, handle])
 
+  // A resolve waiting for the account's keys ends when the screen does.
+  const screen = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const life = (screen.current = new AbortController())
+    return () => life.abort()
+  }, [])
   // One resolve at a time: a second would derive, and owe a proof for, an address nobody sees. The
   // open reads the pool only (limit 0); the coin row may derive, after a pool read still in flight.
   const resolving = useRef<{ limit: number; run: Promise<boolean> } | null>(null)
   const resolveAddress = useCallback(
     (limit: number = PUBLISHING_LIMIT): Promise<boolean> => {
-      if (!handle || !obsidionWallet || !contractService || claiming) return Promise.resolve(false)
+      if (!handle || !obsidionWallet || !contractService || !sipaAddresses || claiming)
+        return Promise.resolve(false)
       if (resolving.current) {
         const current = resolving.current
         if (current.limit >= limit) return current.run
@@ -356,10 +387,12 @@ export function DepositScreen({
         if (next === "resolving") sawResolving = true
         fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       }
+      const signal = screen.current?.signal
       const run = (async () => {
-        const next = await gateway.depositAddress(obsidionWallet, contractService, handle, {
+        const next = await sipaAddresses.depositAddress(handle, {
           onStage,
           publishingLimit: limit,
+          signal,
         })
         if (!quiet)
           fireEvent("address_resolve_succeeded", {
@@ -367,8 +400,8 @@ export function DepositScreen({
             cached: !sawResolving,
             fresh: false,
           })
-        const { publish, owe, source } = next
-        setDeposit({ address: next.address, name: next.name, owe, source, publishing: !!publish })
+        const { publish, source } = next
+        setDeposit({ address: next.address, name: next.name, source, publishing: !!publish })
         if (publish) {
           const publishLap = lapTimer()
           // The ledger keeps it owed whatever this reports; the status row shows where it stands.
@@ -392,6 +425,7 @@ export function DepositScreen({
         return true
       })()
         .catch((e) => {
+          if (signal?.aborted) return false
           if (e instanceof AddressesPublishingError) {
             if (!quiet) setCapped(true)
             return false
@@ -410,7 +444,7 @@ export function DepositScreen({
       resolving.current = { limit, run }
       return run
     },
-    [gateway, handle, obsidionWallet, contractService, claiming],
+    [sipaAddresses, handle, obsidionWallet, contractService, claiming],
   )
 
   // The address appears on open: one nobody was shown from the pool, else a fresh derivation. While
@@ -435,34 +469,21 @@ export function DepositScreen({
   ])
 
   // Held by the limit until one of the counted addresses lands or is funded.
+  const stillPublishing = addressesPublishing(broadcastJobs(records))
   useEffect(() => {
-    if (!capped) return
-    const ledger = getBroadcastLedger()
-    return ledger.onListChanged((jobs) => {
-      if (addressesPublishing(jobs, getActiveStorageId()) >= PUBLISHING_LIMIT) return
-      setCapped(false)
-      // The sheet is waiting on it: derive now.
-      if (sheetOpen) void resolveAddress()
-    })
-  }, [capped, sheetOpen, resolveAddress])
+    if (!capped || stillPublishing >= PUBLISHING_LIMIT) return
+    setCapped(false)
+    // The sheet is waiting on it: derive now.
+    if (sheetOpen) void resolveAddress()
+  }, [capped, stillPublishing, sheetOpen, resolveAddress])
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
     if (fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
-    if (target) {
-      setFundWhenShown(true)
-      return target.create?.()
-    }
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
   }, [fee, shown, generating, resolveAddress, claiming, target])
-  // A target's address appears on its own, after `create`.
-  useEffect(() => {
-    if (!fundWhenShown || !shown) return
-    setFundWhenShown(false)
-    setFundOpen(true)
-  }, [fundWhenShown, shown])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
@@ -487,22 +508,21 @@ export function DepositScreen({
       : undefined
     : fee
   const ready = !!shown && !generating && fee != null
-  const qrToken = token.address ?? manifestToken
-  // Tokens other than the manifest token are swapped into it before the portal credits them.
-  const swap = !!token.address
+  const qrToken = token.address
+  // A swapped token is converted into its row's token before the portal credits it.
+  const swap = token.swapped
   const route: AddressRoute = {
     kind: "deposit",
     decimals: token.decimals,
     swap,
-    feeAtomic: target
-      ? target.fee
-      : facts && quotedDepositFee(facts.sweepFeeAtomic, facts.fpcFundingCutAtomic),
+    feeAtomic: target ? target.fee : facts?.sweepFeeAtomic,
+    txAmountCap: facts?.txAmountCap,
   }
-  const valuation = manifestToken && depositValuation(token, manifestToken, l1ChainId)
+  const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
-  const capacity = useTargetCapacity({ kind: "active" })
-  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node, config)
+  const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
+  const arrivalMinutes = useDepositArrivalMinutes(obsidionWallet?.node)
   const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
@@ -529,14 +549,14 @@ export function DepositScreen({
       : [capacityView.statusText, capacityView.detailText].filter(Boolean).join(" ")
   // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
   // The sweep floors each coin on its own, so only what the address holds in the picked coin counts.
-  const held = token.symbol === settlement.symbol ? (target?.held ?? 0n) : 0n
+  const held = token.symbol === settlement.symbol ? target?.held ?? 0n : 0n
   // The least to send, before the address: a target's ask, less what its address holds.
   const askLeft =
     target?.ask === undefined
       ? undefined
       : held > 0n && held < target.ask
-        ? target.ask - held
-        : target.ask
+      ? target.ask - held
+      : target.ask
   const depositMinimum = !target
     ? MINIMUM_DEPOSIT
     : askLeft === undefined
@@ -579,7 +599,11 @@ export function DepositScreen({
       <LimitsRow
         label="Fee"
         value={
-          depositFee != null ? usdFigure(depositFee) : quoteFailed ? "Unavailable" : QUOTE_PENDING
+          depositFee != null
+            ? tokenFigure(depositFee, settlement.symbol)
+            : quoteFailed
+            ? "Unavailable"
+            : QUOTE_PENDING
         }
         testId="deposit-fee"
         info={<InfoButton label="About the deposit fee" onClick={() => setAboutLimits("limit")} />}
@@ -605,13 +629,12 @@ export function DepositScreen({
           {FEE_UNAVAILABLE_NOTE}
         </p>
       )}
-      {swap && (
-        <p className="ww-deposit-sheet__fine" data-testid="deposit-swap-note">
-          Your balance is stored in {settlement.symbol}. Sending another token will automatically
-          convert it to {settlement.symbol} at the current market price, so your balance might
-          differ.
-        </p>
-      )}
+      <p
+        className="ww-deposit-sheet__fine"
+        data-testid={swap ? "deposit-swap-note" : "deposit-credit-note"}
+      >
+        {depositCreditNote(token, settlement)}
+      </p>
     </>
   )
   const limitsDetails = {
@@ -698,7 +721,7 @@ export function DepositScreen({
     if (watched.readAt !== undefined) recordRead(watchedBalance, watched.readAt)
   }, [watched.readAt, watchedBalance, recordRead])
 
-  /** An observe pass, on demand. */
+  /** A check, on demand. */
   const refresh = () => {
     if (!shown || !qrToken || refreshing) return
     setRefreshing(true)
@@ -721,10 +744,9 @@ export function DepositScreen({
   }, [sheetOpen, shown])
 
   // A sheet with nothing to show and nothing coming closes: the derivation failed or never started.
-  const creating = generating || !!target?.creating
   useEffect(() => {
-    if (sheetOpen && !shown && !creating && !capped) setSheetOpen(false)
-  }, [sheetOpen, shown, creating])
+    if (sheetOpen && !shown && !generating && !capped) setSheetOpen(false)
+  }, [sheetOpen, shown, generating])
 
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(waitTimer.current), [])
@@ -756,8 +778,7 @@ export function DepositScreen({
     }
     setToken(next)
     if (shown) return
-    if (target) target.create?.()
-    else void resolveAddress()
+    void resolveAddress()
   }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
@@ -800,8 +821,9 @@ export function DepositScreen({
       : undefined
   const arriving =
     !swap && funded != null && depositFee != null
-      ? usdFigureGrouped(
+      ? tokenFigure(
           String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
+          token.symbol,
         )
       : undefined
   const tagLabel = handle ? `@${handle}` : "your @tag"
@@ -933,7 +955,7 @@ export function DepositScreen({
           address={shown?.address}
           paymentUri={paymentUri}
           publishing={!!shown?.publishing}
-          creatingNote={capped ? new AddressesPublishingError().message : target?.creatingNote}
+          creatingNote={capped ? new AddressesPublishingError().message : undefined}
           canCopy={ready}
           copied={copied}
           onCopy={copyAddress}
@@ -982,7 +1004,7 @@ export function DepositScreen({
           fee={depositFee}
           target={target?.kind}
           minimum={targetMinimum}
-          valuation={manifestToken && depositValuation(token, manifestToken, l1ChainId)}
+          valuation={valuation}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
             setFundOpen(false)
@@ -1055,7 +1077,7 @@ export function DepositScreen({
         {registration && <OweRegistrationBroadcast record={registration} />}
         {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
           <DepositCoinModal
-            title={title ?? (owed ? "Deposit to activate your account" : "Deposit funds")}
+            title={owed ? "Deposit to activate your account" : "Deposit funds"}
             coins={coins}
             coinName={coinName}
             token={token}
@@ -1066,7 +1088,7 @@ export function DepositScreen({
                   label="Fee"
                   value={
                     depositFee != null
-                      ? usdFigure(depositFee)
+                      ? tokenFigure(depositFee, settlement.symbol)
                       : quoteFailed
                       ? "Unavailable"
                       : QUOTE_PENDING

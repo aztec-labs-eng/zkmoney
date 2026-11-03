@@ -14,7 +14,7 @@ For how the pieces fit together at runtime, read [System architecture](../docs/a
 | Campaign region | `eu-west-2` | `us-east-1` | `us-east-1` |
 | DNS zone | `dev.zk.money` | `staging.zk.money` | `zk.money` |
 | Aztec network | testnet | testnet | mainnet |
-| Deploys from | dispatch from any allowed branch | merge to `next`, or dispatch | `v<semver>` release tag only |
+| Deploys from | dispatch from any allowed branch | dispatch from an allowed ref | `v<semver>` release tag (optional `-bootstrap` suffix), or code-only dispatch from `main` |
 
 CloudFront certificates and CloudFront WAFs always live in `us-east-1`, whatever the tier's region.
 
@@ -32,6 +32,8 @@ A root is a directory you run `terraform` in. Each has its own state.
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
 The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
+
+Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
 
 ## Set up your workstation
 
@@ -92,15 +94,15 @@ iac/scripts/tf.sh staging zkmoney-app output -raw bastion_instance_id
 
 Account roots are plain `terraform` with a hard-coded backend. See each account README.
 
-`scripts/deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
+`pnpm deployctl` is the same entry point CI uses. It checks your credentials belong to the target account first:
 
 ```sh
-scripts/deployctl infra plan --target staging              # plan iac/zkmoney-app
-scripts/deployctl infra deploy --target staging --dry-run  # same as plan
+pnpm deployctl infra plan --target staging              # plan iac/zkmoney-app
+pnpm deployctl infra deploy --target staging --dry-run  # same as plan
 ```
 
 > [!IMPORTANT]
-> CI applies `zkmoney-app` on every merge to `next` that touches it. A local staging apply races that job; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
+> Dispatch `CD — App Tier IAC` with `staging_app` selected, or `Deploy zkMoney` with `infra` selected, to apply staging. A local staging apply can race a dispatched run; only the S3 lock separates them. Prefer CI, and use a local apply for bring-up and break-glass work.
 
 ## I want to…
 

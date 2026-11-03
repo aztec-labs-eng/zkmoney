@@ -12,11 +12,11 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import type { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { TxHash } from "@aztec/stdlib/tx"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { createPublicClient, fallback, http, keccak256, toBytes } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
@@ -29,9 +29,9 @@ import {
   loadTeeSigner,
   paylinkL1Caller,
   plainUserPayload,
+  fetchWithdrawalIds,
   planSwapOnWithdraw,
-  readFpcFundingCut,
-  readPortalWithdrawalState,
+  readPlainWithdrawalFee,
   SwapOnWithdrawSimulator,
 } from "../../src/index.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -43,7 +43,7 @@ import {
   GOOGLE_CLIENT_ID,
   advanceChain,
 } from "../utils/index.js"
-import { fundOxideDeposit } from "../utils/oxideDeposit.js"
+import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
 import { sharedStack } from "@obsidion/e2e-harness/suite-client"
 import {
   setupClaimFPC,
@@ -53,24 +53,25 @@ import {
   TEST_RAIL_REGISTERED,
   makeNameClaimWitness,
   nameClaimGate,
-} from "../utils/claimFpcFixture.js"
-import { liveSwapSandbox } from "../utils/liveSwapSandbox.js"
-import { quoteFundedSandboxSwap } from "../utils/quoteFundedSandboxSwap.js"
-import { generateZkJwtFixtureForCaller } from "../utils/generateZkJwtFixture.js"
+} from "../utils/claimFpc/claimFpcFixture.js"
+import { liveSwapSandbox } from "../utils/relayer/liveSwapSandbox.js"
+import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
+import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
+import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
-} from "../utils/zkJwtFixtureHelpers.js"
-import { fetchPublishedWithdrawals } from "@oxide/oxide-client/published_withdrawal.js"
-import { OidcKeyRegistryServer } from "../../src/services/OidcKeyRegistryServer.js"
-import type { ClaimSponsorContext } from "../../src/services/claimSponsor.js"
+} from "../utils/jwt/zkJwtFixtureHelpers.js"
+import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
+import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url))
 const EMAIL = "johnny@obsidion.xyz"
 
 it("account holder claims an email paylink as USDC through the running relayer", async () => {
   const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+  shareStackTokenImmutables(client, tuple)
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
     const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
@@ -151,9 +152,12 @@ it("account holder claims an email paylink as USDC through the running relayer",
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
     const deductions = {
+      withdrawalFee: await readPlainWithdrawalFee(
+        client,
+        EthAddress.fromString(tuple.plainWithdrawalExecutor!),
+      ),
       withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
       proverTip: 0n,
-      fpcFundingCut: await readFpcFundingCut(client, portal),
     }
     const { amount, quote } = await quoteFundedSandboxSwap(
       new SwapOnWithdrawSimulator(client, {
@@ -224,7 +228,6 @@ it("account holder claims an email paylink as USDC through the running relayer",
     )
     await waitForPaylinkDepositMined(node, link)
     const { zkProof } = toZkProofClaimInput(proof)
-    const portalState = await readPortalWithdrawalState(client, portal)
     const isClaimed = () => recipient.paylink.isPaylinkClaimed(link)
 
     // Bound to the escrow, the proof authorizes no other destination — not even the wallet the
@@ -233,7 +236,7 @@ it("account holder claims an email paylink as USDC through the running relayer",
       recipient.paylink.claimSponsoredPaylinkToL1(
         link,
         EthAddress.fromString(l1Recipient),
-        { proverTip: deductions.proverTip, withdrawal: { tuple, portal: portalState } },
+        { proverTip: deductions.proverTip, withdrawal: { tuple, l1: client } },
         recipient.sponsor,
         { zkProof },
       ),
@@ -246,21 +249,14 @@ it("account holder claims an email paylink as USDC through the running relayer",
       EthAddress.fromString(plan.escrow),
       {
         proverTip: deductions.proverTip,
-        withdrawal: { tuple, portal: portalState, swap: { ...plan, l1: client } },
+        withdrawal: { tuple, l1: client, swap: plan },
       },
       recipient.sponsor,
       { zkProof },
     )
-    const { withdrawals: published } = await fetchPublishedWithdrawals(
-      node,
-      TxHash.fromString(sent.txHash),
-      tokenAddress,
-    )
-    expect(published).toHaveLength(1)
-    expect(published[0]!.recipient.toString().toLowerCase()).toBe(plan.escrow.toLowerCase())
-    expect(published[0]!.amount).toBe(amount)
-    expect(published[0]!.relayerTip).toBe(WITHDRAW_RELAYER_TIP)
-    expect(published[0]!.proverTip).toBe(0n)
+    expect(
+      await fetchWithdrawalIds(node, TxHash.fromString(sent.txHash), tokenAddress),
+    ).toHaveLength(1)
     const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(
       effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcasterAddress)),

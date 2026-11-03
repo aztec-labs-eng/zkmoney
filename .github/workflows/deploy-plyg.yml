@@ -1,0 +1,61 @@
+name: Deploy Playground
+on:
+  workflow_dispatch:
+    inputs:
+      deployment:
+        description: "Stable deployment name, 1-8 lowercase slug characters (for example migr-a)"
+        required: true
+        type: string
+      oxide_manifest_url:
+        description: "Oxide manifest URL"
+        required: true
+        type: string
+      oxide_portal:
+        description: "Portal selected from the Oxide manifest"
+        required: true
+        type: string
+      manifest_aztec_version:
+        description: "Generation matching the selected source branch"
+        required: true
+        type: choice
+        options: [v6]
+        default: v6
+      node_url:
+        description: "Active node override (defaults to playground's PLYG_V6_NODE_URL)"
+        required: false
+        type: string
+      v5_archive_node_url:
+        description:
+          "Source v5 archive override (defaults to playground's PLYG_V5_ARCHIVE_NODE_URL)"
+        required: false
+        type: string
+      infra:
+        type: boolean
+        default: true
+      contracts:
+        type: boolean
+        default: true
+      backend:
+        type: boolean
+        default: true
+      web_wallet:
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy-new-version.yml
+    secrets: inherit
+    with:
+      target: playground/${{ inputs.deployment }}
+      oxide_manifest_url: ${{ inputs.oxide_manifest_url }}
+      oxide_portal: ${{ inputs.oxide_portal }}
+      manifest_aztec_version: ${{ inputs.manifest_aztec_version }}
+      node_url: ${{ inputs.node_url }}
+      v5_archive_node_url: ${{ inputs.v5_archive_node_url }}
+      infra: ${{ inputs.infra }}
+      contracts: ${{ inputs.contracts }}
+      backend: ${{ inputs.backend }}
+      web_wallet: ${{ inputs.web_wallet }}

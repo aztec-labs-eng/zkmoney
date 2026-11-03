@@ -6,15 +6,15 @@
  * Kept out of `deploy.ts` so the declarative spec stays the readable part of that file, and free of
  * framework imports so it can run before `runDeployment`.
  */
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { Fr } from "@aztec/aztec.js/fields"
-import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import type { AztecNode } from "@aztec/aztec.js/node"
-import { createLogger } from "@aztec/foundation/log"
-import { retryUntil } from "@aztec/foundation/retry"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { createAztecNodeDebugClient } from "@aztec/stdlib/interfaces/client"
+import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { createLogger } from "@aztec-labs/foundation/log"
+import { retryUntil } from "@aztec-labs/foundation/retry"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { GasSettings } from "@aztec-labs/stdlib/gas"
+import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
 import { getDeployAdminAccount, ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { createNode } from "@obsidion/sdk"
@@ -106,7 +106,9 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
     throw new Error("PasswordFPC bootstrap needs an L1 RPC URL and chain id — it bridges fee juice")
   }
   if (!options.local && !options.l1FunderKey) {
-    throw new Error("PasswordFPC bootstrap needs an L1 funder key — it bridges fee juice to the FPC")
+    throw new Error(
+      "PasswordFPC bootstrap needs an L1 funder key — it bridges fee juice to the FPC",
+    )
   }
 
   const node = createNode(options.nodeUrl, options.nodeApiKey)
@@ -170,7 +172,9 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
   const fees = await passwordFpcFeePolicy(node, result, options.password)
 
   log.info(
-    `PasswordFPC ${result.instance.address.toString()} ${result.created ? "bootstrapped" : "already live"}`,
+    `PasswordFPC ${result.instance.address.toString()} ${
+      result.created ? "bootstrapped" : "already live"
+    }`,
   )
   return { result, fees }
 }

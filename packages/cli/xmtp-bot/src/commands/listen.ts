@@ -7,6 +7,11 @@ import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { buildInboxPipeline } from "../pipeline/mount.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
 import { handleIncomingRequest } from "../autoRespond.ts"
+import { createCatchUp } from "@obsidion/front-core/dist/engine/catchUp.js"
+import { createMilestones } from "@obsidion/front-core/dist/engine/milestones.js"
+import { startRuntime } from "@obsidion/front-core/dist/engine/runtime.js"
+import { memoryStore } from "@obsidion/front-core/dist/engine/store.js"
+import { transferScanTask } from "@obsidion/front-core/dist/engine/transferScan.js"
 
 export interface ListenOptions {
   tag: string
@@ -51,12 +56,15 @@ export async function runListen(opts: ListenOptions): Promise<void> {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
         pipeline.contacts.getEntries().then((e) => e.length),
-        pipeline.requests
-          .list()
-          .then((rows) => rows.filter((r) => r.status === "pending").length)
-          .catch(() => 0),
+        pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
-      log.raw({ kind: "status", event, balance: balance.toString(), contacts, pendingRequests: pending })
+      log.raw({
+        kind: "status",
+        event,
+        balance: balance.toString(),
+        contacts,
+        pendingRequests: pending,
+      })
     } catch (err) {
       log.warn("status probe failed", { message: err instanceof Error ? err.message : String(err) })
     }
@@ -69,8 +77,8 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     config: opts.config,
     tag: identity.persisted.tag,
     hooks: {
-      onTransferStored: (input) => {
-        log.raw({ kind: "transfer-verified", ...input })
+      onTransferStored: (row) => {
+        log.raw({ kind: "transfer-verified", ...row })
         void status("transfer-verified")
       },
       onIncomingRequest: (input) => {
@@ -81,7 +89,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
             xmtp,
             pipeline,
             storage,
-            requests: pipeline.requests,
             tag: identity.persisted.tag,
             networkId,
             autoPayMax,
@@ -95,7 +102,12 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         )
       },
       onRequestStatus: (requestId, requestStatus, txHash) => {
-        log.raw({ kind: "request-status", requestId, status: requestStatus, txHash: txHash ?? null })
+        log.raw({
+          kind: "request-status",
+          requestId,
+          status: requestStatus,
+          txHash: txHash ?? null,
+        })
         void status("request-status")
       },
     },
@@ -112,11 +124,18 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   void pipeline.driver.startStream()
   await pipeline.driver.pollNow()
   // Chain-native transfer ingest — the scanner is the only receive path for transfers.
-  await pipeline.scanner.start({
+  const scanContext = {
     accountAddress: wallet.l2Address,
     accountTag: identity.persisted.tag,
-    networkId: opts.config.network,
+    networkId: wallet.backend.networkId,
+  }
+  const scan = transferScanTask({}, (pass) => pipeline.scanner.pass(scanContext, pass))
+  const runtime = startRuntime([scan], {
+    db: storage.db,
+    milestones: createMilestones({ catchUp: createCatchUp() }),
+    visible: memoryStore(true).readonly,
   })
+  await runtime.wake(scan)
   await status("ready")
 
   // Parallel raw stream for terminal chat visibility only — the driver owns all
@@ -144,6 +163,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     const shutdown = async () => {
       log.info("shutting down")
       await dispose()
+      runtime.stop()
       pipeline.driver.stop?.()
       resolve()
     }

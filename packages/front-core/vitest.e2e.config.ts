@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config"
 // per run (`test:e2e:reorg`, `test:e2e:requests`). Not part of `pnpm test`
 // (needs `aztec start --local-network`).
 export default defineConfig({
+  resolve: { conditions: ["source"] },
   test: {
     include: ["test/e2e/**/*.e2e.ts"],
     environment: "node",
@@ -14,10 +15,10 @@ export default defineConfig({
     // (REORG_DETECT_MS), and a re-confirm wait.
     testTimeout: 900_000,
     hookTimeout: 900_000,
-    // Raw-JSON ESM imports inside @aztec/accounts need vite's transform (same as sdk's config).
+    // Raw-JSON ESM imports inside @aztec-labs/accounts need vite's transform (same as sdk's config).
     server: {
       deps: {
-        inline: [/@aztec\/accounts/],
+        inline: [/@aztec-labs\/accounts/],
       },
     },
   },

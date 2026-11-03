@@ -59,6 +59,7 @@ runs:
           vendor/oxide/l1-contracts/node_modules
           vendor/oxide/dist/l1_contracts
           vendor/oxide/yarn-project/l1-contracts/src/abis
+          vendor/oxide/yarn-project/oxide-lib-tee/dest
           vendor/oxide/yarn-project/oxide-lib/dest
           vendor/oxide/yarn-project/resolver-lib/dest
           vendor/oxide/yarn-project/tee-enclave/dest
@@ -66,8 +67,9 @@ runs:
           vendor/oxide/yarn-project/refund-proof/dest
           vendor/oxide/yarn-project/oxide-client/dest
           vendor/oxide/yarn-project/experiments/dest
+          vendor/oxide/yarn-project/migration-lib/dest
           vendor/oxide/noir-projects/frozen_notes_refund/target
-          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
           ${{ inputs.scope == 'web' && 'packages/config-client/dist' || '' }}
           ${{ inputs.scope == 'web' && 'packages/passkey-web/dist' || '' }}
@@ -79,9 +81,9 @@ runs:
           inputs.aztec-version, hashFiles('packages/core/src/**', 'packages/core/package.json',
           'packages/core/tsconfig.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
-          'packages/config-client/tsconfig.json',
+          'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json',
           'packages/passkey-web/src/**', 'packages/passkey-web/package.json',
-          'packages/passkey-web/tsconfig.json',
+          'packages/passkey-web/tsconfig.json', 'packages/passkey-web/tsconfig.build.json',
           'packages/contracts/src/**/*.ts', 'packages/contracts/contracts/**/src/**/*.nr',
           'packages/contracts/contracts/**/Nargo.toml',
           'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
@@ -89,12 +91,13 @@ runs:
           'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',
-          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
           'packages/front-core/src/**',
-          'packages/front-core/package.json', 'packages/front-core/tsconfig.json',
-          'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) ||
+          'packages/front-core/package.json', 'packages/front-core/tsconfig.json', 'packages/front-core/tsconfig.build.json',
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
+          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) ||
           format('sdk-build-{0}-{1}-{2}', inputs.oxide-sha, inputs.aztec-version,
           hashFiles('packages/core/src/**',
           'packages/core/package.json', 'packages/core/tsconfig.json',
@@ -105,10 +108,11 @@ runs:
           'packages/proving-progress/src/**',
           'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
           'packages/sdk/src/**',
-          'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/sdk/package.json', 'packages/sdk/tsconfig.json', 'packages/sdk/tsconfig.build.json',
           'packages/e2e-harness/src/**',
           'packages/e2e-harness/package.json', 'packages/e2e-harness/tsconfig.json',
-          'packages/oxide-build/package.json', 'scripts/build-oxide-tee.mjs', 'tsconfig.json', 'pnpm-lock.yaml')) }}
+          'packages/oxide-build/package.json', 'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
+          'packages/lint-config/tsconfig.strict.json', 'pnpm-lock.yaml')) }}
 
     # pnpm follows the declared SDK dependency closure. The private oxide-build node adapts the
     # supported vendored subset instead of invoking the incompatible upstream build graph.

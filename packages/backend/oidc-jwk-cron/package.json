@@ -13,6 +13,7 @@
     "script:remove-jwk": "tsx src/scripts/remove_jwk.ts"
   },
   "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
     "@types/node-cron": "^3.0.11",
     "vitest": "^3.0.0"
   },
@@ -21,9 +22,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.620.0",
-    "@aztec/aztec.js": "v5.2.0",
-    "@aztec/foundation": "v5.2.0",
-    "@aztec/stdlib": "v5.2.0",
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",

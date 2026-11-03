@@ -23,7 +23,16 @@ const live = (oxide, claimFpc, rollupVersion = "1821665230") => ({
   versions: { "0.4.0": entry(oxide, claimFpc) },
 })
 const v4 = (portals) => ({
+  schemaVersion: "4",
   deployments: portals.map(([portal, rollupVersion = "1821665230"]) => ({ portal, rollupVersion })),
+})
+const v5 = (deployments) => ({
+  schemaVersion: "5",
+  deployments: deployments.map(([portals, rollupVersion = "1821665230"], i) => ({
+    label: `dep-${i}`,
+    rollupVersion,
+    bridges: portals.map((portal) => ({ portal })),
+  })),
 })
 const portalless = (h) => ({ manifestUrl: h.manifestUrl })
 const v4Oxide = (h, portal) => ({ manifestUrl: h.manifestUrl, portal })
@@ -125,6 +134,23 @@ test("portal repoint: proceeds when both portals sit in the v4 document on one r
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /1821665230/)
   assert.equal(slice(h).contracts.claimFpc.address, CLAIM_FPC)
+})
+
+test("portal repoint: reads a schema 5 document's bridges as its portals", () => {
+  const h = harness({
+    profile: (h) => live(v4Oxide(h, V1_PORTAL)),
+    manifestDoc: v5([[[V1_PORTAL, V2_PORTAL]]]),
+  })
+  const r = run(h, { portal: V2_PORTAL })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /1821665230/)
+  const split = harness({
+    profile: (h) => live(v4Oxide(h, V1_PORTAL)),
+    manifestDoc: v5([[[V1_PORTAL]], [[V2_PORTAL], "999"]]),
+  })
+  const m = run(split, { portal: V2_PORTAL })
+  assert.equal(m.status, 1, m.stderr)
+  assert.match(m.stderr, /on rollup 1821665230 but the pinned deployment .* on rollup 999/)
 })
 
 test("portal repoint: a missing live portal starts with no ClaimFPC history", () => {

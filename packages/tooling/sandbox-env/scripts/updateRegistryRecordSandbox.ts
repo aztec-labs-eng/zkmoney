@@ -14,7 +14,6 @@
  *   pnpm oxide:sandbox:flip-registry --account 0xOxideAccount --l2Address 0x<32-byte v5 L2 address>
  *   pnpm oxide:sandbox:flip-registry --account 0xOxideAccount --l2Address 0x... --rollupVersion 3984303557
  */
-import { resolve } from "path"
 import { parseArgs } from "util"
 import { readSandboxManifest, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import {

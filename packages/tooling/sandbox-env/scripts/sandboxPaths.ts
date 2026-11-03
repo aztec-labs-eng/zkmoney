@@ -24,7 +24,6 @@ export const RELAYER_DIR = resolve(SANDBOX_ENV_ROOT, "oxide-relayer")
 export const RELAYER_ENV_PATH = resolve(RELAYER_DIR, ".env.sandbox")
 export const RESOLVER_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "resolver-service/.env.sandbox")
 export const MOCK_TEE_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "mock-oxide-tee/.env.sandbox")
-export const MOCK_TEE_SKY_ENV_PATH = resolve(SANDBOX_ENV_ROOT, "mock-oxide-tee/.env.sky.sandbox")
 
 const SANDBOX_DEPLOY_STATE_DIR = resolve(
   SANDBOX_ENV_ROOT,
@@ -35,6 +34,6 @@ export const SANDBOX_ENVELOPE_PATH = resolve(SANDBOX_DEPLOY_STATE_DIR, "manifest
 /** The deployer's resume state, pending bridge claims included. */
 export const SANDBOX_DEPLOY_STATE_PATH = resolve(SANDBOX_DEPLOY_STATE_DIR, "state.json")
 export const RESTART_SERVICES_SCRIPT = resolve(
-  REPO_ROOT,
+  SANDBOX_ENV_ROOT,
   "scripts/dev-env/restart-services-sandbox.sh",
 )

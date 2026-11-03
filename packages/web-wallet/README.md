@@ -78,6 +78,8 @@ default.
 | `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                                                                                                                          |
 | `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
 | `VITE_NODE_API_KEY`                                          | unset                                | `x-api-key` for a gateway-fronted node; unset targets an open node                                                                                                                                                                 |
+| `VITE_V5_ARCHIVE_NODE_URL`                                   | unset                                | Archive node for the retired v5 rollup the migration reads anchor blocks from; replaces the node its profile document names. Unset keeps that node                                                                              |
+| `VITE_V5_ARCHIVE_NODE_API_KEY` | active node key | Gateway key for historical v5 reads when the archive uses a different credential |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
 | `VITE_ACCOUNT_SERVICE_URL`                                   | ignored by profile boot              | The selected profile owns this URL; local SIP ports 5060/5061 use the `/svc/account` proxy                                                                                                                                          |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
@@ -171,15 +173,15 @@ injected wallet, and the record flips to `recovered` live.
 
 To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
-`test/demoMode.test.ts` — the suite asserts each scenario through the same reads the screens make.
+`test/dev/demoMode.test.ts` — the suite asserts each scenario through the same reads the screens make.
 
 ## Deploy
 
-`.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's
+`.github/workflows/deploy-new-version.yml` builds this package and publishes `dist/` to the tier's
 S3 + CloudFront host (`iac/modules/app-tier/modules/web-wallet`, stood up behind the
-`enable_web_wallet` tier flag). A merge to `next` publishes staging; production ships only from a
-release tag through `Deploy zkMoney` with `web_wallet: true`, or `scripts/deployctl all deploy --web`
-/ `scripts/deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
+`enable_web_wallet` tier flag). A merge to `main` publishes staging; production ships only from a
+release tag through `Deploy zkMoney` with `web_wallet: true`, or `pnpm deployctl all deploy --web`
+/ `pnpm deployctl web deploy` from a workstation; labelled PRs get previews (below). The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).
 
@@ -227,6 +229,8 @@ values under the same names; retargeting is a settings change plus a redeploy.
 | ---------------------------------------- | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                                       |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                             |
+| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key  |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                                    |
@@ -252,7 +256,7 @@ whatever domains the project holds.
 
 ### Pointing a deployed tier at another target
 
-The target is repo configuration, not code: `deploy-web-wallet.yml`'s build step maps the
+The target is repo configuration, not code: `deploy-new-version.yml`'s deploy step maps the
 environment-scoped GitHub settings below onto its `VITE_*` step env, which is what vite bakes — so
 retargeting a tier is a settings change plus a redeploy.
 
@@ -260,6 +264,8 @@ retargeting a tier is a settings change plus a redeploy.
 | ---------------------------------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                              |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                    |
+| `WEB_WALLET_V5_ARCHIVE_NODE_URL`         | secret | `VITE_V5_ARCHIVE_NODE_URL`         | the v5 archive node the migration reads anchor blocks from                                                                      |
+| `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` | secret | `VITE_V5_ARCHIVE_NODE_API_KEY` | optional separate archive gateway key; otherwise uses the active node key |
 | `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | Legacy build value; the selected profile's account-service URL wins                                                      |
@@ -311,13 +317,13 @@ label is an explicit UI-only contract: previews restore cached compiled dependen
 compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
 therefore produce a broken preview by design.
 
-**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `next`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
+**Prod-backed previews.** `preview-prod` (never together with `preview-wallet`/`preview-full`) builds the bundle in the `preview-prod` environment against the PROD backend — mainnet, prod contracts, `account.zk.money` — and serves it at `https://wallet-pr-<n>.preview.zk.money`: a second preview host in the STAGING account (its own bucket `obsidion-staging-web-wallet-prod-previews`, distribution and KVS) under the delegated `preview.zk.money` zone. That zone is the preview's passkey RP, never `wallet.zk.money`, so no prod passkey is reachable from PR code; a tester onboards a preview account once (a real name, claimed and paid for real) and it works on every prod-backed preview. Real accounts, real names, real funds otherwise. Both prod-backed preview hosts are public while their shared KVS lacks `preview-basic-auth`; writing that key gates both. The wallet's `/svc/*` is staging's proxy, so analytics and Predicate screening carry staging credentials by construction. Publishing runs under `github-actions-web-wallet-prod-preview-staging` (that bucket's previews/* only) from the publish-only `web-wallet-preview-prod` environment (deployment branch policy `main`); the PR build reads its variables from `preview-prod`, which holds no role. Google/X sign-in complete only on the one long-lived preview PR registered on the prod Google client (iac/docs/web-wallet-hosting.md, "Prod-backed preview host"); other prod-backed previews are passkey-only. That PR carries `preview-keep`: the nightly cleanup never deletes a preview whose PR is open and so labelled; the bucket's 14-day lifecycle still applies, so rebuild the PR when its host goes dark. Contain a bad one by deleting its `previews/wallet-pr-<n>/` prefix from that bucket (immediate) and then removing its labels so it is not republished — label removal alone leaves it serving; never `FREEZE`.
 
 Draft and ready PRs use the same explicit opt-in: `preview-wallet` or `preview-full`, which select the same staging preview. With no preview label, nothing previews. A selected preview rebuilds on pushes and base changes regardless of changed paths, and when its label changes. Removing labels or closing a PR stops future publishing but leaves its existing preview available until expiry. The `ui` label does not request previews.
 
 Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
 content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
-doing so would flush every PR preview. A `next`-branch cache warmer rebuilds compiled dependencies
+doing so would flush every PR preview. A `main`-branch cache warmer rebuilds compiled dependencies
 only when their source hash changes; UI PRs restore them and proceed directly to the Vite build.
 
 One-time setup, two halves:
@@ -326,7 +332,7 @@ One-time setup, two halves:
    distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
    apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
-   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,V5_ARCHIVE_NODE_URL,CONFIG_PROFILE_URL,CONFIG_EXPECTED_PROFILE_ID,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
    `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
    `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money`. Also copy `WEB_WALLET_GOOGLE_CLIENT_ID` under that exact name (no `PREVIEW_` infix); it is the public Google OAuth **Web** client ID. The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The shared preview policy uses `staging.zk.money` as the RP; the host zone does not override it. Missing values or values beginning with `REPLACE_ME_` fail the configuration guard; the build also checks that the Google client ID reached the bundle.
 3. Prod-backed previews: the `preview.zk.money` zone, its NS delegation, the staging-hosted preview host, the optional `preview-basic-auth` key, and the `preview-prod` / `web-wallet-preview-prod` environments — step list in iac/docs/web-wallet-hosting.md ("Bring up the host").

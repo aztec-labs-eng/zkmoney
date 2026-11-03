@@ -15,8 +15,8 @@
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh snapshot-current <target>            records current.json's ETag before
 #       a deploy mutates anything; a later promotion must present the same value
-#   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
-#       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
+#   publish-manifest.sh infra     <target> <full-sha>        service, paylink and public l1RpcUrl
+#       urls from the resolved target; $NODE_URL (SSM fallback)
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL plus
 #       $OXIDE_PORTAL, asserted against the envelope's own provenance so the recorded portal can
@@ -35,17 +35,27 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
+MANIFEST_CLI="${PWD}/packages/core/dist/oxide/manifestEntriesCli.js"
+
+oxide_manifest_entries() {
+  [ -f "${MANIFEST_CLI}" ] || {
+    echo "oxide manifest parser is not built — run pnpm build:core" >&2
+    return 1
+  }
+  node "${MANIFEST_CLI}"
+}
 
 ACTION="${1:?action required (preflight|snapshot-current|infra|contracts|finalize|seed-envelope)}"
 TARGET="${2:?target required}"
 
-TARGET_FILE="targets/${TARGET}.json"
-[ -f "${TARGET_FILE}" ] || { echo "unknown target '${TARGET}' (no ${TARGET_FILE})" >&2; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/target-env.sh" "${TARGET}"
 NETWORK="$(jq -r .network "${TARGET_FILE}")"
 SSM_PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 GENERATION="${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — cannot publish}"
-PROFILE_ID="${TARGET}-${GENERATION}"
+# V5 starts the supported profile history.
+ORIGIN_GENERATION=5
+PROFILE_ID="${TARGET_PROFILE_PREFIX}-${GENERATION}"
 SHARED="$(jq -ec .shared "${TARGET_FILE}")" ||
   { echo "no shared block in ${TARGET_FILE}" >&2; exit 1; }
 export AWS_REGION
@@ -64,7 +74,7 @@ if [ "${ACTION}" = preflight ]; then
   [ $# -gt 0 ] || { echo "preflight needs at least one layer" >&2; exit 1; }
   for layer in "$@"; do
     case "${layer}" in
-      infra) : "${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — the infra publish will fail}" ;;
+      infra) ;;
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
         : "${OXIDE_PORTAL:?OXIDE_PORTAL unset — the contracts publish will fail}"
@@ -116,10 +126,28 @@ head_key() {
   rm -f "${err}"; return 2
 }
 
-# Capture the pointer before a deployment mutates anything. Promotion compares this token with the
-# destination atomically; reading current immediately before the copy would still let an older run
-# overwrite a newer run that had already finished.
+# Capture current.json's ETag and the generation reference before deployment.
 if [ "${ACTION}" = snapshot-current ]; then
+  bootstrap="${BOOTSTRAP_GENERATION:-false}"
+  [ "${bootstrap}" = true ] || [ "${bootstrap}" = false ] || {
+    echo "BOOTSTRAP_GENERATION must be true or false" >&2
+    exit 1
+  }
+  no_previous="${NO_PREVIOUS_GENERATION:-false}"
+  [ "${no_previous}" = true ] || [ "${no_previous}" = false ] || {
+    echo "NO_PREVIOUS_GENERATION must be true or false" >&2
+    exit 1
+  }
+  [ "${bootstrap}" = true ] || [ "${no_previous}" = false ] || {
+    echo "NO_PREVIOUS_GENERATION requires BOOTSTRAP_GENERATION=true" >&2
+    exit 1
+  }
+  [[ "${GENERATION}" =~ ^v(0|[1-9][0-9]*)$ ]] || {
+    echo "MANIFEST_AZTEC_VERSION must be vN, got '${GENERATION}'" >&2
+    exit 1
+  }
+  generation_number="${BASH_REMATCH[1]}"
+  previous_generation_profile=""
   if [ "${CS_BUCKET}" = NONE ]; then
     current_etag=ABSENT
   else
@@ -130,8 +158,54 @@ if [ "${ACTION}" = snapshot-current ]; then
       *) exit 1 ;;
     esac
   fi
-  [ -z "${GITHUB_OUTPUT:-}" ] || echo "current_etag=${current_etag}" >> "${GITHUB_OUTPUT}"
-  echo "${current_etag}"
+
+  current_tmp="$(mktemp)"
+  trap 'rm -f "${current_tmp}"' EXIT
+  if [ -n "${TARGET_DEPLOYMENT}" ] && [ "${current_etag}" = ABSENT ]; then
+    bootstrap=true
+    if [ "${generation_number}" -le "${ORIGIN_GENERATION}" ] || [ "${CS_BUCKET}" = NONE ] || \
+      ! fetch_key "profiles/v$((generation_number - 1))/current.json" "${current_tmp}"; then
+      no_previous=true
+    fi
+  fi
+  if [ "${bootstrap}" = true ]; then
+    [ "${current_etag}" = ABSENT ] || {
+      echo "snapshot-current: --bootstrap-generation requires ${CURRENT_KEY} to be absent" >&2
+      exit 1
+    }
+    if [ "${generation_number}" -gt "${ORIGIN_GENERATION}" ] && [ "${no_previous}" = false ]; then
+      previous_generation="v$((generation_number - 1))"
+      previous_key="profiles/${previous_generation}/current.json"
+      [ "${CS_BUCKET}" != NONE ] && fetch_key "${previous_key}" "${current_tmp}" || {
+        echo "snapshot-current: no promoted profile at ${previous_key}; use --no-previous-generation for a fresh tier" >&2
+        exit 1
+      }
+      ver="$(jq -er '.current as $v | select(.versions[$v] != null) | $v' "${current_tmp}")"
+      domain="$(aws cloudfront get-distribution --id "${CS_DISTRIBUTION}" \
+        --query 'Distribution.DomainName' --output text)"
+      [ -n "${domain}" ] && [ "${domain}" != None ] || {
+        echo "cannot resolve config-service CloudFront domain for ${CS_DISTRIBUTION}" >&2
+        exit 1
+      }
+      previous_generation_profile="https://${domain}/profiles/${previous_generation}/${ver}.json"
+    fi
+  else
+    [ "${current_etag}" != ABSENT ] || {
+      echo "snapshot-current: ${CURRENT_KEY} is absent; use --bootstrap-generation" >&2
+      exit 1
+    }
+    fetch_key "${CURRENT_KEY}" "${current_tmp}" || {
+      echo "snapshot-current: ${CURRENT_KEY} vanished after it was read" >&2
+      exit 1
+    }
+    previous_generation_profile="$(jq -r '.shared.previousGenerationProfile // empty' "${current_tmp}")"
+  fi
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "current_etag=${current_etag}" >> "${GITHUB_OUTPUT}"
+    echo "previous_generation_profile=${previous_generation_profile}" >> "${GITHUB_OUTPUT}"
+  fi
+  jq -cn --arg etag "${current_etag}" --arg previous "${previous_generation_profile}" \
+    '{currentEtag: $etag, previousGenerationProfile: (if $previous == "" then null else $previous end)}'
   exit 0
 fi
 
@@ -232,23 +306,26 @@ if [ "${ACTION}" = seed-envelope ]; then
   PORTAL_PIN="${OXIDE_PORTAL:?seed-envelope: OXIDE_PORTAL unset}"
   manifest="$(curl -fsSL "${MANIFEST_URL}")" ||
     { echo "seed-envelope: cannot read ${MANIFEST_URL}" >&2; exit 1; }
+  manifest_entries="$(printf '%s' "${manifest}" | oxide_manifest_entries)" ||
+    { echo "seed-envelope: ${MANIFEST_URL} is not a valid oxide manifest" >&2; exit 1; }
 
   profile_rollup="$(jq -r '.shared.rollupVersion // empty' "${prev}")"
-  pinned_rollup="$(printf '%s' "${manifest}" | jq -r --arg p "${PORTAL_PIN}" '
-    first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) | .rollupVersion // empty')"
+  pinned_rollup="$(jq -r --arg p "${PORTAL_PIN}" '
+    first(.[] | select((.portal // "" | ascii_downcase) == ($p | ascii_downcase))) | .rollupVersion // empty
+  ' <<< "${manifest_entries}")"
   [ -n "${pinned_rollup}" ] ||
     { echo "seed-envelope: ${MANIFEST_URL} has no entry for the pinned portal ${PORTAL_PIN} (live entry pins ${prior_portal})" >&2; exit 1; }
   [ "${profile_rollup}" = "${pinned_rollup}" ] ||
     { echo "seed-envelope: ${PROFILE_ID} (live portal ${prior_portal}) is on rollup ${profile_rollup:-<unset>} but the pinned deployment ${PORTAL_PIN} is on rollup ${pinned_rollup} — a seed across rollups is refused" >&2; exit 1; }
 
   if [ "$(lower "${prior_portal}")" != "$(lower "${PORTAL_PIN}")" ]; then
-    verdict="$(printf '%s' "${manifest}" | jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
-      def find($p): first(.deployments[]? | select((.portal | ascii_downcase) == ($p | ascii_downcase))) // null;
+    verdict="$(jq -r --arg a "${prior_portal}" --arg b "${PORTAL_PIN}" '
+      def find($p): first(.[] | select((.portal // "" | ascii_downcase) == ($p | ascii_downcase))) // null;
       find($a) as $x | find($b) as $y
       | if $x == null then "no entry for the live portal \($a)"
         elif $y == null then "no entry for the pinned portal \($b)"
         elif $x.rollupVersion != $y.rollupVersion then "rollup \($x.rollupVersion) (\($a)) != \($y.rollupVersion) (\($b))"
-        else "ok \($y.rollupVersion)" end')"
+        else "ok \($y.rollupVersion)" end' <<< "${manifest_entries}")"
     case "${verdict}" in
       "no entry for the live portal "*)
         jq -n '{contracts: {}}' > "${SLICE_FILE}"
@@ -277,14 +354,14 @@ if [ "${ACTION}" = finalize ]; then
     { echo "finalize: ${OUT_FILE} must carry ${ver} as its only entry and its current — recompose from a clean scratch dir" >&2; exit 1; }
 
   if [ "${PROMOTE:-false}" = true ]; then
-    echo "${doc}" | jq -e --arg ver "${ver}" '.versions[$ver]
-      | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and .zkmoneyApiUrl and .paylinkDomain
+    echo "${doc}" | jq -e --arg ver "${ver}" --arg deployment "${TARGET_DEPLOYMENT}" '.versions[$ver]
+      | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and (.zkmoneyApiUrl or $deployment != "") and .paylinkDomain
          and .contracts and .oxide)' >/dev/null ||
       { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
   fi
 
-  # Compose stamped publishedAt before this document became a workflow artifact. Do not stamp it
-  # again here: publish-profile and promote must agree on the exact bytes the new tasks rolled on.
+  # Compose stamped publishedAt. Do not stamp it again here: the version publish and the promote
+  # must agree on the exact bytes the new tasks rolled on.
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
@@ -305,7 +382,7 @@ if [ "${ACTION}" = finalize ]; then
   # A key another publish allocated is never overwritten. A re-run of this same commit may correct
   # its own version in place, compare-and-swapped on the ETag it read; that exceptional mutable path
   # waits for its invalidation before the version is handed to the roll. Promotion must see the
-  # exact bytes publish-profile stored and copies them without rewriting the version.
+  # exact bytes the version publish stored and copies them without rewriting the version.
   vkey="$(version_key "${ver}")"
   put_args=(--bucket "${CS_BUCKET}" --key "${vkey}" --body "${OUT_FILE}"
     --content-type application/json --cache-control "public, max-age=60, must-revalidate"
@@ -424,10 +501,16 @@ else
   ver="0.1.0"
 fi
 if [ -z "${doc}" ]; then
+  if [ "${CS_BUCKET}" != NONE ] && [ "${PREVIOUS_GENERATION_PROFILE+x}" != x ]; then
+    echo "PREVIOUS_GENERATION_PROFILE is unset — run snapshot-current before composing" >&2
+    exit 1
+  fi
   doc="$(jq -n \
     --arg profileId "${PROFILE_ID}" --arg network "${NETWORK}" --arg ver "${ver}" \
     --arg sha "${SHA}" --arg now "${NOW}" --argjson shared "${SHARED}" \
-    '{profileId: $profileId, network: $network, publishedAt: $now, shared: $shared, current: $ver,
+    --arg previous "${PREVIOUS_GENERATION_PROFILE:-}" \
+    '{profileId: $profileId, network: $network, publishedAt: $now,
+      shared: ($shared + {previousGenerationProfile: (if $previous == "" then null else $previous end)}), current: $ver,
       versions: {($ver): {schemaVersion: "1", gitSha: $sha, deployedAt: $now}}}')"
   echo "entry: new version ${ver} for ${SHA:0:8}"
 fi
@@ -440,18 +523,17 @@ case "${ACTION}" in
     L1_RPC_URL_VAL="$(jq -r '.l1RpcUrl // empty' "${TARGET_FILE}")"
     [ -n "${L1_RPC_URL_VAL}" ] ||
       { echo "no l1RpcUrl in ${TARGET_FILE} — the published endpoint must be a public one" >&2; exit 1; }
-    PAYLINK_VAL="${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — cannot publish}"
-    { read -r ACCOUNT_URL; read -r ZKMONEY_URL; } < <(
-      "${READ_SSM_FACTS}" "${TARGET}" \
-        services/account-service/url services/zkmoney-api/url
-    )
+    PAYLINK_VAL="$(jq -r .paylinkDomain "${TARGET_FILE}")"
+    ACCOUNT_URL="$(jq -r .accountServiceUrl "${TARGET_FILE}")"
+    ZKMONEY_URL="$(jq -r '.zkmoneyApiUrl // "NONE"' "${TARGET_FILE}")"
     doc="$(echo "${doc}" | jq --arg ver "${ver}" \
       --arg node "${NODE_URL_VAL}" --arg l1rpc "${L1_RPC_URL_VAL}" \
       --arg account "${ACCOUNT_URL}" --arg zkmoney "${ZKMONEY_URL}" \
       --arg paylink "${PAYLINK_VAL}" '
       .versions[$ver] += {nodeUrl: $node, l1RpcUrl: $l1rpc,
-                          accountServiceUrl: $account, zkmoneyApiUrl: $zkmoney,
-                          paylinkDomain: $paylink}')"
+                          accountServiceUrl: $account, paylinkDomain: $paylink}
+      | if $zkmoney == "NONE" then del(.versions[$ver].zkmoneyApiUrl)
+        else .versions[$ver].zkmoneyApiUrl = $zkmoney end')"
     ;;
   contracts)
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"
@@ -498,22 +580,29 @@ case "${ACTION}" in
     [ -z "${drift}" ] ||
       { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
 
+    if [ -n "${TARGET_DEPLOYMENT}" ]; then
+      rollup="$(jq -er '.oxide.rollupVersion' "${SLICE_FILE}")"
+      doc="$(jq --arg rollup "${rollup}" '.shared.rollupVersion = $rollup' <<< "${doc}")"
+    fi
+
     # The target's other assets sit in the same manifest, each pinned to the cut its entry names.
     extra_assets="$(jq -c '.assets // []' "${TARGET_FILE}")"
     if [ "${extra_assets}" != "[]" ]; then
       oxide_doc="$(curl -fsS --max-time 30 "${OXIDE_MANIFEST}")" ||
         { echo "cannot read ${OXIDE_MANIFEST} to pin ${TARGET}'s assets" >&2; exit 1; }
+      oxide_entries="$(printf '%s' "${oxide_doc}" | oxide_manifest_entries)" ||
+        { echo "${OXIDE_MANIFEST} is not a valid oxide manifest" >&2; exit 1; }
       # Their cuts come from this read, so it must still hold the DAI entry the contracts deploy
       # read: a republish since then would put two manifests' cuts in one profile.
-      jq -e --slurpfile envelope "${SLICE_FILE}" '$envelope[0].oxide as $read
-        | .deployments // [] | map(select((.portal // "" | ascii_downcase)
-            == ($read.portal | ascii_downcase))) | first
-        | . != null and .updatedAt == $read.timestamp' <<< "${oxide_doc}" >/dev/null ||
+      jq -e --slurpfile envelope "${SLICE_FILE}" '
+        $envelope[0].oxide as $read
+        | first(.[] | select((.portal // "" | ascii_downcase) == ($read.portal | ascii_downcase)))
+        | . != null and .updatedAt == $read.timestamp' <<< "${oxide_entries}" >/dev/null ||
         { echo "${OXIDE_MANIFEST} republished ${OXIDE_PORTAL_VAL} since the contracts deploy read it — rerun the contracts layer" >&2; exit 1; }
-      extra_assets="$(jq -c --argjson manifest "${oxide_doc}" '
+      extra_assets="$(jq -c --argjson entries "${oxide_entries}" '
         map(. as $asset
-          | ($manifest.deployments // [] | map(select((.portal // "" | ascii_downcase)
-              == ($asset.portal | ascii_downcase))) | first) as $entry
+          | (first($entries[] | select((.portal // "" | ascii_downcase)
+              == ($asset.portal | ascii_downcase))) // null) as $entry
           | if $entry == null then error("no manifest entry for \($asset.symbol) at \($asset.portal)")
             elif ($entry.gitSha // "" | test("^[0-9a-f]{40}$") and (test("^0+$") | not)) | not
             then error("the manifest entry for \($asset.symbol) names no commit to pin")

@@ -1,6 +1,7 @@
 # Operator knobs — tuning an operator may override per invocation. Environment identity
-# (what makes staging staging) lives in environment.tf's inline ternaries, not here. Knobs whose
-# *default* differs per tier take `default = null` and coalesce against a ternary there.
+# (what makes staging staging) lives in environment.tf: the target file's values and the inline
+# ternaries, not here. Knobs whose *default* differs per tier take `default = null` and coalesce
+# against a ternary there.
 
 variable "aws_region" {
   description = "Primary region for both tiers. KMS keys are regional; the EOA-address script defaults to this region too."
@@ -56,18 +57,6 @@ variable "web_wallet_waf_rate_limit_per_5min" {
 }
 
 # ─── Service image tags ──────────────────────────────────────────────────────
-
-variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin oidc_jwk_cron_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/stand-up-a-tier.md."
-  type        = bool
-  default     = true
-}
-
-variable "oidc_jwk_cron_image_tag" {
-  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
-  type        = string
-  default     = "latest"
-}
 
 variable "account_service_image_tag" {
   description = "Container tag for account-service. CI sets this to the commit SHA; used on first bring-up while account_service_track_deployed_image is false."

@@ -79,6 +79,11 @@ variable "origin_verify_enabled" {
   type        = bool
 }
 
+variable "waf_enabled" {
+  type    = bool
+  default = true
+}
+
 variable "waf_description" {
   description = "CloudFront WAF ACL description. Per-root only because the live tiers already carry different strings and WAFv2 updates on description change; unify at will. No parentheses — WAFv2 validates description against a charset that excludes them."
   type        = string
@@ -126,29 +131,11 @@ variable "address_registry_bucket_name" {
   type        = string
 }
 
-# ─── oidc-jwk-cron ───────────────────────────────────────────────────────────
-
-variable "enable_oidc_jwk_cron" {
-  description = "Stand up the OidcKeyRegistry JWK sync cron (+ its secret bundle)."
-  type        = bool
-}
-
-variable "oidc_jwk_cron_image_tag" {
-  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
-  type        = string
-  default     = "latest"
-}
-
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_image_tag" {
   description = "Container tag for account-service. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
   type        = string
-}
-
-variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true, steady state — CI roll jobs own the image) vs pin oidc_jwk_cron_image_tag (false). A cold bring-up MUST use false for the first apply — the track data source errors when the task-def family doesn't exist yet."
-  type        = bool
 }
 
 variable "account_service_track_deployed_image" {
@@ -177,6 +164,11 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_memory" {
+  type    = number
+  default = 2048
+}
+
 variable "account_service_cpu" {
   description = "Fargate CPU units for account-service."
   type        = number
@@ -185,9 +177,10 @@ variable "account_service_cpu" {
 variable "account_service_autoscale" {
   description = "Replica bounds and CPU target for account-service."
   type = object({
-    min        = number
-    max        = number
-    target_cpu = number
+    min                = number
+    max                = number
+    target_cpu         = number
+    cpu_policy_enabled = optional(bool, true)
   })
 }
 
@@ -280,6 +273,13 @@ variable "web_wallet_android_apps" {
   }))
   default  = []
   nullable = false
+}
+
+variable "web_wallet_apex_links" {
+  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex is the site: prod's short links ride a function on the site's distribution (iac/accounts/prod)."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "web_wallet_waf_count_mode" {

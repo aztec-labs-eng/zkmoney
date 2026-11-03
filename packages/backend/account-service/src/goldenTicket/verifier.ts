@@ -3,10 +3,10 @@
  * the service's own configuration, and verify the UltraHonk proof against the key pinned in core.
  * The circuit lives in packages/contracts/circuits/golden_ticket; the field order here is its ABI.
  */
-import { Barretenberg, UltraHonkVerifierBackend } from "@aztec/bb.js"
-import { BlockNumber } from "@aztec/foundation/branded-types"
-import { defaultFetch } from "@aztec/foundation/json-rpc/client"
-import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
+import { Barretenberg, UltraHonkVerifierBackend } from "@aztec-foundation/bb.js"
+import { BlockNumber } from "@aztec-labs/foundation/branded-types"
+import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { createAztecNodeClient } from "@aztec-labs/stdlib/interfaces/client"
 import type { Address, Hex } from "viem"
 import type { ArtifactPinResolverInput } from "@obsidion/config-client"
 import { AZTEC_API_KEY_HEADER, GOLDEN_TICKET_VK_BASE64 } from "@obsidion/core/constants"
@@ -131,7 +131,7 @@ export function aztecNodeChain(nodeUrl: string, nodeApiKey?: string): GoldenTick
         defaultFetch(host, body, { ...headers, [AZTEC_API_KEY_HEADER]: nodeApiKey }, noRetry)
     : undefined
   // Use the pinned client's namespace, batching and response decoding for both reads.
-  const node = createAztecNodeClient(nodeUrl, undefined, rpcFetch)
+  const node = createAztecNodeClient(nodeUrl, { fetch: rpcFetch })
   return {
     latestBlock: () => node.getBlockNumber(),
     noteHashTreeRoot: async (blockNumber) => {

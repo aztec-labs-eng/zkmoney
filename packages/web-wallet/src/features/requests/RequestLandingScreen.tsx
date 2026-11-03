@@ -16,14 +16,16 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   decodeRequestInline,
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
+  useContractServiceContext,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
+import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
   Card,
   Icon,
@@ -34,27 +36,36 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
-import { fireEvent, requestAmountBucket } from "../../lib/analytics"
+import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {
   RequestDecimalsMismatchError,
+  RequesterNotUpgradedError,
   resolveAccountlessRequest,
   type AccountlessResolveResult,
 } from "./accountlessRequest"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
+import { loadDepositTokens } from "../deposit/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
+import { resolveShortRequest } from "./shortRequestLink"
+import { useShortLinkLookup } from "../shortLinks"
 
-/** `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`. */
-type PayProblem = RequestLinkProblem | "unknownPayee"
+/**
+ * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
+ * `notUpgraded`: the payee's tag is still on a retired rollup.
+ */
+type PayProblem = RequestLinkProblem | "unknownPayee" | "notUpgraded"
 
 const PROBLEM_COPY: Record<PayProblem, string> = {
   unknownPayee: "There's no zk.money account with this name.",
+  notUpgraded: recipientNotUpgradedCopy.payPageHint,
   expired: "This payment request has expired.",
   wrongNetwork: "This payment request is for a different network.",
   wrongToken: "This payment request is for a token this wallet doesn't support.",
@@ -83,10 +94,42 @@ function standingPacket(tag: string): RequestInlinePacket {
 
 /** A standing packet is built here, so only its payee can be wrong. */
 async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<PayProblem | null> {
-  return (await payee).status === "resolved" ? null : "unknownPayee"
+  const { status } = await payee
+  if (status === "staleRollup") return "notUpgraded"
+  return status === "resolved" ? null : "unknownPayee"
 }
 
-export function RequestLandingScreen({
+/** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
+export function RequestLandingScreen(props: { node: AztecNode; chainIdentity?: ChainIdentity }) {
+  const location = useLocation()
+  const fragment = location.hash.replace(/^#/, "")
+  const short = useMemo(() => {
+    const decoded = decodeLinkFragment(fragment)
+    return decoded?.kind === LinkKind.Request ? decoded.seed : undefined
+  }, [fragment])
+  return short ? (
+    <ShortRequestLanding seed={short} node={props.node} />
+  ) : (
+    <FullRequestLanding {...props} />
+  )
+}
+
+function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  // A browser with no account has no contract service; the bundled class still finds the link.
+  const classes = useContractServiceContext().contractService ?? bundledLinkLocator
+  const resolve = useMemo(
+    () => () => resolveShortRequest(node, classes, seed),
+    [node, classes, seed],
+  )
+  useShortLinkLookup(resolve, (fragment) =>
+    navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+  )
+  return <BootSplash />
+}
+
+function FullRequestLanding({
   node,
   chainIdentity,
 }: {
@@ -306,6 +349,7 @@ function AccountlessRequest({
   // The signed-in path reports its open from the contact send screen; this covers the
   // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useEffect(() => {
+    if (!own && !signedIn) reportLanding(standing ? "pay_page" : "request_link")
     if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
@@ -324,13 +368,13 @@ function AccountlessRequest({
           // once. A link's checks come first: an expired link must not reach the CCIP resolver.
           const payee = standing ? resolveTagForCommit(packet.requesterTag) : undefined
           const resolve = () =>
-            tupleRead.then((tuple) =>
+            Promise.all([tupleRead, loadDepositTokens(config)]).then(([tuple, accepted]) =>
               resolveAccountlessRequest(packet, {
                 tuple,
                 publicClient,
                 resolveRequester: payee ? () => payee : resolveTagForCommit,
                 chainId: config.l1ChainId,
-                network: config.network,
+                acceptedTokens: accepted.options.map((t) => t.address),
               }),
             )
           const early = standing ? resolve() : undefined
@@ -352,6 +396,9 @@ function AccountlessRequest({
         } catch (e) {
           if (e instanceof RequestDecimalsMismatchError) {
             return { kind: "problem", problem: "wrongToken" }
+          }
+          if (e instanceof RequesterNotUpgradedError) {
+            return { kind: "problem", problem: "notUpgraded" }
           }
           const message = e instanceof Error ? e.message : String(e)
           // Registry identity failures are final and worded for the payer; anything else retries and

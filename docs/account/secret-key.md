@@ -12,7 +12,7 @@ the secret-key half of the account model; the contract / signing / recovery mach
 > **Naming.** The code says **Obsidion**; the product ships as **zk.money**. Same thing.
 
 **Audience:** internal engineers working on the web wallet. Assumes the account-model basics in
-[`README.md`](./README.md#the-secret-key-msk) (MSK → `deriveKeys`, plus the passkey's committed
+[`README.md`](./README.md#the-secret-key-msk) (MSK → account secret key → `deriveKeys`, plus the passkey's committed
 public key → address; the MSK _is_ your private state, the passkey signs and is part of the
 address).
 
@@ -35,9 +35,11 @@ engineers who don't need the full harness context.
 - [Known PRF issues](#known-prf-issues)
 - [Supported passkey providers](#supported-passkey-providers)
 - [Security keys (YubiKey)](#security-keys-yubikey)
+- [Backup passkeys](#backup-passkeys)
 - [Missing PRF and the orphan-passkey gotcha](#missing-prf-and-the-orphan-passkey-gotcha)
 - [Recovery: verify-before-commit](#recovery-verify-before-commit)
 - [Where the MSK lives at rest](#where-the-msk-lives-at-rest)
+- [Backup passkey envelope](#backup-passkey-envelope)
 - [Open risks and caveats](#open-risks-and-caveats)
 - [Code map](#code-map)
 - [References](#references)
@@ -62,8 +64,8 @@ engineers who don't need the full harness context.
   → `second`, `cross-platform` → `first`), and every later read evaluates both slots and lets an
   **anchor** (the local record, the L1 Registry, the campaign's record, account-service's claim
   ledger) decide which candidate is the account. At **sign-in** a laptop admits whichever device the
-  browser's own prompt offers — this computer's synced copy, a phone over QR, or a security key —
-  and the anchors decide as always. At **creation** a laptop binds from its own password manager
+  browser's own prompt offers — this computer's synced copy, a phone over QR, a security key, or
+  Proton Pass's extension on Chromium — and the anchors decide as always. At **creation** a laptop binds from its own password manager
   only where that manager was measured to read its own copy right — Apple Passwords on a Mac in
   Chromium reporting macOS 15 or later, Safari 26.4 or later and Firefox 153 or later, Google Password Manager in Chrome on a
   Mac, Windows or Linux, 1Password in Chromium browsers on Windows and Linux through its browser
@@ -345,7 +347,7 @@ read, a phone accepts whichever route answered and lets the anchor decide. The d
 agent, Client Hints) only chooses which class to _request_; the attachment on the response is what
 picks the slot.
 
-<span id="laptop-creation"></span>**Laptop creation.** A laptop may create on its own password manager where the browser's Client Hints put it on a measured row, decided once per attempt before the sheet opens (`laptopCreationFor`): Chrome on Windows and on Linux admits Google Password Manager and 1Password (Linux hints carry no OS version, so the platform's name is its proof of Client Hints, and no Google Password Manager run of its own stands behind the row); Edge, Brave and another Chromium on Windows and Linux admit 1Password alone, having no Google Password Manager; Firefox on Windows and on Linux admits 1Password alone, offered only through its browser extension (Firefox sends no Client Hints, so the row is read from the user-agent string, ahead of the Client Hints check that gates the Chromium rows there; a Firefox-compatible fork sending the same string lands on it too, and a browser posing as Firefox gains nothing, since the provider id and the PRF gate still decide; Firefox's attachment label is trusted off the Mac, `trustsAttachmentLabel`), and that row ships withdrawn (`WITHDRAWN`): 1Password's Firefox extension (8.12.41) gives up on the related-origin requests production makes and hands them to Firefox, where Windows Hello answers on Windows and only a USB key can on Linux; Chrome on a Mac admits Google Password Manager and 1Password, and Apple Passwords when the hints report macOS 15 or later (before macOS 15 Apple Passwords returns no key material); Edge and Brave on a Mac admit Apple Passwords from macOS 15 and 1Password everywhere. No point-release floor applies: the Apple sync bug (Layer 2) breaks a Mac's read of an iPhone-made passkey, not the Mac's own new one, and a Mac-made passkey read on the iPhone matched in every run, including passkeys made on Macs that read wrong. Safari 26.4 or later on a Mac has a row of its own with Apple Passwords and 1Password, gated on the attachment label Safari trusts from 26.4 (`trustsAttachmentLabel`). Firefox 153 or later on a Mac has a row with Apple Passwords and 1Password: it is the first Firefox to keep the provider's id in the creation response (older ones zero it). Its attachment label is not trusted, which 1Password survives: the Mac's passkey window offers no phone for a creation on this Mac, so a `platform` answer under 1Password's id is this Mac's, and one without its key is refused with no follow-up (measured 2026-10-15 on production's related origin: the 1Password app answered through the Mac's window with both slots at creation, the same Mac read them back, and an iPhone's 1Password over QR read the bound value, in its `first` cell as the route table says). On that row 1Password's surface is the Mac's window alone (`extensionWithdrawn`, lifted with the Firefox entries in `WITHDRAWN`): its Firefox extension (8.12.41) gives up on the related-origin requests production makes, so the sheet offers no extension-backed 1Password option there. Safari and Firefox cannot report the macOS version, so on macOS 14 or earlier an Apple answer there brings no key material and is refused after creation. On a Mac 1Password answers through its browser extension or through the macOS passkey sheet, under the same id with key material either way, and both are admitted. The sign-up sheet asks "Where should your passkey live?" and lists the options `signUpOptionsFor` computes from the row, the phone check (`probePhoneReach`), which extension's script answers the page's passkey creation (`passkeyExtensionFor`: `none`, `1password`, `bitwarden` or `other`, read from the `create` wrapper's source text: a call is scripted unless its source is the browser's own print, `function create() { [native code] }`, which catches a bound function or a Proxy everywhere but a bound function in Safari; the vendor comes from two markers that survive minified builds, the word `fallbackRequested` for Bitwarden and the word `hints` for 1Password; a native-printing wrapper such as Dashlane's is `other`; an own `create` on `navigator.credentials` that is not the browser's own method is a script's whatever it prints, since Firefox prints an extension's exported function as a named native; and the page freezes the browser's own `create` and `get` at start, as an inline script at the top of `<head>` (`nativeLockScript`), so a wrapper assigned later fails and the class reads `none`; where a wrapper was assigned on the instance before the page's scripts ran (Bitwarden's and Proton Pass's page scripts run at document start on Chromium) the script puts the prototype's own method back over it, while 1Password's locked accessor, in place before any page script, is skipped; `native_lock_create` and `native_lock_get` on the telemetry row say which happened) and the refusal count below, each with a one-line description and its own advice, over one Continue button; with one option left there is no dropdown, only that option's card. In order: **1Password**, where the script is 1Password's and the row admits 1Password through its extension (`extensionWithdrawn` unset); **This computer** (**This Mac** on a Mac), where the row has a manager other than 1Password, naming those managers, and 1Password beside them on a Mac row that lists it while no extension-backed 1Password option stands beside This Mac (the script is not 1Password's, none answers, or the row's extension surface is withdrawn), since the Mac's passkey window offers it there, and also on a Mac row with 1Password alone where no extension-backed 1Password option stands beside it, where it saves in 1Password through the Mac's passkey window and its advice says to pick 1Password there and, where a phone is reachable, to use the phone if the Mac does not offer it (Apple Passwords in that window is refused, since the row does not admit it); the phone over QR; and the security key, which the page cannot detect and so always offers. Only Chromium's own prompt acts on hints, and on Windows no browser keeps that prompt for a request to another device: Windows owns security keys, so every such request goes to the Windows passkey window, which offers both devices whatever was asked (Chrome among them, since an explicit attachment overrides its hints). So in Safari, in Firefox, and in every browser on Windows (`ignoresHintsFor`) the phone and the key are one option, "Your phone or a security key", which asks for another device and lets the browser's prompt offer both. Where no phone can be reached the phone options drop and the key stays. The sheet opens on the option a re-open asks for (the one a closed prompt ran, a refusal card's retry on the refused option, its phone action on the phone) or, where that is not offered, its nearest offered kin (one phone option for the other, then the key; the key for the merged option; 1Password and This computer for each other); otherwise on 1Password, else This computer where it names the row's other managers, else the phone, else the key. On `bitwarden` and `other` This computer's advice says to dismiss any password manager that pops up and use the browser's own prompt (on the Mac-window option, after its own lines), and while the creation runs, whichever option was picked, a red line above the running button or spinner says an unsupported browser extension was detected and, if it opens its own pop-up, to close it and use the native passkey prompt (`extensionWarning`: the sheet hands it up with the pick, the screen shows it from the first running render until the creation settles, and never during the browser check, a ticket's sign-in or the claim work after the passkey exists). The class decides which options show, their lines and where the sheet opens, and nothing else: it never changes a row's managers, and the answer is still held to the row by its provider id and the PRF gate. The sheet reads its inputs once per mount, after both probes have answered, so an extension that appears later moves nothing. On `none`, a Windows or Linux row that lists 1Password says to install its browser extension and reload, since the Windows passkey window returns no key material and Linux has no system provider: in This computer's advice on a row with another manager, and on a row with 1Password alone as a line above the picker, where nothing local is offered. On Windows and Linux a browser that is not Chrome gets a line over the picker, above the install line where both show, saying Chrome can save the passkey on this computer with no QR code, shown only while that system's Chrome row still admits Google Password Manager. Everything else keeps phone creation: Safari below 26.4 and Firefox below 153 on a Mac (on macOS 15 or later, updating the browser can skip the QR code), Firefox on Windows and Linux while its row is withdrawn, and ChromeOS. The Chrome rows need the Google Chrome brand in Client Hints, since Google Password Manager lives only there: a Chromium that carries Chrome's user-agent token without that brand (plain Chromium, Opera) takes the Edge and Brave row of its system. A browser that reports the Google Chrome brand without being Chrome cannot be told apart and takes the Chrome rows; the gates run on Chrome itself. Where another browser on Windows or Linux keeps phone creation, that line shows too, and a refusal for saving on the computer says so again. 1Password is admitted by its provider id and the PRF gate, whichever surface answered. Its browser extension answers inside the page under 1Password's id, with PRF. Its Windows app, answering in the Windows passkey window under the same id, returns no key material: the chained assertion is asked as for any creation without it, the value binds if the extension answers that assertion for the passkey, and otherwise the creation is refused, the passkey left behind. Where that refusal names 1Password as the manager that made the passkey, on a Windows row that admits it, the refusal card adds a line pointing at the extension's pop-up, worded by whether the script answering the page is 1Password's (use the pop-up, or install the extension first); it is advice, never admission. Another password manager's extension gets This computer with the dismiss line and the red warning while the creation runs, never the 1Password option; a passkey it saves anyway is refused by provider id. Bitwarden's extension reads neither the hints nor the attachment, so only its excluded domains keep it out of a retry: where it answers a laptop sign-up while a script answers the page, both refusals it gets end with a line saying to add the page's host to Bitwarden's excluded domains and try again (`bitwardenLineFor`), the provider refusal (`UnsupportedProviderError`) under This computer and 1Password, and the route refusal (`PhoneRequiredError`) under the phone and the key, since it labels its answer `platform` whatever was asked. On a related origin Bitwarden can refuse the request before it creates anything (`RelatedOriginPasskeyError`, marked `bitwarden` by its message), and that refusal carries the line too; on wallet.zk.money (2026-10-16) its extension answered the creation and the passkey was refused by provider id. The line follows Bitwarden's provider id, not its name, which the route refusal drops where the label is untrusted, and names the page's exact host (`location.hostname`), since Bitwarden matches excluded domains by exact host and `zk.money` would not cover `wallet.zk.money`. A phone's refusal carries no such line: the setting exists only in the extension. The auth service counts, per browser, the creations on this computer refused because a manager the row does not admit answered while a script answers the page (an unsupported or unnamed manager, an answer from another device, Apple Passwords withdrawn from the row); 1Password's own missing key material does not count, and an accepted creation clears the count. Above two, while a script still answers, the sheet stops opening on 1Password: a row with another manager opens on This computer, whose advice adds a line pointing at the managers it names, and a row with 1Password alone opens on the phone (the merged option where the browser ignores hints), or on the security key where no phone is reachable, with a line above the picker saying why; the 1Password option stays in the list where it is offered. A sheet that re-opens after a creation made nothing, or on the phone or the key, keeps its option; the re-opened sheet says why, over the picker (`SheetReopen`): the prompt closed ("Setup didn't finish", offering the phone only where the sheet is on this computer), or the browser refused the request before any prompt could open (`isBlockedPromptError`: a `NotAllowedError` back within a second of the request, as Windows answers while another passkey dialog is open in any browser), where the line says to close any passkey window open in another tab or browser and try again, and from the second such refusal in a row adds to try another browser (the run ends with any other outcome, or when the user leaves the sheet). The count changes no request. On the local route the request asks for `platform` and keeps the browser's default timeout. This computer names `client-device` and `security-key` (`LAPTOP_LOCAL_CREATION_HINTS`): Chrome opens its sheet on the first hint, this computer, and naming a key makes 1Password's extension stand aside for the browser's own managers. The 1Password option names `client-device` alone (`LAPTOP_LOCAL_HINTS`), so the extension answers. The handle's provenance (`made_on` on a later sign-in) records the route the option asked for, not the authenticator that answered: This computer and 1Password write `*_local`, the phone and the merged option `*_qr`, the key `*_key`. So `*_qr` from Safari, Firefox or any browser on Windows means "phone or key", and `*_local` may be a security key picked under This computer, while creation telemetry's `route` keeps the route the answer came back on (`same_device`, `phone_qr`, `security_key`). The answer is admitted only when it is `platform` (or a security key, which stays a key on every route) **and** its provider id names a manager the row admits; an absent or all-zero id is refused (`provider_unnamed`), an Apple id on a row that does not admit Apple — Chromium below macOS 15, Windows — or an Apple answer with no key material on a row that does is refused after creation (`apple_below_floor`: the orphan passkey is the accepted cost; the card leads with the phone, says to update macOS and links where Apple Passwords works, and for the rest of the page load the sheet stops offering Apple Passwords), another device's answer that is not a key is refused (`local_route_mismatch`), and an unreported attachment is refused as on the phone route. A `platform` answer binds `second`, the cell the same manager reproduces on the phone. The backup and PRF gates run as on every route. The chained assertion, when creation returns no key material, is pinned to the created credential, asked with the same hints, held to `platform`, and must answer with that credential: a different passkey's key material is never bound to the public key just made (`IncompleteCreationError`, the passkey signalled). On Firefox's Mac row, whose label is not trusted, an incomplete creation is never followed up, since the copy that just synced to this Mac could answer it with this Mac's wrong value: an Apple answer gets the Apple refusal and any other `IncompleteCreationError` (`unverified`); a security key keeps its pinned follow-up. An Apple answer on Safari's row is held to the same rule (`appleKeyAtCreation`): Safari cannot say which macOS it runs on, and its label was measured on one Mac. Each row is a release gate run on real managers before it ships to users, and a row that fails its gate is withdrawn per manager (`WITHDRAWN`), which drops the manager from the row and turns the sheet back to phone creation when the row has none left. Under Continue the sheet links to the help page's list of the passkeys that work ("Supported passkeys and how they work"). Each option also carries the managers behind it (`supported`: This computer the row's managers other than 1Password, with 1Password added on a Mac row that lists it while no 1Password option stands beside This Mac, or 1Password alone where This Mac goes through the Mac's passkey window; 1Password itself; the phone the three managers a phone creation admits; the key the YubiKey 5; the merged option all four), never shown, which the wallet's ceremony gate compares when an early pick is re-checked.
+<span id="laptop-creation"></span>**Laptop creation.** A laptop may create on its own password manager where the browser's Client Hints put it on a measured row, decided once per attempt before the sheet opens (`laptopCreationFor`): Chrome on Windows and on Linux admits Google Password Manager and 1Password (Linux hints carry no OS version, so the platform's name is its proof of Client Hints, and no Google Password Manager run of its own stands behind the row); Edge, Brave and another Chromium on Windows and Linux admit 1Password alone, having no Google Password Manager; Firefox on Windows and on Linux admits 1Password alone, offered only through its browser extension (Firefox sends no Client Hints, so the row is read from the user-agent string, ahead of the Client Hints check that gates the Chromium rows there; a Firefox-compatible fork sending the same string lands on it too, and a browser posing as Firefox gains nothing, since the provider id and the PRF gate still decide; Firefox's attachment label is trusted off the Mac, `trustsAttachmentLabel`), and that row ships withdrawn (`WITHDRAWN`): 1Password's Firefox extension (8.12.41) gives up on the related-origin requests production makes and hands them to Firefox, where Windows Hello answers on Windows and only a USB key can on Linux; Chrome on a Mac admits Google Password Manager and 1Password, and Apple Passwords when the hints report macOS 15 or later (before macOS 15 Apple Passwords returns no key material); Edge and Brave on a Mac admit Apple Passwords from macOS 15 and 1Password everywhere. No point-release floor applies: the Apple sync bug (Layer 2) breaks a Mac's read of an iPhone-made passkey, not the Mac's own new one, and a Mac-made passkey read on the iPhone matched in every run, including passkeys made on Macs that read wrong. Safari 26.4 or later on a Mac has a row of its own with Apple Passwords and 1Password, gated on the attachment label Safari trusts from 26.4 (`trustsAttachmentLabel`). Firefox 153 or later on a Mac has a row with Apple Passwords and 1Password: it is the first Firefox to keep the provider's id in the creation response (older ones zero it). Its attachment label is not trusted, which 1Password survives: the Mac's passkey window offers no phone for a creation on this Mac, so a `platform` answer under 1Password's id is this Mac's, and one without its key is refused with no follow-up (measured 2026-10-15 on production's related origin: the 1Password app answered through the Mac's window with both slots at creation, the same Mac read them back, and an iPhone's 1Password over QR read the bound value, in its `first` cell as the route table says). On that row 1Password's surface is the Mac's window alone (`extensionWithdrawn`, lifted with the Firefox entries in `WITHDRAWN`): its Firefox extension (8.12.41) gives up on the related-origin requests production makes, so the sheet offers no extension-backed 1Password option there. Safari and Firefox cannot report the macOS version, so on macOS 14 or earlier an Apple answer there brings no key material and is refused after creation. On a Mac 1Password answers through its browser extension or through the macOS passkey sheet, under the same id with key material either way, and both are admitted. The sign-up sheet asks "Where should your passkey live?" and lists the options `signUpOptionsFor` computes from the row, the phone check (`probePhoneReach`), which extension's script answers the page's passkey creation (`passkeyExtensionFor`: `none`, `1password`, `bitwarden` or `other`, read from the `create` wrapper's source text: a call is scripted unless its source is the browser's own print, `function create() { [native code] }`, which catches a bound function or a Proxy everywhere but a bound function in Safari; the vendor comes from two markers that survive minified builds, the word `fallbackRequested` for Bitwarden and the word `hints` for 1Password; a native-printing wrapper such as Dashlane's is `other`; an own `create` on `navigator.credentials` that is not the browser's own method is a script's whatever it prints, since Firefox prints an extension's exported function as a named native; and the page freezes the browser's own `create` and `get` at start, as an inline script at the top of `<head>` (`nativeLockScript`), so a wrapper assigned later fails and the class reads `none`; where a wrapper was assigned on the instance before the page's scripts ran (Bitwarden's and Proton Pass's page scripts run at document start on Chromium) the script puts the prototype's own method back over it and keeps Proton Pass's aside for the backup add and for assertions ([Backup passkeys](#backup-passkeys)), never for a sign-up, while 1Password's locked accessor, in place before any page script, is skipped; `native_lock_create` and `native_lock_get` on the telemetry row say which happened) and the refusal count below, each with a one-line description and its own advice, over one Continue button; with one option left there is no dropdown, only that option's card. In order: **1Password**, where the script is 1Password's and the row admits 1Password through its extension (`extensionWithdrawn` unset); **This computer** (**This Mac** on a Mac), where the row has a manager other than 1Password, naming those managers, and 1Password beside them on a Mac row that lists it while no extension-backed 1Password option stands beside This Mac (the script is not 1Password's, none answers, or the row's extension surface is withdrawn), since the Mac's passkey window offers it there, and also on a Mac row with 1Password alone where no extension-backed 1Password option stands beside it, where it saves in 1Password through the Mac's passkey window and its advice says to pick 1Password there and, where a phone is reachable, to use the phone if the Mac does not offer it (Apple Passwords in that window is refused, since the row does not admit it); the phone over QR; and the security key, which the page cannot detect and so always offers. Only Chromium's own prompt acts on hints, and on Windows no browser keeps that prompt for a request to another device: Windows owns security keys, so every such request goes to the Windows passkey window, which offers both devices whatever was asked (Chrome among them, since an explicit attachment overrides its hints). So in Safari, in Firefox, and in every browser on Windows (`ignoresHintsFor`) the phone and the key are one option, "Your phone or a security key", which asks for another device and lets the browser's prompt offer both. Where no phone can be reached the phone options drop and the key stays. The sheet opens on the option a re-open asks for (the one a closed prompt ran, a refusal card's retry on the refused option, its phone action on the phone) or, where that is not offered, its nearest offered kin (one phone option for the other, then the key; the key for the merged option; 1Password and This computer for each other); otherwise on 1Password, else This computer where it names the row's other managers, else the phone, else the key. On `bitwarden` and `other` This computer's advice says to dismiss any password manager that pops up and use the browser's own prompt (on the Mac-window option, after its own lines), and while the creation runs, whichever option was picked, a red line above the running button or spinner says an unsupported browser extension was detected and, if it opens its own pop-up, to close it and use the native passkey prompt (`extensionWarning`: the sheet hands it up with the pick, the screen shows it from the first running render until the creation settles, and never during the browser check, a ticket's sign-in or the claim work after the passkey exists). The class decides which options show, their lines and where the sheet opens, and nothing else: it never changes a row's managers, and the answer is still held to the row by its provider id and the PRF gate. The sheet reads its inputs once per mount, after both probes have answered, so an extension that appears later moves nothing. On `none`, a Windows or Linux row that lists 1Password says to install its browser extension and reload, since the Windows passkey window returns no key material and Linux has no system provider: in This computer's advice on a row with another manager, and on a row with 1Password alone as a line above the picker, where nothing local is offered. On Windows and Linux a browser that is not Chrome gets a line over the picker, above the install line where both show, saying Chrome can save the passkey on this computer with no QR code, shown only while that system's Chrome row still admits Google Password Manager. Everything else keeps phone creation: Safari below 26.4 and Firefox below 153 on a Mac (on macOS 15 or later, updating the browser can skip the QR code), Firefox on Windows and Linux while its row is withdrawn, and ChromeOS. The Chrome rows need the Google Chrome brand in Client Hints, since Google Password Manager lives only there: a Chromium that carries Chrome's user-agent token without that brand (plain Chromium, Opera) takes the Edge and Brave row of its system. A browser that reports the Google Chrome brand without being Chrome cannot be told apart and takes the Chrome rows; the gates run on Chrome itself. Where another browser on Windows or Linux keeps phone creation, that line shows too, and a refusal for saving on the computer says so again. 1Password is admitted by its provider id and the PRF gate, whichever surface answered. Its browser extension answers inside the page under 1Password's id, with PRF. Its Windows app, answering in the Windows passkey window under the same id, returns no key material: the chained assertion is asked as for any creation without it, the value binds if the extension answers that assertion for the passkey, and otherwise the creation is refused, the passkey left behind. Where that refusal names 1Password as the manager that made the passkey, on a Windows row that admits it, the refusal card adds a line pointing at the extension's pop-up, worded by whether the script answering the page is 1Password's (use the pop-up, or install the extension first); it is advice, never admission. Another password manager's extension gets This computer with the dismiss line and the red warning while the creation runs, never the 1Password option; a passkey it saves anyway is refused by provider id. Bitwarden's extension reads neither the hints nor the attachment, so only its excluded domains keep it out of a retry: where it answers a laptop sign-up while a script answers the page, both refusals it gets end with a line saying to add the page's host to Bitwarden's excluded domains and try again (`bitwardenLineFor`), the provider refusal (`UnsupportedProviderError`) under This computer and 1Password, and the route refusal (`PhoneRequiredError`) under the phone and the key, since it labels its answer `platform` whatever was asked. On a related origin Bitwarden can refuse the request before it creates anything (`RelatedOriginPasskeyError`, marked `bitwarden` by its message), and that refusal carries the line too; on wallet.zk.money (2026-10-16) its extension answered the creation and the passkey was refused by provider id. The line follows Bitwarden's provider id, not its name, which the route refusal drops where the label is untrusted, and names the page's exact host (`location.hostname`), since Bitwarden matches excluded domains by exact host and `zk.money` would not cover `wallet.zk.money`. A phone's refusal carries no such line: the setting exists only in the extension. The auth service counts, per browser, the creations on this computer refused because a manager the row does not admit answered while a script answers the page (an unsupported or unnamed manager, an answer from another device, Apple Passwords withdrawn from the row); 1Password's own missing key material does not count, and an accepted creation clears the count. Above two, while a script still answers, the sheet stops opening on 1Password: a row with another manager opens on This computer, whose advice adds a line pointing at the managers it names, and a row with 1Password alone opens on the phone (the merged option where the browser ignores hints), or on the security key where no phone is reachable, with a line above the picker saying why; the 1Password option stays in the list where it is offered. A sheet that re-opens after a creation made nothing, or on the phone or the key, keeps its option; the re-opened sheet says why, over the picker (`SheetReopen`): the prompt closed ("Setup didn't finish", offering the phone only where the sheet is on this computer), or the browser refused the request before any prompt could open (`isBlockedPromptError`: a `NotAllowedError` back within a second of the request, as Windows answers while another passkey dialog is open in any browser), where the line says to close any passkey window open in another tab or browser and try again, and from the second such refusal in a row adds to try another browser (the run ends with any other outcome, or when the user leaves the sheet). The count changes no request. On the local route the request asks for `platform` and keeps the browser's default timeout. This computer names `client-device` and `security-key` (`LAPTOP_LOCAL_CREATION_HINTS`): Chrome opens its sheet on the first hint, this computer, and naming a key makes 1Password's extension stand aside for the browser's own managers. The 1Password option names `client-device` alone (`LAPTOP_LOCAL_HINTS`), so the extension answers. The handle's provenance (`made_on` on a later sign-in) records the route the option asked for, not the authenticator that answered: This computer and 1Password write `*_local`, the phone and the merged option `*_qr`, the key `*_key`. So `*_qr` from Safari, Firefox or any browser on Windows means "phone or key", and `*_local` may be a security key picked under This computer, while creation telemetry's `route` keeps the route the answer came back on (`same_device`, `phone_qr`, `security_key`). The answer is admitted only when it is `platform` (or a security key, which stays a key on every route) **and** its provider id names a manager the row admits; an absent or all-zero id is refused (`provider_unnamed`), an Apple id on a row that does not admit Apple — Chromium below macOS 15, Windows — or an Apple answer with no key material on a row that does is refused after creation (`apple_below_floor`: the orphan passkey is the accepted cost; the card leads with the phone, says to update macOS and links where Apple Passwords works, and for the rest of the page load the sheet stops offering Apple Passwords), another device's answer that is not a key is refused (`local_route_mismatch`), and an unreported attachment is refused as on the phone route. A `platform` answer binds `second`, the cell the same manager reproduces on the phone. The backup and PRF gates run as on every route. The chained assertion, when creation returns no key material, is pinned to the created credential, asked with the same hints, held to `platform`, and must answer with that credential: a different passkey's key material is never bound to the public key just made (`IncompleteCreationError`, the passkey signalled). On Firefox's Mac row, whose label is not trusted, an incomplete creation is never followed up, since the copy that just synced to this Mac could answer it with this Mac's wrong value: an Apple answer gets the Apple refusal and any other `IncompleteCreationError` (`unverified`); a security key keeps its pinned follow-up. An Apple answer on Safari's row is held to the same rule (`appleKeyAtCreation`): Safari cannot say which macOS it runs on, and its label was measured on one Mac. Each row is a release gate run on real managers before it ships to users, and a row that fails its gate is withdrawn per manager (`WITHDRAWN`), which drops the manager from the row and turns the sheet back to phone creation when the row has none left. Under Continue the sheet links to the help page's list of the passkeys that work ("Supported passkeys and how they work"). Each option also carries the managers behind it (`supported`: This computer the row's managers other than 1Password, with 1Password added on a Mac row that lists it while no 1Password option stands beside This Mac, or 1Password alone where This Mac goes through the Mac's passkey window; 1Password itself; the phone the three managers a phone creation admits; the key the YubiKey 5; the merged option all four), never shown, which the wallet's ceremony gate compares when an early pick is re-checked.
 
 **Safari's mislabel.** macOS Safari from 18.6 up to 26 reports a phone-over-QR or security-key
 answer as `platform` ([thread 749424](https://developer.apple.com/forums/thread/749424),
@@ -392,7 +394,10 @@ answering a creation on the laptop, so This computer names it too, after this co
 route: the sheet is asked to open on this computer's copy first (`client-device`), and a security
 key is named beside it only for a credential this browser recorded as one, so a password manager's
 extension answers for a synced passkey and stands aside for a key; the browser's own prompt offers
-the rest. A sign-in hint is advisory only —
+the rest. Where the page-start lock kept Proton Pass's wrapper aside, every assertion that names
+this computer — a sign-in, an unlock, a signature, the backup add's follow-up read — goes to that
+wrapper, which hands the request to the browser's own prompt when it has nothing to offer; a
+request steered to the phone stays the browser's ([Backup passkeys](#backup-passkeys)). A sign-in hint is advisory only —
 the browser lists every passkey it can reach and cannot be made to open on one device — so the
 wallet does not promise one. A phone's creation names its own passkey and a security key
 (`client-device`, `security-key`), never `hybrid`.
@@ -400,8 +405,10 @@ wallet does not promise one. A phone's creation names its own passkey and a secu
 A security key is told from a phone at creation by those transports: another device's answer listing
 only physical transports (USB, NFC, Bluetooth, smart card) is a key, skips the backup gate because
 it holds the only copy by design, must still return PRF, and binds `first` like any cross-device
-answer. Anything less certain — a transport the wallet does not know, an empty list, no list at all
-— counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
+answer. An empty list beside an id attested as all zeros is also a key: that is the shape Chrome
+reported for a Trezor under `none` attestation (2026-10-21), and the rule is a compatibility
+heuristic bounded by the browsers measured. Anything less certain — a transport the wallet does not
+know, no list at all, an empty list beside a reported id — counts as a phone and meets the gate. An assertion carries no transports, so at sign-in a passkey
 from another device that cannot be backed up is accepted when PRF works and the anchors below decide
 what, if anything, it opens; the device's own answer is still refused. That same answer shape
 (another device, no backup) is what a browser that never created the key has to go on, so every
@@ -416,7 +423,7 @@ the passkey is; a synced passkey's signature sends nothing, so the copy on this 
 signature steered by that inference that ends without an answer, for any reason, drops the
 inference, so the next attempt is unsteered; a steer from a creation list is never dropped.
 On a laptop the same assertions also record, beside the record, where a passkey last answered from: another device with a passkey that can be backed up (in practice a phone over QR, though the answer cannot prove it), or this computer where the browser's label can be believed. It changes no request. It decides one thing: while the last answer came from another device, the review step of a send, paylink, withdrawal or claim to Ethereum, and the screen each transaction then waits on, say the copy on this computer may answer instead, beside at most three signature attempts in all, until the user dismisses the line. A record known to be a hardware key, and an iCloud Keychain passkey on a laptop that is not a Mac, never get the line, since no copy can exist there.
-A sign-in on `/enter` starts on a screen, on laptop and phone alike, once the arrival probe has found no cached key (a cached key still reopens the wallet with no screen and no prompt). The screen lists every account this browser remembers — the identity-map records that carry a claimed tag, newest first, five visible and the rest scrolling — and a click on one pins the prompt to that record's credential, sending its transports when they name only physical routes (a security key opens on USB; a synced passkey's `hybrid`/`internal` list is dropped, since it would hide the local copy). Below the list a tag field resolves as it is typed, over the cached-tuple resolver, and Login pins the prompt to the first credential the tag's L1 account installed; a tag the list already shows is not read — the field says so, and that row is the way in. "Show passkeys" is the open request — no credential named, no transport restriction — so the browser's own chooser lists whatever holds the passkey: this computer's synced copy, a phone over QR, a security key. Whichever way the prompt opened, the anchors decide whichever answers. Every prompt opens on the screen's own tap: the screen enables its actions only once the manifest is read and the one cache proof has settled, and a tap-driven entry never restores the cache on its way to the prompt. A failure card offers Back to the screen and the cancel; the certain wrong-key verdict offers no retry, since the same local copy would answer again. On a Mac it leads with Use my phone, which re-runs the last sign-in (open or pinned) steered to the phone: the cross-device hints, no `internal` transport for a known credential, no cached key answering, and, where the browser's label for which device answered is trusted (`trustsAttachmentLabel`, outside the Safari mislabel window), this computer's answer refused as `PhoneRequiredError`; on Safari before 26.4 and Firefox the answer is left to the anchors, and the attempt's observation names no device class, so it never earns the certain verdict again. "No wallet for this passkey" leads with it too on a Mac when the answer was not known to be another device's (`macCopyMayBeWrong`, which also rules out a record naming another manager), Show passkeys stays beside both, and a phone attempt that offered nothing keeps a retry on the phone. Off a Mac the wrong-key card offers Show passkeys. On a Mac, the cards the Apple bug may explain also suggest a macOS update, worded by the reported version: the plain line below the measured floors on Chromium, a conditional one where no version is reported, none at or above the floors. An unlock names the session's own credential, as it always has; on a Mac its wrong-key card leads with Use my phone, the same unlock steered to the phone, which keeps the session. Creation
+A sign-in on `/enter` starts on a screen, on laptop and phone alike, once the arrival probe has found no cached key (a cached key still reopens the wallet with no screen and no prompt). The screen lists every account this browser remembers — the identity-map records that carry a claimed tag, newest first, five visible and the rest scrolling — and a click on one pins the prompt to that record's credential, sending its transports when they name only physical routes (a security key opens on USB; a synced passkey's `hybrid`/`internal` list is dropped, since it would hide the local copy). Below the list a tag field resolves as it is typed, over the cached-tuple resolver, and Login holds the prompt to the credential ids the tag's L1 account installed — a sign-up key's raw id, a backup key's id appended behind its sealed envelope (`candidateCredentialIds`, below), so a passkey the browser cannot list still answers; a tag the list already shows is not read — the field says so, and that row is the way in. "Show passkeys" is the open request — no credential named, no transport restriction — so the browser's own chooser lists whatever holds the passkey: this computer's synced copy, a phone over QR, a security key. Whichever way the prompt opened, the anchors decide whichever answers. Every prompt opens on the screen's own tap: the screen enables its actions only once the manifest is read and the one cache proof has settled, and a tap-driven entry never restores the cache on its way to the prompt. A failure card offers Back to the screen and the cancel; the certain wrong-key verdict offers no retry, since the same local copy would answer again. On a Mac it leads with Use my phone, which re-runs the last sign-in (open or pinned) steered to the phone: the cross-device hints, no `internal` transport for a known credential, no cached key answering, and, where the browser's label for which device answered is trusted (`trustsAttachmentLabel`, outside the Safari mislabel window), this computer's answer refused as `PhoneRequiredError`; on Safari before 26.4 and Firefox the answer is left to the anchors, and the attempt's observation names no device class, so it never earns the certain verdict again. "No wallet for this passkey" leads with it too on a Mac when the answer was not known to be another device's (`macCopyMayBeWrong`, which also rules out a record naming another manager), Show passkeys stays beside both, and a phone attempt that offered nothing keeps a retry on the phone. Off a Mac the wrong-key card offers Show passkeys. On a Mac, the cards the Apple bug may explain also suggest a macOS update, worded by the reported version: the plain line below the measured floors on Chromium, a conditional one where no version is reported, none at or above the floors. An unlock names the session's own credential, as it always has; on a Mac its wrong-key card leads with Use my phone, the same unlock steered to the phone, which keeps the session. Creation
 refuses a passkey
 whose backup flag is unreadable, a provider outside the measured set (naming it where the id is
 known), a provider that returns no PRF at all, and a provider that evaluates only one salt and left
@@ -438,7 +445,7 @@ The passkey's public key is settled before any candidate is derived, because the
 on it: the key comes from this browser's record for the credential, a hand-off's `pk`, the key
 registration installed on a candidate's L1 OxideAccount (when exactly one of the signature's two
 candidates is installed there), or a second assertion that recovers it from the two signatures. Every candidate
-address below is then `deriveAccountAddress(msk, key)` with that one key. A candidate is committed
+address below is then `deriveAccountAddress(msk, [key])` with that one key. A candidate is committed
 only when exactly one candidate is named by the first anchor tier that
 answers. A browser that already holds the account has its own record (the local identity map:
 credential → L2 address, slot), and that address is authoritative. A browser that has never held it
@@ -680,12 +687,19 @@ detect-and-fail-closed**.
 | **Google Password Manager**                                         | ✅ Supported             | With an iPhone, the account's value is `G(K²(C))` on both routes: `second` in the phone's browser, `first` over QR. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag), which on the web only touches a sign-in on this computer: a copy that has not arrived answers nothing, and the user picks the phone instead. An Android-made passkey read back the same on a Windows PC's own copy and over QR in one run (2026-10-09); over QR an Android phone returns its own pair, so a phone-made account is found in `second`. |
 | **1Password**                                                       | ✅ Supported             | The account's value is `H(K(C))` on both routes: `second` in the phone's browser, `first` over QR. On a computer its browser extension returns **PRF**: a laptop sign-in through it opened a phone-made account on staging (2026-09-18, 2026-10-12), and a Mac extension, an Android app and an iPhone app returned the same pair for one passkey (2026-10-12). Its Windows app, answering in the Windows passkey window, returns **no PRF** (2026-10-10). On a Mac the macOS passkey sheet with 1Password as its provider returned PRF on a wallet sign-in (2026-10-07) and, in Safari 26.4, a creation with both slots that the same Mac read back (2026-10-13); the Safari extension's creation read the same on an Android phone and an iPhone the same day. In Firefox 153 (2026-10-15, production's related origin) the sheet made a passkey with both slots that the same Mac read back and an iPhone's 1Password read over QR. The Safari sheet's phone read is a release gate; Chromium reaching the sheet is unmeasured. The Mac-browser reads without PRF recorded in 2026-06 and on 2026-10-08 were a harness misread. A laptop sign-in lets either surface answer for a synced passkey, and an answer without PRF still gets the no-PRF refusal. |
 | **FIDO2 security keys (YubiKey 5)**                                 | ✅ Signup verified       | Recognized by transports, admitted by the YubiKey 5 AAGUID set, exempt from the backup gate, binds `first`. Signup verified on the web 2026-09-19 with a YubiKey 5 NFC from a laptop and from a phone's Chrome — see [below](#security-keys-yubikey).                                                                          |
-| **Proton Pass / LastPass**                                          | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
-| **Bitwarden, Dashlane, NordPass, Samsung Pass**                     | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **FIDO2 security keys (Trezor)**                                    | 🧪 Measured              | Measured on the key probe from Mac Chrome 155 on 2026-10-21, not signed up in the wallet yet. The Trezor answers as another device with **no transports**, an all-zero attested AAGUID, BE false and PRF on the chained assertion; that shape is admitted as a key. Safe 3, Safe 5, Safe 7 and Model T on universal firmware should behave the same; the Model One and Bitcoin-only firmware make no passkey — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (Ledger)**                                    | 🧪 Admitted, unstored    | Ledger's Security Key app stores no passkey: it rebuilds one from the credential id, so a laptop creation that names a security key only prefers a stored passkey instead of requiring one. Such a passkey answers only a sign-in that names its id (a typed tag), never "Show passkeys" or the reminder email's link, and returns no user handle — see [below](#security-keys-yubikey). |
+| **Proton Pass**                                                     | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on every OS but iOS, after its browser extension in Chrome on a Mac and its Android app each gave the same PRF on a read naming the passkey as at creation (2026-10-22), the Chromium add reaching the extension through the wrapper the page-start lock keeps aside; its iOS app returns no PRF — see [Backup passkeys](#backup-passkeys). |
+| **LastPass**                                                        | ❌ Refused (fail-closed) | Reported not to produce a usable/reproducible PRF.                                                                                                                                                                                                                                                                            |
+| **Bitwarden, Dashlane, NordPass**                                   | ❌ Refused (fail-closed) | Software managers; unmeasured contextualization → fail closed.                                                                                                                                                                                                                                                                |
+| **Samsung Pass**                                                    | ❌ Refused (fail-closed) | Refused as the first passkey: its routes are unmeasured. Admitted as a backup passkey on Android, after it gave the same PRF on a read naming the passkey as on the read after creation (Chrome, 2026-10-22) — see [Backup passkeys](#backup-passkeys).                                                                      |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | Unmeasured → fail closed. Windows Hello is also device-bound and would fail the backup gate.                                                                                                                                                                                                                                  |
 
 The refusal names the provider when its id is known (the display-name table in `@obsidion/passkey-web`
 is best-effort; an unrecognized id yields generic copy) and steers the user to a supported one.
+
+This table is the first passkey's. A backup passkey admits a wider set; see
+[Backup passkeys](#backup-passkeys).
 
 ---
 
@@ -705,6 +719,32 @@ What's true about the security-key path on the web:
   sheet opens, so a key already plugged in is never detected. Earlier, off the web, `prf-compat`
   tester `loud-ember` round-tripped a YubiKey 5 NFC on **iOS 26.4+**, matching on the once-hashed
   value.
+- **Which hardware wallets:** the model tables, from Trezor's and Ledger's own documentation and
+  firmware, are in `prf-compat`'s device catalog
+  ([`docs/fido2-security-key-devices.md`](https://github.com/obsidionlabs/prf-compat-v2/blob/main/docs/fido2-security-key-devices.md),
+  §8). Not every model is tested; a row says what the vendor documents and what the wallet's
+  request needs.
+- **Measured, not yet signed up (2026-10-21):** a **Trezor** on Mac Chrome 155 (macOS 26.4.1)
+  answers as another device with no transports, an all-zero attested AAGUID, BE false and 32 bytes
+  of PRF on the chained assertion (the `prf-compat` key probe). The wallet reads that shape as a key
+  (below); a wallet sign-up with it is still owed. Safe 3, Safe 5, Safe 7 and Model T on universal
+  firmware should behave the same. The Model One is U2F only and Bitcoin-only firmware leaves the
+  passkey app out, so neither makes a passkey.
+- **Ledger: admitted through an unstored passkey.** Ledger's Security Key app makes no resident
+  (discoverable) passkey: Ledger's support page says so, and the app refuses a creation that demands
+  one. A laptop creation that names a security key (every sign-up route but 1Password's, and the
+  backup add) asks `residentKey: "preferred"` instead, so the app makes a passkey it rebuilds from
+  the credential id and the device's 24 words; a YubiKey, a Trezor, a phone and a password manager
+  store theirs whatever is asked, and the creation result's `discoverable` (`credProps.rk`) says
+  which happened. A Nano X on Mac Chrome 155 (macOS 26.5.1, 2026-10-21) made such a passkey on the
+  key probe and gave 32 bytes of PRF on the chained assertion and the same PRF on a read that named
+  it; a read that named none failed. What follows from a passkey the device does not store: only a
+  sign-in that names its id reaches it (a typed tag; the sign-in collects every installed key's id,
+  a backup's from the on-chain entry), "Show passkeys" and the reminder email's claim link never
+  find it, the account name in the user handle does not come back on a new browser, and forgetting
+  or renaming it from the page is a no-op the device ignores. Phones keep `"required"`: a Ledger is
+  admitted from a laptop only. Resident passkeys, if Ledger ships them, sit in app storage that an
+  app or OS update wipes, so the unstored passkey is also the durable one.
 - **Two gestures at create.** CTAP2 `hmac-secret` (FIDO 2.1) only evaluates PRF on _assertion_ — at
   create it just provisions the secret. So a security-key signup is **create → immediate chained
   assertion** (touch + PIN twice), not one tap. (Only YubiKey fw 5.8's `hmac-secret-mc` returns PRF
@@ -713,10 +753,13 @@ What's true about the security-key path on the web:
 - **UV must stay `required`.** `hmac-secret` keeps two secrets keyed on whether the assertion did
   user verification — same key + different UV ⇒ different PRF. Every ceremony pins
   `userVerification: "required"`; never relax it.
-- **The class comes from the transports, not the AAGUID.** A cross-device answer listing only
-  physical transports is a key; the YubiKey 5 AAGUID set is then a best-effort **device-acceptance**
-  gate (a manager id on a key, or a key id on a phone passkey, is refused), not the fund-safety
-  oracle. Chromium zeros every roaming key's id, so an absent id passes.
+- **The class comes from the transports, then the AAGUID.** A cross-device answer listing only
+  physical transports is a key. An empty list beside an id attested as all zeros is also a key —
+  the shape Chrome reported for a Trezor, a heuristic bounded by the browsers measured — while an
+  empty list beside a reported id stays a phone.
+  The YubiKey 5 AAGUID set is then a best-effort **device-acceptance** gate (a manager id on a key,
+  or a key id on a phone passkey, is refused), not the fund-safety oracle. Chromium zeros every
+  roaming key's id, so an absent id passes.
 - **A key that answers with no PRF** gets its own refusal (`SecurityKeyNoPrfError`) rather than the
   "pick another provider" copy. Known causes: an iPhone below iOS 26.4 as the browser, a YubiKey
   Bio, an Android below the Play Services floor. None is detectable before the credential is
@@ -733,6 +776,105 @@ What's true about the security-key path on the web:
   1Password and the phone, and a phone's own sign-up button, carry no loss warning: a laptop that
   picks a key inside the browser's prompt under one of those options, and a phone that picks one in
   its browser's sheet, are not warned before the ceremony.
+
+---
+
+## Backup passkeys
+
+An account can hold a backup passkey beside its first one. The backup's PRF opens an envelope that
+holds the master key; it never derives the master key itself. So it only has to give the same PRF
+back when the same manager reads it again, and that changes which rules apply
+(`backupAdmission.ts`, `runBackupPasskeyCreation` in `drivers.ts`).
+
+- **What does not apply.** The backup gate, the route rules and the slot rule above. A device-bound
+  passkey and a laptop's own passkey are fine: the envelope records the slot the backup used, and
+  the same manager evaluates the same salt again. The slot is the route's preferred one when it
+  holds a value, else the other; a one-salt provider is fine.
+- **What does.** A PRF on this device, from a response whose user-verified flag is set.
+  `hmac-secret` keeps a separate secret for reads without user verification, so a value read without
+  it would not come back on a verified read. A creation that returns a PRF must carry the flag
+  itself, with no second prompt. Only a creation with no PRF chains one assertion, held to the
+  credential just made; that assertion's PRF and flag decide.
+- **Who is admitted.** The first passkey's managers (iCloud Keychain, Google Password Manager,
+  1Password) and any security key whose id names no manager, a wider set than the first passkey's
+  YubiKey 5 ids. An absent or all-zero id passes, as for the first passkey. Windows Hello, Proton
+  Pass and Samsung Pass are candidates in `BACKUP_CANDIDATES`, each with the OS families its
+  measurement covers (Windows Hello: Windows; Proton Pass: every OS but iOS; Samsung Pass:
+  Android) and a `measured` flag. A candidate passes only when its flag is set, the answer came from
+  this device's own manager (`platform`), and the requesting browser reports one of those OS
+  families. The measurement is the wallet's backup request made and read back on `prf-compat`'s
+  `/backup` page (related origins are not part of it); when it passes, setting the flag is a
+  one-line change. **Proton Pass is measured on macOS and Android and admitted on every OS but
+  iOS** (2026-10-22): its browser extension in Chrome 155 on macOS 26.4.1, and its Android app in
+  Chrome 155 on Android 16 (Pixel 7 Pro), each returned 32 bytes in both slots at creation,
+  user-verified and backup-eligible, and a read naming the passkey returned the same pair. Its iOS
+  app (iOS 27.0.1, Chrome) made the passkey but returned no PRF at creation or on the read after
+  it, so iOS is left out: Proton's answer there is refused right after creation, with no second
+  prompt. The extension on Windows and Linux is unmeasured. **Samsung Pass is measured on
+  Android** (2026-10-22): in Chrome 155 on Android 17 (a Galaxy SM-F971B) it made the passkey
+  user-verified and backup-eligible with no PRF at creation, the chained assertion returned 32 bytes
+  in both slots, and a read naming the passkey returned the same pair. Samsung Internet is
+  unmeasured. **Windows Hello is measured on Windows** (2026-10-23): in Chrome 155 on Windows 11
+  its hardware authenticator made the passkey user-verified and device-bound, returned 32 bytes at
+  creation with no second prompt, and a read naming the passkey and a discoverable read each
+  returned the same value. Other browsers on Windows are unmeasured.
+- **Steering.** The Passkeys sheet asks where the backup passkey will live, and the add's request
+  follows the pick (`BackupAddChoice`). Every pick asks for no attachment, since asking for this
+  device would hide security keys in browsers that ignore hints. "This computer" names
+  `client-device` and `security-key`; 1Password names `client-device` alone, so its extension
+  answers; Proton Pass names the same and lets the wrapper the page-start lock kept aside answer it
+  (`extensionAllowed`), which no other request does; the phone names `hybrid` and `security-key`,
+  merged with the key where the browser ignores hints; a security key names `security-key`. On a
+  laptop the follow-up read, when creation returned no PRF, names the hints the creation sent; a
+  key that answered is asked again as a key, with its transports; a phone's browser names none. The
+  sheet lists 1Password when its extension answers the page's `create`, Proton Pass when the lock
+  kept its wrapper, the phone when the browser can reach one, and opens on the manager it detected,
+  else on this computer. With a security key named, 1Password's extension stands aside, so on
+  Windows a 1Password backup made on this computer from any pick but its own comes from its Windows
+  app, which returns no PRF ([Known PRF issues](#known-prf-issues) #3), and is refused as `no-prf`.
+  A phone's answer over QR is admitted when it passes the rest; a candidate's never is, so the phone
+  pick says which managers hold a backup there.
+- **Proton Pass and the page-start lock.** On Chromium the page-start lock restores the browser's own
+  `create` and `get` over Proton Pass's extension wrappers and keeps both aside (`keptPasskeyApiFor`),
+  told by the message names their source carries (`PASSKEY_CREATE`, `PASSKEY_GET`). The backup add's
+  creation on the Proton Pass pick (`extensionAllowed`), the follow-up read of any pick naming this
+  computer, and every sign-in, unlock and signature that names this computer, call the kept wrapper
+  instead of the browser's own method, so Proton's extension answers them; a sign-up, the other
+  picks' creations and a request steered to the phone never do. The wrapper hands the request to
+  the browser's own prompt when it holds no matching passkey, has no session or is dismissed; the
+  Passkeys sheet offers Proton Pass only while the wrapper is kept. Its prompt mounts in the
+  topmost open sheet, which drops
+  to non-modal while the request is out, as for 1Password. A kept call carries the ceremony's
+  default deadline, since the extension's bridge can hold a request without end, and its request and
+  answer, PRF output included, cross the extension's page messages, which any page script or other
+  extension could read. The marker proves no vendor: any configurable function assigned over the
+  method before the lock whose source carries it is kept, which is the trust the page already places
+  in whatever runs before it. Firefox prints Proton's wrapper as a named native, so nothing is kept there and
+  the browser's own prompt answers; `/backup` runs no lock. On Android the app answers as the
+  system's passkey provider, which the lock does not touch.
+- **Same manager.** A backup in the first passkey's manager is allowed: every user handle ends in 16
+  random bytes, so it can never replace the first passkey. `sameBackupManager` tells a screen when
+  the two share a manager, for its copy. It is never true for a security key, since two keys of one
+  model share an id.
+- **Refusals.** Each is a `BackupPasskeyRefusedError` with a `kind`: `provider`, `no-prf`,
+  `key-no-prf`, `unverified` or `other-credential`. The credential is forgotten and the error marked
+  written, as for the first passkey. Unlike the first passkey, a backup the browser saved but the
+  ceremony could not read is forgotten too: the ceremony hands the driver its id through `onWritten`.
+  `provider` and `no-prf` name the manager that answered, and two cases have copy of their own.
+  Proton Pass refused on iOS says its iPhone app can't make a backup passkey and points at iCloud
+  Keychain and 1Password. Windows Hello with no PRF: by reports, not Microsoft's documentation, it
+  returns key material only on Windows 11 24H2 or 25H2 with the February 2026 update (KB5077181,
+  builds 26100.7840 and 26200.7840) or later, and often only on the read after creation. Where
+  Client Hints say Windows 10 (`windowsReleaseFromHints`: Windows' `platformVersion` is 13 or more on
+  Windows 11) the copy says Windows Hello can't make one there; otherwise, Firefox included, whose
+  user-agent string says "Windows NT 10.0" on both, it says to update Windows. Both name the other
+  managers, and say where to remove a passkey the manager kept, since a refused creation leaves one.
+  The add entry says the Windows 10 verdict before the sheet too: where Client Hints say Windows 10
+  while Windows Hello is a measured candidate, `windowsHelloBackupWarning` gives it one line under the
+  row, and the row stays at "Checking…" until the hints read settles (a one-second wait at most,
+  after which the user-agent string's claims stand alone and no line shows).
+- **Telemetry.** One `backup_passkey_add` per add attempt and one `backup_passkey_sign_in` per sign-in
+  with a backup passkey; [dashboards.md](../analytics/dashboards.md) lists their props.
 
 ---
 
@@ -792,19 +934,30 @@ Layer-2 divergence can yield a _wrong_ PRF, recovery does **not** trust the re-d
 1. One PRF-reading assertion returns **both** slot candidates (`candidatesFrom`): each slot is
    judged on its own, a malformed slot is dropped and a valid sibling kept, and an answer with
    neither is a hard stop.
-2. The passkey's **public key is settled** — from the record, a hand-off's `pk`, the key installed
-   on a candidate's L1 account, or a second assertion ([above](#anchors-on-the-web)). The address depends on it, so this
-   happens before any candidate is judged.
+2. The passkey's **key set is settled** — from the record, a hand-off's `pk`, the keys the by-tag
+   read lists on the account, the key installed on a candidate's L1 account, or a second assertion
+   ([above](#anchors-on-the-web)). The address depends on it, so this happens before any candidate
+   is judged.
 3. The wallet derives the **account address** for each candidate (the pure, side-effect-free
-   `deriveAccountAddress(msk, key)`, bound to the settled key). When this browser holds a record
+   `deriveAccountAddress(msk, passkeys)`, bound to the settled set). When this browser holds a record
    for the credential, the record's address is the anchor: the record's slot is tried first and the
-   other slot on mismatch. Without a record, both candidates are probed together against each
-   anchor tier ([above](#anchors-on-the-web)); the route's slot, else `first`, only orders the
-   result.
+   other slot on mismatch. A record the by-tag read's keys strictly contain is anchored on with the
+   set it was written with; the chosen candidate then derives under the read's keys, and the entry
+   rewrites the record once the session has switched, then saves the account's snapshot once it is
+   built — a reload after the rewrite and before the snapshot finds a record and a snapshot that
+   disagree, and the cache proof then asks for the passkey again. Without a record, both candidates
+   are probed together against each anchor tier ([above](#anchors-on-the-web)); the route's slot,
+   else `first`, only orders the result.
 4. Only a candidate an anchor **names** is committed (the identity map written, the key cached). If
    neither is named — or no anchor can answer — recovery **fails closed** rather than bind a wrong
    key. This is the "store a verifier, self-test before trusting" pattern that PRF-as-solo-root
    demands.
+
+A **backup passkey** has no PRF-derived candidate to judge: its PRF opens the envelope its L1
+metadata carries ([below](#backup-passkey-envelope)), and the one MSK that comes out is verified the
+same way — address derived with the set, identity resolved on L1 — before the record is written
+with `isMskRoot: false` and the envelope beside it. An envelope that does not open is a hard stop;
+nothing is cached.
 
 For a third-party manager, which slot holds the account moves with the route (`second` on the phone,
 `first` over QR), which is why the wallet never picks a slot at recovery from the route alone: both
@@ -814,8 +967,8 @@ addresses share a partial address and differ only by the MSK-derived public keys
 compares complete addresses, which tells them apart.
 
 > Note: this section is about regenerating the _secret_ key from the passkey. The account contract
-> keeps no signing-key state: the one key it accepts is committed into its address
-> (see [`README.md` › The account contract](./README.md#the-account-contract)).
+> keeps no signing-key state: the passkey set it accepts is committed into its address, and any
+> member signs (see [`README.md` › The account contract](./README.md#the-account-contract)).
 
 ---
 
@@ -838,9 +991,10 @@ What bounds it:
   restore reads only saved values and stands down while a session write is in flight.
 - Before a cached key is handed out, `WebAlphaAuthService` proves it: the cache names the session
   this tab is bound to, the credential has a breadcrumb with an address, the key re-derives the
-  storage id, and, through a deriver and an account reader the wallet injects, the derived address
-  equals both the breadcrumb's and the stored account's, whose passkey key and credential must also
-  match the breadcrumb. A cache that fails a check is removed (with the pointers, when it named the
+  storage id, and, through a deriver and an account reader the wallet injects, the address derived
+  with the record's key set equals both the breadcrumb's and the stored account's, whose passkey
+  key and credential must also match the breadcrumb. A backup record is proved the same way and
+  installs its own key as the session's signer. A cache that fails a check is removed (with the pointers, when it named the
   active session) and the service stays locked, so front-core never registers a key for a cross-wired blob; a check the wallet
   cannot run yet (the deriver or the account store threw) leaves the cache for the next read.
 - Logout, the wizard's log-out, and a failed proof remove it. There is no browser-wide forget
@@ -855,6 +1009,82 @@ What bounds it:
   and there is no verification case for it.
 - Anyone with the browser profile reads it, and it also derives the L1 bootstrap key. There is no
   encryption and no biometric gate on the web (owner decision, 2026-09-04).
+
+---
+
+## Backup passkey envelope
+
+A backup passkey opens the wallet on any device by decrypting the MSK, where the sign-up passkey
+derives it from its PRF. The MSK is sealed under the backup passkey's PRF output and stored on
+chain as that key's auth-key metadata on the account's L1 OxideAccount, so a fresh browser needs
+nothing but the passkey and the tag.
+
+Envelope v1, 62 bytes:
+
+```
+version(1) = 0x01 ‖ slot(1) ‖ nonce(12) ‖ ciphertext(32) ‖ tag(16)
+```
+
+The key is HKDF-SHA256 over the 32-byte PRF output with the info `zk.money/passkey-envelope/v1`;
+the cipher is AES-256-GCM; the AAD is the L1 account (20 bytes) ‖ the credential id's bytes, so an
+envelope opens only for the passkey and the account it was sealed for. The slot byte is the sealing
+slot (`first` = `0x00`, `second` = `0x01`): the opener's first try, not its only one, since a
+third-party manager hands the platform `second` output back as the cross-device `first`; every
+output the assertion returned is tried. A sign-up passkey's PRF output is what its wallet's master
+key is derived from (step 2 above), so a passkey is never both a sign-up key and a backup key: the
+flow that adds a backup refuses a passkey that roots a registered account before anything is sealed.
+
+On chain the envelope sits behind oxide's metadata prefix,
+`0x01 ‖ keccak256("oxide.passkey.credential-id.v1" ‖ credential id)`, the layout oxide's own passkey
+rotation writes, and the raw credential id follows the envelope:
+
+```
+0x01 ‖ keccak256(tag ‖ credential id) ‖ envelope(62) ‖ credential id
+```
+
+The appended id is what lets a sign-in by tag hold the prompt to every key, so a passkey the
+browser cannot list — a Ledger's, which is never stored — still answers; the prefix alone would hide
+it behind a hash. A reader takes the 62 bytes after the prefix as the envelope and the rest as the
+id only when it is 16..1023 bytes and hashes to the prefix; otherwise the entry is read as a sign-up
+key whose raw id happens to begin with `0x01` and is named by its whole metadata, since every backup
+the wallet installs carries its id. The writer holds the id to 16..128 bytes
+(`MAX_BACKUP_CREDENTIAL_ID_BYTES`): four storage words past the envelope keep the rotation's sweep
+under the deposit subsidy's gas ceiling at oxide's fixed per-add allowance, so a longer id is
+refused before anything is signed. The sign-up passkey keeps its raw credential id as metadata, so the
+readers accept both: a key is classified by length and first byte only (`parseKeyMetadata`), the
+ids a prompt names come from `candidateCredentialIds`, and the credential that answers is matched by
+raw id first, then by hash (`answeringKey`). The sdk composes the bytes behind the prefix in one
+place (`backupKeyPayload`), so the install, the intent check and the record verification agree.
+
+The opener refuses with `PasskeyEnvelopeError`: `version` for an unknown layout, `decrypt` for a
+wrong key, account or credential, `unverified` for an assertion without user verification. The
+wallet shows "This passkey can't open the wallet on this device. Use another one.", keeps no
+record, and reports the attempt with the reason `backup_envelope` on the passkey ceremony event and
+the failure code `backup_envelope_failed`.
+
+**The ciphertext is public and permanent.** Anyone can read every envelope on the account, and
+nothing removes one. Three things stay apart: removing a backup key from the L1 account (no removal
+flow exists) stops it signing on L1 only, and its envelope still opens for whoever holds that passkey; the
+L2 set is immutable, so a different set is a different account; and a
+compromised backup's PRF opens every copy of its envelope for as long as the MSK stands, so
+revoking one means a new MSK, which is a different account too.
+
+**The copied prefix.** The prefix is defined by a private helper of
+`oxide-client/src/passkey_rotation.ts`, a module the wallet cannot import at runtime: it pulls
+aztec.js, foundation and oxide-lib into the browser bundle. The repo rule forbids copying oxide
+logic across a boundary unless an upstream fix is impractical; the owner decided on 2026-10-21 that
+an oxide PR, its review and a repin were off this change's path, and the copy — the tag string, one
+keccak and one slice in
+[`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts) — ships under the
+exception. The drift test in
+[`passkeyEnvelope.test.ts`](../../packages/front-core/test/oxide/passkeyEnvelope.test.ts) runs
+oxide's own `passkeyMetadata` (from the `@oxide/oxide-client` devDependency) through the wallet's
+reader and fails when the two diverge. The seam is asked for in
+[aztec-labs-eng/oxide#1293](https://github.com/aztec-labs-eng/oxide/issues/1293): a viem-only
+`oxide-lib/passkey_metadata.ts` subpath. ZKM-1565 tracks the removal: once oxide lands the subpath
+and the pin moves past it, `passkeyEnvelope.ts` imports it and the copy and its drift test go.
+
+**The copied gas table.** The gas limits a rotation's user operation declares — 400 000 for verification, 185 000 for the execute call plus 215 000 per added key — and the batch mode of `OxideAccount.execute` are private to the same `oxide-client/src/passkey_rotation.ts`. The wallet signs no operation whose limits differ, so it holds a copy in [`accountUserOp.ts`](../../packages/front-core/src/oxide/accountUserOp.ts) under the same exception. The parity test in [`accountUserOp.test.ts`](../../packages/front-core/test/oxide/accountUserOp.test.ts) builds an intent with oxide's own `buildRotationIntent` and fails when its limits or its batch encoding leave the copy behind. The seam to ask for is an export of the table (or a `rotationGasLimits(adds, removes)`) from that module; once oxide lands it and the pin moves past it, `accountUserOp.ts` imports it and the copy goes.
 
 ---
 
@@ -898,8 +1128,8 @@ What bounds it:
 - **The AAGUID is a self-reported hint** under `attestation: "none"`, absent on assertions and
   withheld by some browsers — adequate as steering, not a cryptographic control;
   `attestation: "direct"` (x5c chain) is the lever if it ever needs to be one.
-- **Security-key evidence is n=1** (one `prf-compat` tester, one YubiKey 5 firmware, not on the
-  web) — see the security-keys section.
+- **Security-key evidence is thin** — one YubiKey 5 NFC signed up on the web, a Trezor and a Ledger
+  measured by the key probe but not yet signed up — see the security-keys section.
 
 ---
 
@@ -908,17 +1138,19 @@ What bounds it:
 | Concern                                                                                        | File                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Salt label and bytes, accepted-provider AAGUIDs, RP name, `PrfSlot` type                       | [`core/constants`](../../packages/core/src/constants/index.ts) (salt pinned by core's test), [`core/types`](../../packages/core/src/types/index.ts)                                                                                                                                                                  |
-| `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/policy/derivation.ts`](../../packages/passkey-web/src/policy/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
-| Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/policy/slotRule.ts`](../../packages/passkey-web/src/policy/slotRule.ts)                                                                                                                                                                                                                             |
-| Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/policy/laptopCreation.ts`](../../packages/passkey-web/src/policy/laptopCreation.ts)                                                                                                                                                                                                                 |
-| Backup / PRF gates, both-slot candidates, preferred slot                                        | [`passkey-web/src/policy/evidence.ts`](../../packages/passkey-web/src/policy/evidence.ts)                                                                                                                                                                                                                             |
-| Provider allowlist, display names, refusal kind                                                | [`passkey-web/src/policy/passkeyProviders.ts`](../../packages/passkey-web/src/policy/passkeyProviders.ts)                                                                                                                                                                                                             |
-| Creation and sign-in ceremony sequences (chained assertion, key cleanup)                        | [`passkey-web/src/policy/drivers.ts`](../../packages/passkey-web/src/policy/drivers.ts)                                                                                                                                                                                                                               |
-| Device posture, desktop floors, phone-reach probe, typed refusals and copy                      | [`devicePosture.ts`](../../packages/passkey-web/src/policy/devicePosture.ts), [`passkeyCapabilities.ts`](../../packages/passkey-web/src/policy/passkeyCapabilities.ts), [`passkeyErrors.ts`](../../packages/passkey-web/src/policy/passkeyErrors.ts), [`refusalCopy.ts`](../../packages/passkey-web/src/policy/refusalCopy.ts) |
+| `K(x)` contextualize, both salts, Aztec-free MSK reduction                                     | [`passkey-web/src/derivation.ts`](../../packages/passkey-web/src/derivation.ts); pinned to sdk's `Fr` derivation in [`sdk mskPrf.ts`](../../packages/sdk/src/obsidion/alpha/auth/mskPrf.ts) by [`mskPrfParity.json`](../../test/fixtures/mskPrfParity.json)                                        |
+| Route → slot, route rules, security-key class, transports and hints                            | [`passkey-web/src/rules/slotRule.ts`](../../packages/passkey-web/src/rules/slotRule.ts)                                                                                                                                                                                                                             |
+| Laptop creation: which laptops may create on their own manager, with which, and the withdrawals | [`passkey-web/src/rules/laptopCreation.ts`](../../packages/passkey-web/src/rules/laptopCreation.ts)                                                                                                                                                                                                                 |
+| Backup passkeys: admitted providers, candidates, slot, same-manager, telemetry facts            | [`passkey-web/src/rules/backupAdmission.ts`](../../packages/passkey-web/src/rules/backupAdmission.ts); events in [`backupPasskeyTelemetry.ts`](../../packages/web-wallet/src/lib/backupPasskeyTelemetry.ts)                                                                                                       |
+| Backup / PRF gates, both-slot candidates, preferred slot                                        | [`passkey-web/src/rules/evidence.ts`](../../packages/passkey-web/src/rules/evidence.ts)                                                                                                                                                                                                                             |
+| Provider allowlist, display names, refusal kind                                                | [`passkey-web/src/rules/passkeyProviders.ts`](../../packages/passkey-web/src/rules/passkeyProviders.ts)                                                                                                                                                                                                             |
+| Creation, backup creation and sign-in sequences (chained assertion, key cleanup)                | [`passkey-web/src/drivers.ts`](../../packages/passkey-web/src/drivers.ts)                                                                                                                                                                                                                               |
+| Device posture, desktop floors, phone-reach probe, typed refusals and copy                      | [`devicePosture.ts`](../../packages/passkey-web/src/browser/devicePosture.ts), [`passkeyCapabilities.ts`](../../packages/passkey-web/src/browser/passkeyCapabilities.ts), [`passkeyErrors.ts`](../../packages/passkey-web/src/refusals/passkeyErrors.ts), [`refusalCopy.ts`](../../packages/passkey-web/src/refusals/refusalCopy.ts) |
 | WebAuthn wrapper (both salts, attachment, hints, transports)                                   | [`passkey-web/src/ceremony/passkeyCeremony.ts`](../../packages/passkey-web/src/ceremony/passkeyCeremony.ts)                                                                                                                                                                                                           |
 | Wallet: anchors, identity map, plain-text MSK cache, proved restore                             | [`WebAlphaAuthService.ts`](../../packages/web-wallet/src/platform/auth/WebAlphaAuthService.ts), [`WebPasskeyIdentityMap.ts`](../../packages/web-wallet/src/platform/auth/WebPasskeyIdentityMap.ts), [`activeStorage.ts`](../../packages/web-wallet/src/platform/storage/activeStorage.ts)                        |
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
-| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, key)`                             | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
+| Backup passkey envelope (seal, open, metadata readers); the account's keys by tag              | [`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts), [`passkeyCredentialByTag.ts`](../../packages/front-core/src/oxide/passkeyCredentialByTag.ts)                                                                                                                                        |
+| `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
 | Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
 
 ---
@@ -934,7 +1166,8 @@ What bounds it:
   - `docs/passkey-provider-restriction.md` — why a provider can't be forced; the AAGUID taxonomy.
   - `docs/handling-missing-prf.md` — absence vs inconsistency; the orphan-passkey gotcha; solo-root
     rules.
-  - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog.
+  - `docs/fido2-security-key-devices.md` — YubiKey proof, the iOS 26.4 floor, the device catalog;
+    the Trezor and Ledger model tables are in `prf-compat-v2`'s copy (§8).
   - `docs/obsidion-wallet-prf-remediation.md` — the dual-salt + slot-pick remediation brief this
     implements.
 - **`prf-compat-v2` study**

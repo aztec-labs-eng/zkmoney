@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
 import { GradientText } from "@obsidion/web-ds"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import { useContractServiceContext, useResource } from "@obsidion/front-core"
 import { PER_INSTANCE_CONTRACTS } from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS_NAME } from "@obsidion/core/constants"
 import type { ContractName, OxideEnvTuple } from "@obsidion/core/types"
 import { Modal } from "./Modal"
 import { useCopy } from "./hooks"
+import { useSession } from "../platform/session"
 
 type Chain = "L1" | "L2"
 
@@ -33,10 +34,15 @@ type TupleNonAddress =
   | "frozenDepositRefundVkSha256"
   | "fpcBeneficiarySalt"
   | "sipaRecoveryProtocol"
+  | "bridgeKey"
+  | "bridgeId"
+  | "features"
+  | "l2TokenImmutables"
 
 const OXIDE_CHAIN = {
   portal: "L1",
   token: "L1",
+  underlying: "L1",
   l2Token: "L2",
   registry: "L1",
   accountMetadataRegistry: "L1",
@@ -50,11 +56,12 @@ const OXIDE_CHAIN = {
   resolverProofVerifier: "L1",
   depositSIPAImplementation: "L1",
   registrationSIPAImplementation: "L1",
+  forwardingTable: "L1",
+  feeToken: "L1",
   depositSubsidy: "L1",
   withdrawalSubsidy: "L1",
   proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
-  updateMetadataSIPAImplementation: "L1",
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
   operationExecutor: "L1",
@@ -116,7 +123,7 @@ function AddressRow({ row }: { row: Row }) {
 /** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   const { contractService } = useContractServiceContext()
-  const { obsidionWallet } = useAztecContext()
+  const obsidionWallet = useResource(useSession().wallet)
   const node = obsidionWallet?.node
   const [groups, setGroups] = useState<Group[]>()
 
@@ -149,6 +156,15 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
           value: text(tuple?.[field as keyof typeof OXIDE_CHAIN]),
         }),
       )
+      const featureRows = (tuple?.features ?? []).flatMap((feature) =>
+        Object.entries(feature.contracts).map(
+          ([name, address]): Row => ({
+            label: `${feature.id} ${name}`,
+            chain: "L1",
+            value: text(address),
+          }),
+        ),
+      )
       const nodeRows: Row[] = [
         ...Object.entries(NODE_L1).map(
           ([label, key]): Row => ({
@@ -165,7 +181,7 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
       ]
       setGroups([
         { title: "zk.money contracts", rows: l2Rows },
-        { title: "Oxide deployment", rows: oxideRows },
+        { title: "Oxide deployment", rows: [...oxideRows, ...featureRows] },
         { title: "Aztec protocol", rows: nodeRows },
       ])
     })()

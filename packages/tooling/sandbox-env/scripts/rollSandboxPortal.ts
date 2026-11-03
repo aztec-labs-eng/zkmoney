@@ -5,11 +5,11 @@
  * rollup.
  *
  * Adopts shared L1 (token / registry / factories) from the pinned entry of the live sandbox
- * manifest, deploys a fresh per-generation stack (portal, pool, l2Token, broadcaster), appends B
- * to `deployments[]`, snapshots A alone as sandbox.historic.json, registers the live mock enclave
- * on B, redeploys ClaimFPC, moves the sandbox pin to B, then replaces the running relayer with two
- * detached ones (historic: finalizes burns on A; current: sweeps into B). Does NOT restart
- * mock-oxide-tee (its keys stay registered on token A).
+ * manifest, deploys a fresh per-generation stack (TeeRegistry, portal factory, portal, l2Token,
+ * broadcaster), appends B to `deployments[]`, snapshots A alone as sandbox.historic.json, registers
+ * the live mock enclave on B's TeeRegistry, redeploys ClaimFPC, moves the sandbox pin to B, then
+ * replaces the running relayer with two detached ones (historic: finalizes burns on A; current:
+ * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple.
  *
@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
 import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { fileBootstrapClaimStore } from "@obsidion/l2-contracts-deployer/fpc"
 import { CONTRACT_SERVICE_VERSION, SERVICE_PORTS } from "@obsidion/core/constants"
 import type { Address } from "viem"
@@ -34,14 +34,17 @@ import {
   ensureSandboxResolver,
   resolverDeploymentEnv,
   type OxideSandboxOutputs,
+  pcr0Bytes,
 } from "./deploySandboxOxide.js"
 import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 import { selectDeployment } from "@obsidion/core/oxide"
 import {
   nextSandboxLabel,
   readSandboxManifest,
+  readable,
   sandboxDeployment,
   sandboxManifest,
+  sandboxManifestDocument,
   sandboxPortal,
   sandboxTuple,
   upsertDeployment,
@@ -117,7 +120,7 @@ Wait until Home shows the notes, then run this.`)
   const live = readSandboxManifest(manifestPath)
   const retiringPortal = values.portal ?? sandboxPortal()
   const retiringTuple = sandboxTuple(live, retiringPortal)
-  const retiring = selectDeployment(live, { portal: retiringPortal })
+  const retiring = selectDeployment(readable(live), { portal: retiringPortal })
 
   const rollupOf = async (url: string) =>
     String((await createAztecNodeClient(url).getNodeInfo()).rollupVersion)
@@ -139,7 +142,7 @@ Wait until Home shows the notes, then run this.`)
   atomicWrite(
     historicPath,
     `${JSON.stringify(
-      sandboxManifest([{ ...retiring, portal: retiringTuple.portal }]),
+      sandboxManifestDocument(sandboxManifest([{ ...retiring, portal: retiringTuple.portal }])),
       null,
       2,
     )}\n`,
@@ -147,7 +150,15 @@ Wait until Home shows the notes, then run this.`)
   console.log(`Wrote historic relayer manifest: ${historicPath}`)
 
   const adoptShared = extractSharedAddresses(live, retiringPortal)
-  const outputs = await deployLocalOxideSandbox({ l1RpcUrl, aztecNodeUrl, adoptShared })
+  // B's TeeRegistry admits the image the live enclave attests to. B is a DAI deployment: Sky savings stays on A's,
+  // whose escrow factory is bound to A's DAI portal.
+  const outputs = await deployLocalOxideSandbox({
+    l1RpcUrl,
+    aztecNodeUrl,
+    pcr0: pcr0Bytes(retiringTuple.pcr0),
+    adoptShared,
+    sky: false,
+  })
 
   const resolverGatewayUrl = str(retiring.resolverGatewayUrl)
   if (!resolverGatewayUrl) {
@@ -156,12 +167,12 @@ Wait until Home shows the notes, then run this.`)
   await ensureSandboxResolver({
     l1RpcUrl,
     accountMetadataRegistry: outputs.accountMetadataRegistry as Address,
-    portal: outputs.portal as Address,
+    forwardingTable: outputs.forwardingTable as Address,
     resolverGatewayUrl,
     adoptingShared: true,
   })
 
-  const rolledIn = sandboxDeployment(outputs, {
+  const [rolledIn] = sandboxDeployment(outputs, {
     label: nextSandboxLabel(live),
     enclaveUrl: retiringTuple.enclaveUrl,
     pcr0: retiringTuple.pcr0,
@@ -177,7 +188,7 @@ Wait until Home shows the notes, then run this.`)
   })
   const rolled = upsertDeployment(live, rolledIn)
   sandboxTuple(rolled, rolledIn.portal)
-  atomicWrite(manifestPath, `${JSON.stringify(rolled, null, 2)}\n`)
+  atomicWrite(manifestPath, `${JSON.stringify(sandboxManifestDocument(rolled), null, 2)}\n`)
   for (const [key, value] of [
     ["OXIDE_PORTAL", rolledIn.portal],
     ["AZTEC_NODE_URL", aztecNodeUrl],
@@ -203,7 +214,7 @@ Wait until Home shows the notes, then run this.`)
   // The live ClaimFPC's immutable policy pins generation A's token/broadcaster. Re-walking the
   // declarative deploy rebinds assertedToken + ClaimFPC to the rolled current (config drift moves
   // the address; everything else no-ops). Non-fatal: sponsored rails on B stay down until it
-  // succeeds. Nothing refuels the retired FPC on sandbox — it runs migration burns on its float.
+  // succeeds. Nothing refuels the retired FPC on sandbox — it sponsors on its float.
   try {
     const redeploy = () =>
       deploySandboxContracts(["--version", CONTRACT_SERVICE_VERSION], {

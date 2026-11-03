@@ -1,27 +1,21 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import type { BaseAccount } from "@aztec/aztec.js/account"
-import { BlockNumber } from "@aztec/aztec.js/fields"
-import { TxHash } from "@aztec/stdlib/tx"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { BlockNumber } from "@aztec-labs/aztec.js/fields"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
-import {
-  OxideTokenContract,
-  TokenService,
-  type TransferEvent,
-} from "../../src/index.js"
+import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import type { TokenService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
-import { setupOxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
+import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
 describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
   let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
-  /**
-   * Same instance that called `deployToken` - keeps `tokenInfo.decimals`
-   * aligned with the chain.
-   */
+  /** The sandbox's token service, whose decimals match the published token. */
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver

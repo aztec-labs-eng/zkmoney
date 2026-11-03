@@ -10,7 +10,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | Region | `eu-west-2`, plus `us-east-1` for the DNSSEC key, Route 53 Domains and the edge alert topic |
 | Hosted zone | `zk.money` |
 | DNSSEC | KSK `zk-money-ksk`, KMS key `alias/dnssec/zk-money` (`us-east-1`); DS published at the `.money` registry by `aws_route53domains_delegation_signer_record` |
-| Delegations | `staging` (staging account, with its DS record), `preview` (staging account), `oxide` (Oxide's account). The `dev` delegation is not in Terraform |
+| Delegations | `staging` (staging account, with its DS record), `preview` (staging account), `oxide` (Oxide's account), `plyg` (dev account). The `dev` delegation is not in Terraform |
 | State | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` (note: not the app tier's `obsidion-tfstate-prod`) |
 | Applied by | A workstation only. CI runs `fmt` only: `validate` needs the private Sentinel module (see [Sentinel log forwarding](#sentinel-log-forwarding)) |
 
@@ -28,7 +28,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
-| `staging`, `preview`, `oxide` | NS | Delegated subzones |
+| `staging`, `preview`, `oxide`, `plyg` | NS | Delegated subzones |
 | `staging` | DS | Staging's DNSSEC key |
 
 Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `launch.`, `invite.`) belong to the app and campaign roots, not here. `download.zk.money` was created by hand and is not managed by Terraform.
@@ -59,6 +59,34 @@ After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `p
 3. Plan, check that only those records change, and apply.
 4. Check: `dig NS <child>.zk.money +short`.
 
+## Apex short links
+
+Short links (`zk.money/p#…`, `zk.money/r#…`) land on the apex, which is the site's CloudFront distribution (`dbxgvn2ahohf9.cloudfront.net`, the `""` alias in `dns.tf`). `apex-links.tf` publishes the viewer-request function that redirects `/p`, `/r`, `/connect` and `/pay/<tag>` to `wallet.zk.money` and passes everything else to the site; `node --test iac/accounts/prod/function/apex-links.test.mjs` exercises it. The site's distribution was made by hand, so it joins this root by import, with Terraform writing its configuration from the live one rather than anyone guessing it.
+
+1. Find the distribution's id: `aws cloudfront list-distributions --query "DistributionList.Items[?DomainName=='dbxgvn2ahohf9.cloudfront.net'].Id" --output text`.
+2. Add `apex-distribution-import.tf`, then generate the configuration: `terraform -chdir=iac/accounts/prod plan -input=false -generate-config-out=apex-distribution.tf <the -var flags from Apply>`.
+
+   ```hcl
+   import {
+     to = aws_cloudfront_distribution.apex
+     id = "<id>"
+   }
+   ```
+3. Read `apex-distribution.tf`. Drop read-only attributes the plan rejects, then plan again until it shows the import and no change to the distribution.
+4. In `default_cache_behavior`, add the function. CloudFront takes one viewer-request function per behavior: if one is already associated, fold its logic into `function/apex-links.js` first.
+
+   ```hcl
+   function_association {
+     event_type   = "viewer-request"
+     function_arn = aws_cloudfront_function.apex_links.arn
+   }
+   ```
+
+5. Plan (the import, the function and one association change), apply, then check: `curl -sI https://zk.money/p` answers `302` with `location: https://wallet.zk.money/link`, and `curl -sI https://zk.money/` is the site as before.
+6. Commit `apex-distribution.tf`, delete the import file, and set `VITE_ZK_MONEY_LINK_HOST=true` for the production wallet build so new links mint on the apex.
+
+Staging's apex already sits on the wallet distribution and serves short links from its own viewer-request function (`web_wallet_apex_links` in `iac/zkmoney-app/environment.tf`).
+
 ## Alerts
 
 Prod alarms go to Slack through Amazon Q Developer in chat applications, and page on-call through Grafana OnCall.
@@ -83,7 +111,7 @@ First-time setup: a Slack workspace admin authorizes Amazon Q against the prod a
 | Resource | Name |
 | --- | --- |
 | Firehose stream, `eu-west-2` | `obsidion-prod-sentinel-logs`, pinned as the source's ARN in Sentinel |
-| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/ecs/obsidion-prod-oidc-jwk-cron`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
+| Subscription filters | `/ecs/obsidion-prod-account-service`, `/ecs/obsidion-prod-zkmoney-api`, `/oxide/tee/oxide-tee-sky-prod-flt-sky-v1/router` |
 | Failed-batch bucket | `obsidion-prod-sentinel-logs-backup-478111025638` |
 | Access key | Secrets Manager `sentinel/log-stream/zkmoney/access-key`, `{"api_key": "<key>"}` |
 | Ingest URL | SSM `/sentinel/log-stream/zkmoney/ingest-url` |

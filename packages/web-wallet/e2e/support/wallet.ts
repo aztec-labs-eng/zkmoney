@@ -4,20 +4,20 @@
  */
 import { expect, type Locator, type Page } from "@playwright/test"
 import { CHAIN_MINE_INTERVAL_MS, CHAIN_POLL, mineBlocks } from "./chain"
-import { readAccountStorage, walletEntries } from "./browser"
+import { storedRecords, walletEntries } from "./browser"
 import { fundSipaAddress } from "./l1"
-
-// SIPADepositStore key, under the account-scoped namespace.
-const DEPOSITS_KEY = "@obsidion/sipa-deposits/records"
 
 export interface StoredDepositRecord {
   sipaAddress: string
   phase: string
+  /** Set on an address this wallet derived for itself. */
+  slot?: { day: number; nonce: number }
+  broadcast?: { kind: string; state: string }
 }
 
+/** The session store's deposit records (`acct/sipaDeposits`). */
 export async function depositRecords(page: Page): Promise<StoredDepositRecord[]> {
-  const records = await readAccountStorage<Record<string, StoredDepositRecord>>(page, DEPOSITS_KEY)
-  return records ? Object.values(records) : []
+  return storedRecords<StoredDepositRecord>(await walletEntries(page), "sipaDeposits")
 }
 
 /**
@@ -120,7 +120,7 @@ export function pollBalance(page: Page, timeout = CHAIN_POLL.timeout) {
 
 /**
  * The depth the background refill fills the SIPA pool to before stopping. Mirrors
- * `SIPA_POOL_TARGET` in src/features/deposit/sipaGateway.ts, which the e2e cannot import (it would
+ * `SIPA_POOL_TARGET` in src/features/deposit/sipaAddresses.ts, which the e2e cannot import (it would
  * pull the browser module graph into Node).
  */
 export const SIPA_POOL_TARGET = 1
@@ -151,10 +151,10 @@ export async function waitForDepositPool(page: Page, depth = 1) {
           lastMined = Date.now()
           await mineBlocks(1)
         }
-        const entries = await walletEntries(page, "webwallet.sipa.address.")
-        return Object.entries(entries).some(
-          ([k, v]) => k.endsWith(".pool") && (JSON.parse(v) as unknown[]).length >= depth,
+        const pooled = (await depositRecords(page)).filter(
+          (r) => r.broadcast?.kind === "pool" && r.broadcast.state === "landed",
         )
+        return pooled.length >= depth
       },
       { timeout: 300_000, intervals: [1_000] },
     )
@@ -191,5 +191,10 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   // on a shorter cycle than that poll, so the balance, not the sheet, is the signal to wait on.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeGreaterThan(before)
+  // The balance counts a deposit while its claim is still crediting; it is spendable once that ends.
+  await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
+    0,
+    { timeout: 300_000 },
+  )
   return sipa
 }

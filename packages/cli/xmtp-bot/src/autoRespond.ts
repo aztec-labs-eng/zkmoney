@@ -5,11 +5,9 @@
  */
 
 import type { IncomingRequestInput } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
-import type { RequestStorage } from "@obsidion/front-core/dist/core/storages/RequestStorage.js"
 import type { AztecWallet } from "./aztec.ts"
 import type { NodeXmtpClient } from "./pipeline/nodeXmtpClient.ts"
 import type { InboxPipeline } from "./pipeline/mount.ts"
-import { lookupXmtpBinding } from "./contacts.ts"
 import type { FileStorageAdapter } from "./pipeline/fileStorage.ts"
 import { log } from "./log.ts"
 
@@ -18,26 +16,11 @@ export interface AutoRespondOptions {
   xmtp: NodeXmtpClient
   pipeline: InboxPipeline
   storage: FileStorageAdapter
-  requests: RequestStorage
   /** The bot's own tag label (wire senderTag on the fulfillment transfer message). */
   tag: string
   networkId: string
   /** Max atomic units auto-paid per request; 0 disables auto-pay. */
   autoPayMax: bigint
-}
-
-/** Resolve the requester's XMTP handle: Registry binding first, handshake-learned fallback. */
-async function requesterXmtp(
-  opts: AutoRespondOptions,
-  requesterTag: string,
-): Promise<string | null> {
-  try {
-    const resolution = await opts.pipeline.resolveTag(requesterTag)
-    if (resolution.status === "resolved" && resolution.xmtpAddress) return resolution.xmtpAddress
-  } catch {
-    // fall through to the local binding
-  }
-  return lookupXmtpBinding(opts.storage, requesterTag)
 }
 
 export async function handleIncomingRequest(
@@ -97,12 +80,12 @@ export async function handleIncomingRequest(
   // formatUnits keeps 1e18-scale values exact where float math would drift.
   const { formatUnits } = await import("viem")
   const human = formatUnits(amount, opts.wallet.tokenDecimals)
+  // The send's meta carries the request id, which is what reads the request as paid.
   const { txHash } = await opts.wallet.transferToTag({
     recipientL2Address: resolution.l2Address,
     amount: human,
     requestId: input.requestId,
   })
-  await opts.requests.applyStatus(input.requestId, "fulfilled", txHash)
 
   log.raw({
     kind: "request-paid",

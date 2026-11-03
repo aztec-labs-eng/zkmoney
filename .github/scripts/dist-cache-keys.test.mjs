@@ -1,6 +1,6 @@
 // A dist cache hit skips the build, so a key that omits a compiler input restores output compiled
 // under different settings. These tests hold every cached `packages/*/dist` to naming the tsconfig
-// that produces it plus the root tsconfig each package extends.
+// that produces it plus the root and strictness tsconfigs each package extends.
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -30,10 +30,17 @@ const cachedPackages = (paths, scope) =>
 
 const assertKeyedOnTsconfigs = (key, packages) => {
   assert.ok(key.includes("'tsconfig.json'"), "the root tsconfig every package extends is missing")
+  assert.ok(
+    key.includes("'packages/lint-config/tsconfig.strict.json'"),
+    "the strictness base every package extends is missing",
+  )
   for (const name of packages) {
-    const tsconfig = `packages/${name}/tsconfig.json`
-    if (!existsSync(`${repoRoot}${tsconfig}`)) continue
-    assert.ok(key.includes(`'${tsconfig}'`), `${tsconfig} is missing from the key`)
+    // A package that emits from tsconfig.build.json compiles under both files.
+    for (const file of ["tsconfig.json", "tsconfig.build.json"]) {
+      const tsconfig = `packages/${name}/${file}`
+      if (!existsSync(`${repoRoot}${tsconfig}`)) continue
+      assert.ok(key.includes(`'${tsconfig}'`), `${tsconfig} is missing from the key`)
+    }
   }
 }
 
@@ -56,9 +63,17 @@ test("the web wallet preview dist cache is keyed on the tsconfigs that compile i
   assertKeyedOnTsconfigs(cacheKey(source), cachedPackages(cachePaths(source), "web"))
 })
 
+test("the v5 generation is verified before it can be saved to the cache", () => {
+  const source = action("setup-generation-v5")
+  const check = source.indexOf("run: pnpm --filter @obsidion/generation-v5 check:bundle")
+  const save = source.indexOf("uses: actions/cache/save@")
+  assert.ok(check >= 0 && save >= 0, "the generation check and cache save must exist")
+  assert.ok(check < save, "a failed check must prevent caching the bundle")
+})
+
 // A hit skips the oxide build wholesale, so every package it compiles must come back from the cache.
 test("both dist caches restore every vendored oxide package the build compiles", () => {
-  const build = readFileSync(`${repoRoot}scripts/build-oxide-tee.mjs`, "utf8")
+  const build = readFileSync(`${repoRoot}packages/oxide-build/scripts/build-oxide-tee.mjs`, "utf8")
   const packages = [.../const PACKAGES = \[([^\]]*)\]/.exec(build)[1].matchAll(/"([\w-]+)"/g)].map(
     (match) => match[1],
   )

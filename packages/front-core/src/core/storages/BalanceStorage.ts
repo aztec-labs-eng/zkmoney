@@ -1,7 +1,7 @@
 import type { IStorageAdapter } from "./adapter"
 import { RecordStorage } from "../services/bridge/RecordStorage"
 import { BALANCE_STORAGE_KEY } from "./constants"
-import { logger } from "src/utils/logger"
+import { logger } from "../../utils/logger"
 
 /**
  * One cached balance. `scope` is `balanceScope(network, accountCompleteAddress)`, so a cached
@@ -18,6 +18,8 @@ export interface BalanceRecord {
   anchorBlock?: number
   /** Wall-clock ms of the write; lets a session tell a live read from a cache-hydrated row. */
   updatedAt?: number
+  /** Wall-clock ms the read resolved; a Savings claim stored after it is missing from `balance`. */
+  readAt?: number
 }
 
 export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
@@ -28,9 +30,8 @@ const KEY_BALANCE_RECORDS = "@obsidion/balances/records"
 const recordKey = (scope: string, tokenAddress: string) => `${scope}:${tokenAddress}`
 
 /**
- * Last-known on-chain balances on the RecordStorage kernel, so the asset
- * layer reads them cache-first through `useCachedRecords` and every fetch
- * notifies subscribers. Legacy installs persisted a flat
+ * Last-known on-chain balances on the RecordStorage kernel: the persistence the balances store
+ * (`engine/balances`) mirrors, so it shows them cache-first. Legacy installs persisted a flat
  * `{ "scope:token": "raw" }` blob under BALANCE_STORAGE_KEY; `load()` migrates
  * it once and removes the old key.
  */
@@ -40,7 +41,7 @@ export class BalanceStorage {
   private store: RecordStorage<BalanceRecord>
   private loadPromise: Promise<void> | null = null
 
-  private constructor(storage: IStorageAdapter) {
+  constructor(storage: IStorageAdapter) {
     this.storage = storage
     this.store = new RecordStorage<BalanceRecord>({
       storage,
@@ -126,7 +127,7 @@ export class BalanceStorage {
     token: string,
     balance: bigint,
     anchorBlock?: number,
-    opts?: { strict?: boolean },
+    opts?: { strict?: boolean; readAt?: number },
   ): Promise<boolean> {
     await this.load()
     const key = recordKey(scope, token)
@@ -139,6 +140,7 @@ export class BalanceStorage {
     ) {
       return false
     }
+    const now = Date.now()
     await this.store.setRecord(
       key,
       {
@@ -146,9 +148,10 @@ export class BalanceStorage {
         tokenAddress: token,
         balance: balance.toString(),
         anchorBlock,
-        updatedAt: Date.now(),
+        updatedAt: now,
+        readAt: opts?.readAt ?? now,
       },
-      opts,
+      { strict: opts?.strict },
     )
     return true
   }

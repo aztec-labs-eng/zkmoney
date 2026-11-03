@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useAssetContext } from "@obsidion/front-core"
+import { useResource } from "@obsidion/front-core"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -10,16 +10,20 @@ import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
 import { requestShareText } from "../requests/shareView"
+import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../onboarding/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
-import { requestFromContact } from "../contacts/contactPay"
+import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { errorCopy } from "../../errors/catalog"
+import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { parseRequestAmount } from "./receiveView"
-import { RequestContactPicker } from "./RequestContactPicker"
+import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
+import { useSession } from "../../platform/session"
 
 /**
  * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
@@ -34,8 +38,10 @@ export function ReceiveScreen() {
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
     !awaitingActivation,
   )
+  const shortLink = useShortRequestLink(code)
+  const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
-    code?.url,
+    shortLink.url,
     "Pay me",
     requestShareText(code?.amount ?? 0),
   )
@@ -86,10 +92,12 @@ export function ReceiveScreen() {
   const form = useCodeForm(code, setAmount)
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const { tokenService } = useAssetContext()
+  const tokenService = useResource(useSession().token)
+  const wallet = useResource(useSession().wallet)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
+  const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
@@ -101,12 +109,13 @@ export function ReceiveScreen() {
       amountInput.current?.focus()
       return
     }
-    if (!tokenService || !requesterTag) return
+    if (!tokenService || !wallet || !requesterTag) return
     setSending(contact)
     setSendError("")
+    setSendHint("")
     try {
       await requestFromContact(
-        { tokenService },
+        { tokenService, wallet },
         {
           tag: contact,
           requesterTag,
@@ -122,7 +131,13 @@ export function ReceiveScreen() {
       await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
       navigate(REQUESTS_PATH)
     } catch (e) {
-      setSendError(e instanceof Error ? e.message : "Couldn't send the request")
+      if (e instanceof RecipientNotUpgradedError) {
+        setSendHint(recipientNotUpgradedCopy.requestHint(contact))
+      } else {
+        setSendError(
+          errorCopy(e) ?? (e instanceof Error ? e.message : "Couldn't send the request"), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
+        )
+      }
       setSending(undefined)
     }
   }
@@ -212,7 +227,13 @@ export function ReceiveScreen() {
               onClick={enterFull}
             >
               {code && (
-                <StyledQr value={code.url} icon={CODE_LOGO} label="Your pay code" size={128} />
+                <StyledQr
+                  value={shortLink.qrUrl ?? code.url}
+                  icon={CODE_LOGO}
+                  busy={publishing}
+                  label="Your pay code"
+                  size={128}
+                />
               )}
             </button>
             <span className="ww-request-anyone__text">
@@ -238,6 +259,7 @@ export function ReceiveScreen() {
             onRequest={(tag) => void requestContact(tag)}
           />
           {sendError && <span className="ww-receive__error">{sendError}</span>}
+          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
         </div>
       )}
       {who === "anyone" && (
@@ -248,9 +270,15 @@ export function ReceiveScreen() {
             isDisabled={!code}
             onClick={() => {
               handOut()
+              shortLink.publish()
               void (phone ? share() : copy())
             }}
           />
+          {shortLink.status === "failed" && (
+            <span className="ww-receive__error">
+              Your link didn't publish. Share again for a new one.
+            </span>
+          )}
         </section>
       )}
     </>
@@ -281,7 +309,7 @@ export function ReceiveScreen() {
               <BrandLockup />
               <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
             </div>
-            <ReceiveCodeCard tag={tag} code={code} />
+            <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton

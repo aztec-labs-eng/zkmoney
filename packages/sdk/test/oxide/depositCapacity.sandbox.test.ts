@@ -15,10 +15,10 @@
  * deployed SIPA.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import {
   createPublicClient,
   erc20Abi,
@@ -35,10 +35,10 @@ import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { L1_CHAIN_ID, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   SipaSelfResolver,
-  TX_AMOUNT_CAP,
   buildSipaSweepCall,
   classifyPortalCapError,
   epochDay,
+  OxideSipaIntent,
   readDepositFee,
   readPortalCapacity,
   type PortalCapacitySnapshot,
@@ -47,10 +47,10 @@ import {
 } from "../../src/index.js"
 import { sendEmptyTx, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT, getChainTimestamp } from "../utils/index.js"
-import { finalizePaylinkWithdrawal } from "../utils/finalizePaylinkWithdrawal.js"
-import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxideTokenSandbox.js"
-import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
-import { readSweepEvents, readDepositMessageKey } from "../utils/sipaSweeps.js"
+import { finalizePaylinkWithdrawal } from "../utils/paylink/finalizePaylinkWithdrawal.js"
+import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
+import { HARNESS_WITHDRAWAL_FEE, mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const DECIMALS = 18
 const tokens = (n: bigint) => n * 10n ** BigInt(DECIMALS)
@@ -115,7 +115,7 @@ function portalFixture(sandbox: OxideTokenSandbox) {
       nonce,
       publicClient,
       sipaFactory: l1Deployment.sipaFactory,
-      portal,
+      forwardingTable: l1Deployment.forwardingTable,
       rollupVersion: sandbox.rollupVersion,
     })
 
@@ -215,7 +215,12 @@ function portalFixture(sandbox: OxideTokenSandbox) {
     fundCredit,
     depositDirect,
     failSweep,
-    depositFee: () => readDepositFee(publicClient, l1Deployment.depositSIPAImplementation),
+    depositFee: () =>
+      readDepositFee(publicClient, {
+        forwardingTable: l1Deployment.forwardingTable,
+        token,
+        intent: OxideSipaIntent.Deposit,
+      }),
   }
 }
 
@@ -308,10 +313,11 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       expect(await fx.availableAt(empty.receipt.blockNumber)).toBe(0n)
 
       // Above the per-operation cap, which the portal checks before the bucket.
-      await fx.fundCredit(deployed.sipaAddress, TX_AMOUNT_CAP + 1n, fee)
+      const txAmountCap = await sandbox.oxideStack.l1Deployment.portal.getTxAmountCap()
+      await fx.fundCredit(deployed.sipaAddress, txAmountCap + 1n, fee)
       const operation = await fx.failSweep(deployed)
       expect(classifyPortalCapError(operation.err)).toBe("tx-limit")
-      expect(await fx.balanceOf(deployed.sipaAddress)).toBe(TX_AMOUNT_CAP + 1n + fee)
+      expect(await fx.balanceOf(deployed.sipaAddress)).toBe(txAmountCap + 1n + fee)
     },
     TIMEOUT,
   )
@@ -338,8 +344,9 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       await finalizePaylinkWithdrawal(
         sandbox,
         settled.txHash as Hex,
+        spender.getAddress(),
         recipient,
-        amount - WITHDRAW_RELAYER_TIP,
+        amount - HARNESS_WITHDRAWAL_FEE - WITHDRAW_RELAYER_TIP,
       )
 
       const after = await fx.capacity()

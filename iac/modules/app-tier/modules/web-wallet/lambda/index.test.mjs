@@ -193,7 +193,7 @@ test("uses the header name the API edge forwards and the API reads", () => {
 // so the API edge's WAF must redact it from its logs and keep request samples off.
 test("keeps the header out of the API edge's WAF logs", () => {
   const edge = readFileSync(new URL("../../../zkmoney-api.tf", import.meta.url), "utf8")
-  assert.match(edge, /web_acl_arn\s*=\s*module\.waf_cloudfront\.web_acl_arn/)
+  assert.match(edge, /web_acl_arn\s*=\s*one\(module\.waf_cloudfront\[\*\]\.web_acl_arn\)/)
   const waf = readFileSync(new URL("../../../waf.tf", import.meta.url), "utf8")
   const acl = waf.match(/module "waf_cloudfront" \{\n([\s\S]*?)\n\}\n/)[1]
   const redacted = [

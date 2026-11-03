@@ -6,7 +6,7 @@ import {
   reportButtonServer,
   reportEnvironments,
   type ReportEnvironment,
-} from "../../../backend/zkmoney-api/test/pg/reportButtonServer"
+} from "../../../backend/zkmoney-api/test/support/reportButtonServer"
 
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../src/ui/hooks", () => ({ writeClipboard: vi.fn() }))
