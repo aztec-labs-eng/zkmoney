@@ -21,6 +21,7 @@ import type { Abi, Address, Hex } from "viem"
 
 export interface SkyBridge {
   sUsds: Address
+  daiUsds: Address
   portal: Address
   l2Token: string
   deployedAtBlock: string
@@ -69,6 +70,7 @@ export async function deploySkyBridge(params: {
   ])
   return {
     sUsds,
+    daiUsds,
     portal: portalAddress,
     l2Token,
     deployedAtBlock,

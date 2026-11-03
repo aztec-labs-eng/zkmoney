@@ -2,7 +2,12 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
+import {
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  multiStepFeature,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   newestPortal,
   nextSandboxLabel,
@@ -468,6 +473,26 @@ describe("a deployment with two bridges", () => {
         sandboxDeployment({ ...outputs("3"), forwardingTable: A("fc") }, META),
       ),
     ).toThrow(/takes label sandbox/)
+  })
+
+  it("publishes a bridgeless multi_step feature the wallet reads as its route executor", () => {
+    const rows = twoRows()
+    const contracts = {
+      multiStepExecutor: A("81"),
+      erc4626Adapter: A("82"),
+      portalDepositAdapter: A("83"),
+      skyConverterAdapter: A("84"),
+    }
+    rows.features!.multistep = { project: "multi_step", bridges: {}, contracts, variables: {} }
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(rows, META)))
+    expect(doc.deployments[0]!.features).toMatchObject({
+      "fea-multistep-sandbox": { project: "multi_step", bridges: {}, contracts, variables: {} },
+    })
+    const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
+    expect(multiStepFeature(deployment)).toEqual({
+      executor: { id: "fea-multistep-sandbox", ...contracts },
+      rejected: [],
+    })
   })
 
   it("publishes feature variables and sets a feature on every bridge of its deployment", () => {
