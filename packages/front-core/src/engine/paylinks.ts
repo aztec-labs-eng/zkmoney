@@ -280,25 +280,6 @@ export interface Paylinks {
 }
 
 /**
- * Version 2 keys each link by its rollup too: a version 1 record moves to its new key, merged with
- * one already there, in the same write. The store rebuilds the indexes after.
- */
-async function rekey(db: Database, w: Write): Promise<void> {
-  for (const [key, raw] of await db.range(`${PREFIX}/`)) {
-    const link = decodeRecord(raw) as PaylinkRecord
-    const id = linkIdOf(link)
-    if (id === link.id) continue
-    const held = await w.get(recordKey(id))
-    const moved = { ...link, id }
-    w.put(
-      recordKey(id),
-      encodeRecord(held ? merged(decodeRecord(held) as PaylinkRecord, moved) : moved),
-    )
-    w.remove(key)
-  }
-}
-
-/**
  * The account's created links: the chain cannot give back a link no transfer announced, nor who
  * claimed one. Activity's open moves them out of its rows, or out of the legacy blob, so this
  * store opens after it: a read never finds it empty before the move lands, and fails with it.
@@ -312,16 +293,14 @@ export function createPaylinks({
 }): Paylinks {
   const store = persistentStore<PaylinkRecord, PaylinkIndex>(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 1,
     id: (link) => link.id,
     indexes: INDEXES,
     load: "all",
     after: activity.ready,
-    async migrate(from, w) {
-      if (from !== undefined && from !== 1)
+    async migrate(from) {
+      if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
-      // A version 1 open that stopped before it saved its version left its records too.
-      await rekey(db, w)
     },
   })
   return {
