@@ -113,3 +113,24 @@ Not pnpm patches, but the same boundary rule applies, so they are recorded here 
 - **Test**: the patch fails to apply, and the runtime build stops, when the pinned resolver changes. The web wallet E2E tests resolve names through the patched resolver.
 - **Upstream**: [oxide#1514](https://github.com/aztec-labs-eng/oxide/pull/1514) re-adds the same change without the enclave half. It changes nothing the enclave image is built from.
 - **Owner and removal**: ZKM-1807. Drop the patch when the wallet pins an oxide main that includes it.
+
+## Copies of `@aztec-labs/aztec.js@6.0.0` code
+
+Not a patch, but the same boundary rule applies, so the copies are recorded here too.
+
+- **What**: `packages/sdk/src/utils/waitForTx.ts` is aztec.js's `waitForTx`, and
+  `waitForRegistrationMessage` in `packages/sdk/src/services/name/registrationMessage.ts` is its
+  `waitForL1ToL2MessageReady` at the latest tip. Each copy waits between reads on the page's
+  `Pace` (`@obsidion/core/cadence`) where aztec.js calls its own `sleep`. Everything else is
+  aztec.js's: the options and their defaults, the order of the status checks, the grace for
+  DROPPED receipts, and the errors. The receipt read decides whether a send is mined, dropped or
+  reverted, so the copies must not drift.
+- **Why**: a test world mines at once and wakes every poll when its chain moves. aztec.js's waits
+  sleep on a timer that no wake reaches, so each wait would cost a full interval.
+- **Test**: `packages/sdk/test/utils/waitParity.test.ts` runs each copy and the installed aztec.js
+  over the same scripted node and fake clock: pending then mined, a status below the one asked
+  for, DROPPED inside and past the grace, a revert, a timeout, no timeout, an interval and an
+  initial delay. Each case must read at the same times and end the same way. It fails when a new
+  aztec.js changes its waits.
+- **Owner and removal**: the in-process test world's owner. Delete both copies when the pinned
+  aztec.js lets a caller supply the wait between reads, and pass the pace there.

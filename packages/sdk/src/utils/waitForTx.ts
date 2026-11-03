@@ -25,7 +25,7 @@ export async function waitForTx(
   const timeout = opts?.timeout ?? DefaultWaitOpts.timeout
   const intervalMs = (opts?.interval ?? DefaultWaitOpts.interval ?? 1) * 1000
   const deadline = timeout ? Date.now() + timeout * 1000 : undefined
-  if (opts?.initialDelay) await pace.wait(Math.min(opts.initialDelay, timeout || Infinity) * 1000)
+  if (opts?.initialDelay) await pace.wait(Math.min(opts.initialDelay, timeout ?? Infinity) * 1000)
   const startTime = Date.now()
   let receipt: TxReceipt
   for (;;) {
