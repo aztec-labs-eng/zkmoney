@@ -78,7 +78,6 @@ cycle features/withdraw -> features/migration
 cycle features/withdraw -> features/operations
 cycle features/withdraw -> features/paylink
 cycle features/withdraw -> features/savings
-dev App.tsx -> dev/DemoEmptyBalance/DemoEmptyBalance.tsx
 dev BootGate.tsx -> dev/PreviewDraftRecovery.tsx
 dev features/contacts/myCode.ts -> dev/contactDemo.ts
 dev features/contacts/registryResolution.ts -> dev/contactDemo.ts
@@ -94,7 +93,6 @@ engine features/identity/UnlockGate/UnlockGate.tsx
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx
 engine ui/PxeBoot.tsx
 engine ui/activity/feedSources.ts
-folder dev/DemoEmptyBalance/DemoEmptyBalance.tsx no-copy
 folder features/contacts/ChatBubble/ChatBubble.tsx no-copy
 folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css

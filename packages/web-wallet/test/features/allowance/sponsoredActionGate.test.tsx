@@ -79,6 +79,7 @@ const render = (isSend: boolean) =>
         ready
         busy={false}
         overspent={false}
+        balanceUnconfirmed={false}
         isSend={isSend}
         onConfirm={() => {}}
       />,
