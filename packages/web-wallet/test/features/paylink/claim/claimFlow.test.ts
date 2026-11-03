@@ -128,6 +128,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The claim's burn to the signup's address, in `phase`. */
+const burn = (phase: "submitting" | "done" | "failed") =>
+  session().withdrawals.create({
+    networkId: "0xnet",
+    localId: `w-${phase}`,
+    recipient: SIPA,
+    recipientProvenance: "saved-recipient",
+    amount: "5",
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    phase,
+    startTime: 1,
+  })
+
 /** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
   stashClaimLink(PAYLINK_FRAGMENT)
@@ -309,17 +323,7 @@ describe("the claim sheet of a ticket signup's link", () => {
   it("keeps a registration whose burn is on its way", async () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
-    await session().withdrawals.create({
-      networkId: "0xnet",
-      localId: "w1",
-      recipient: SIPA,
-      recipientProvenance: "saved-recipient",
-      amount: "5",
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      phase: "submitting",
-      startTime: 1,
-    })
+    await burn("submitting")
     h.reads.answer(fresh({ status: "claimed" }))
     expect(h.released).toEqual([])
   })
@@ -341,20 +345,22 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(h.inputs.onDone).not.toHaveBeenCalled()
   })
 
-  it("clears a link a completed signup spent, its registration closed", async () => {
+  it("clears a link a completed signup spent, once its claim's burn went out", async () => {
     const h = await sheet({}, ticket())
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
+    await burn("done")
     await vi.waitFor(() => expect(peekClaimStash()).toBeNull())
     expect(h.inputs.onDone).toHaveBeenCalled()
   })
 
-  it("clears the link once its registration no longer waits on it", async () => {
+  it("keeps a closed signup's link whose claim never burned", async () => {
     const h = await sheet({}, ticket())
+    await burn("failed")
+    await seedRegistration(pendingRecord({ terms: ticket(), phase: "failed_taken" }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
-    await seedRegistration(
-      pendingRecord({ terms: ticket({ fee: undefined, minDeposit: undefined }) }),
-    )
-    await vi.waitFor(() => expect(peekClaimStash()).toBeNull())
-    expect(h.inputs.onDone).toHaveBeenCalled()
   })
 })
