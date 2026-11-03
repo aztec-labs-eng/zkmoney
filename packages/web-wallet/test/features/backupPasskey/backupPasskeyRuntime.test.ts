@@ -44,6 +44,9 @@ const fakes = vi.hoisted(() => ({
   readSpendShape: vi.fn(),
   prepareBackupRotation: vi.fn(),
   fundingAmount: vi.fn(),
+  rows: [] as Record<string, unknown>[],
+  recover: vi.fn(async (..._args: unknown[]) => "0xrefund"),
+  linkRefundable: vi.fn(async (..._args: unknown[]) => "now" as const),
 }))
 
 const DAI = 10n ** 18n
@@ -127,6 +130,19 @@ vi.mock("../../../src/features/registration/claimSponsorship", async (importOrig
   claimSponsorContext: async () => fakes.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
+  recoverSponsoredLink: fakes.recover,
+  linkRefundable: fakes.linkRefundable,
+  // Found by the link's secret, as the real lookup does.
+  creatorRowFor: async (fragment: string) =>
+    fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
+}))
+// The open session, its activity rows replaced by the test's.
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/session/session")>()
+  const activity = { ready: Promise.resolve(), all: async () => fakes.rows }
+  return { ...real, session: () => Object.assign(Object.create(real.session()), { activity }) }
+})
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readBridgeDestination: async () => fakes.tuple,
@@ -322,6 +338,132 @@ describe("the move's send", () => {
       await deps.move.send("tok", 1n, vi.fn(), screen.signal)
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
+    } finally {
+      h.auth.providerFor = providerFor
+    }
+  })
+})
+
+describe("the move's paylinks", () => {
+  const rotation = storedRotation()
+  const source = rotation.builtOver.l2Address
+  const link = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    action: "Pay To Email",
+    emailPaymentAction: "Pay To Email",
+    flavor: "direct",
+    status: "success",
+    txHash: `0x${id}`,
+    secret: id,
+    paylink: `https://wallet.example/link#frag-${id}`,
+    fallbackSecret: "0x55",
+    obsidionAccountAddress: source,
+    untilClaimable: 4_000_000_000,
+    refundableUntil: 4_000_000_000,
+    amountAtomic: 10n ** 18n,
+    ...over,
+  })
+
+  const linkDeps = async () => {
+    const root = rotation.expectedKeys[0]!.key
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: { getAddress: () => ({ toString: () => source }) },
+      authProvider: {},
+    }
+    const store = new BackupRotationStore(new MemoryStorage())
+    await store.put(signedRecord({ phase: "rerooted" }))
+    fakes.store = store
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    const wallet = {
+      deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
+        toString: () => (set.length === 1 ? source : PLAN.address),
+      }),
+      createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
+      node: {},
+    } as unknown as ObsidionWallet
+    return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+  }
+
+  it("lists the one-key account's open links, leaving out another account's and a create in flight", async () => {
+    fakes.rows = [
+      link("a"),
+      link("b", { obsidionAccountAddress: `0x${"99".repeat(32)}` }),
+      link("c", { status: "pending" }),
+      link("d", { isRefunded: true }),
+    ]
+    const deps = await linkDeps()
+    expect(await deps.move.links()).toEqual(["frag-a"])
+  })
+
+  it("lists a link a recipient claimed while no checkpoint holds the claim, which a reorg can undo", async () => {
+    fakes.rows = [
+      link("a"),
+      link("e", { isClaimed: true, claimedBy: "0xrecipient" }),
+      link("f", { isClaimed: true, claimedBy: "0xrecipient" }),
+    ]
+    fakes.linkRefundable.mockImplementation(
+      async (_deps: unknown, _row: unknown, fragment: unknown) =>
+        fragment === "frag-e" ? ("spending" as never) : ("spent" as never),
+    )
+    try {
+      const deps = await linkDeps()
+      expect(await deps.move.links()).toEqual(["frag-a", "frag-e"])
+    } finally {
+      fakes.linkRefundable.mockImplementation(async () => "now" as const)
+    }
+  })
+
+  it("finds a link's row by its secret after the history was rebuilt under new row ids", async () => {
+    fakes.rows = [link("a")]
+    const deps = await linkDeps()
+    const [fragment] = await deps.move.links()
+    fakes.rows = [{ ...link("a"), id: "rebuilt-row" }]
+    await deps.move.refundable(fragment!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+  })
+
+  it("takes a link back again after a reorg dropped its refund, once its row has lost the link", async () => {
+    fakes.rows = [link("a")]
+    const deps = await linkDeps()
+    const [fragment] = await deps.move.links()
+    // An included refund drops the link from its create row.
+    fakes.rows = [{ ...link("a"), paylink: undefined, isRefunded: true }]
+    await deps.move.refundable(fragment!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+    await deps.move.refund(fragment!, vi.fn())
+    expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe("frag-a")
+  })
+
+  it("takes a link back as the one-key account, its hash checkpointed by the flow first", async () => {
+    fakes.rows = [link("a")]
+    let signalOf: (() => AbortSignal | undefined) | undefined
+    const providerFor = h.auth.providerFor
+    h.auth.providerFor = (passkey: { signal?: () => AbortSignal | undefined }) => {
+      signalOf = passkey.signal
+      return {}
+    }
+    const asked: (AbortSignal | undefined)[] = []
+    fakes.recover.mockImplementationOnce(async () => {
+      asked.push(signalOf?.())
+      return "0xrefund"
+    })
+    try {
+      const deps = await linkDeps()
+      const onTxHash = vi.fn()
+      const screen = new AbortController()
+      await deps.move.refund("frag-a", onTxHash, screen.signal)
+      const [paylinkDeps, fragment, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
+        { account: { getAddress(): unknown } },
+        ...unknown[],
+      ]
+      expect(String(paylinkDeps.account.getAddress())).toBe(source)
+      expect([fragment, onStage, passed]).toEqual(["frag-a", undefined, onTxHash])
+      expect(asked).toEqual([screen.signal])
+      expect(signalOf?.()).toBeUndefined()
+      expect(await deps.move.refundable("frag-a")).toBe("now")
+      expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
     } finally {
       h.auth.providerFor = providerFor
     }
