@@ -3,7 +3,7 @@ import { SWAP_ROUTE_SHOWCASE, useSwapOutputsAvailable } from "../withdraw/freshA
 
 /**
  * Peer (formerly ZKP2P) is a peer-to-peer fiat ramp on Base: a buyer pays a seller by Revolut, Wise,
- * Venmo and the like, and a proof of that payment releases the seller's USDC. Its app bridges a
+ * Cash App and the like, and a proof of that payment releases the seller's USDC. Its app bridges a
  * release to Ethereum, so a SIPA address can receive a purchase and a withdrawal can fund a sale.
  */
 
@@ -18,19 +18,21 @@ export function peerBuysToken(l1ChainId: number, token: string): boolean {
   return l1ChainId === 1 && token.toLowerCase() === PEER_USDC.toLowerCase()
 }
 
-export type PeerMethod = { id: string; name: string; currency?: string; stake?: boolean }
+export type PeerMethod = { id: string; name: string; currency?: string }
 
-/** Payment apps the buy sheet names. Peer lists more, reached through "Other". */
+/**
+ * The payment apps the buy sheet offers: those Peer takes without a buyer stake. Venmo and PayPal
+ * payments can be reversed, so Peer asks their buyers to lock USDC as large as the order.
+ */
 export const PEER_METHODS: readonly PeerMethod[] = [
   { id: "revolut", name: "Revolut" },
   { id: "wise", name: "Wise" },
   { id: "cashapp", name: "Cash App", currency: "USD" },
   { id: "zelle", name: "Zelle", currency: "USD" },
+  { id: "chime", name: "Chime", currency: "USD" },
   { id: "monzo", name: "Monzo", currency: "GBP" },
   { id: "n26", name: "N26", currency: "EUR" },
-  // Chargebacks are possible on these, so Peer asks the buyer for a USDC stake as large as the order.
-  { id: "venmo", name: "Venmo", currency: "USD", stake: true },
-  { id: "paypal", name: "PayPal", stake: true },
+  { id: "mercadopago", name: "Mercado Pago", currency: "ARS" },
 ]
 
 /**
@@ -46,7 +48,7 @@ export function peerBuyUrl({
 }: {
   recipient: string
   returnUrl: string
-  method?: PeerMethod
+  method: PeerMethod
 }) {
   const params = new URLSearchParams({
     referrer: "zk.money",
@@ -55,8 +57,8 @@ export function peerBuyUrl({
     recipientAddress: recipient,
     callbackUrl: returnUrl,
   })
-  if (method) params.set("paymentPlatform", method.id)
-  if (method?.currency) params.set("inputCurrency", method.currency)
+  params.set("paymentPlatform", method.id)
+  if (method.currency) params.set("inputCurrency", method.currency)
   return `${PEER_APP_URL}/buy?${params}`
 }
 

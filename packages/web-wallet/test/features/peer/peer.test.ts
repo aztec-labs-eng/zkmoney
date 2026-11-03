@@ -16,29 +16,28 @@ describe("peerBuysToken", () => {
 })
 
 describe("peerBuyUrl", () => {
-  it("fills Peer's buy page with USDC on Ethereum to the address", () => {
-    const url = new URL(peerBuyUrl({ recipient: SIPA, returnUrl: "https://app.zk.money" }))
-    expect(url.origin + url.pathname).toBe("https://app.peer.xyz/buy")
-    expect(Object.fromEntries(url.searchParams)).toEqual({
+  const params = (id: string) =>
+    new URL(
+      peerBuyUrl({
+        recipient: SIPA,
+        returnUrl: "https://app.zk.money",
+        method: PEER_METHODS.find((m) => m.id === id)!,
+      }),
+    ).searchParams
+
+  it("fills Peer's buy page with the app, and USDC on Ethereum to the address", () => {
+    expect(Object.fromEntries(params("cashapp"))).toEqual({
       referrer: "zk.money",
       referrerLogo: "https://app.zk.money/favicon.png",
       toToken: `1:${PEER_USDC}`,
       recipientAddress: SIPA,
       callbackUrl: "https://app.zk.money",
+      paymentPlatform: "cashapp",
+      inputCurrency: "USD",
     })
   })
 
-  it("picks the payment app, with its currency when Peer takes only one", () => {
-    const params = (id: string) =>
-      new URL(
-        peerBuyUrl({
-          recipient: SIPA,
-          returnUrl: "https://app.zk.money",
-          method: PEER_METHODS.find((m) => m.id === id),
-        }),
-      ).searchParams
-    expect(params("venmo").get("paymentPlatform")).toBe("venmo")
-    expect(params("venmo").get("inputCurrency")).toBe("USD")
+  it("names the currency only for an app Peer takes in one", () => {
     expect(params("monzo").get("inputCurrency")).toBe("GBP")
     expect(params("revolut").get("paymentPlatform")).toBe("revolut")
     expect(params("revolut").has("inputCurrency")).toBe(false)
@@ -46,7 +45,9 @@ describe("peerBuyUrl", () => {
 })
 
 describe("PEER_METHODS", () => {
-  it("marks only the chargeback apps as needing a stake", () => {
-    expect(PEER_METHODS.filter((m) => m.stake).map((m) => m.id)).toEqual(["venmo", "paypal"])
+  it("offers no app whose buyers Peer asks to stake", () => {
+    const ids = PEER_METHODS.map((m) => m.id)
+    expect(ids).not.toContain("venmo")
+    expect(ids).not.toContain("paypal")
   })
 })

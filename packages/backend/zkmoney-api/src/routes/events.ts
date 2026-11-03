@@ -426,17 +426,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
   // deposit_peer_opened: the payment app picked for the Peer purchase.
-  pay_with: enumOf(
-    "revolut",
-    "wise",
-    "cashapp",
-    "zelle",
-    "monzo",
-    "n26",
-    "venmo",
-    "paypal",
-    "other",
-  ),
+  pay_with: enumOf("revolut", "wise", "cashapp", "zelle", "chime", "monzo", "n26", "mercadopago"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",

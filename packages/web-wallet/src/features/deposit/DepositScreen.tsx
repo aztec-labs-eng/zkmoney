@@ -798,9 +798,9 @@ function DepositScreenBody({
       openSheet(peerToken)
     } else setCashFrom("sheet")
   }
-  const openPeer = (method?: PeerMethod) => {
+  const openPeer = (method: PeerMethod) => {
     peerOpened.current = true
-    fireEvent("deposit_peer_opened", { pay_with: method?.id ?? "other" })
+    fireEvent("deposit_peer_opened", { pay_with: method.id })
     clearTimeout(waitTimer.current)
     setStep("awaiting")
     setCashFrom(undefined)

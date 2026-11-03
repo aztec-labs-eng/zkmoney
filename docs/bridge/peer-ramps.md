@@ -6,7 +6,7 @@ status: Current
 
 # Peer fiat ramps
 
-[Peer](https://peer.xyz) (formerly ZKP2P) is a permissionless peer-to-peer fiat ramp on Base. A seller locks USDC in Peer's escrow and names a payment handle, such as a Venmo or Revolut account. A buyer signals an intent against that deposit, pays the seller in fiat, and proves the payment. The proof releases the USDC to the address the buyer named. Peer's app can bridge the release to another chain through Relay, so the USDC can land on Ethereum.
+[Peer](https://peer.xyz) (formerly ZKP2P) is a permissionless peer-to-peer fiat ramp on Base. A seller locks USDC in Peer's escrow and names a payment handle, such as a Revolut or Cash App account. A buyer signals an intent against that deposit, pays the seller in fiat, and proves the payment. The proof releases the USDC to the address the buyer named. Peer's app can bridge the release to another chain through Relay, so the USDC can land on Ethereum.
 
 The wallet uses Peer in both directions without an integration agreement or a backend:
 
@@ -57,32 +57,24 @@ The amount that arrives is less than the fiat paid. It loses the seller's rate, 
 
 Small orders have thin liquidity on Peer, and the Ethereum leg has a fixed cost. Purchases of a few dollars can fail to get a quote or lose a large share to fees.
 
-### Payment apps and stake
+### Payment apps
 
-The sheet names eight apps and links "Other apps" to Peer's full list:
+The sheet offers only apps whose buyers Peer does not ask to stake:
 
-| App | Currencies Peer takes | Buyer stake |
-| --- | --- | --- |
-| Revolut | USD, EUR, GBP and more | None |
-| Wise | USD, EUR, GBP and more | None |
-| Cash App | USD | None |
-| Zelle | USD | None |
-| Monzo | GBP | None |
-| N26 | EUR | None |
-| Venmo | USD | Equal to the order |
-| PayPal | USD, EUR, GBP and 4 more | Equal to the order |
+| App | Currencies Peer takes |
+| --- | --- |
+| Revolut | USD, EUR, GBP and more |
+| Wise | USD, EUR, GBP and more |
+| Cash App | USD |
+| Zelle | USD |
+| Chime | USD |
+| Monzo | GBP |
+| N26 | EUR |
+| Mercado Pago | ARS |
 
-Peer's [Stake to Take](https://docs.peer.xyz/guides/for-buyers/staking) protects sellers on payment methods with a chargeback window. Today only Venmo and PayPal have one, 14 days long. A protected order locks buyer USDC equal to the order amount in Peer's `StakeVault` until the window ends. A buyer with too little stake cannot take the order. The sheet lists the six apps that need no stake first, and marks Venmo and PayPal "needs a stake".
+Peer's [Stake to Take](https://docs.peer.xyz/guides/for-buyers/staking) protects sellers on payment methods with a chargeback window. Today only Venmo and PayPal have one, 14 days long. A Venmo or PayPal order locks buyer USDC equal to the order amount in Peer's `StakeVault` until the window ends, so the sheet leaves both out. Peer's governance can change the windows (`getRiskWindow` reads them on-chain), and `PEER_METHODS` must follow.
 
 Peer's app also confirms a payment with a proof from the payer's own payment-app session. On desktop, Peer's browser extension captures it. Peer's mobile apps do the same on a phone. Peer's app explains these steps. The wallet does not.
-
-### Venmo and PayPal without a user stake
-
-The wallet cannot remove the stake for Venmo and PayPal by itself. These are the ways to remove it:
-
-- **Peer's deferred payouts.** Peer's docs announce an `OrchestratorV4` release in which a protected order settles without stake, and Peer holds the net USDC until the dispute window ends. For a SIPA purchase, the USDC would then arrive about 14 days after the payment. No wallet change is needed except the "needs a stake" hint.
-- **Stake shared by zk.money.** Peer lets a stake owner authorize another buyer address. A zk.money account would back each user's protected orders, and an upheld chargeback would be paid from it. The user would give the wallet their Peer address, and a backend would authorize it on Base. This adds an operated Base key, a funded stake, abuse limits, and a chargeback cost for zk.money. It is a policy decision, so this change does not build it.
-- **zk.money signals the order.** A backend could take the order itself with its own stake, as the Alternatives section describes. The user would still need Peer's extension for the proof, unless the seller releases automatically.
 
 ## Sell: a withdrawal that funds a Peer sale
 
@@ -115,11 +107,10 @@ For a sale, the wallet trusts that the pasted address belongs to the user's Peer
 
 ## Alternatives not taken
 
-- **Signal the intent from the wallet with `@zkp2p/sdk`.** This gives a fixed amount and an in-wallet order screen. It needs a Base key with ETH for gas, a USDC stake for Venmo and PayPal, and the user's payment proof from Peer's extension or app anyway. That is a second wallet to custody and fund, for a flow that Peer's app already runs.
+- **Signal the intent from the wallet with `@zkp2p/sdk`.** This gives a fixed amount and an in-wallet order screen. It needs a Base key with ETH for gas, and the user's payment proof from Peer's extension or app unless the seller releases automatically. That is a second wallet to custody and fund, for a flow that Peer's app already runs.
 - **Delivery straight to Aztec.** Peer would need an Aztec output route, which needs work on Peer's side. The SIPA route works now and becomes unnecessary if Peer adds one.
 
 ## Open questions
 
 - Whether Peer's sell flow takes USDC from Ethereum for every account type. The copy describes the step in general terms, and the sell flow is not exercised end to end.
 - Whether to offer Peer for the registration deposit with an `inputAmount` that covers the ask after fees.
-- Whether zk.money should share stake so that Venmo and PayPal buyers stake nothing. See "Venmo and PayPal without a user stake".

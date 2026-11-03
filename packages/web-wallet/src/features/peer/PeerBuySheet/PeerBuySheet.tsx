@@ -18,36 +18,31 @@ export function PeerBuySheet({
   /** Unset while the address is derived. */
   recipient?: string
   chainName: string
-  onOpen: (method?: PeerMethod) => void
+  onOpen: (method: PeerMethod) => void
   onClose: () => void
 }) {
   const returnUrl = window.location.origin
-  const option = (method: PeerMethod | undefined, name: string, hint: string) => {
+  const option = (method: PeerMethod) => {
     const body = (
       <>
-        <b>{name}</b>
-        <small>{hint}</small>
+        <b>{method.name}</b>
+        <small>{copy.hints[method.id]}</small>
       </>
     )
     return recipient ? (
       <a
-        key={method?.id ?? "other"}
+        key={method.id}
         className="zkm-btn-reset zkm-pressable ww-peer-method"
         href={peerBuyUrl({ recipient, returnUrl, method })}
         target="_blank"
         rel="noreferrer"
-        data-testid={`peer-method-${method?.id ?? "other"}`}
+        data-testid={`peer-method-${method.id}`}
         onClick={() => onOpen(method)}
       >
         {body}
       </a>
     ) : (
-      <button
-        key={method?.id ?? "other"}
-        type="button"
-        className="zkm-btn-reset ww-peer-method"
-        disabled
-      >
+      <button key={method.id} type="button" className="zkm-btn-reset ww-peer-method" disabled>
         {body}
       </button>
     )
@@ -65,11 +60,7 @@ export function PeerBuySheet({
         <small>{copy.subtitle}</small>
       </div>
       <div className="ww-peer-methods" data-testid="peer-methods">
-        {PEER_METHODS.map((m) => {
-          const currencies = copy.hints[m.id] ?? ""
-          return option(m, m.name, m.stake ? fmt(copy.stake, { currencies }) : currencies)
-        })}
-        {option(undefined, copy.other, copy.otherHint)}
+        {PEER_METHODS.map(option)}
       </div>
       <p className="ww-deposit__note" role="status">
         {recipient ? (
@@ -81,7 +72,6 @@ export function PeerBuySheet({
           copy.preparing
         )}
       </p>
-      <p className="ww-deposit__note">{copy.stakeNote}</p>
     </Modal>
   )
 }

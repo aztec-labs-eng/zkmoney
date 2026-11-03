@@ -254,8 +254,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(url.searchParams.get("toToken")).toBe(`1:${USDC}`)
     expect(url.searchParams.get("paymentPlatform")).toBe("revolut")
     expect(link.target).toBe("_blank")
-    expect(byTestId("peer-method-venmo")!.textContent).toContain("needs a stake")
-    expect(link.textContent).not.toContain("stake")
+    expect(byTestId("peer-method-venmo")).toBeNull()
 
     await pickMethod("revolut")
     expect(fireEvent).toHaveBeenCalledWith("deposit_peer_opened", { pay_with: "revolut" })
