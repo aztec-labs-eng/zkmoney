@@ -248,10 +248,13 @@ describe("the move out of the page-wide blob", () => {
     ["a blob that does not parse", "{"],
     ["a blob that is not a record map", "[]"],
     ["a record that is not one", JSON.stringify({ x: { operationId: "x", scope: "other" } })],
+    ["a record of another type of scope", JSON.stringify({ x: { ...record(), scope: 42 } })],
+    ["a field of the wrong type", JSON.stringify({ x: { ...record(), resumable: "false" } })],
   ])("fails the open and keeps the bytes for %s", async (_, raw) => {
     const { entries, operations } = open(new Map([[OPERATIONS_STORAGE_KEY, raw]]))
     await expect(operations.ready).rejects.toThrow()
-    expect([...entries.keys()]).toEqual([OPERATIONS_STORAGE_KEY])
+    expect(operations.view.get().failed).toBe(true)
+    expect([...entries]).toEqual([[OPERATIONS_STORAGE_KEY, raw]])
   })
 
   it("runs once: a record it carried and then dropped stays dropped", async () => {

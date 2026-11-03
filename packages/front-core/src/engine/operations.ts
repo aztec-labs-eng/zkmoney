@@ -64,6 +64,35 @@ export interface Operations {
 
 const STATES = new Set<unknown>(["local", "sent", "settled", "failed"])
 
+/** Each field a shipped record holds, and the type it holds it as; `scope` may also be null. */
+const FIELDS: Record<string, { type: string; required?: true }> = {
+  operationId: { type: "string", required: true },
+  flow: { type: "string", required: true },
+  summary: { type: "string", required: true },
+  startedAt: { type: "number", required: true },
+  scope: { type: "string" },
+  parent: { type: "string" },
+  resumable: { type: "boolean" },
+  background: { type: "boolean" },
+  provingStartedAt: { type: "number" },
+  handedOffAt: { type: "number" },
+  txHash: { type: "string" },
+  error: { type: "string" },
+  cause: { type: "string" },
+  endedAt: { type: "number" },
+  readAt: { type: "number" },
+  dismissedAt: { type: "number" },
+}
+
+const isShipped = (r: Record<string, unknown>) =>
+  STATES.has(r.state) &&
+  (r.cause === undefined || r.cause === "interrupted" || r.cause === "dropped") &&
+  Object.entries(FIELDS).every(([key, { type, required }]) =>
+    r[key] === undefined || (key === "scope" && r[key] === null)
+      ? !required
+      : typeof r[key] === type,
+  )
+
 const unreadable = (detail: string) => new WalletError("unknown", `operations: ${detail}`)
 
 /**
@@ -81,16 +110,9 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     throw unreadable("the saved operations are not a record map")
   return Object.values(parsed as Record<string, unknown>).flatMap((value) => {
-    const r = value as (OperationRecord & { scope?: string | null }) | null
-    if (
-      !r ||
-      typeof r !== "object" ||
-      typeof r.operationId !== "string" ||
-      typeof r.flow !== "string" ||
-      typeof r.startedAt !== "number" ||
-      !STATES.has(r.state)
-    )
+    if (!value || typeof value !== "object" || !isShipped(value as Record<string, unknown>))
       throw unreadable("a saved operation is not one")
+    const r = value as OperationRecord & { scope?: string | null }
     if ((r.scope ?? null) !== scope) return []
     const record: OperationRecord & { scope?: string | null } = { ...r }
     delete record.scope
