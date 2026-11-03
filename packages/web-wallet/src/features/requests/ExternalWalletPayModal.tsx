@@ -405,9 +405,8 @@ export function ExternalWalletPayModal({
           payee={packet.requesterTag}
           fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
           onClose={() => setFundOpen(false)}
-          onSent={({ txHash }) => {
-            // Kept until the payer chooses to pay again: the transfer may still be pending.
-            void bestEffort("unknown", holdPayment(database, config.network, payee, txHash))
+          // The hold saved before the send stays until the payer chooses to pay again.
+          onSent={() => {
             setFundOpen(false)
             setSent(true)
           }}

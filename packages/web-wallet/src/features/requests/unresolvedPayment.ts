@@ -1,8 +1,8 @@
 /**
  * A request payment this browser sent or approved, with nothing here to show it settled. The pay
  * sheet holds until the payer chooses to pay again. The payer may have no account, so the hold is
- * page device state, one entry per payee address: saved before a desktop approval or a browser
- * wallet's prompt, and with the hash once a wallet returns one.
+ * page device state, one entry per payee address, saved before a desktop approval or a browser
+ * wallet's prompt. Another send's hold refuses a new one until the payer chooses to pay again.
  */
 import { WalletError, type Database } from "@obsidion/front-core"
 import type { Address } from "viem"
@@ -38,13 +38,18 @@ export async function holdPayment(
   address: Address,
   submission: string,
 ): Promise<void> {
+  const key = entry(network, address)
+  let other = false
   try {
-    await change(db, (held) =>
-      new Map(held).set(entry(network, address), { at: Date.now(), submission }),
-    )
+    await change(db, (held) => {
+      const saved = held.get(key)
+      other = !!saved && saved.submission !== submission
+      return other ? undefined : new Map(held).set(key, { at: Date.now(), submission })
+    })
   } catch (err) {
     throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
   }
+  if (other) throw new WalletError("deposit.sendHeld")
 }
 
 /** With `submission`, only that approval's hold goes. */

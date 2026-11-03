@@ -9,10 +9,13 @@ import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/f
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
+  browserSubmission,
   fundDeposit,
+  holdEnds,
   type FundDepositDeps,
   type FundDepositParams,
 } from "../../../src/features/deposit/fundDeposit"
+import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
   FundingPreflightError,
   runFundingPreflight,
@@ -122,6 +125,25 @@ describe("fundDeposit hold before the wallet prompt", () => {
   it("saves it after the last check and before the prompt, so a page lost meanwhile keeps it", async () => {
     await deposit(params(async () => void order.push("held")))
     expect(order).toEqual(["balance", "held", "transfer"])
+  })
+
+  it.each([
+    ["a browser send the wallet refused", browserSubmission(), { code: 4001 }, true],
+    [
+      "a browser send that failed otherwise, which may have gone out",
+      browserSubmission(),
+      new Error("rpc"),
+      false,
+    ],
+    ["a desktop submission that failed", "desk-1", new Error("rpc"), true],
+    [
+      "a desktop send left unresolved",
+      "desk-1",
+      new DesktopSendUnresolvedError(new Error("lost")),
+      false,
+    ],
+  ])("ends on %s: %s", (_, submission, error, ends) => {
+    expect(holdEnds(submission, error)).toBe(ends)
   })
 
   it("requests no transfer when it cannot be saved", async () => {

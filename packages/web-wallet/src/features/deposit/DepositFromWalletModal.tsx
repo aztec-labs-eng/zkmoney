@@ -29,6 +29,7 @@ import {
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
 import { isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
+import { browserSubmission, holdEnds } from "./fundDeposit"
 import {
   depositCreditNote,
   settlementOf,
@@ -310,7 +311,7 @@ export function DepositFromWalletModal({
         // A payer's hold is saved before the wallet prompt: the page may close before the hash.
         beforeSend: payee
           ? () => {
-              approving = `browser:${crypto.randomUUID()}`
+              approving = browserSubmission()
               return onApproving(approving)
             }
           : undefined,
@@ -350,18 +351,8 @@ export function DepositFromWalletModal({
         setPhase("confirm")
         return
       }
-      // A browser wallet's failure other than a refusal may still have sent: its hold stays.
-      const refused = prompt.cancelled(request) || isWalletRejection(e)
-      const browser = approving?.startsWith("browser:")
-      if (
-        approving &&
-        !submitted &&
-        !(e instanceof DesktopSendUnresolvedError) &&
-        (!browser || refused)
-      ) {
-        onNotApproved(approving)
-      }
-      if (!submitted && refused) {
+      if (approving && !submitted && holdEnds(approving, e)) onNotApproved(approving)
+      if (!submitted && (prompt.cancelled(request) || isWalletRejection(e))) {
         setPhase("confirm")
         return
       }

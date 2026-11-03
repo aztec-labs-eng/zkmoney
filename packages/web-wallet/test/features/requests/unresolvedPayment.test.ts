@@ -39,6 +39,17 @@ describe("unresolved request payments", () => {
     expect(paymentHeld(device.get(), "mainnet", A)).toBe(false)
   })
 
+  it("refuses another send's hold until the payer clears it, and keeps the first", async () => {
+    const { db, device } = await page()
+    await holdPayment(db, "mainnet", A, "s1")
+    await holdPayment(db, "mainnet", A, "s1")
+    await expect(holdPayment(db, "mainnet", A, "s2")).rejects.toMatchObject({
+      code: "deposit.sendHeld",
+    })
+    await clearPayment(db, "mainnet", A, "s2")
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
+  })
+
   it("carries a hold an older build kept in localStorage into the database once", async () => {
     const older = JSON.stringify({ [`mainnet:${A.toLowerCase()}`]: { at: 1, submission: "s1" } })
     localStorage.setItem(DEVICE_KEYS.unresolvedPayments, older)
