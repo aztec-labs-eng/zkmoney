@@ -1212,6 +1212,20 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     clearClaimStash(fragment)
   }
 
+  /** Resolves once no claim of `fragment` runs, or `signal` aborts. */
+  const claimEnded = (fragment: string, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        if (!signal.aborted && claims.state.get().running.has(fragment)) return
+        stop()
+        signal.removeEventListener("abort", done)
+        resolve()
+      }
+      const stop = claims.state.subscribe(done)
+      signal.addEventListener("abort", done)
+      done()
+    })
+
   /** Enters once the link's claim is sent or lands; a later failure is the bell's to report. */
   const enterPastClaim = (tag: string) => {
     if (s().claimLeft) return
@@ -1235,6 +1249,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         note: { kind: "ticketHold", state: ticket.state, tag: rec.tag },
       })
     const fragment = ticket.stash.fragment
+    const claimRunning = () => claims.state.get().running.has(fragment)
     paylinkSettling = true
     dispatch({ type: "claimLeft", left: false })
     return run(
@@ -1242,11 +1257,20 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         try {
           dispatch({ type: "note" })
           const signer = live().paylinkKit && own.account && valueOf(own.account)
-          if (!s().keys && (!signer || fromPaylink) && !(await recoverKeys(rec, s().recovered)))
-            return
+          const keyed = s().keys || (signer && !fromPaylink) || claimRunning()
+          if (!keyed && !(await recoverKeys(rec, s().recovered))) return
           dispatch({ type: "busyStage", stage: "claiming" })
           await live().ticketSpeed?.saved()
-          await consumeStashedPaylink(fragment, s().keys?.account)
+          // Home's claim of this link runs: the screen shows it, as Home does, and starts none.
+          if (claimRunning()) {
+            const { signal } = op
+            await claimEnded(fragment, signal)
+            const after = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)
+            if (signal.aborted || after?.state !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          } else await consumeStashedPaylink(fragment, s().keys?.account)
           await enterPastClaim(rec.tag)
         } catch (err) {
           paylinkSettling = false

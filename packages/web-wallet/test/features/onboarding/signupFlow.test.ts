@@ -316,6 +316,42 @@ describe("the pending step's exits", () => {
     expect(own.claims.state.get().running.has("frag")).toBe(false)
   })
 
+  it("follows Home's running claim of the stashed link and claims nothing of its own", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord())
+    const { flow, io, rerender, own } = await open()
+    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    own.claims.startAuto("frag")
+    const tap = flow.settlePendingPaylink()
+    await flush()
+    expect(flow.state.get().busyStage).toBe("claiming")
+    io.ticketActivation.mockReturnValue({ state: "submitted" } as never)
+    own.claims.end("frag")
+    await tap
+    expect(io.claimLink).not.toHaveBeenCalled()
+    expect(io.report).not.toHaveBeenCalled()
+    expect(flow.state.get().claimLeft).toBe(true)
+  })
+
+  it("claims on the next tap once the followed claim ends without sending", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord())
+    const { flow, io, rerender, own } = await open()
+    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    own.claims.startAuto("frag")
+    const tap = flow.settlePendingPaylink()
+    await flush()
+    own.claims.end("frag")
+    await tap
+    expect(io.claimLink).not.toHaveBeenCalled()
+    expect(io.report).not.toHaveBeenCalled()
+    expect(flow.state.get().claimLeft).toBe(false)
+    await flow.settlePendingPaylink()
+    expect(io.claimLink).toHaveBeenCalledTimes(1)
+  })
+
   it("steers a failed record back to the invitation", async () => {
     const record = await account()
     const { flow, navigate } = await open()
