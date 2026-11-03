@@ -59,7 +59,7 @@ vi.mock("../../../src/platform/session", async () => {
   const sources = {
     rows: [],
     oldVersionWithdrawals: [],
-    deposits: none,
+    deposits: { records: [], loaded: true, failed: false },
     withdrawals: none,
     bridgeIns: none,
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },

@@ -27,7 +27,7 @@ operator-run path, where the funded key never leaves the operator's machine.)
 contracts shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main, promoted from next by release-prod.yml
+git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node packages/oxide-build/scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```
@@ -168,8 +168,8 @@ Two failure modes stop a deploy by design:
 - **Manifest gate.** Oxide's mainnet manifest ships a ZERO `accountFactory` placeholder until
   their ERC-4337 stack lands there (their PRs #526/#550/#551). Until they ship the field, every
   consumer fails loudly: `.github/scripts/check-manifest-factory.sh` refuses the deploy at the
-  earliest gate (run by `deploy-gates.sh` in CI before terraform, and by
-  `contracts-deploy.sh --preflight` for deployctl), and wallet/CLI consumers reject
+  earliest gate (run by `deployctl all deploy`'s gates before terraform, and by
+  `contracts-deploy.sh --preflight`), and wallet/CLI consumers reject
   absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.
 - **Divergence.** The deploy validates the manifest factory on-chain before ClaimFPC's one-shot
   `configure` bakes it in (`packages/tooling/l2-contracts-deployer/src/accountFactory.ts`: chain id, code at the factory

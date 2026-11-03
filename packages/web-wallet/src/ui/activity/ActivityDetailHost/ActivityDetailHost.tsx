@@ -42,7 +42,7 @@ import {
   type SipaProcessingState,
   type SavingsMoveEta,
   type SavingsMoveRecord,
-  type SIPADepositRecord,
+  type SipaDeposit,
   type SwapExitReason,
   type UpgradePricing,
   type WithdrawalExit,
@@ -137,7 +137,7 @@ export type DetailTarget =
  * it, and a sheet mid-submit must not go with it.
  */
 type Exit =
-  | ({ kind: "deposit"; record: SIPADepositRecord } & DepositOffer)
+  | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
   /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
@@ -324,7 +324,7 @@ export function ActivityDetailHost({
     offer.kind === "finalize"
       ? { kind: "withdrawal", record }
       : { kind: "swap", record, reason: offer.reason }
-  const depositExit = (record: SIPADepositRecord, processing?: SipaProcessingState) => {
+  const depositExit = (record: SipaDeposit, processing?: SipaProcessingState) => {
     const offer = depositDetailOffer(record, {
       processing,
       registration: registrationFor(regs, record.sipaAddress),

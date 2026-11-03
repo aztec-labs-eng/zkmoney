@@ -65,7 +65,7 @@ The public root `package.json` is generated from the private root manifest by `p
 
 ## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
 
-A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. Do not copy artifacts from a sibling worktree; they may come from other sources.
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` compiles Oxide's refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
 
 ## Workflow rule: run the narrow tests first and the full suite once
 
@@ -257,7 +257,9 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
-only through `requestTransition`), and the pure
+only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
+owes, which change only
+through `sipaDepositTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -351,7 +353,7 @@ never the reverse.
 
 **Belongs in `front-core`:**
 
-- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`. No contract calls.
+- `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
   `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
   RPC, not contract interaction — it stays in front-core.

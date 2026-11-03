@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { depositAmounts, type SIPADepositRecord } from "@obsidion/front-core"
+import { depositAmounts, type SipaDeposit } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { Modal } from "../../ui/Modal"
 import { shortL1Addr, tokenFigure } from "../../ui/format"
@@ -24,7 +24,7 @@ export function DepositSentSheet({
   crumb,
   onClose,
 }: {
-  record: SIPADepositRecord
+  record: SipaDeposit
   network: string
   /** How long the sweep and claim take, where known. */
   minutes?: number

@@ -500,7 +500,7 @@ describe("a rebuilt claim in the bell", () => {
       rows: [...(await storage.all())],
       oldVersionWithdrawals: [],
       bridgeIns: { records: [], hydrated: true },
-      deposits: { records: [], hydrated: true },
+      deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),

@@ -96,6 +96,8 @@ export async function onboard(
     posture?: "laptop" | "phone"
     /** A laptop's pick on its sheet; the default takes the phone route. */
     route?: "local"
+    /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
+    broadcast?: false
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -122,7 +124,13 @@ export async function onboard(
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
-    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
+    .poll(
+      async () => {
+        const record = await pendingRegistrationRecord(page)
+        return opts?.broadcast === false ? !!record?.sipaAddress : record?.broadcast
+      },
+      { timeout: 180_000 },
+    )
     .toBe(true)
   const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)

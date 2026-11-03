@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
-  SIPADepositStore,
+  selectSipaDeposit,
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
@@ -12,7 +12,7 @@ import { ActivityListRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "./registrationFunding"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { session } from "../../platform/session"
 import { rowTimestamp, usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { loadWalletIdentity } from "../identity/walletIdentity"
@@ -43,6 +43,8 @@ import { useRegistrationStage } from "./openRegistration"
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */
 export { DETECTING_AMOUNT }
 
+const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
+
 /**
  * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
  * the rail's own row and detail then keep the registration identity instead of morphing into an
@@ -53,7 +55,7 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
   if (pending) return pending.tag
   // Discovered from the note on another device: no registration record, but the rail's record
   // carries the intent, and the name a registration SIPA registered is this wallet's own.
-  const record = SIPADepositStore.get(webStorage).get(sipaAddress as Address)
+  const record = depositOf(sipaAddress)
   return record?.intent === "registration" ? loadWalletIdentity()?.handle : undefined
 }
 
@@ -70,7 +72,7 @@ export function registrationTagForDeposit(sipaAddress: string): string | undefin
  * the returned funds and the registration as two rows.
  */
 function refundedAwaitingPayment(record: PendingRegistrationRecord): boolean {
-  const deposit = SIPADepositStore.get(webStorage).get(record.sipaAddress as Address)
+  const deposit = depositOf(record.sipaAddress)
   return (
     deposit?.phase === "recovered" &&
     record.phase === "awaiting_deposit" &&
@@ -95,7 +97,7 @@ export function registrationForFeed(): PendingRegistrationRecord | null {
     store.list().find((r) => r.phase === "confirmed" && mine(r)) ??
     null
   if (!speaking) return null
-  const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
+  const deposit = depositOf(speaking.sipaAddress)
   return !deposit || isUnfundedSipaDeposit(deposit) || refundedAwaitingPayment(speaking)
     ? speaking
     : null
@@ -121,7 +123,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const key = useSyncExternalStore(
     (onChange) => {
       const offRegistration = getPendingStore().onListChanged(onChange)
-      const offDeposits = SIPADepositStore.get(webStorage).onListChanged(onChange)
+      const offDeposits = session().sipaDeposits.view.subscribe(onChange)
       return () => {
         offRegistration()
         offDeposits()

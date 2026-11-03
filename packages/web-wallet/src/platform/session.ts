@@ -20,11 +20,13 @@ import {
   createNotifications,
   createRequests,
   createTagForwardResolver,
+  createSipaDeposits,
   createWithdrawals,
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
   reorg,
+  sipaBroadcasts,
   savingsLookup,
   startRuntime,
   teeSignerResource,
@@ -34,7 +36,6 @@ import {
   watchNotifications,
   watchPayerApprovals,
   withdrawalTracker,
-  SIPADepositStore,
   type AccountResource,
   type AccountStorage,
   type Activity,
@@ -49,15 +50,20 @@ import {
   type Notifications,
   type OperationStore,
   type ReadonlyStore,
-  type ReorgSipaStore,
+  type RecordSet,
+  type SipaDeposit,
   type Resource,
+  type SipaDeposits,
+  type SipaBroadcastsDeps,
   type SipaProcessingObserver,
+  type SipaProcessingState,
   type Task,
   type TeeSignerSource,
   type TokenStorage,
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createWalletSyncSource,
   type AlphaAuthService,
@@ -68,6 +74,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import { getConfig } from "../config/env"
+import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   bridgeFills,
@@ -76,6 +84,21 @@ import {
   bridgeOriginChain,
   listedBridgeSymbol,
 } from "../features/deposit/bridgeChains"
+import {
+  createFundingStamps,
+  fundDeposit,
+  type FundDepositParams,
+} from "../features/deposit/fundDeposit"
+import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
+import { getL1Clients } from "../features/deposit/l1Wallet"
+import { loadDepositDisplayFacts, tokenMetadata } from "../features/deposit/loadDepositFacts"
+import { createSipaAddresses } from "../features/deposit/sipaAddresses"
+import {
+  resolverDeploymentsResource,
+  sipaDiscoveryResource,
+  sipaKeysResource,
+} from "../features/deposit/sipaRail"
+import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import { walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
@@ -91,6 +114,7 @@ import { savingsMovesReplay, savingsResource } from "../features/savings/savings
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "./desktopBridge"
 import {
   activityReads,
   contactActivity,
@@ -102,9 +126,8 @@ import {
 } from "../ui/activity/feedSources"
 import { pageSessionDeps } from "./sessionDeps"
 import { getActiveStorageId } from "./storage/activeStorage"
-import { depositRecords, legacyUnlisted } from "./storage/requests"
-import { WEB_STORAGE_PREFIX } from "./storage/storageKeys"
-import { webStorage } from "./storage/WebStorageAdapter"
+import { legacyUnlisted } from "./storage/requests"
+import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "./storage/storageKeys"
 import { createContactsByL2 } from "./xmtp/adapters"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -148,35 +171,58 @@ export interface SessionDeps {
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
-  sipaDeposits: ReorgSipaStore
-  sipaObserver?: SipaProcessingObserver
+  /** Why the account's deposits wait for their sweeps; undefined while it cannot read L1. */
+  sipaProcessingObserver?(
+    deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+  ): SipaProcessingObserver | undefined
+  broadcasts: BroadcastDeps
+  /** The unlocked master secret, or null while locked. */
+  secretKey(): Promise<Fr | null | undefined>
+  /** The L2 account whose registration holds funds in signup's custody, if any, over its stores. */
+  custody(
+    deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
+    withdrawals: Withdrawals["list"],
+  ): ReadonlyStore<string | null>
   /** An account's session only. */
   signIn?: SignInDeps
+}
+
+/** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
+export type BroadcastDeps = Pick<
+  SipaBroadcastsDeps<ObsidionWallet>,
+  "executors" | "runExclusive" | "busy" | "describe"
+> & {
+  /** Fires when a proof the task waited on ends. */
+  onIdle(listener: () => void): () => void
 }
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
   db: Database,
-  activity: Activity,
-  withdrawals: Withdrawals,
-  bridgeIns: BridgeIns,
+  stores: {
+    activity: Activity
+    withdrawals: Withdrawals
+    sipaDeposits: SipaDeposits
+    bridgeIns: BridgeIns
+  },
   notifications: Notifications,
-  observer: SipaProcessingObserver | undefined,
+  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   milestones: Milestones,
 ) {
+  const { activity, withdrawals, sipaDeposits, bridgeIns } = stores
   const reads = activityReads(activity)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, depositRecords()] as const, (rows, sipa) => ({
+    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
       rows: rows.records,
       deposits: sipa.records,
-      loaded: rows.loaded && sipa.hydrated,
-      failed: rows.failed,
+      loaded: rows.loaded && sipa.loaded,
+      failed: rows.failed || sipa.failed,
     })),
     legacyUnlisted,
   })
   const identity = walletIdentity()
-  const base = feedBase(requests, withdrawals, bridgeIns, observer)
+  const base = feedBase(requests, withdrawals, sipaDeposits, bridgeIns, processing)
   const rows = bellRows(activity, notifications, reads.open)
   const sources = notificationSources(base, rows, identity, milestones)
   // Home: the window, with every pending row, escrowed link and request payment.
@@ -188,7 +234,7 @@ function views(
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals),
+    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
     registrations: registrationRecords(),
     bell: bell(sources, notifications),
     sources,
@@ -202,6 +248,9 @@ const NO_BALANCES: BalanceSource = {
 }
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
+const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
+  new Map(),
+).readonly
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
@@ -211,6 +260,18 @@ export function openSession(deps: SessionDeps) {
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
   const bridgeIns = createBridgeIns({ db })
+  const sipaDeposits = createSipaDeposits({
+    db,
+    account: namespace.id !== null,
+    legacy: {
+      db: deps.database.scoped(WEB_STORAGE_PREFIX),
+      scope: namespace.id,
+      slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
+    },
+  })
+  let observer: SipaProcessingObserver | undefined
+  const sipaProcessingObserver = () =>
+    (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view))
   const notifications = createNotifications(db)
   const milestones = createMilestones({ catchUp: deps.catchUp })
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -234,11 +295,9 @@ export function openSession(deps: SessionDeps) {
     if (built) return built
     built = views(
       db,
-      activity,
-      withdrawals,
-      bridgeIns,
+      { activity, withdrawals, sipaDeposits, bridgeIns },
       notifications,
-      deps.sipaObserver,
+      sipaProcessingObserver()?.states ?? NOTHING_WAITS,
       milestones,
     )
     stops.push(watchNotifications(built.sources, wallClock, notifications))
@@ -324,6 +383,59 @@ export function openSession(deps: SessionDeps) {
     return { scan, savings, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const fundingStamps = createFundingStamps(sipaDeposits)
+  const sipaKeys = account ? sipaKeysResource(wallet, account, deps.secretKey) : null
+  const sipaDiscovery = sipaDiscoveryResource(wallet)
+  const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
+  const wakeBroadcasts = () => void runtime.wake(broadcasts.task)
+  const pipeline =
+    work && account && token && sipaKeys && resolverDeployments
+      ? sipaPipeline({
+          store: sipaDeposits,
+          db,
+          wallet,
+          keys: sipaKeys,
+          discovery: sipaDiscovery,
+          deployments: resolverDeployments,
+          account,
+          token,
+          milestones,
+          visible: deps.visible,
+          catchUp: deps.catchUp,
+          custody: deps.custody(sipaDeposits.view, withdrawals.list),
+          stamps: fundingStamps,
+          refreshBalance: () => work.scan.refreshBalance(),
+          async republish(sipa, sinceBlock) {
+            const at = Date.now()
+            const reopened = await sipaDeposits.apply(sipa, {
+              type: "broadcastRepublish",
+              sinceBlock,
+              at,
+            })
+            wakeBroadcasts()
+            return !!reopened
+          },
+        })
+      : null
+  const sipaAddresses =
+    sipaKeys &&
+    createSipaAddresses({
+      store: sipaDeposits,
+      wallet,
+      keys: sipaKeys,
+      discovery: sipaDiscovery,
+      wakeBroadcasts,
+      wake: (task) => runtime.wake(task),
+    })
+  const { onIdle, ...broadcasting } = deps.broadcasts
+  const broadcasts = sipaBroadcasts<ObsidionWallet>({
+    ...broadcasting,
+    wallet,
+    store: sipaDeposits,
+    operations: deps.operations,
+    txState: broadcastState,
+    scope: namespace.id,
+  })
   const tasks = {
     withdrawalTracker: withdrawalTracker({
       wallet,
@@ -336,8 +448,7 @@ export function openSession(deps: SessionDeps) {
       origin: bridgeOriginChain,
     }),
     bridgeInRebuild: bridgeInRebuild({
-      deposits: depositRecords(),
-      depositStore: SIPADepositStore.get(webStorage),
+      deposits: sipaDeposits,
       bridgeIns,
       fills: bridgeFills,
       provider: bridgeInDeposits,
@@ -345,6 +456,10 @@ export function openSession(deps: SessionDeps) {
       listedSymbol: listedBridgeSymbol,
     }),
     transferScan: work?.scan.task ?? null,
+    sipaBroadcasts: broadcasts.task,
+    sipaCheck: pipeline?.check ?? null,
+    sipaScan: pipeline?.scan ?? null,
+    sipaClaim: pipeline?.claim ?? null,
   }
   const { operations } = deps
   // They need the page's wallet: demo mode has none, so they never run.
@@ -353,11 +468,13 @@ export function openSession(deps: SessionDeps) {
       tasks.withdrawalTracker,
       tasks.bridgeInTracker,
       tasks.bridgeInRebuild,
+      tasks.sipaBroadcasts,
+      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
+      ...(sipaAddresses ? [sipaAddresses.pool] : []),
       reorg({
         wallet,
         activity,
         withdrawals,
-        sipaDeposits: deps.sipaDeposits,
         tracker: tasks.withdrawalTracker,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -375,6 +492,7 @@ export function openSession(deps: SessionDeps) {
     ],
     { db, milestones, visible: deps.visible },
   )
+  stops.push(onIdle(() => void runtime.wake(broadcasts.task)))
   return {
     namespace,
     get network() {
@@ -387,6 +505,43 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** Bridge-ins from other chains; the tracker follows them in every session. */
     bridgeIns,
+    /** The account's SIPA deposits; a page with no account files none. */
+    sipaDeposits,
+    /** This page sends the address's broadcast itself: the task leaves it until released. */
+    holdBroadcast(address: string) {
+      const release = broadcasts.hold(address)
+      return () => {
+        release()
+        void runtime.wake(broadcasts.task)
+      }
+    },
+    /** The account's SIPA keys; null for a visitor. */
+    sipaKeys,
+    /** The PXE's SIPA discovery setup, built on first demand. */
+    sipaDiscovery,
+    /** The account's own deposit addresses; null for a visitor. */
+    sipaAddresses,
+    /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
+    sipaPipeline: pipeline,
+    /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
+    fundDeposit(params: FundDepositParams) {
+      const config = getConfig()
+      return fundDeposit(params, {
+        fundingStamps,
+        wakeBroadcasts,
+        tuple: () => getOxideTuple(config),
+        publicClient: l1PublicClient(config),
+        tokenMetadata: (token) => tokenMetadata(config, token),
+        displayFacts: loadDepositDisplayFacts,
+        balance: readL1DepositTokenBalance,
+        l1Clients: getL1Clients,
+        desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
+      })
+    },
+    /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
+    get sipaProcessingObserver() {
+      return sipaProcessingObserver()
+    },
     notifications,
     milestones,
     wallet,
@@ -459,6 +614,9 @@ export function openSession(deps: SessionDeps) {
       work?.savings.close()
       token?.close()
       account?.close()
+      sipaKeys?.close()
+      sipaDiscovery.close()
+      resolverDeployments?.close()
       teeSigner.close()
       ended.abort()
     },
@@ -505,6 +663,11 @@ export function switchSession(namespace: Namespace, handoff?: ObsidionAccount): 
 /** Gives the account a sign-in built to the committed account's session. */
 export function handOffAccount(account: ObsidionAccount): void {
   switchSession(activeNamespace(), account)
+}
+
+/** Stops the open session's work for a page that is leaving; it stays current for the last render. */
+export function stopSession(): void {
+  current.get()?.close()
 }
 
 export function closeSession(): void {

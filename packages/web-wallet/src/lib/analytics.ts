@@ -600,7 +600,6 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/no r1 key was installed/, "key_not_installed"],
   [/not found on-chain|not registered in PXE/, "contract_missing"],
   [/UserNotFound|User not found/, "user_not_registered"],
-  [/no account for this session/, "wallet_locked"],
   [/reservation (has )?(expired|lapsed)/i, "reservation_lapsed"],
   [/below the (registration )?minimum|minimum deposit/i, "deposit_below_minimum"],
   [/admission (check |verify )?(unreachable|failed)/i, "admission_unreachable"],

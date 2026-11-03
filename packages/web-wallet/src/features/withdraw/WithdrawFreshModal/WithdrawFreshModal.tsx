@@ -102,6 +102,8 @@ export function WithdrawFreshModal({
   recipient,
   walletName,
   onNetwork,
+  recipientWarning,
+  confirmRecipient,
   onClose,
   onDone,
 }: {
@@ -110,6 +112,10 @@ export function WithdrawFreshModal({
   walletName?: string
   /** Opens another chain for this recipient, with the amount typed. */
   onNetwork?: (amount: string) => void
+  /** What the caller could not settle about the recipient, shown with the amount. */
+  recipientWarning?: { title: string; body: string }
+  /** Asked on confirm; false stops the withdrawal, the caller having sent the user elsewhere. */
+  confirmRecipient?: () => boolean
   onClose: () => void
   onDone: () => void
 }) {
@@ -258,6 +264,7 @@ export function WithdrawFreshModal({
 
   const run = async () => {
     if (!valid || !committed || charged === undefined) return
+    if (confirmRecipient && !confirmRecipient()) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -457,6 +464,9 @@ export function WithdrawFreshModal({
                 />
               )}
             </div>
+            {recipientWarning && (
+              <Warning title={recipientWarning.title}>{recipientWarning.body}</Warning>
+            )}
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}

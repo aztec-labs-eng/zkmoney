@@ -8,6 +8,16 @@ variable "environment" {
   }
 }
 
+variable "service_domain" {
+  description = "DNS zone and suffix the tier's hosts live under: targets/<tier>.json `domain`."
+  type        = string
+}
+
+variable "enable_zkmoney_api" {
+  description = "Whether the tier runs zkmoney-api: targets/<tier>.json `zkmoneyApi`."
+  type        = bool
+}
+
 # The interlock: `-var environment=<x>` against the other tier's credentials or backend must die
 # before anything is planned. A postcondition (not a `check` block) so the failure is an error.
 data "aws_caller_identity" "current" {
@@ -50,8 +60,8 @@ module "app_tier" {
   aws_region = var.aws_region
   azs        = ["${var.aws_region}a", "${var.aws_region}b"]
   # Prod is the apex; dev and staging use delegated subzones.
-  service_domain_zone   = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
-  service_domain_suffix = var.environment == "prod" ? "zk.money" : "${var.environment}.zk.money"
+  service_domain_zone   = var.service_domain
+  service_domain_suffix = var.service_domain
   publish_dns           = var.publish_dns
 
   # Prod: HA NAT (one per AZ, ~$32/mo more than single) + synchronous RDS standby; staging is
@@ -91,7 +101,7 @@ module "app_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "staging" ? "obsidion-address-registry-staging" : "obsidion-${var.environment}-address-registry"
 
-  enable_zkmoney_api = true
+  enable_zkmoney_api = var.enable_zkmoney_api
   # The profile store is the boot source for profile-backed workloads.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see

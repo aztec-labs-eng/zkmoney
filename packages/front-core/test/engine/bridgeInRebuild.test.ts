@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { AcrossFill } from "../../src/core/services/crossChain/acrossFill"
 import type { BridgeInDeposit, BridgeInRecord } from "../../src/core/services/crossChain/types"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import {
   bridgeInRebuild,
   rebuildBridgeIn,
@@ -16,8 +15,9 @@ import {
 import { createBridgeIns } from "../../src/engine/bridgeIns"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import type { Loaded } from "../../src/engine/recordSource"
+import type { RecordSet } from "../../src/engine/persistentStore"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
+import { sipaDepositTransition, type SipaDeposit } from "../../src/engine/sipaDeposits"
 import { memoryStore } from "../../src/engine/store"
 
 const ADDRESS = `0x${"d1".repeat(20)}` as Address
@@ -26,7 +26,7 @@ const ORIGIN = `0x${"0a".repeat(32)}` as Hex
 const USDC = `0x${"c0".repeat(20)}` as Address
 const E18 = 10n ** 18n
 
-const replayed = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const replayed = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: ADDRESS,
     phase: "claimed",
@@ -38,7 +38,7 @@ const replayed = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     replayed: true,
     startTime: 9_000,
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const FILL: AcrossFill = {
   originChainId: 8453,
@@ -55,7 +55,7 @@ const filled = (fillTxHash: Hex = FUNDING): BridgeInDeposit => ({
   status: { status: "filled", fillTxHash },
 })
 
-function harness(deposits: SIPADepositRecord[] = [replayed()]) {
+function harness(deposits: SipaDeposit[] = [replayed()]) {
   const db = openDatabase(memoryBackend())
   const across = {
     statusById: vi.fn(async () => filled() as BridgeInDeposit | undefined),
@@ -63,20 +63,23 @@ function harness(deposits: SIPADepositRecord[] = [replayed()]) {
       chainId === 8453 && token === USDC ? { symbol: "USDC.e", decimals: 6 } : undefined,
     ),
   }
-  const store = memoryStore<Loaded<SIPADepositRecord>>({ records: deposits, hydrated: true })
-  const depositStore: BridgeInRebuildDeps["depositStore"] = {
-    async update(address, patch) {
+  const store = memoryStore<RecordSet<SipaDeposit>>({
+    records: deposits,
+    loaded: true,
+    failed: false,
+  })
+  const sipaDeposits: BridgeInRebuildDeps["deposits"] = {
+    view: store.readonly,
+    async apply(address, event) {
       const current = store.get().records.find((d) => d.sipaAddress === address)
-      const change = current && patch(current)
-      if (!current || !change) return null
-      const next = { ...current, ...change }
+      const next = current && sipaDepositTransition(current, event, 0)
+      if (!current || !next) return undefined
       store.update((s) => ({ ...s, records: s.records.map((d) => (d === current ? next : d)) }))
       return next
     },
   }
   const deps = {
-    deposits: store.readonly,
-    depositStore,
+    deposits: sipaDeposits,
     bridgeIns: createBridgeIns({ db }),
     fills: { fill: vi.fn(async () => FILL as AcrossFill | undefined) },
     provider: () => across,
@@ -88,6 +91,19 @@ function harness(deposits: SIPADepositRecord[] = [replayed()]) {
 }
 
 const fundingOf = (h: ReturnType<typeof harness>) => h.store.get().records[0].funding
+
+describe("the fundingRead transition", () => {
+  it("sets funding once and leaves a set one as it is", () => {
+    const read = (funding: "transfer" | "bridge") => ({ type: "fundingRead", funding } as const)
+    expect(sipaDepositTransition(replayed(), read("bridge"), 0)).toMatchObject({
+      funding: "bridge",
+      phase: "claimed",
+    })
+    expect(
+      sipaDepositTransition(replayed({ funding: "bridge" }), read("transfer"), 0),
+    ).toBeUndefined()
+  })
+})
 
 describe("rebuildBridgeIn", () => {
   it("rebuilds a filled bridge-in from the fill, the provider and the deposit, off the origin chain", async () => {
@@ -246,7 +262,7 @@ describe("bridgeInRebuild task", () => {
     await run(h)()
     expect(h.deps.fills.fill).not.toHaveBeenCalled()
     const loading = harness()
-    loading.store.set({ records: [replayed()], hydrated: false })
+    loading.store.set({ records: [replayed()], loaded: false, failed: false })
     await run(loading)()
     expect(loading.deps.fills.fill).not.toHaveBeenCalled()
   })

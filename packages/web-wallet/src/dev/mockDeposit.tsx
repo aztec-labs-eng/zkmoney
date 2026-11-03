@@ -16,7 +16,7 @@ import type {
   BridgeInQuote,
   BridgeInRecord,
   SIPADepositPhase,
-  SIPADepositRecord,
+  SipaDeposit,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { showReportableError } from "../errors/errorModal"
@@ -30,7 +30,7 @@ import {
   type DepositTokenOption,
   type DepositTokens,
 } from "../features/deposit/loadDepositFacts"
-import type { DepositStage } from "../features/deposit/sipaGateway"
+import type { DepositStage } from "../features/deposit/sipaAddresses"
 import type { LimitsTopic } from "../features/limits/aboutLimitsView"
 import type { SavedL1Wallet } from "../features/withdraw/WithdrawScreen"
 
@@ -507,13 +507,13 @@ export function mockSent(token: DepositTokenOption): SentDeposit {
   }
 }
 
-let sentRecord: SIPADepositRecord | undefined
+let sentRecord: SipaDeposit | undefined
 /** The store's record for a mocked sent deposit, at the seeded phase; one object, as a store's. */
 export function mockSentRecord(
   mock: DepositMock | undefined,
   sent: SentDeposit,
   tokens: DepositTokens,
-): SIPADepositRecord | undefined {
+): SipaDeposit | undefined {
   const phase = mock?.seed?.sent
   if (!phase) return undefined
   if (sentRecord?.sipaAddress === sent.address && sentRecord.tokenAddress === sent.tokenAddress)

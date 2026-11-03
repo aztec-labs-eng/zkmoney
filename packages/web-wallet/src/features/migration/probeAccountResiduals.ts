@@ -14,8 +14,6 @@ import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
-  retiredDatabaseOf,
-  sourceTagResolver,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -35,7 +33,6 @@ import {
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import { session as openSession } from "../../platform/session"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
@@ -43,7 +40,8 @@ import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { importHistoricActivityOnce } from "./historicActivityImport"
-import { sourceSipaScanParams, sourceSipaSources } from "./sourceSipaSources"
+import { readSourceHistory } from "./sourceHistoryReplay"
+import { sourceSipaSources } from "./sourceSipaSources"
 import { ManifestUnavailableError } from "./freezeWatch"
 
 /** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
@@ -143,6 +141,8 @@ export interface ResidualDestination {
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
+  /** The account's name: its registration addresses are found from it. */
+  handle: string | undefined,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
@@ -296,6 +296,7 @@ export async function probeAccountResiduals(
           publicClient,
           masterSecret: msk,
           scanHead,
+          handle,
         }),
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
@@ -329,26 +330,19 @@ export async function probeAccountResiduals(
         }/${tuple.l2Token.toLowerCase()}/tags`
         const replay = importHistoricActivityOnce(storageId, {
           key,
-          read: async () => {
-            const { entries, short } = await session.history({
-              ...(await sourceSipaScanParams({
-                tuple,
-                publicClient,
-                masterSecret: msk,
-                scanHead,
-              })),
-              accountTag: loadWalletIdentity()?.handle ?? session.address,
-              linkBase: `${location.origin}/link#`,
+          read: () =>
+            readSourceHistory({
+              session,
+              tuple,
+              publicClient,
+              masterSecret: msk,
+              scanHead,
+              handle,
               // A settled source still names the portal of a Savings move made through it.
               deployments: [...historic, ...settled].filter(
                 (t) => t.rollupVersion === tuple.rollupVersion,
               ),
-              resolveTag: sourceTagResolver(publicClient, tuple, scanHead),
-            })
-            if (short.length)
-              console.warn(`[migration] ${tuple.portal} read short: ${short.join(", ")}`)
-            return retiredDatabaseOf(tuple.rollupVersion, entries, short.length > 0)
-          },
+            }),
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )

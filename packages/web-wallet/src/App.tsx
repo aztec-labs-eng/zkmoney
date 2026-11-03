@@ -39,7 +39,6 @@ import {
   buildWebDetectionDeps,
   runBootDetection,
   startDetectionLoop,
-  watchRegistrationRail,
 } from "./features/onboarding/webRegistration"
 import { walletResumeExtras } from "./features/onboarding/registrationResume"
 import { SponsoredRailReadinessMount } from "./features/onboarding/sponsoredRailReadiness"
@@ -76,7 +75,6 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./platform/session"
-import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
@@ -117,7 +115,6 @@ import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
-import { BroadcastsMount } from "./features/broadcasts/BroadcastsMount"
 import { setActiveTabSince } from "./platform/activeTabSince"
 import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
@@ -177,7 +174,6 @@ function RegistrationDetectionMount() {
   useEffect(() => {
     void runBootDetection(getConfig()).catch(() => {})
   }, [])
-  useEffect(() => watchRegistrationRail(), [])
   useEffect(() => {
     const config = getConfig()
     return startDetectionLoop(
@@ -268,11 +264,6 @@ function DraftHome({ tag }: { tag: string }) {
   return <OnboardingScreen embedded draftTag={tag} />
 }
 
-function SipaDepositsMount() {
-  useSipaDeposits(useSession().milestones)
-  return null
-}
-
 function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
@@ -291,8 +282,6 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
-      {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
-      <SipaDepositsMount />
       <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
@@ -431,7 +420,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                   </Suspense>
                 )}
                 <PxeBootProvider pxeBoot={activeTab.pxeBoot}>
-                  <BroadcastsMount />
                   <AppRouter>
                     <BootDemand />
                     {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}

@@ -20,4 +20,14 @@ export default {
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
+  "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "deposit.broadcastDropped": "The network dropped the broadcast",
+  "deposit.broadcastFailed": "The address was not published",
+  "deposit.addressUnpublished": "This address is no longer published",
+  "deposit.addressRetired": "This address is no longer in use",
+  "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
+  "deposit.overCap": "This amount is over the network's maximum per deposit",
+  "deposit.fundingReverted": "Funding transfer {hash} reverted",
+  "deposit.mintUnavailable":
+    "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
 } as const satisfies Partial<Record<ErrorCode, string>>

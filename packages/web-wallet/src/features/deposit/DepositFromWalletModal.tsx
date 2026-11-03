@@ -35,7 +35,8 @@ import {
   useDepositTokens,
   type DepositTokenOption,
 } from "./loadDepositFacts"
-import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import { session } from "../../platform/session"
+import type { DepositAddress, DepositStage } from "./sipaAddresses"
 import type { DepositTarget } from "./depositTarget"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
@@ -351,7 +352,7 @@ export function DepositFromWalletModal({
     const { store, required } = capacity
     try {
       request = prompt.begin()
-      await getSipaDepositGateway().deposit({
+      await session().fundDeposit({
         target: deposit,
         amountDisplay: charged!,
         from: l1.account ?? undefined,

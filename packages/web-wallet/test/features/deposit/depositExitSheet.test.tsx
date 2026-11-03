@@ -11,7 +11,7 @@ import {
   ScreeningProvider,
   type AddressScreener,
   type PendingRegistrationRecord,
-  type SIPADepositRecord,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { Address, Hex } from "viem"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
@@ -64,7 +64,7 @@ vi.mock("../../../src/features/deposit/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/sipaSweep")>()),
   selfSweep: h.selfSweep,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", () => ({
+vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
   recoverDeposit: vi.fn(),
   readStrandedToken: h.readStrandedToken,
 }))
@@ -75,7 +75,6 @@ vi.mock("../../../src/features/deposit/sipaProcessing", () => ({
     shown: h.processing.current,
     capacityKey: h.capacityKey.current,
   }),
-  sipaProcessingObserver: () => h.observer,
 }))
 // About limits reads its bucket from the shared registry; these fake stores record which bucket was asked for.
 const capacity = vi.hoisted(() => ({
@@ -134,6 +133,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   DoubleCheckIcon: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  GradientToggle: () => null,
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
@@ -151,6 +151,7 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  SettingsRow: ({ label }: { label: string }) => <div>{label}</div>,
   Spinner: () => null,
   TextField: ({
     label,
@@ -168,7 +169,7 @@ const { DepositExitModal, waitedLabel } = await import(
   "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 )
 const { StrandedRecoveryModal } = await import(
-  "../../../src/features/deposit/StrandedRecoveryModal"
+  "../../../src/features/deposit/recovery/StrandedRecoveryModal"
 )
 const { SweepRefusedError } = await import("../../../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
@@ -193,9 +194,9 @@ const stuck = {
   tokenSymbol: "DAI",
   phase: "sweeping",
   startTime: STARTED_AT,
-} as SIPADepositRecord
+} as SipaDeposit
 
-beforeEach(() => void openTestSession())
+beforeEach(() => void openTestSession({ sipaProcessingObserver: h.observer }))
 afterEach(closeSession)
 
 describe("waitedLabel", () => {
@@ -437,7 +438,7 @@ describe("DepositExitModal — network capacity", () => {
   })
 
   it("hands a confirmed recovery's hash to the caller, and never a sweep's", async () => {
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     const recovery = `0x${"ab".repeat(32)}` as Hex
     vi.mocked(recoverDeposit).mockResolvedValueOnce(recovery)
     const onRecovered = vi.fn()
@@ -766,7 +767,7 @@ describe("DepositExitModal — opened from Recover", () => {
   })
 
   it("keeps a recovery the user started from turning into a sweep", async () => {
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     vi.mocked(recoverDeposit).mockRejectedValueOnce(new Error("wallet unreachable"))
     h.processing.current = held
     await render(true)
@@ -800,7 +801,7 @@ describe("DepositExitModal — opened from Recover", () => {
       expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull()
     }
     expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     await act(async () => button("Recover to 0x00000…000AA")!.click())
     expect(recoverDeposit).toHaveBeenCalledWith(stuck, expect.anything())
     expect(h.selfSweep).not.toHaveBeenCalled()
@@ -965,7 +966,7 @@ describe("DepositExitModal — a USDC row's deposit", () => {
       tokenSymbol: "USDC",
       tokenAddress: ROW_USDC,
       tokenDecimals: 6,
-    } as SIPADepositRecord
+    } as SipaDeposit
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -995,7 +996,7 @@ describe("DepositExitModal — a USDC row's deposit", () => {
       phase: "recoverable",
       amount: "3000",
       fee: "250000000000000000",
-    } as SIPADepositRecord
+    } as SipaDeposit
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -1068,6 +1069,7 @@ describe("StrandedRecoveryModal", () => {
       stuck.sipaAddress,
       "0x00000000000000000000000000000000000000d4",
       "0x00000000000000000000000000000000000000e1",
+      false,
     )
     expect(document.body.querySelector("input")).toBeNull()
     expect(document.body.textContent).toContain("DAI")

@@ -543,7 +543,10 @@ describe("resumeOxideRegistration", () => {
       const SWEEP = `0x${"5e".repeat(32)}` as const
       const { deps, store, deposits } = resumeDeps({ fundedAt })
       deposits.readSweeps.mockResolvedValue([{ txHash: SWEEP }])
+      const swept: [string, string][] = []
+      deps.sweepSent = async (sipa, txHash) => void swept.push([sipa, txHash])
       expect(await resumeOxideRegistration(deps)).toBe("pending")
+      expect(swept).toEqual([[store.get(OWNER)!.sipaAddress, SWEEP]])
       expect(store.get(OWNER)).toMatchObject({
         phase: "funded",
         sweptAt: 5_000,

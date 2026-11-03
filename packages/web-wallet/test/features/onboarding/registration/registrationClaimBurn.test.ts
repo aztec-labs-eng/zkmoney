@@ -4,7 +4,12 @@
  * session's tracker. An ordinary claim keeps none.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { PendingRegistrationStore } from "@obsidion/front-core"
+import {
+  PendingRegistrationStore,
+  broadcastJob,
+  type BroadcastExecutor,
+  type RegistrationBroadcastPayload,
+} from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
@@ -29,6 +34,9 @@ const h = vi.hoisted(() => ({
     payload: { sipaAddress: "payload" },
     account: { getAddress: () => "0xme" },
   })),
+  freshPayloads: new Map<string, RegistrationBroadcastPayload>(),
+  /** What the session's broadcasts task runs a registration's job with. */
+  executor: undefined as BroadcastExecutor | undefined,
   cacheClaim: vi.fn(async (..._args: unknown[]) => {}),
   broadcastCalls: vi.fn(async (..._args: unknown[]) => [{ __fake: "notify" }, { __fake: "sweep" }]),
   sendAlone: vi.fn(async (..._args: unknown[]) => "0xbroadcast"),
@@ -47,6 +55,8 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
 }))
 vi.mock("../../../../src/features/broadcasts/registrationExecutor", () => ({
   registrationBroadcastPayload: h.payload,
+  freshPayloads: h.freshPayloads,
+  registrationExecutor: () => h.executor,
 }))
 vi.mock("../../../../src/features/onboarding/webRegistrationBroadcast", () => ({
   cacheFreshClaim: h.cacheClaim,
@@ -101,8 +111,7 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", API)
 const { claimSponsoredLink, RegistrationFundingError } = await import(
   "../../../../src/features/paylink/sponsoredPaylink"
 )
-const { getBroadcastLedger, freshPayloads, resetBroadcastsForTests, startBroadcasts } =
-  await import("../../../../src/features/broadcasts/broadcasts")
+const freshPayloads = h.freshPayloads
 const { ClaimBatchFullError } = await import("@obsidion/sdk")
 const { getOperationStore, getOperationsInProgress } = await import(
   "../../../../src/features/operations/operations"
@@ -111,6 +120,7 @@ const { trackBackgroundProve } = await import("../../../../src/features/provingG
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/platform/session"
 )
+const { startPageWallet } = await import("../../../../src/platform/wallet")
 beforeEach(() => void switchSession(activeNamespace()))
 afterEach(closeSession)
 
@@ -280,14 +290,12 @@ describe("a registration-funding claim's burn record", () => {
 
   describe("for an address not yet published", () => {
     beforeEach(async () => {
-      resetBroadcastsForTests()
+      freshPayloads.clear()
       await pending.upsert(account, { broadcast: false })
     })
-    const owe = (over: Record<string, unknown> = {}) =>
-      getBroadcastLedger().enqueue({
-        address: sipaAddress,
+    const owe = (over: { txHash?: string } = {}) =>
+      session().sipaDeposits.oweBroadcast(sipaAddress, {
         kind: "registration",
-        scope: null,
         source: { type: "registration", account },
         ...over,
       })
@@ -302,9 +310,16 @@ describe("a registration-funding claim's burn record", () => {
     /** The ledger's owner as the chain decides its job: the record first, then the job. */
     const chainLands = async () => {
       await pending.upsert(account, { broadcast: true })
-      await getBroadcastLedger().markLanded(sipaAddress)
+      await session().sipaDeposits.apply(sipaAddress, { type: "broadcastLanded" })
     }
-    const jobOf = () => getBroadcastLedger().get(sipaAddress)
+    const jobOf = () => broadcastJob(session().sipaDeposits.view.get().records, sipaAddress)
+    /** The chain dropped the page's attempt. */
+    const chainDrops = () =>
+      session().sipaDeposits.apply(sipaAddress, {
+        type: "broadcastFailed",
+        failure: { code: "deposit.broadcastDropped" },
+        at: Date.now(),
+      })
 
     it("publishes it on its own before the burn when batching is off, the ledger holding its hash", async () => {
       // A job an earlier page owed: the claim sends its broadcast, so the ledger does not.
@@ -344,7 +359,7 @@ describe("a registration-funding claim's burn record", () => {
       expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
       expect(h.sendAlone).not.toHaveBeenCalled()
       expect(pending.current(l2Address)?.broadcast).toBe(true)
-      expect(jobOf()).toBeNull()
+      expect(jobOf()).toBeUndefined()
       expect(freshPayloads.has(sipaAddress)).toBe(false)
     })
 
@@ -365,7 +380,7 @@ describe("a registration-funding claim's burn record", () => {
       await owe({ txHash: "0xsent" })
       const claimed = fund()
       await new Promise((r) => setTimeout(r, 10))
-      await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
+      await chainDrops()
       expect(await claimed).toBe(HASH)
       expect(sdkOptions().broadcasts).toEqual([{ __fake: "notify" }, { __fake: "sweep" }])
       expect(h.sendAlone).not.toHaveBeenCalled()
@@ -376,7 +391,7 @@ describe("a registration-funding claim's burn record", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       try {
         await owe({ txHash: "0xsent" })
-        const watched = vi.spyOn(getBroadcastLedger(), "onListChanged")
+        const watched = vi.spyOn(session().sipaDeposits.view, "subscribe")
         const refused = fund().catch((err: unknown) => err)
         await vi.waitFor(() => expect(watched).toHaveBeenCalled())
         await vi.advanceTimersByTimeAsync(60_000)
@@ -410,21 +425,32 @@ describe("a registration-funding claim's burn record", () => {
           : { status: TxStatus.DROPPED },
       )
       const resend = vi.fn()
-      const stop = startBroadcasts({ node: { getTxReceipt: receipt } } as never, {
-        registration: {
-          landed: async () => false,
-          send: resend,
-          onLanded: async () => {
-            await pending.upsert(account, { broadcast: true })
-          },
+      h.executor = {
+        landed: async () => false,
+        send: resend,
+        onLanded: async () => {
+          await pending.upsert(account, { broadcast: true })
         },
-      })
+      }
+      // The session's task runs once its wallet is ready and the first balance is read.
+      const page = startPageWallet(
+        {} as never,
+        {} as never,
+        async () => ({ node: { getTxReceipt: receipt }, pxe: { sync: async () => {} } } as never),
+      )
       try {
-        await new Promise((r) => setTimeout(r, 10))
+        page.demand()
+        await vi.waitFor(() => expect(page.get().status).toBe("ready"))
+        closeSession()
+        const { milestones, tasks, wake } = switchSession(activeNamespace())
+        milestones.mark("firstBalance")
+        await wake(tasks.sipaBroadcasts)
         sendsAlone(ALONE, async () => {
-          // Steps the ledger runs before the node takes the tx find nothing to decide.
-          await new Promise((r) => setTimeout(r, 50))
+          // A step the task runs before the node takes the tx finds nothing to decide.
+          await wake(tasks.sipaBroadcasts)
           nodeHolds.add(ALONE)
+          // Its next step, once the page lets go of the job.
+          setTimeout(() => void wake(tasks.sipaBroadcasts))
           throw new Error("Receipt timed out")
         })
         expect(await fundSeparately()).toBe(HASH)
@@ -432,7 +458,9 @@ describe("a registration-funding claim's burn record", () => {
         expect(jobOf()).toMatchObject({ state: "landed", txHash: ALONE, failures: 0 })
         expect(sdkOptions().voucher?.withdraw).toMatchObject({ amount: BURN })
       } finally {
-        stop()
+        h.executor = undefined
+        closeSession()
+        page.close()
       }
     })
 
@@ -442,7 +470,7 @@ describe("a registration-funding claim's burn record", () => {
       })
       const claimed = fundSeparately().catch((err: unknown) => err)
       await vi.waitFor(() => expect(jobOf()).toMatchObject({ state: "sent" }))
-      await getBroadcastLedger().markFailed(sipaAddress, "The network dropped the broadcast")
+      await chainDrops()
       expect(await claimed).toMatchObject({ message: "Receipt timed out" })
       expect(jobOf()).toMatchObject({ state: "queued", kind: "registration" })
       expect(pending.current(l2Address)?.broadcast).toBe(false)

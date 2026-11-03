@@ -6,7 +6,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import type { BridgeInRecord, FeedItem, SIPADepositRecord } from "@obsidion/front-core"
+import type { BridgeInRecord, FeedItem, SipaDeposit } from "@obsidion/front-core"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -54,7 +54,7 @@ const record = {
   fee: "500000000000000000",
   tokenSymbol: "DAI",
   startTime: 1_700_000_000_000,
-} as SIPADepositRecord
+} as SipaDeposit
 const depositItem = (bridgeIn?: BridgeInRecord) =>
   ({
     kind: "deposit",

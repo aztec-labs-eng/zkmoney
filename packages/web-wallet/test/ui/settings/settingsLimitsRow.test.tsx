@@ -71,7 +71,7 @@ vi.mock("../../../src/ui/EndpointsModal", () => ({
   customEndpointsLabel: () => undefined,
 }))
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/StrandedRecoveryModal", () => ({
+vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
 // The wallet container reads the chain; the row only needs a real sheet to open and close.

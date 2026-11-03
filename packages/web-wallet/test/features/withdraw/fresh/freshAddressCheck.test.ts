@@ -112,9 +112,11 @@ describe("useFreshAddressVerdict", () => {
   let container: HTMLDivElement
   let root: Root
   let seen: FreshAddressVerdict | undefined
+  let renders: FreshAddressVerdict[]
 
   const Probe = ({ address, waitMs }: { address: Address | null; waitMs?: number }) => {
     seen = useFreshAddressVerdict(address, waitMs)
+    renders.push(seen)
     return null
   }
   const render = (address: Address | null, waitMs?: number) =>
@@ -132,6 +134,7 @@ describe("useFreshAddressVerdict", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     seen = undefined
+    renders = []
     h.client.getTransactionCount.mockReset().mockResolvedValue(0)
     h.client.getBalance.mockReset().mockResolvedValue(0n)
     h.client.getCode.mockReset().mockResolvedValue("0x")
@@ -168,6 +171,15 @@ describe("useFreshAddressVerdict", () => {
     await elapse(1)
     expect(seen).toEqual({ kind: "withdrew-before" })
     expect(h.getEntries).toHaveBeenCalled()
+  })
+
+  it("never shows a new address the last one's verdict", async () => {
+    await render(TARGET)
+    await elapse(300)
+    expect(seen).toEqual({ kind: "fresh" })
+    renders = []
+    await render(OTHER)
+    expect(renders[0]).toEqual({ kind: "checking" })
   })
 
   it("drops a result for an address no longer in the field", async () => {

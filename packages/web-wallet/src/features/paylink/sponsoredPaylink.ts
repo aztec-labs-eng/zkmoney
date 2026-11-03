@@ -18,6 +18,8 @@ import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "vie
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import {
   bestEffort,
+  broadcastAttemptEnded,
+  broadcastJob,
   isRefundInFlight,
   withdrawalFailure,
   loadRecords,
@@ -139,15 +141,13 @@ import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import { txAmountCap } from "../token/oxideToken"
-import { broadcastAttemptEnded, freshPayloads, getBroadcastLedger } from "../broadcasts/broadcasts"
-import { registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
+import { freshPayloads, registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
 import {
   cacheFreshClaim,
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
 } from "../onboarding/webRegistrationBroadcast"
 import { getPendingStore } from "../onboarding/webRegistration"
-import { getActiveStorageId } from "../../platform/storage/activeStorage"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -1150,10 +1150,11 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const ledger = getBroadcastLedger()
-  await ledger.load()
+  const { sipaDeposits: store, holdBroadcast } = session()
+  await store.ready
+  const job = () => broadcastJob(store.view.get().records, address)
   try {
-    await withTimeout(broadcastAttemptEnded(address), PUBLISH_SETTLE_MS)
+    await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS)
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1164,9 +1165,9 @@ async function registrationPublish(
   const landed = async (): Promise<void> => {
     freshPayloads.delete(address)
     await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
-    if (ledger.get(address)) await ledger.markLanded(address)
+    if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
-  if (ledger.get(address)?.state === "landed") {
+  if (job()?.state === "landed") {
     await landed()
     return undefined
   }
@@ -1190,12 +1191,10 @@ async function registrationPublish(
   }
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
-  if (ledger.get(address)) await ledger.remove(address)
+  if (job()) await store.apply(address, { type: "broadcastAbandoned" })
   const owed = (txHash: string) =>
-    ledger.enqueue({
-      address,
+    store.oweBroadcast(address, {
       kind: "registration",
-      scope: getActiveStorageId(),
       source: { type: "registration", account: record.account },
       txHash,
     })
@@ -1208,7 +1207,7 @@ async function registrationPublish(
      */
     async alone(): Promise<void> {
       let noted: Promise<unknown> | undefined
-      const release = ledger.hold(address)
+      const release = holdBroadcast(address)
       try {
         await createWebRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
@@ -1220,8 +1219,10 @@ async function registrationPublish(
         release()
         if (!noted) throw err
         await noted
-        await withTimeout(broadcastAttemptEnded(address), PUBLISH_SETTLE_MS).catch(() => {})
-        if (ledger.get(address)?.state !== "landed") throw err
+        await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
+          () => {},
+        )
+        if (job()?.state !== "landed") throw err
       }
       try {
         await landed()

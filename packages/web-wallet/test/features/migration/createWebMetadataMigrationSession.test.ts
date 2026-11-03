@@ -13,7 +13,6 @@ vi.mock("@obsidion/front-core", () => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
-  SIPADepositStore: { get: () => ({}) },
   BalanceStorage: { get: () => ({}) },
   WalletSyncCoordinator: {},
   BROADCASTS_STORAGE_KEY: "broadcasts",
@@ -60,8 +59,12 @@ const { setActiveCredentialId, setActiveStorageId } = await import(
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
+const { FakeLocks } = await import("../../support/fakeLocks")
+const { SourceBusyError } = await import("../../../src/features/migration/migrationErrors")
 
 type Run = {
+  lock<T>(fn: () => Promise<T>): Promise<T>
+  lockNow<T>(fn: () => Promise<T>): Promise<T>
   storage: { setItem(key: string, value: string): Promise<void> }
   passkey: { signChallenge(digest: `0x${string}`, opts?: unknown): Promise<unknown> }
 }
@@ -81,6 +84,8 @@ async function compose(): Promise<Run> {
   const run = await createWebMetadataMigration({
     wallet: {} as never,
     account,
+    deposits: { get: async () => undefined },
+    handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,
     historic: tuple,
@@ -105,6 +110,18 @@ describe("the browser's migration run", () => {
     await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
     expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
     expect(h.sign).not.toHaveBeenCalled()
+  })
+
+  it("refuses lockNow while a pass holds the lock, and runs it once the pass ends", async () => {
+    vi.stubGlobal("navigator", { ...navigator, locks: new FakeLocks() })
+    const run = await compose()
+    let endPass = () => {}
+    const pass = run.lock(() => new Promise<void>((resolve) => (endPass = resolve)))
+    await expect(run.lockNow(async () => "ran")).rejects.toThrow(SourceBusyError)
+    endPass()
+    await pass
+    await expect(run.lockNow(async () => "ran")).resolves.toBe("ran")
+    vi.unstubAllGlobals()
   })
 
   it("ends once another account is signed in", async () => {

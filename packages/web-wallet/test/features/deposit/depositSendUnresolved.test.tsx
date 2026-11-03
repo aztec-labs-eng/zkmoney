@@ -20,13 +20,9 @@ const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
-const feed = vi.hoisted(() => ({
-  records: [] as { sipaAddress: string; phase: string; amount: string; sweepTxHash?: string }[],
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
-  useCachedRecords: () => ({ records: feed.records }),
 }))
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
@@ -38,9 +34,6 @@ const gateway = {
       : new Promise<never>(() => {})
   }),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
-  getSipaDepositGateway: () => gateway,
-}))
 const loadDepositDisplayFacts = vi.hoisted(() =>
   vi.fn(async () => ({
     fee: "0.25",
@@ -204,7 +197,10 @@ const openSaved = () => openWalletStore(ROLLUP, { persistent: true })
 
 const { closeSession } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {} }))
+const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
+beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
+/** The address as discovery recorded it: its own casing, not the pool's. */
+const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeSession)
 
 describe("DepositScreen after an unresolved desktop send", () => {
@@ -287,8 +283,23 @@ describe("DepositScreen after an unresolved desktop send", () => {
     approvals.pending = Promise.resolve()
     await closeWalletStore()
     await openSaved()
+    // The session reads the database just opened.
+    closeSession()
+    openTestSession({ wallet: {}, sipaAddresses: gateway })
     // Discovery records every published address before anything is sent to it.
-    feed.records = [{ sipaAddress: FIRST, phase: "broadcast", amount: "0" }]
+    await seedSipaDeposit({
+      sipaAddress: FIRST_RECORDED as `0x${string}`,
+      phase: "broadcast",
+      amount: "0",
+      networkId: "0xnet",
+      recipientL2Address: L2_ADDRESS,
+      messageSecret: "0x01",
+      recipientHash: "0x02",
+      recoveryAddress: "",
+      l1ChainId: 1,
+      tokenSymbol: "DAI",
+      startTime: 1,
+    })
     pool.next = [FIRST, SECOND]
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
@@ -366,12 +377,10 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
     // The late transfer lands and discovery records it funded.
-    feed.records = [
-      { sipaAddress: FIRST.toUpperCase().replace("0X", "0x"), phase: "funded", amount: "24" },
-    ]
+    await patchSipaDeposit(FIRST, { phase: "funded", amount: "24" })
     await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
-    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST.toUpperCase().replace("0X", "0x"))
+    expect(byTestId("deposit-detail")!.textContent).toBe(FIRST_RECORDED)
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })

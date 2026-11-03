@@ -203,7 +203,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   detectHistoricDeployments: h.detect,
-  fetchHistoricalResolverPublicKeys: async () => [],
+  fetchHistoricalResolverKeys: async () => [],
   getBroadcasterArtifact: async () => ({}),
   fetchSipaEvents: async () => [],
   readSipaDepositsConsumed: async (_node: unknown, _scope: unknown, keys: unknown[]) =>
@@ -297,7 +297,7 @@ async function boot(
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
   })
-  const found = await probeAccountResiduals(wallet, account)
+  const found = await probeAccountResiduals(wallet, account, h.identity.current?.handle)
   return { l1, residuals: found?.residuals ?? [] }
 }
 

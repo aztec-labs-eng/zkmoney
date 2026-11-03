@@ -15,12 +15,12 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Require next
+      - name: Require main
         env:
           REF: ${{ github.ref }}
         run: |
-          if [ "$REF" != refs/heads/next ]; then
-            echo "::error::Public wallet export must be dispatched from next, not $REF"
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Public wallet export must be dispatched from main, not $REF"
             exit 1
           fi
 

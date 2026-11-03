@@ -2,7 +2,7 @@
  * Which stashed link Home claims with the registration burn: only the one whose ticket paid for
  * this account's still-unfunded signup.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import {
@@ -34,6 +34,8 @@ import {
   unfundedRegistration,
 } from "../../../../src/features/paylink/ticketContinuation"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
+import { closeSession } from "../../../../src/platform/session"
+import { openTestSession } from "../../../support/session"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -50,6 +52,9 @@ beforeEach(() => {
   sessionStorage.clear()
   resetRegistrationStores()
 })
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 describe("ticketSignupContinuation", () => {
   const burning = [{ recipient: SIPA, phase: "pending" }]

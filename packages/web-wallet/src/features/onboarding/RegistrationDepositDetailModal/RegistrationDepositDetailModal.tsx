@@ -37,7 +37,7 @@ import {
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../deposit/l1Wallet"
-import type { L1ExitStage } from "../../deposit/sipaRecovery"
+import type { L1ExitStage } from "../../deposit/recovery/sipaRecovery"
 import {
   useWalletPrompt,
   useWalletPromptStall,
@@ -62,7 +62,7 @@ import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../deposit/loadDepositFacts"
 import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
-import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { registrationAddressPublished } from "../webRegistration"
 import {
   DepositAddressRow,

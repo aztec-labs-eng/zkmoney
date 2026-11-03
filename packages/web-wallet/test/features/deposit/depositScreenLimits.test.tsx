@@ -50,9 +50,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/sipaGateway", () => ({
-  getSipaDepositGateway: () => gateway,
-}))
 // The sandbox's one coin, or the mainnet coins (DAI settling) in the demo.
 vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
   const {
@@ -126,7 +123,7 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/platform/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {} }))
+beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
 afterEach(closeSession)
 
 describe("DepositScreen limits in the address sheet", () => {

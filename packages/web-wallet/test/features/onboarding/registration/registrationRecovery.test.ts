@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
-import type {
-  PendingRegistrationRecord,
-  SIPADepositRecord,
-  SipaRecoveryDeps,
-} from "@obsidion/front-core"
+import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
   pending: null as PendingRegistrationRecord | null,
@@ -26,7 +22,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createRegistrationSipaDeriver: h.makeDeriver,
   deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
   runSipaRecovery: h.run,
-  SIPADepositStore: { get: () => ({ upsert: vi.fn() }) },
 }))
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 31337, network: "sandbox" }),
@@ -59,7 +54,11 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
-const { recoverDeposit } = await import("../../../../src/features/deposit/sipaRecovery")
+const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
+const { closeSession } = await import("../../../../src/platform/session")
+const { openTestSession } = await import("../../../support/session")
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address
 const beneficiary = `0x${"55".repeat(20)}` as Address
@@ -72,7 +71,7 @@ const sipaArgs = {
   rollupVersion: 7n,
   resweepable: false,
 }
-const deposit: SIPADepositRecord = {
+const deposit: SipaDeposit = {
   sipaAddress: sipa,
   recipientL2Address: l2Address,
   messageSecret: nameHash,

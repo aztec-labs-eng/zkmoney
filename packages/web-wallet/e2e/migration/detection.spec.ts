@@ -20,6 +20,7 @@ import {
   raceErrorModal,
   readAccountRecords,
   readWalletKey,
+  walletEntries,
   writeWalletKey,
 } from "../support/browser"
 import { CHAIN_READ_POLL, pacedMiner } from "../support/chain"
@@ -197,7 +198,8 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // alone.
     const storageId = await readWalletKey(page, "webwallet.storageId")
     if (storageId) {
-      await writeWalletKey(page, `obsidion.${storageId}.@obsidion/sipa-deposits/records`, null)
+      const deposits = await walletEntries(page, `obsidion.${storageId}.acct/sipaDeposits`)
+      for (const key of Object.keys(deposits)) await writeWalletKey(page, key, null)
     }
     const manifestB = await rollPortal(page, "a-to-b")
     const portalB = oxideManifestEntries(manifestB).at(-1)!.portal as string

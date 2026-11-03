@@ -4,7 +4,7 @@ import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
   selectActivity,
@@ -61,7 +61,7 @@ const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
   ...over,
 })
 
-const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: addr("d1"),
     phase: "claimed",
@@ -70,7 +70,7 @@ const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     fee: "0",
     startTime: NOW - 3 * HOUR,
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
   ({
@@ -96,7 +96,7 @@ function feedOf(
   over: Partial<{
     rows: Transaction[]
     requests: PaymentRequest[]
-    deposits: SIPADepositRecord[]
+    deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
     bridgeIns: BridgeInRecord[]
     bridgeInsHydrated: boolean
@@ -110,7 +110,7 @@ function feedOf(
   const sources: FeedSources = {
     rows: { records: over.rows ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
-    deposits: { records: over.deposits ?? [], hydrated: true },
+    deposits: { records: over.deposits ?? [], loaded: true, failed: false },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
     bridgeIns: { records: over.bridgeIns ?? [], hydrated: over.bridgeInsHydrated ?? true },
     upgrades: {
@@ -574,7 +574,7 @@ describe("selectFeed", () => {
 
   describe("a deposit replayed onto this device", () => {
     const FUNDING = `0x${"f1".repeat(32)}` as Hex
-    const replayed = (over: Partial<SIPADepositRecord> = {}) =>
+    const replayed = (over: Partial<SipaDeposit> = {}) =>
       deposit({ replayed: true, fundingTxHash: FUNDING, ...over })
     const rebuilt: BridgeInRecord = {
       originTxHash: `0x${"b1".repeat(32)}`,

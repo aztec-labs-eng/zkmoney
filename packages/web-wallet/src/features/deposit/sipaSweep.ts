@@ -43,12 +43,12 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
-  SIPADepositStore,
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
   sipaSweepAllowed,
-  type SIPADepositRecord,
+  type SipaDeposit,
+  type SipaDeposits,
   type SipaProcessingState,
   type SipaSweepBlocker,
   type SipaSweepSubject,
@@ -58,8 +58,7 @@ import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { sipaProcessingObserver } from "./sipaProcessing"
+import { session } from "../../platform/session"
 import {
   loadDepositTokens,
   settlementOf,
@@ -71,7 +70,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "./sipaRecovery"
+} from "./recovery/sipaRecovery"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
@@ -173,7 +172,7 @@ export interface SweepDeps {
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
   /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
   predict: (args: SipaSweepDeployArgs) => Promise<Address>
-  store: Pick<SIPADepositStore, "upsert" | "get">
+  store: Pick<SipaDeposits, "apply">
   /**
    * A new capacity read of the deposit's own portal, given the funding just read; undefined where
    * no observer runs.
@@ -195,7 +194,7 @@ export interface SweepDeps {
  * stranger's address.
  */
 export function sweepDeployArgs(
-  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress" | "origin">,
+  record: Pick<SipaDeposit, "recipientHash" | "recoveryAddress" | "origin">,
   manifest: SweepManifest,
   implementation: Address,
 ): SipaSweepDeployArgs {
@@ -233,7 +232,7 @@ export function sweepDeployArgs(
  * race leaves nothing to sweep and the transaction would revert in the user's wallet, and a balance
  * that fell to the fee floor or was topped up past the per-operation ceiling can never be swept at all.
  */
-export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDeps): Promise<Hex> {
+export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Promise<Hex> {
   const { manifest } = deps
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) {
     throw new Error(
@@ -310,12 +309,7 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
   // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on
   // the fast scan lane, and the next sync reads this very transaction's `Sweep` event and drives
   // the claim. `sweepTxHash` on a `sweeping` record is the "submitted" marker both exits check.
-  //
-  // Re-read rather than echo the snapshot: a sync pass can claim the deposit while the receipt is
-  // awaited, and writing `sweeping` back over `claimed` never heals — later scans short-circuit on
-  // `claimedInboxIndexes` and leave the row pending forever.
-  const phase = deps.store.get(record.sipaAddress)?.phase ?? "sweeping"
-  await deps.store.upsert(record.sipaAddress, { phase, sweepTxHash: hash })
+  await deps.store.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
   return hash
 }
 
@@ -350,7 +344,7 @@ export interface SelfSweepOptions {
  */
 export async function sweepChannel(params: {
   config: WebWalletConfig
-  record: Pick<SIPADepositRecord, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
+  record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
   opts: SelfSweepOptions
@@ -417,10 +411,7 @@ export async function recordedSweepRow(
 }
 
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
-export async function selfSweep(
-  record: SIPADepositRecord,
-  opts: SelfSweepOptions = {},
-): Promise<Hex> {
+export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}): Promise<Hex> {
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const tuple = await getOxideTuple(config)
@@ -475,9 +466,9 @@ export async function selfSweep(
       Promise.resolve(
         sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
       ),
-    store: SIPADepositStore.get(new WebStorageAdapter()),
+    store: session().sipaDeposits,
     checkCapacity: (live) =>
-      sipaProcessingObserver()?.refreshForSweep(record.sipaAddress, live) ??
+      session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
       Promise.resolve(undefined),
   })
 }

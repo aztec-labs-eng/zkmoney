@@ -33,7 +33,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/sipaRecovery"
+} from "../deposit/recovery/sipaRecovery"
 import { getL1Clients } from "../deposit/l1Wallet"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"

@@ -5,7 +5,7 @@ import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWi
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { OperationRecord } from "../../src/core/services/operations/OperationStore"
 import type { PendingRegistrationRecord } from "../../src/core/services/registration/PendingRegistrationStore"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
@@ -55,7 +55,7 @@ const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
     ...over,
   } as WithdrawalRecord)
 
-const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: addr("D1"),
     phase: "claimed",
@@ -66,7 +66,7 @@ const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     startTime: NOW - 2 * HOUR,
     endTime: NOW - HOUR,
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const receive = (over: Partial<Transaction> = {}): Transaction =>
   ({
@@ -180,7 +180,7 @@ describe("bridge entries", () => {
 
   it("leaves a backup passkey rotation's deposit and funding burn to the settings panel", () => {
     const s = sources({
-      deposits: loaded([deposit({ intent: "user-op" } as Partial<SIPADepositRecord>)]),
+      deposits: loaded([deposit({ intent: "user-op" } as Partial<SipaDeposit>)]),
       withdrawals: loaded([burn({ intent: "backup" } as Partial<WithdrawalRecord>)]),
     })
     expect(ids(s)).toEqual([])
@@ -331,7 +331,7 @@ describe("bridge entries", () => {
       e.id.endsWith(":3:done"),
     )!
     expect(earlier.about).toMatchObject({ item: { record: { netAmount: first.netAmount } } })
-    const record = (earlier.about as { item: { record: SIPADepositRecord } }).item.record
+    const record = (earlier.about as { item: { record: SipaDeposit } }).item.record
     expect(isNativeEth(record.tokenAddress)).toBe(false)
   })
 
@@ -345,7 +345,7 @@ describe("bridge entries", () => {
 
   it("leaves a registration's deposit and burn to the registration", () => {
     const s = sources({
-      deposits: loaded([deposit({ intent: "registration" } as Partial<SIPADepositRecord>)]),
+      deposits: loaded([deposit({ intent: "registration" } as Partial<SipaDeposit>)]),
       withdrawals: loaded([burn({ intent: "registration" } as Partial<WithdrawalRecord>)]),
     })
     expect(ids(s)).toEqual([])
@@ -381,7 +381,7 @@ describe("bridge entries", () => {
       first: true,
       startTime: NOW - 2 * HOUR,
     }
-    const s = (phase: SIPADepositRecord["phase"], more: UpgradeBatchItem[] = []) =>
+    const s = (phase: SipaDeposit["phase"], more: UpgradeBatchItem[] = []) =>
       sources({
         upgrades: {
           items: [batch as unknown as UpgradeBatchItem, ...more],
@@ -400,7 +400,7 @@ describe("bridge entries", () => {
   })
 
   it("reports an upgrade read off its direct deposits once, however many legs join", () => {
-    const direct = deposit({ direct: { portal: addr("f1") } } as Partial<SIPADepositRecord>)
+    const direct = deposit({ direct: { portal: addr("f1") } } as Partial<SipaDeposit>)
     const done = deriveNotifications(sources({ deposits: loaded([direct]) }), new Map(), NOW).find(
       (e) => e.id.endsWith(":done"),
     )

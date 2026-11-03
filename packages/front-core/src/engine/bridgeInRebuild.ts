@@ -2,16 +2,11 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { Address, Hex } from "viem"
 import type { AcrossFill } from "../core/services/crossChain/acrossFill"
 import type { BridgeInDepositLookup, BridgeInRecord } from "../core/services/crossChain/types"
-import type {
-  SIPADepositRecord,
-  SIPADepositStore,
-} from "../core/services/deposits/SIPADepositStore"
 import { logger } from "../utils/logger"
 import { bridgeInPaying, mayBeBridgedIn, type BridgeIns } from "./bridgeIns"
 import type { OriginChain } from "./bridgeInTracker"
-import type { Loaded } from "./recordSource"
 import { task, within, type Task } from "./runtime"
-import type { ReadonlyStore } from "./store"
+import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
 
 /** Reads a deposit's funding transaction on L1. Throws when the read fails. */
 export interface FillReader {
@@ -20,9 +15,8 @@ export interface FillReader {
 }
 
 export interface BridgeInRebuildDeps {
-  deposits: ReadonlyStore<Loaded<SIPADepositRecord>>
-  /** Where each deposit's `funding` is stamped. */
-  depositStore: Pick<SIPADepositStore, "update">
+  /** The deposits read, and where each one's `funding` is stamped. */
+  deposits: Pick<SipaDeposits, "view" | "apply">
   bridgeIns: BridgeIns
   fills: FillReader
   /** The profile's bridge provider; undefined where this build has none. */
@@ -47,13 +41,17 @@ function rescale(amount: bigint, from: number, to: number): bigint {
  * fill's time. Nothing is saved while a read fails.
  */
 export async function rebuildBridgeIn(
-  deposit: SIPADepositRecord,
-  deps: Omit<BridgeInRebuildDeps, "deposits">,
+  deposit: SipaDeposit,
+  deps: BridgeInRebuildDeps,
 ): Promise<BridgeInRecord | undefined> {
   const { sipaAddress: address, fundingTxHash: hash } = deposit
   if (!hash || deposit.funding === "transfer") return undefined
   const fill = await deps.fills.fill(hash, address)
-  if (!deposit.funding) await stampFunding(deps.depositStore, deposit, fill ? "bridge" : "transfer")
+  if (!deposit.funding)
+    await deps.deposits.apply(address, {
+      type: "fundingRead",
+      funding: fill ? "bridge" : "transfer",
+    })
   if (!fill) return undefined
   const { originChainId: chainId, depositId } = fill
   const provider = deps.provider()
@@ -85,23 +83,6 @@ export async function rebuildBridgeIn(
   })
 }
 
-/** Sets a deposit's `funding` unless it is set; the record keeps its phase. */
-async function stampFunding(
-  store: Pick<SIPADepositStore, "update">,
-  deposit: SIPADepositRecord,
-  funding: NonNullable<SIPADepositRecord["funding"]>,
-): Promise<void> {
-  await store.update(deposit.sipaAddress, (current) =>
-    current.funding
-      ? null
-      : {
-          phase: current.phase,
-          ...(current.reorgEpoch !== undefined && { reorgEpoch: current.reorgEpoch }),
-          funding,
-        },
-  )
-}
-
 /**
  * Every 30 s while shown, reads each replayed deposit another device may have bridged in, until its
  * funding is known a plain transfer or its bridge-in is rebuilt. A pass where every lookup failed backs off.
@@ -112,8 +93,8 @@ export function bridgeInRebuild(deps: BridgeInRebuildDeps): Task {
     every: 30_000,
     backoff: { baseMs: 30_000, maxMs: 600_000 },
     async run({ signal }) {
-      const { records, hydrated } = deps.deposits.get()
-      if (!hydrated) return
+      const { records, loaded } = deps.deposits.view.get()
+      if (!loaded) return
       const bridged = await within(deps.bridgeIns.all(), "bridge-ins", { signal })
       const due = records.filter(
         (d) =>

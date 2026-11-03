@@ -21,10 +21,10 @@ import { formatUnits } from "viem"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { shortAddr, tokenFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow"
+import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
-import type { StrandedToken } from "../deposit/sipaRecovery"
+import type { StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import {
   approveCopy,

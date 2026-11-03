@@ -12,7 +12,7 @@ import {
   updateSavedL1WalletContact,
   useStore,
   type Contact,
-  type SIPADepositRecord,
+  type SipaDeposit,
   useResource,
 } from "@obsidion/front-core"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -135,7 +135,7 @@ function ContactDetail() {
   const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
-    record: SIPADepositRecord
+    record: SipaDeposit
     amount: string
   }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
