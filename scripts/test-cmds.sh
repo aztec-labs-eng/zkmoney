@@ -98,6 +98,8 @@ medium.push(runTest("packages/web-wallet", "test:reports"))
 
 // The web wallet's QR scanner card, under its own vitest config.
 medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
+// The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
+medium.push(runTest("packages/web-wallet", "test:passkey-rp-browser"), runTest("packages/web-wallet", "test:wallet-modal"))
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
