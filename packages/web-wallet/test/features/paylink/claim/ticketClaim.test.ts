@@ -115,13 +115,18 @@ describe("a link's refused claim", () => {
       ...over,
     } as OperationRecord)
   it.each([
-    ["a final failure", [claim(1, { code: "unknown" })], true],
-    ["a failure a retry may get past", [claim(1, { code: "timeout" })], false],
+    ["a final failure", [claim(1, { failure: { code: "unknown" } })], true],
+    ["a failure a retry may get past", [claim(1, { failure: { code: "timeout" } })], false],
+    ["a sent claim the network turned down", [claim(1, { cause: "dropped" })], true],
     ["a failure the sweep wrote, with no code", [claim(1, { cause: "interrupted" })], false],
-    ["a later try that runs", [claim(1, { code: "unknown" }), claim(2, { state: "local" })], false],
+    [
+      "a later try that runs",
+      [claim(1, { failure: { code: "unknown" } }), claim(2, { state: "local" })],
+      false,
+    ],
     [
       "another link's failure",
-      [claim(1, { code: "unknown", payload: { linkId: "M" } } as never)],
+      [claim(1, { failure: { code: "unknown" }, payload: { linkId: "M" } } as never)],
       false,
     ],
   ])("%s", (_, records, refused) => {
@@ -173,7 +178,7 @@ async function failedClaim(code: ErrorCode) {
     type: "transfer",
     transfer: { kind: "paylink-claim", payload },
   })
-  await operations.apply(operationId, { type: "failed", code, at: 1, quiet: true })
+  await operations.apply(operationId, { type: "failed", failure: { code }, at: 1, quiet: true })
 }
 
 /** The task over the test session, a stashed link this tab read, and a signup ready for it. */
@@ -336,6 +341,9 @@ it("reads a link claimed elsewhere before any proof, and asks Home for its revie
   await vi.advanceTimersByTimeAsync(0)
   expect(h.calls.claims).toBe(0)
   expect(h.claims.state.get().requested).toBe(PAYLINK_FRAGMENT)
+  h.claims.request(null)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(h.claims.state.get().requested).toBeNull()
 })
 
 it("starts no claim of a link another surface sent while the pass waited", async () => {

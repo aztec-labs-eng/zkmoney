@@ -182,7 +182,7 @@ async function operate<T>(
       // its next try may get past the failure. Once the screen has handed off, the record is the
       // only report left.
       const lost = record.provingStartedAt !== undefined || record.handedOffAt !== undefined
-      const passing = !record.kind || retryableFailure(failed.code)
+      const passing = !record.kind || retryableFailure(failed.failure.code)
       if (isFlowCancelled(err) || (!lost && passing)) {
         await operations.remove(operationId).catch(console.warn)
       } else {

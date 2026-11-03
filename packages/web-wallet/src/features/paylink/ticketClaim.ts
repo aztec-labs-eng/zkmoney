@@ -87,15 +87,17 @@ export function claimLinkId(fragment: string): string | null {
 }
 
 /**
- * The newest claim of the link failed, and no later try gets past that failure. It holds across
- * reloads: the claim's operation keeps its failure.
+ * The newest claim of the link failed, and no later try gets past that failure: its flow's code is
+ * final, or the network turned the sent claim down. It holds across reloads: the claim's operation
+ * keeps its failure. An interrupted claim sent nothing, and runs again.
  */
 export function claimRefused(records: readonly OperationRecord[], linkId: string | null): boolean {
   let last: OperationRecord | undefined
   for (const r of records)
     if (r.kind === "paylink-claim" && r.payload.linkId === linkId)
       if (!last || r.startedAt > last.startedAt) last = r
-  return last?.state === "failed" && last.code !== undefined && !retryableFailure(last.code)
+  if (last?.state !== "failed") return false
+  return last.cause === "dropped" || (!!last.failure && !retryableFailure(last.failure.code))
 }
 
 /**
@@ -199,8 +201,10 @@ export function ticketClaim(
       const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }
       // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
       // review it opens reads it too.
-      if (await within(io.claimed(deps, fragment), "link claimed", { signal }))
+      if (await within(io.claimed(deps, fragment), "link claimed", { signal })) {
+        claims.decline(fragment)
         return claims.request(fragment)
+      }
       // Read again after the waits: the run may have ended, or another surface claimed the link.
       if (signal.aborted || ended() || signup() !== "ready") return
       claims.start(fragment)

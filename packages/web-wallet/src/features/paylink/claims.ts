@@ -14,9 +14,9 @@ export interface ClaimsState {
   /** Why a claim of the link failed on this page: its review says so. */
   reasons: ReadonlyMap<string, string>
   /**
-   * Links whose automatic claim the user declined on this page by closing its passkey prompt. A
-   * cancel leaves no failed claim, so Home's own claim of the link stops here: the review is the
-   * retry.
+   * Links whose automatic claim ended on this page with no failure to keep: the user closed its
+   * passkey prompt, or another device claimed the link. Home's own claim of the link stops here:
+   * the review is the retry.
    */
   declined: ReadonlySet<string>
   /**
