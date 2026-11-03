@@ -370,6 +370,7 @@ export function sessionTasks(
       ),
     }),
     wallet,
+    db,
     store: sipaDeposits,
     operations: core.operations,
     txState: broadcastState,

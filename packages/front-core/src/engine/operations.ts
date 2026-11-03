@@ -2,7 +2,7 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../core/services/transactions/trackSubmission"
 import { logger } from "../utils/logger"
-import type { Database } from "./database"
+import type { Database, Write } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import {
   operationTransition,
@@ -40,7 +40,7 @@ export interface Operations {
   /** A `local` record this page runs; owned only once the write lands. */
   begin(input: OperationInput, now?: number): Promise<void>
   /** Applies `event` through `operationTransition`. An ending releases it. */
-  apply(operationId: string, event: OperationEvent): Promise<OperationRecord | undefined>
+  apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
   /** Its owner runs a resumable record again in this page. */
   resume(operationId: string): Promise<void>
   /** The flow stopped running in this page; a `sent` record passes to {@link resolveSent}. */
@@ -125,8 +125,8 @@ export function createOperations({
   }
   const list = (keep: (r: OperationRecord) => boolean) =>
     derived([store.view], ({ records }) => records.filter(keep).sort(newestFirst), sameList)
-  const apply = (operationId: string, event: OperationEvent) =>
-    store.apply(operationId, (r) => (r ? operationTransition(r, event) : undefined))
+  const apply = (operationId: string, event: OperationEvent, w?: Write) =>
+    store.apply(operationId, (r) => (r ? operationTransition(r, event) : undefined), w)
   return {
     ready: store.ready,
     view: store.view,
@@ -145,9 +145,9 @@ export function createOperations({
       await store.put({ ...input, state: "local", startedAt: now })
       own(input.operationId, true)
     },
-    async apply(operationId, event) {
+    async apply(operationId, event, w) {
       if (event.type === "settled" || event.type === "failed") own(operationId, false)
-      return apply(operationId, event)
+      return apply(operationId, event, w)
     },
     async resume(operationId) {
       const record = await apply(operationId, { type: "resumed" })

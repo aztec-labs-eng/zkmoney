@@ -13,11 +13,13 @@ export function asOperation<A extends unknown[], R>(
   fn: (...args: A) => Promise<R>,
   flow: OperationFlow = "send",
 ): (...args: A) => Promise<R> {
-  testOperations()
-  return (...args) =>
-    runOperation({ operationId: `op-test-${++nextId}`, flow, summary: "$25 to @alice" }, () =>
-      fn(...args),
+  return (...args) => {
+    testOperations()
+    return runOperation(
+      { operationId: `op-test-${++nextId}`, flow, summary: "$25 to @alice" },
+      () => fn(...args),
     )
+  }
 }
 
 /** End the passkey ceremony: the flow's modal hands off to the bell. */

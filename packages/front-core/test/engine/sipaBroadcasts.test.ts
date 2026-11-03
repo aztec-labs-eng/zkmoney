@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
+import { openDatabase, type Database, type DatabaseBackend } from "../../src/engine/database"
 import { WalletError } from "../../src/engine/errors"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { fixed } from "../../src/engine/resource"
@@ -101,8 +101,8 @@ afterEach(() => {
 const record = (operations: Operations, id: string) =>
   operations.view.get().records.find((r) => r.operationId === id)
 
-const open = (on: DatabaseBackend = backend) =>
-  createSipaDeposits({ db: openDatabase(on), account: true })
+const open = (on: DatabaseBackend | Database = backend) =>
+  createSipaDeposits({ db: "write" in on ? on : openDatabase(on), account: true })
 
 /** The shared database, its records read a moment after the store opens. */
 const slowRecords = (): DatabaseBackend => ({
@@ -121,11 +121,13 @@ function page(
     after?: (after: { firstBalance?: boolean }) => Promise<boolean>
   } = {},
 ) {
-  const operations = createOperations({ db: openDatabase(opts.backend ?? backend) })
-  const store = open(opts.backend)
+  const db = openDatabase(opts.backend ?? backend)
+  const operations = createOperations({ db })
+  const store = open(db)
   const prover = new FakeProver(chain, async () => open())
   const broadcasts = sipaBroadcasts<object>({
     wallet: fixed("wallet", {}),
+    db,
     store,
     operations,
     executors: () => ({ slot: prover, registration: prover, rotation: prover }),
@@ -337,6 +339,24 @@ describe("sipaBroadcasts", () => {
     expect(p.prover.sent).toEqual([address(1)])
   })
 
+  it("lands a job and settles its operation in one write, or does neither", async () => {
+    const p = page()
+    await p.owe(1)
+    const apply = p.operations.apply
+    p.operations.apply = async (id, event, w) => {
+      if (event.type === "settled") throw new Error("storage full")
+      return apply(id, event, w)
+    }
+    await p.drain()
+    const operationId = p.job(1)!.operationId!
+    expect(p.job(1)?.state).toBe("sent")
+    expect(record(p.operations, operationId)?.state).not.toBe("settled")
+    p.operations.apply = apply
+    await p.drain()
+    expect(p.job(1)?.state).toBe("landed")
+    expect(record(p.operations, operationId)?.state).toBe("settled")
+  })
+
   it("drops a job whose owner has nothing left to publish, and reports nothing for it", async () => {
     const p = page()
     await p.owe(1)
@@ -412,9 +432,9 @@ describe("sipaBroadcasts", () => {
     const p = page()
     await p.owe(1)
     const apply = p.operations.apply
-    p.operations.apply = async (id, event) => {
+    p.operations.apply = async (id, event, w) => {
       if (event.type === "sent") throw new Error("storage full")
-      return apply(id, event)
+      return apply(id, event, w)
     }
     await p.runtime.wake(p.broadcasts.task)
     expect(p.job(1)).toMatchObject({ state: "sent", failures: 0 })

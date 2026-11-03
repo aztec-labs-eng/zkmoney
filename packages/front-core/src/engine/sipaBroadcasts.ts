@@ -7,6 +7,7 @@
  * whether the broadcast already landed, and a failed one retries after a backoff, without end.
  */
 import { bestEffort, WalletError, toFailure } from "./errors"
+import type { Database } from "./database"
 import type { Operations } from "./operations"
 import { loadRecords, type RecordSet } from "./persistentStore"
 import type { Resource } from "./resource"
@@ -146,6 +147,8 @@ export function watchJob<T>(
 
 export interface SipaBroadcastsDeps<W> {
   wallet: Resource<W>
+  /** The session's database: a landing and its operation's settle commit together. */
+  db: Pick<Database, "write">
   store: Pick<SipaDeposits, "view" | "ready" | "apply">
   operations: Pick<Operations, "begin" | "resume" | "apply" | "remove" | "release" | "get">
   executors(wallet: W): BroadcastExecutors
@@ -187,9 +190,12 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       })(),
     )
     if (!recorded) return false
-    await store.apply(job.address, { type: "broadcastLanded" })
-    if (job.operationId)
-      await operations.apply(job.operationId, { type: "settled", txHash: job.txHash, at: now() })
+    await deps.db.write(async (w) => {
+      await store.apply(job.address, { type: "broadcastLanded" }, w)
+      const { operationId, txHash } = job
+      if (operationId)
+        await operations.apply(operationId, { type: "settled", txHash, at: now() }, w)
+    })
     return true
   }
 

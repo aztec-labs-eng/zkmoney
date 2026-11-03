@@ -67,8 +67,8 @@ export type OperationEvent =
   | { type: "resumed" }
   /** The flow read what the summary names after it began. */
   | { type: "described"; summary: string }
-  /** The flow's record holds the hash. Without one the flow's own reads end it. */
-  | { type: "sent"; txHash?: string }
+  /** The flow's record holds the hash. */
+  | { type: "sent"; txHash: string }
   | { type: "settled"; at: number; txHash?: string }
   | { type: "failed"; at: number; error?: string; cause?: OperationFailureCause }
   | { type: "read"; at: number }
