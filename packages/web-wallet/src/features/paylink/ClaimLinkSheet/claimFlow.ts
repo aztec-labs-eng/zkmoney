@@ -291,6 +291,12 @@ export function openClaimFlow(
     live().onDone()
   }
   const onScreen = () => shown && !handedOff
+  // Home's own claim of the link started: the bell carries it from here, as a send's does.
+  const followAuto = () => {
+    const { running, autoTried } = own.claims.state.get()
+    if (running.has(fragment) && autoTried.has(fragment) && !state.get().claiming)
+      if (!live().requested) handOff()
+  }
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
     const { seedOnly, noteMissed } = state.get()
@@ -330,6 +336,7 @@ export function openClaimFlow(
         ...(own.account ? [own.account.subscribe(depsChanged)] : []),
         own.withdrawals.list.subscribe(react),
         own.registrations.view.subscribe(react),
+        own.claims.state.subscribe(followAuto),
       ]
       watch()
       react()

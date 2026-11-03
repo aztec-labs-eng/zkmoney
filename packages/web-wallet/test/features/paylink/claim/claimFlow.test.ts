@@ -324,6 +324,14 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(h.released).toEqual([])
   })
 
+  it("hands off as Home's own claim of the link starts, unless its review was asked for", async () => {
+    const shown = await sheet({ requested: true }, ticket())
+    const own = await sheet({}, ticket())
+    session().claims.startAuto(PAYLINK_FRAGMENT)
+    expect(own.inputs.onDone).toHaveBeenCalledOnce()
+    expect(shown.inputs.onDone).not.toHaveBeenCalled()
+  })
+
   it("clears a link a completed signup spent, its registration closed", async () => {
     const h = await sheet({}, ticket())
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))
