@@ -18,7 +18,8 @@
 # Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
 # built and never rebuilds or deletes it.
 #
-# The Aztec toolchain is no target: contracts and e2e-runtime install it only to compile what their cache lacks.
+# The Aztec toolchain is no target: contracts, web-deps and e2e-runtime install it only to compile what their cache
+# lacks.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := fast

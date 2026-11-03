@@ -62,7 +62,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | Line | Environment |
 | --- | --- |
 | A unit test file of a vitest package | None: the package's vitest, one worker. |
-| An SDK `*.sandbox.test.ts` or a deployer FPC suite | Its own light node and L1, in the test process. |
+| An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker. |
 | A package typecheck, a Postgres suite, a repository check | As the package defines it. |

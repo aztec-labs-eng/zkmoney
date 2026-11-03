@@ -160,8 +160,9 @@ function desktop_deps {
   cached desktop-deps "${DESKTOP_DEPS_HASH:-$(hash_of desktop_deps_patterns)}" build_desktop_deps desktop_deps_outputs
 }
 
-# The Aztec toolchain, only to compile what a cache lacks: a contract (contracts) or the two oxide test contracts (an
-# E2E runtime miss). No test needs it. Under a lock, as those steps run side by side.
+# The Aztec toolchain, only to compile what a cache lacks: a contract (contracts), the oxide refund circuits (a web-deps
+# miss) or the two oxide test contracts (an E2E runtime miss). No test needs it. Under a lock, as those steps run side
+# by side.
 function toolchain {
   (
     flock 9
@@ -204,7 +205,10 @@ function web_deps_outputs {
   done
 }
 function build_web_deps {
-  pnpm build:web-deps
+  # The frozen-source refund circuits compiled, as a release builds them, not stubbed: the two-rollup migration suite
+  # proves with them.
+  toolchain
+  OXIDE_REFUND_CIRCUITS=required pnpm build:web-deps
 }
 function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
