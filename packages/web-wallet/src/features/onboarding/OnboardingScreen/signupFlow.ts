@@ -687,7 +687,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         mode: lastAttempt === CREATE_PASSKEY ? "create" : "enter",
         route: claimRoute,
       })
-      if (await resumeTicketWithKeys(keys, before)) return
+      if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (reloadIfSessionSwitched(before, address)) return abandonOp()
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
@@ -1017,7 +1017,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const ran = op
     dispatch({ type: "claiming" })
     try {
-      if (await resumeTicketWithKeys(keys)) return
+      if ((await resumeTicketWithKeys(keys)) || ran !== op || ran.signal.aborted) return
       const { handle, route } = s()
       await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
     } catch (err) {
@@ -1426,9 +1426,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const continueSignup = async () => {
     if (live().ticketHeld) return
     const { ticketAttempt } = s()
+    const shown = op
     if (
       isTicketSignupCreating(ticketAttempt) &&
-      !(await restartTicketAttempt(ticketAttempt.attemptId))
+      (!(await restartTicketAttempt(ticketAttempt.attemptId)) ||
+        shown !== op ||
+        shown.signal.aborted)
     )
       return
     unheld = undefined
@@ -1621,7 +1624,14 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     async backToSheet(openOn?: SignUpChoice) {
       if (live().ticketHeld) return
       const refused = s().modalRefusal
-      if (refused?.ticketAttemptId && !(await restartTicketAttempt(refused.ticketAttemptId))) return
+      const shown = op
+      if (
+        refused?.ticketAttemptId &&
+        (!(await restartTicketAttempt(refused.ticketAttemptId)) ||
+          shown !== op ||
+          shown.signal.aborted)
+      )
+        return
       unheld = undefined
       reopen = openOn ? { openOn } : undefined
       void createAccountStep()
