@@ -379,7 +379,7 @@
 }
 /* The loading shimmer clipped to the glyphs: the figure may still rise as replayed deposits land
    (beside the "Syncing deposits" pill), or is cached and not yet read this session. A spend
-   sheet's "Available" line shimmers the same way until that read. A pay method's line waiting on
+   sheet's "Available" figure shimmers the same way until that read. A pay method's line waiting on
    its answer pulses the same way, over its own color: its disabled row already dims it. */
 .ww-home__balance-value--syncing,
 .ww-available[aria-busy="true"],
@@ -399,9 +399,6 @@
   -webkit-background-clip: text;
   background-clip: text;
   animation: zkm-shimmer-sweep 1.4s linear infinite;
-}
-.ww-available[aria-busy="true"] b {
-  color: inherit;
 }
 .ww-deposit__connect-text > [aria-busy="true"] {
   --glyph-shimmer-base: var(--text-secondary);

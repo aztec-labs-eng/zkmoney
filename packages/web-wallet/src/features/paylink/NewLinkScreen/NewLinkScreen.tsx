@@ -261,9 +261,9 @@ export function NewLinkScreen() {
             {phase === "amount" && (
               <div className="ww-pay__form">
                 <div className="ww-pay__field">
-                  <span className="ww-pay__available ww-available" aria-busy={!balance.live}>
+                  <span className="ww-pay__available">
                     {copy.available}{" "}
-                    <b>
+                    <b className="ww-available" aria-busy={!balance.live}>
                       ${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}
                     </b>
                   </span>

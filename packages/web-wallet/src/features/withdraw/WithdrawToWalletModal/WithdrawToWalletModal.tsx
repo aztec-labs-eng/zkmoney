@@ -325,9 +325,11 @@ export function WithdrawToWalletModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountToSend}</span>
-              <span className="ww-available" aria-busy={!wallet.live}>
+              <span>
                 {copy.available}{" "}
-                <b>{usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}</b>
+                <b className="ww-available" aria-busy={!wallet.live}>
+                  {usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}
+                </b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
