@@ -12,7 +12,7 @@ import { shortL1Addr } from "../../../src/ui/format"
 import { DepositDetailModal } from "../../../src/ui/screens/DepositDetailModal"
 import { whenLabel } from "../../../src/ui/detailRows"
 import { seedTestnetBootConfig } from "../../support/seedBootConfig"
-import { closeSession } from "../../../src/platform/session"
+import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 
 declare global {

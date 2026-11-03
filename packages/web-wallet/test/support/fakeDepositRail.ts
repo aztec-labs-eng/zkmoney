@@ -1,7 +1,7 @@
 import { vi } from "vitest"
 import type { Address } from "viem"
 import { memoryStore, type Task } from "@obsidion/front-core"
-import { session } from "../../src/platform/session"
+import { session } from "../../src/session/session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
 /** The check task's pace while a screen shows an address. */

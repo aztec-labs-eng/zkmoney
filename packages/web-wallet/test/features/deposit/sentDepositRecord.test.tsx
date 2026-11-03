@@ -17,7 +17,7 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
 // A two-row table: DAI and USDC each settle on their own row.
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, twoRowTokens } = await import("../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => twoRowTokens())
 })
@@ -25,7 +25,7 @@ vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal)
 const { sentDepositRecord } = await import("../../../src/features/deposit/sentDepositRecord")
 const { DepositDetailModal } = await import("../../../src/ui/screens/DepositDetailModal")
 const { usdFigure } = await import("../../../src/ui/format")
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeSession)

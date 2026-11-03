@@ -9,11 +9,11 @@ import {
 } from "@obsidion/passkey-web"
 import { ContractService, type FundingAmount, type ObsidionWallet } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { describe, expect, it, vi } from "vitest"
-import {
-  DepositReadError,
-  EmptyDepositError,
-} from "../../../src/features/deposit/depositReadErrors"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { seedDeviceKeys } from "../../support/page"
+import { openTestSession } from "../../support/session"
+import { savedIdentity, setIdentity } from "../../support/identity"
+import { DepositReadError, EmptyDepositError } from "../../../src/features/deposit/depositReadErrors"
 import {
   OWNER as RECORD_OWNER,
   PLAN,
@@ -24,6 +24,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import { MemoryStorage } from "../../support/fakePasskeyCeremony"
+import catalogCopy from "../../../src/errors/catalog.copy"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
@@ -42,14 +43,13 @@ const fakes = vi.hoisted(() => ({
 
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
+const fakeAuth = () => h.auth
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
+  getConfig: () => ({ l1ChainId: 11155111, oxideProfile: { portal: `0x${"0e".repeat(20)}` } }),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
@@ -63,29 +63,25 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
     env: { factory: fakes.envFactory },
   }),
 }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideGenerations")>()),
+vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: fakes.generations,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   observeSipas: fakes.observe,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/sipaRecovery")>()),
+vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
   readStrandedToken: fakes.readStrandedToken,
 }))
 vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
 }))
-vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/platform/storage/activeStorage")>()),
-  getActiveCredentialId: () => "root-credential",
-}))
-vi.mock("../../../src/features/onboarding/registrationResume", async (importOriginal) => {
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => {
   const real = await importOriginal<
-    typeof import("../../../src/features/onboarding/registrationResume")
+    typeof import("../../../src/features/registration/registrationResume")
   >()
   return {
     ...real,
@@ -101,8 +97,8 @@ vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
 vi.mock("../../../src/features/token/l2TokenService", () => ({
   l2TokenService: () => fakes.tokenService,
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/claimSponsorship")>()),
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: async () => fakes.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
@@ -121,6 +117,11 @@ const {
 } = await import("../../../src/features/backupPasskey/backupPasskeyRuntime")
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
+
+beforeEach(async () => {
+  await seedDeviceKeys({ credentialId: "root-credential" })
+  openTestSession({ auth: fakeAuth() })
+})
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal", async () => {
@@ -364,12 +365,12 @@ describe("the stranded deposit's recovery", () => {
     await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
   })
 
-  it("keeps the read's own words for the user, and passes an empty address through", async () => {
+  it("gives an uncoded read the generic words, and passes an empty address through", async () => {
     const deps = await setup()
     fakes.readStrandedToken.mockRejectedValueOnce(new Error("Switch networks and try again."))
     const failed = deps.strandedDeposit(record)
     await expect(failed).rejects.toBeInstanceOf(DepositReadError)
-    await expect(failed).rejects.toThrow("Switch networks and try again.")
+    await expect(failed).rejects.toThrow(catalogCopy.unknown)
     fakes.readStrandedToken.mockRejectedValueOnce(new EmptyDepositError())
     await expect(deps.strandedDeposit(record)).rejects.toBeInstanceOf(EmptyDepositError)
     fakes.seed.mockRejectedValueOnce(new Error("nothing signed to publish"))
@@ -393,5 +394,42 @@ describe("the stranded deposit's recovery", () => {
     await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
     await expect(missing.strandedDeposit(record)).rejects.toThrow("no account factory")
     expect(fakes.generations).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the re-root", () => {
+  it("points the identity at the two-key account, keeping its tag", async () => {
+    const source = storedRotation().builtOver.l2Address
+    await seedDeviceKeys({ storageId: "rotating", credentialId: "root-credential" })
+    openTestSession({ auth: fakeAuth() })
+    await setIdentity({ handle: "taga", address: source })
+    const root = storedRotation().expectedKeys[0]!.key
+    fakes.keys = {
+      secretKey: {},
+      pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
+      account: { getAddress: () => ({ toString: () => source }) },
+      authProvider: {},
+    }
+    fakes.store = new BackupRotationStore(new MemoryStorage())
+    vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
+    Object.assign(h.auth, {
+      accountRecord: async () => undefined,
+      recordRecoveryMetadata: async () => {},
+      commitSecret: async () => 1,
+      sessionHeld: () => true,
+    })
+    const twoKey = { toString: () => PLAN.address }
+    const wallet = {
+      deriveAccountAddress: async () => twoKey,
+      createObsidionAccount: async () => ({
+        getAddress: () => twoKey,
+        getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
+      }),
+    } as unknown as ObsidionWallet
+    const deps = await buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
+
+    await deps.reroot(signedRecord(), async () => {})
+
+    expect(await savedIdentity()).toMatchObject({ handle: "taga", address: PLAN.address })
   })
 })

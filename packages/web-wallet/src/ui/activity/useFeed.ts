@@ -14,7 +14,7 @@ import {
 } from "@obsidion/front-core"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession, type Session } from "../../platform/session"
+import { useSession, type Session } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
@@ -53,7 +53,7 @@ export function useFeed({
 } {
   const { contacts, hydrated, failed } = useContactsDirectory()
   const session = useSession()
-  const records = useStore(session.registrations)
+  const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)

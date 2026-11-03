@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useResource, useStore } from "@obsidion/front-core"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { useHideBalances } from "../../ui/prefs"
 import { previousAccountCopy as copy, previousAccountLine } from "./backupPasskeyCopy"

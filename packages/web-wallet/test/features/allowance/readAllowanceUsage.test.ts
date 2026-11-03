@@ -20,7 +20,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { readAllowanceUsage } = await import("../../../src/features/allowance/readAllowanceUsage")
 const { getConfig } = await import("../../../src/config/env")
 const { primeOxideTuple } = await import("../../../src/config/oxideTuple")
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 
