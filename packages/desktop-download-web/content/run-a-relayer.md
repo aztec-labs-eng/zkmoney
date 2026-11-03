@@ -211,7 +211,7 @@ For epoch proofs, set `--early-proof-proving-cost-per-checkpoint` to your off-ch
 It and `--early-proof-min-profit` are USD amounts scaled by 10^18, and
 `--early-proof-min-profit-margin-bps` is in basis points of the reward. All three default to `0`.
 
-## Dry run and emergency stop
+## Dry run
 
 Add `--disable-submission`, or set `DISABLE_SUBMISSION=1`, and the relayer broadcasts nothing.
 `l1-operations` and `fpc-funding` still run every check and simulation, then carry on as if the
