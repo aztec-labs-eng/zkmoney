@@ -201,6 +201,39 @@ describe("createPaylinks: the move out of activity", () => {
     expect(secretInKeys(backend, fragment)).toBe(false)
   })
 
+  it("takes a URL-only blob row's flavor from its URL, over the legacy reader's default", async () => {
+    const fragment = encodePaylinkInline({
+      secret: new Fr(7n),
+      paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+      fallbackKeyHash: new Fr(1n),
+      classId: new Fr(2n),
+      chainId: 1,
+      rollupVersion: 1,
+    })
+    const url = `https://wallet/link#${fragment}`
+    const backend = seed([], null)
+    const legacy = { ...linkRow(), amountAtomic: "25", payToEmailSecret: undefined, paylink: url }
+    delete (legacy as Record<string, unknown>).flavor
+    delete (legacy as Record<string, unknown>).to
+    backend.entries.set(`${NS}${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([legacy]))
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    const email = linkIdentity(DEFAULT_CONTRACTS.paylinkEmail, SECRET)
+    expect(await paylinks.get(email)).toMatchObject({ flavor: "email", paylink: url })
+  })
+
+  it("keeps a funding that failed with a hash as its failed operation when none is left", async () => {
+    const failed = linkRow({ status: "failed", endTime: 1_500 })
+    const kept = linkRow({ id: "op-2", operationId: "op-2", payToEmailSecret: OTHER_SECRET })
+    const backend = seed([failed, { ...kept, status: "failed" }])
+    const saved = { operationId: "op-2", flow: "paylink-create", state: "sent", txHash: "0xfund" }
+    backend.entries.set(`${NS}acct/operations/op-2`, encodeRecord(saved))
+    await createPaylinks({ db: db(backend) }).ready
+    const op = decodeRecord(backend.entries.get(`${NS}acct/operations/op-1`)!) as OperationRecord
+    expect(op).toMatchObject({ state: "failed", txHash: "0xfund", endedAt: 1_500, readAt: 1_500 })
+    expect(decodeRecord(backend.entries.get(`${NS}acct/operations/op-2`)!)).toEqual(saved)
+  })
+
   it("files one link for two rows of the same escrow, keeping what either knew", async () => {
     const rebuilt = linkRow({
       id: "0xfund",

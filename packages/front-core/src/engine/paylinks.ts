@@ -36,6 +36,7 @@ export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
 const ACTIVITY = "acct/activity"
+const OPERATIONS = "acct/operations"
 /** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
 /** Activity's value for a row in escrow, in the index it keeps for builds before this one. */
@@ -95,8 +96,9 @@ function createdLink(row: Transaction): CreatedRow | undefined {
   if (tx.payToEmailSecret) return tx as CreatedRow
   const params = tx.paylink ? urlParams(tx.paylink) : undefined
   if (!params) return undefined
+  // The URL names its contract; a flavor on the row may be the legacy reader's default.
   const flavor = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  return { ...tx, payToEmailSecret: params.secret.toString(), flavor: tx.flavor ?? flavor }
+  return { ...tx, payToEmailSecret: params.secret.toString(), flavor }
 }
 
 /** The link a created link's row holds. */
@@ -158,12 +160,14 @@ function stage(w: Write, link: PaylinkRecord, before?: PaylinkRecord): void {
  */
 async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>> {
   const links = new Map<string, PaylinkRecord>()
-  for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
+  const created = rows.flatMap((r) => createdLink(r) ?? [])
+  for (const row of created) {
     const link = recordOf(row)
     const seen = links.get(link.id)
     links.set(link.id, seen ? merged(seen, link) : link)
   }
   const ids = [...links.keys()]
+  await carryFailedFundings(w, created)
   const saved = await w.getMany(ids.map(recordKey))
   ids.forEach((id, i) => {
     const raw = saved[i]
@@ -172,6 +176,31 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
     if (!before || encodeRecord(link) !== raw) stage(w, link, before)
   })
   return new Set(ids)
+}
+
+/**
+ * A create whose funding failed with a hash, and whose operation is gone, keeps that failure as a
+ * quiet failed operation, so its link never reads funded off its hash.
+ */
+async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Promise<void> {
+  for (const row of rows) {
+    const { operationId, txHash } = row
+    if (row.status !== "failed" || !txHash) continue
+    if (!operationId || (await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
+    const at = row.endTime ?? row.timestamp
+    const op: OperationRecord = {
+      operationId,
+      flow: "paylink-create",
+      summary: row.description ?? "",
+      state: "failed",
+      startedAt: row.timestamp,
+      txHash,
+      endedAt: at,
+      readAt: at,
+      dismissedAt: at,
+    }
+    w.put(`${OPERATIONS}/${operationId}`, encodeRecord(op))
+  }
 }
 
 /**
