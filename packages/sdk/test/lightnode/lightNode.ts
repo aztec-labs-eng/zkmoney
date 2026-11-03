@@ -364,6 +364,7 @@ export class LightAztecNode {
     private readonly nextGlobals: () => GlobalVariables,
     private readonly build: (tx: Tx) => Promise<void>,
     private readonly buildEmpty: (minTimestamp?: bigint) => Promise<void>,
+    private readonly unwind: (to: BlockNumber) => Promise<string[]>,
     private readonly l1?: LightL1,
   ) {
     const holdOff = new UnseenBlockHoldOff(
@@ -551,10 +552,16 @@ export class LightAztecNode {
   // Txs
   /** Txs this node mined, as a full node's pool keeps them after inclusion (getTxByHash serves them). */
   private readonly mined = new Map<string, Tx>()
+  /** While held, as a paused sequencer, a sent tx waits in the pool and no block includes it. */
+  private held = false
   async sendTx(tx: Tx) {
     const valid = await this.isValidTx(tx)
     if (valid.result !== "valid") throw new Error(`Invalid tx: ${valid.reason.join(", ")}`)
     const hash = (await tx.getTxHash()).toString()
+    if (this.held) {
+      this.pending.set(hash, tx)
+      return
+    }
     if (!this.inclusionDelayMs) {
       await this.build(tx)
       this.mined.set(hash, tx)
@@ -660,6 +667,35 @@ export class LightAztecNode {
   }
   async prove() {
     return this.getCheckpointNumber()
+  }
+  // Admin: the local network's sequencer pause.
+  pauseSequencer() {
+    this.held = true
+    return Promise.resolve()
+  }
+  /** Includes every tx waiting in the pool, each in a block of its own, then includes each new one as it arrives. */
+  async resumeSequencer() {
+    this.held = false
+    for (const [hash, tx] of [...this.pending]) {
+      await this.build(tx)
+      this.pending.delete(hash)
+      this.mined.set(hash, tx)
+    }
+  }
+  /**
+   * Rolls the chain back to `blockNumber`, as a node does when L1 drops the checkpoints after it: the archiver's prune
+   * of its stores, the world state unwound, and the rollup's tips on L1 set back. The removed blocks' txs go back to
+   * the pool, and the next block includes them, unless the sequencer is held. Refuses a finalized block, and one
+   * that took L1-to-L2 messages, whose re-insertion it does not model.
+   */
+  async unwindTo(blockNumber: number) {
+    for (const hash of await this.unwind(BlockNumber(blockNumber))) {
+      const tx = this.mined.get(hash)
+      if (!tx) continue
+      this.mined.delete(hash)
+      this.pending.set(hash, tx)
+    }
+    if (!this.held) await this.resumeSequencer()
   }
 
   // Trees
@@ -940,6 +976,29 @@ export async function createLightNode(
     return run
   }
 
+  async function unwindInner(to: BlockNumber): Promise<string[]> {
+    if (to >= sync.blockNumber) return []
+    if (to < (await archiver.getL2Tips()).finalized.block.number)
+      throw new Error(`light node: block ${to} is before the finalized block`)
+    const [kept] = await stores.blocks.getRangeOfCheckpoints(CheckpointNumber(to), 1)
+    if (!kept!.header.inboxRollingHash.equals(inboxRollingHash))
+      throw new Error("light node: the blocks after the unwind took L1-to-L2 messages")
+    const removed = await archiver.getBlocks({
+      from: BlockNumber(to + 1),
+      limit: sync.blockNumber - to,
+    })
+    await archiver.updater.removeCheckpointsAfter(CheckpointNumber(to))
+    await archiver.updater.setProvenCheckpointNumber(CheckpointNumber(to))
+    for (const checkpoint of [...(archiver.finality?.provenAt.keys() ?? [])])
+      if (checkpoint > to) archiver.finality!.provenAt.delete(checkpoint)
+    await ws.unwindBlocks(to)
+    sync.blockNumber = to
+    // L1 forgets the checkpoints too: the rollup's tips go back to the kept one.
+    await l1?.settleCheckpoint(BigInt(to), kept!.archive.root.toBigInt(), 0n, 0)
+    return removed.flatMap((block) =>
+      block.body.txEffects.map((effect) => effect.txHash.toString()),
+    )
+  }
   const node = new LightAztecNode(
     archiver,
     sync,
@@ -947,6 +1006,14 @@ export async function createLightNode(
     nextGlobals,
     (tx) => enqueue([tx]),
     (min) => enqueue([], min),
+    (to) => {
+      const run = queue.then(() => unwindInner(to))
+      queue = run.then(
+        () => undefined,
+        () => undefined,
+      )
+      return run
+    },
     l1,
   )
   if (restore) {

@@ -79,8 +79,8 @@ for (const file of await vitestFiles(`${root}/packages/tooling/l2-contracts-depl
 for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vitest.l1.config.ts"]))
   medium.push(runTest("packages/front-core", file))
 // front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The others
-// still need what the light node lacks: an L1 reorg, the config service and relayer, a v5 generation.
-for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement"])
+// still need what the light node lacks: the config service and relayer, a v5 generation.
+for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement", "reorg"])
   slow.push(runTest("packages/front-core", `test/e2e/${file}.e2e.ts`))
 // The metadata settlement suite's two-rollup modes, on the light world's second rollup.
 slow.push(`METADATA_TWO_ROLLUP=1 ${runTest("packages/front-core", "test/e2e/metadataSettlement.e2e.ts")}`)
