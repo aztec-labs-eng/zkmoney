@@ -71,7 +71,12 @@ const RULES = [
       return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
-  { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
+  // A pace's poll is a timer loop too (`@obsidion/core/cadence`).
+  {
+    name: "timer-in-view",
+    applies: isView,
+    match: /\b(setInterval|setTimeout)\(|\bpace\.(every|after|wait)\(/,
+  },
 ]
 const IGNORE = /\/\/\s*slice-check-ignore\b(:\s*(\S.*))?/
 

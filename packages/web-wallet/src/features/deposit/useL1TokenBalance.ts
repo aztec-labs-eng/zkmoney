@@ -44,7 +44,7 @@ export function useL1TokenBalance(opts: {
       if (document.visibilityState === "visible") void read()
     }
     void read()
-    const timer = pace.every(L1_BALANCE_REFRESH_MS, read)
+    const timer = pace.every(L1_BALANCE_REFRESH_MS, read) // slice-check-ignore: ZKM-1630
     window.addEventListener("focus", read)
     document.addEventListener("visibilitychange", onVisible)
     return () => {
