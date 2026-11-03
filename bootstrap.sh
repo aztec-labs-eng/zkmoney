@@ -335,6 +335,8 @@ trap cleanup EXIT
 # need is built, and the engine runs them as they arrive. Whichever fails first ends both.
 function build_and_test {
   echo_header "build and test"
+  # CI3's test engine lists every test that ran longer than this as slow.
+  export SLOW_TEST_SECONDS=180
   rm -f $test_cmds_file
   touch $test_cmds_file
   source scripts/test-env.sh
