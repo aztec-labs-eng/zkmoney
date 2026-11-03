@@ -244,9 +244,14 @@ describe("the move out of the page-wide blob", () => {
     expect((await loadRecords(operations.view)).map((r) => r.operationId)).toEqual(["visitor"])
   })
 
-  it("carries nothing from a blob that does not parse", async () => {
-    const { operations } = open(new Map([[OPERATIONS_STORAGE_KEY, "{"]]))
-    expect(await loadRecords(operations.view)).toEqual([])
+  it.each([
+    ["a blob that does not parse", "{"],
+    ["a blob that is not a record map", "[]"],
+    ["a record that is not one", JSON.stringify({ x: { operationId: "x", scope: "other" } })],
+  ])("fails the open and keeps the bytes for %s", async (_, raw) => {
+    const { entries, operations } = open(new Map([[OPERATIONS_STORAGE_KEY, raw]]))
+    await expect(operations.ready).rejects.toThrow()
+    expect([...entries.keys()]).toEqual([OPERATIONS_STORAGE_KEY])
   })
 
   it("runs once: a record it carried and then dropped stays dropped", async () => {

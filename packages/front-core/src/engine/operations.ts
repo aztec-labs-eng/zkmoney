@@ -1,7 +1,6 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../core/services/transactions/trackSubmission"
-import { logger } from "../utils/logger"
 import type { Database, Write } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import {
@@ -63,22 +62,36 @@ export interface Operations {
   dismissEnded(now?: number): Promise<void>
 }
 
-/** The records one namespace held in the legacy blob, without their scope. */
+const STATES = new Set<unknown>(["local", "sent", "settled", "failed"])
+
+const unreadable = (detail: string) => new WalletError("unknown", `operations: ${detail}`)
+
+/**
+ * The records one namespace held in the legacy blob, without their scope. A blob or record that
+ * does not parse fails the open and keeps its bytes.
+ */
 function legacyOperations(raw: string | undefined, scope: string | null): OperationRecord[] {
   if (raw === undefined) return []
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    logger.warn("[operations] the saved operations do not parse; none are carried")
-    return []
+    throw unreadable("the saved operations do not parse")
   }
-  if (!parsed || typeof parsed !== "object") return []
-  const records = Object.values(
-    parsed as Record<string, OperationRecord & { scope?: string | null }>,
-  )
-  return records.flatMap((r) => {
-    if (!r || typeof r.operationId !== "string" || (r.scope ?? null) !== scope) return []
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw unreadable("the saved operations are not a record map")
+  return Object.values(parsed as Record<string, unknown>).flatMap((value) => {
+    const r = value as (OperationRecord & { scope?: string | null }) | null
+    if (
+      !r ||
+      typeof r !== "object" ||
+      typeof r.operationId !== "string" ||
+      typeof r.flow !== "string" ||
+      typeof r.startedAt !== "number" ||
+      !STATES.has(r.state)
+    )
+      throw unreadable("a saved operation is not one")
+    if ((r.scope ?? null) !== scope) return []
     const record: OperationRecord & { scope?: string | null } = { ...r }
     delete record.scope
     return [record]
