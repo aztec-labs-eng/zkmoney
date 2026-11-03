@@ -1,0 +1,162 @@
+/**
+ * The sandbox's vault positions, from `vaults.json`. Each entry is a position over the fee token's bridge, as
+ * `fea-vault-<tag>-<label>`. Its share is a MockVault the deploy makes (`mock`, the share symbol), a bridge the
+ * deployment already has (`bridge`, its row key), or a vault already on L1 (`address`), which the deploy skips on an
+ * L1 without it.
+ */
+import { existsSync, readFileSync } from "fs"
+import { fileURLToPath } from "url"
+import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
+import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
+import type { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { POSITION_CONVERSIONS, type PositionConversion } from "@obsidion/core/oxide"
+import { erc4626Abi, isAddress, type Abi, type Address, type Hex } from "viem"
+import type { SandboxBridgeOutputs, SandboxFeature } from "../sandboxManifest.js"
+import { SANDBOX_VAULTS_PATH } from "../sandboxPaths.js"
+
+const ARTIFACT = fileURLToPath(
+  new URL("../../contracts/out/MockVault.sol/MockVault.json", import.meta.url),
+)
+const TAG = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+export type VaultShare = { mock: string } | { bridge: string } | { address: Address }
+
+export interface SandboxVault {
+  tag: string
+  name: string
+  riskText: string
+  conversion: PositionConversion
+  share: VaultShare
+}
+
+/** A vault's share bridge, when the deploy made one, and its position feature. */
+export interface VaultPosition {
+  tag: string
+  bridge?: Omit<SandboxBridgeOutputs, BridgePeriphery>
+  feature: SandboxFeature
+}
+
+type BridgePeriphery =
+  | "depositSubsidy"
+  | "withdrawalSubsidy"
+  | "proverSubsidy"
+  | "plainWithdrawalExecutor"
+
+/** The compiled MockVault. */
+export function mockVaultArtifact(): { abi: Abi; bytecode: Hex } {
+  if (!existsSync(ARTIFACT)) {
+    throw new Error(
+      `${ARTIFACT} is missing: run \`pnpm --filter @obsidion/sandbox-env build\` (needs Foundry)`,
+    )
+  }
+  const { abi, bytecode } = JSON.parse(readFileSync(ARTIFACT, "utf8"))
+  return { abi, bytecode: bytecode.object }
+}
+
+export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
+  const list: unknown = JSON.parse(readFileSync(path, "utf8"))
+  if (!Array.isArray(list)) throw new Error(`${path}: expected a list of vaults`)
+  const vaults = list.map((entry, i) => sandboxVault(entry, `${path}[${i}]`))
+  const tags = new Set(vaults.map((vault) => vault.tag))
+  if (tags.size !== vaults.length) throw new Error(`${path} lists a tag twice`)
+  return vaults
+}
+
+function sandboxVault(entry: unknown, where: string): SandboxVault {
+  const { tag, name, riskText, conversion, share } = (entry ?? {}) as Record<string, unknown>
+  const fail = (what: string): never => {
+    throw new Error(`${where}: ${what}`)
+  }
+  if (typeof tag !== "string" || !TAG.test(tag)) fail(`tag ${String(tag)} is not kebab-case`)
+  if (typeof name !== "string" || !name) fail("name is missing")
+  if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
+  if (!POSITION_CONVERSIONS.includes(conversion as PositionConversion)) {
+    fail(`conversion ${String(conversion)} is none of ${POSITION_CONVERSIONS.join(", ")}`)
+  }
+  const kinds = Object.entries((share ?? {}) as Record<string, unknown>)
+  const [kind, value] = kinds[0] ?? []
+  const valid =
+    kinds.length === 1 &&
+    typeof value === "string" &&
+    (kind === "mock" || kind === "bridge" || (kind === "address" && isAddress(value)))
+  if (!valid) fail("share must be one of { mock: <symbol> }, { bridge: <key> }, { address }")
+  return entry as SandboxVault
+}
+
+/**
+ * Each vault's position over the `main` bridge. A mock or L1 vault gets a share Portal from `deployPortal`, as
+ * bridge `tag`; a `None` vault must hold the main token.
+ */
+export async function deployVaultPositions(params: {
+  client: ExtendedViemWalletClient
+  /** Turns the mock vaults' knobs. */
+  owner: EthAddress
+  main: { key: string; token: Address }
+  /** The deployment's other bridges. */
+  bridgeKeys: readonly string[]
+  vaults: readonly SandboxVault[]
+  deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
+}): Promise<VaultPosition[]> {
+  const positions: VaultPosition[] = []
+  for (const vault of params.vaults) {
+    const feature = (position: string): SandboxFeature => ({
+      project: "position",
+      bridges: { main: params.main.key, position },
+      contracts: {},
+      variables: { conversion: vault.conversion },
+    })
+    if ("bridge" in vault.share) {
+      if (!params.bridgeKeys.includes(vault.share.bridge)) {
+        throw new Error(
+          `vault ${vault.tag} rides bridge ${vault.share.bridge}, which is not deployed`,
+        )
+      }
+      positions.push({ tag: vault.tag, feature: feature(vault.share.bridge) })
+      continue
+    }
+    const token = await shareToken(params, vault)
+    if (!token) {
+      console.log(`Skipping vault ${vault.tag}: ${vault.share.address} has no code on this L1`)
+      continue
+    }
+    if (vault.conversion === "None") {
+      const asset = await params.client.readContract({
+        address: token,
+        abi: erc4626Abi,
+        functionName: "asset",
+      })
+      if (asset.toLowerCase() !== params.main.token.toLowerCase()) {
+        throw new Error(
+          `vault ${vault.tag} holds ${asset}, not the main token ${params.main.token}`,
+        )
+      }
+    }
+    console.log(`Deploying the share portal of vault ${vault.tag}...`)
+    const deployedAtBlock = String(await params.client.getBlockNumber())
+    const { portal, l2Token } = await params.deployPortal(token)
+    positions.push({
+      tag: vault.tag,
+      bridge: { key: vault.tag, token, portal: portal.toString(), l2Token, deployedAtBlock },
+      feature: feature(vault.tag),
+    })
+  }
+  return positions
+}
+
+async function shareToken(
+  params: { client: ExtendedViemWalletClient; owner: EthAddress; main: { token: Address } },
+  vault: SandboxVault & { share: { mock: string } | { address: Address } },
+): Promise<Address | undefined> {
+  if ("address" in vault.share) {
+    const code = await params.client.getCode({ address: vault.share.address })
+    return code && code !== "0x" ? vault.share.address : undefined
+  }
+  const { abi, bytecode } = mockVaultArtifact()
+  const { address } = await deployL1Contract(params.client, abi, bytecode, [
+    params.main.token,
+    vault.name,
+    vault.share.mock,
+    params.owner.toString(),
+  ])
+  return address.toString() as Address
+}

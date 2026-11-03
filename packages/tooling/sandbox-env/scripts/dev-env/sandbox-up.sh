@@ -116,6 +116,12 @@ else
   else
     ANVIL_FLAGS="--hardfork osaka"
   fi
+  # SANDBOX_L1_FORK_URL forks Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set. The chain id stays 31337.
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
+    say "forking ${SANDBOX_L1_FORK_URL%%\?*} at block ${SANDBOX_L1_FORK_BLOCK:-latest}"
+    ANVIL_FLAGS="$ANVIL_FLAGS --fork-url $SANDBOX_L1_FORK_URL"
+    [ -z "${SANDBOX_L1_FORK_BLOCK:-}" ] || ANVIL_FLAGS="$ANVIL_FLAGS --fork-block-number $SANDBOX_L1_FORK_BLOCK"
+  fi
   if [ "${SANDBOX_ANVIL_DETERMINISTIC_FEES:-0}" = "1" ]; then
     # Shared E2E runs several transaction-heavy suites concurrently. A large block limit keeps
     # those blocks below the EIP-1559 target; the one-wei floor prevents live swap quotes from
@@ -126,8 +132,21 @@ else
   else
     nohup anvil $ANVIL_FLAGS --host 0.0.0.0 --port 8545 --chain-id 31337 > "$LOG_DIR/anvil.log" 2>&1 &
   fi
-  for _ in $(seq 1 15); do anvil_up && break; sleep 1; done
+  # A fork fetches its block first.
+  for _ in $(seq 1 60); do anvil_up && break; sleep 1; done
   anvil_up || { echo "anvil did not come up (see $LOG_DIR/anvil.log)"; exit 1; }
+  if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
+    # On mainnet the dev keys are public, and each account delegates (EIP-7702) to a sweeper that
+    # forwards whatever it receives. Their mainnet nonces stay, so new contracts land on fresh addresses.
+    for i in $(seq 0 9); do
+      dev=$(cast wallet address --mnemonic 'test test test test test test test test test test test junk' --mnemonic-index "$i")
+      cast rpc anvil_setCode "$dev" 0x --rpc-url http://127.0.0.1:8545 > /dev/null
+    done
+    say "cleared the dev accounts' mainnet delegations"
+    # The Aztec node refuses an L1 whose newest block is old, so the fork resumes at wall time.
+    cast rpc evm_setNextBlockTimestamp "$(date +%s)" --rpc-url http://127.0.0.1:8545 > /dev/null
+    cast rpc evm_mine --rpc-url http://127.0.0.1:8545 > /dev/null
+  fi
 fi
 
 probe=$(cast call 0x0000000000000000000000000000000000000100 "$P256_PROBE_INPUT" --rpc-url http://127.0.0.1:8545 2>/dev/null || true)
@@ -529,7 +548,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") \
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" --vaults "$SANDBOX_ENV_DIR/vaults.json") \
   > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 

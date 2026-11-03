@@ -7,6 +7,7 @@ import {
   migrationSources,
   multiStepFeature,
   pinnedOxideDeployment,
+  positionFeatures,
 } from "@obsidion/core/oxide"
 import {
   newestPortal,
@@ -475,8 +476,20 @@ describe("a deployment with two bridges", () => {
     ).toThrow(/takes label sandbox/)
   })
 
-  it("publishes a bridgeless multi_step feature the wallet reads as its route executor", () => {
+  it("publishes the vault positions, Sky's over its sUSDS bridge, and their multi_step executor", () => {
     const rows = twoRows()
+    const VAULT = A("90")
+    const VAULT_PORTAL = A("91")
+    rows.bridges!.push({
+      key: "svdai",
+      token: VAULT,
+      portal: VAULT_PORTAL,
+      l2Token: L2("9"),
+      depositSubsidy: A("92"),
+      withdrawalSubsidy: A("93"),
+      proverSubsidy: A("94"),
+      plainWithdrawalExecutor: A("95"),
+    })
     const contracts = {
       multiStepExecutor: A("81"),
       erc4626Adapter: A("82"),
@@ -484,15 +497,58 @@ describe("a deployment with two bridges", () => {
       skyConverterAdapter: A("84"),
     }
     rows.features!.multistep = { project: "multi_step", bridges: {}, contracts, variables: {} }
+    const position = (key: string, conversion: string) => ({
+      project: "position",
+      bridges: { main: "dai", position: key },
+      contracts: {},
+      variables: { conversion },
+    })
+    rows.features!["vault-svdai"] = position("svdai", "None")
+    rows.features!["vault-sky"] = position("susds", "DaiUsds")
     const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(rows, META)))
-    expect(doc.deployments[0]!.features).toMatchObject({
+    expect(doc.deployments[0]!.features).toEqual({
+      "fea-sky-sandbox": {
+        project: "sky",
+        bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
+        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+      },
       "fea-multistep-sandbox": { project: "multi_step", bridges: {}, contracts, variables: {} },
+      "fea-vault-svdai-sandbox": {
+        project: "position",
+        bridges: { main: "brg-dai-sandbox", position: "brg-svdai-sandbox" },
+        contracts: {},
+        variables: { conversion: "None" },
+      },
+      "fea-vault-sky-sandbox": {
+        project: "position",
+        bridges: { main: "brg-dai-sandbox", position: "brg-susds-sandbox" },
+        contracts: {},
+        variables: { conversion: "DaiUsds" },
+      },
     })
     const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
     expect(multiStepFeature(deployment)).toEqual({
       executor: { id: "fea-multistep-sandbox", ...contracts },
       rejected: [],
     })
+    const { positions, rejected } = positionFeatures(deployment)
+    expect(rejected).toEqual([])
+    expect(positions).toEqual([
+      expect.objectContaining({
+        id: "fea-vault-svdai-sandbox",
+        kind: "vault",
+        conversion: "None",
+        main: expect.objectContaining({ portal: L1("1") }),
+        position: expect.objectContaining({ underlying: VAULT, portal: VAULT_PORTAL }),
+      }),
+      expect.objectContaining({
+        id: "fea-vault-sky-sandbox",
+        kind: "vault",
+        conversion: "DaiUsds",
+        main: expect.objectContaining({ portal: L1("1") }),
+        position: expect.objectContaining({ underlying: A("5d"), portal: A("51") }),
+      }),
+    ])
   })
 
   it("publishes feature variables and sets a feature on every bridge of its deployment", () => {

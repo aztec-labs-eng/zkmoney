@@ -45,7 +45,7 @@ pnpm deploy:contracts        # Obsidion contract graph (idempotent; deploys to t
 
 # Terminal 3 — config-service, serving the sandbox profile on :8083
 cd packages/backend/config-service
-pnpm generate:sandbox --envelope ../../tooling/l2-contracts-deployer/.deploy-state/sandbox/manifest-slice.json   # after any redeploy above
+pnpm generate:sandbox --envelope ../../tooling/l2-contracts-deployer/.deploy-state/sandbox/manifest-slice.json --vaults ../../tooling/sandbox-env/vaults.json   # after any redeploy above
 pnpm serve
 
 # Terminal 4 — the bench app
@@ -135,7 +135,7 @@ tsconfig.json
 - **`Contract instance not found` during boot** — the sandbox profile carries stale addresses.
   Rerun `pnpm deploy:contracts` in `packages/tooling/sandbox-env` (and `pnpm oxide:sandbox:deploy`
   first if the oxide token/portal stack is gone too), then regenerate the profile with
-  `pnpm generate:sandbox --envelope <envelope>` in `packages/backend/config-service`.
+  `pnpm generate:sandbox --envelope <envelope> --vaults <vaults.json>` in `packages/backend/config-service`.
 - **`refuses profile … network "testnet"`** — `VITE_CONFIG_PROFILE_URL` points at a deployed tier.
   This is a sandbox-only tool and refuses before creating a PXE.
 - **`crossOriginIsolated` is `false`** — the dev server isn't sending COOP/COEP. Verify
