@@ -12,7 +12,7 @@ import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/
 import { fireEvent } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { lap } from "../onboarding/registrationFunnel"
+import { lap } from "../registration/registrationFunnel"
 
 const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",

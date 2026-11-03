@@ -3,23 +3,33 @@ import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, expect, it, vi } from "vitest"
 import { FORWARDED_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
 
-const fireEvent = vi.fn()
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-}))
-
+vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
+const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
+const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
 const f = await import("../../../src/features/migration/migrationFunnel")
 
 const A = "0xabc"
 const halted = { id: "run-1", phase: "needsAttention", halt: "reverted" } as MetadataMigrationRecord
-const sent = () => fireEvent.mock.calls.map(([event, props]) => [event, props])
+const sent = () =>
+  fetchSpy.mock.calls.map(([, init]) => {
+    const { event, props } = JSON.parse(String(init?.body))
+    delete props.viewport
+    return [event, props]
+  })
 
 beforeEach(() => {
   f.__newPageLoadForTests()
   localStorage.clear()
   sessionStorage.clear()
-  fireEvent.mockClear()
+  bindAnalyticsConsent(() => true)
+  fetchSpy.mockClear()
+})
+
+it("sends nothing without consent", () => {
+  bindAnalyticsConsent(() => false)
+  f.reportMigrationPrompted(A, "shown", { source: "v6", legs: 1 })
+  f.reportMigrationStart(A, { legs: 1 })
+  expect(fetchSpy).not.toHaveBeenCalled()
 })
 
 it("reports the prompt once per tab, and every answer", () => {
