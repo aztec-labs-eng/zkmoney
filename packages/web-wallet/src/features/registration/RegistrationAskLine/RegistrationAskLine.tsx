@@ -1,10 +1,9 @@
 import { useCallback, useState } from "react"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { ticketActivation } from "../paylink/ticketContinuation"
-import { useOpenRegistration } from "../registration/openRegistration"
+import { isTicketSignup } from "@obsidion/front-core"
+import { getConfig } from "../../../config/env"
+import { useOpenRegistration } from "../openRegistration"
 import {
   quoteExpired,
   quotedRegistrationKind,
@@ -16,11 +15,12 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "../registration/registrationTerms"
-import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { useDepositWatch } from "../sipa/useDepositWatch"
-import { useRegistrationPublishStalled } from "../registration/webRegistration"
-import { session } from "../../session/session"
+} from "../registrationTerms"
+import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
+import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { useRegistrationPublishStalled } from "../webRegistration"
+import { fmt } from "../../../lib/fmt"
+import copy from "./RegistrationAskLine.copy"
 
 export interface RegistrationAsk {
   /** The asked total, undefined while it is read. */
@@ -53,11 +53,10 @@ export function useRegistrationAsk(): RegistrationAsk | null {
   useChainReadRetry(readSchedule && chainAmounts === undefined, retryReads)
   const watch = useDepositWatch(record ? (record.sipaAddress as Address) : null)
   const stalled = useRegistrationPublishStalled(record)
-  const burns = useStore(session().withdrawals.list)
-  // Unknown while the withdrawals load: a ticket's burn may already fund it.
-  if (!record || !burns.hydrated || stalled || record.l1ChainId !== config.l1ChainId) return null
+  if (!record || stalled) return null
   if (quoteExpired(terms, Date.now()) || (unsignedFallback && chainAmounts === null)) return null
-  if (ticketActivation(record, terms, burns.records)) return null
+  // A link's claim funds a ticket signup: no deposit is asked of the user.
+  if (isTicketSignup(terms ?? undefined)) return null
   const schedule = scheduleForRecord(
     terms,
     unsignedFallback ? chainAmounts ?? undefined : undefined,
@@ -82,17 +81,21 @@ export function RegistrationAskLine() {
   return (
     <p className="ww-deposit__ask" data-testid="deposit-registration-ask">
       {ask.total === undefined ? (
-        "Checking how much to deposit…"
+        copy.checking
       ) : ask.remaining !== undefined ? (
         <>
-          {formatDepositSeen(ask.seen, decimals)} of {formatDepositDue(ask.total, decimals)}{" "}
-          received. Deposit at least <strong>{formatDepositDue(ask.remaining, decimals)}</strong>{" "}
-          more to activate your account.
+          {fmt(copy.partial.lead, {
+            seen: formatDepositSeen(ask.seen, decimals),
+            total: formatDepositDue(ask.total, decimals),
+          })}
+          <strong>{formatDepositDue(ask.remaining, decimals)}</strong>
+          {copy.partial.tail}
         </>
       ) : (
         <>
-          Deposit at least <strong>{formatDepositDue(ask.total, decimals)}</strong> to activate your
-          account.
+          {copy.full.lead}
+          <strong>{formatDepositDue(ask.total, decimals)}</strong>
+          {copy.full.tail}
         </>
       )}
     </p>

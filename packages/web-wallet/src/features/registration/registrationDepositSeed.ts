@@ -109,8 +109,6 @@ export async function healRegistrationDeposits(
   })
   let seeded = 0
   for (const record of candidates) {
-    // A record from before the intent committed its payment cannot re-derive its address.
-    if (record.fee === undefined || record.beneficiary === undefined) continue
     try {
       const derivation = await derive({
         owner: record.account as Address,

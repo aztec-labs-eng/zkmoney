@@ -2,39 +2,18 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useSession } from "../../session/session"
+import { useSession } from "../../../session/session"
 import {
   acknowledgeLostRegistration,
   lostRegistrationNotice,
-} from "../registration/webRegistration"
+} from "../../registration/webRegistration"
+import { fmt } from "../../../lib/fmt"
+import copy from "./LostRegistrationNoticeCard.copy"
 
 const COPY = {
-  taken: {
-    title: "Tag not available",
-    body: (tag: string) =>
-      `@${tag} was claimed by someone else before your registration completed. Your wallet and ` +
-      "funds are unaffected — claim a new tag to continue.",
-    cta: "Claim a new tag",
-    to: "/claim",
-  },
-  // `failed_terminal` carries no durable reason (exhausted budget and a deterministic rejection
-  // close the same phase), so the copy stays true for both causes.
-  failed: {
-    title: "Registration failed",
-    body: (tag: string) =>
-      `@${tag} couldn't be claimed right now. Your wallet and funds are unaffected — pick ` +
-      "another tag, or try this one again later.",
-    cta: "Start over",
-    to: "/claim",
-  },
-  recovery: {
-    title: "Tag mismatch",
-    body: (tag: string) =>
-      `Your account already claimed a tag other than @${tag}. Enter with your passkey to ` +
-      "recover it.",
-    cta: "Enter with your passkey",
-    to: "/enter",
-  },
+  taken: { ...copy.taken, to: "/claim" },
+  failed: { ...copy.failed, to: "/claim" },
+  recovery: { ...copy.recovery, to: "/enter" },
 }
 
 /**
@@ -52,7 +31,7 @@ export function LostRegistrationNoticeCard() {
   )
 
   if (!notice) return null
-  const copy = COPY[notice.kind]
+  const text = COPY[notice.kind]
   const dismiss = () => void bestEffort("unknown", acknowledgeLostRegistration())
 
   return (
@@ -63,7 +42,7 @@ export function LostRegistrationNoticeCard() {
             className="zkm-type-card-title"
             style={{ flex: 1, color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
           >
-            {copy.title}
+            {text.title}
           </span>
           <button
             type="button"
@@ -71,18 +50,18 @@ export function LostRegistrationNoticeCard() {
             style={{ color: "var(--text-secondary)" }}
             onClick={dismiss}
           >
-            Dismiss
+            {copy.dismiss}
           </button>
         </div>
         <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          {copy.body(notice.tag)}
+          {fmt(text.body, { tag: notice.tag })}
         </span>
         <PrimaryGradientButton
-          title={copy.cta}
+          title={text.cta}
           buttonStyle="dark"
           onClick={() => {
             dismiss()
-            navigate(copy.to)
+            navigate(text.to)
           }}
         />
       </div>

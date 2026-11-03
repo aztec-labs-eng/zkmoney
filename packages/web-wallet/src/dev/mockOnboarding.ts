@@ -2,12 +2,11 @@ import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 
 /**
- * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-wrong-chain|deposit-expired|funded&handle=<tag>`
+ * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`
  * on /claim: opens the onboarding modals directly (the -ing forms hold the spinner) and fakes every
  * backend op (passkey, claim) so the UI can be iterated without services. `deposit`/`deposit-free`/
  * `funded` render the campaign deposit panel (registration-fee.md Campaign) over a synthetic record
- * and claim, never the real store; `deposit-wrong-chain` is that record started on another L1 chain
- * and `deposit-expired` one whose reservation deadline has passed with no deposit — see OnboardingScreen's `mockRecord`/`freshClaim` seeding;
+ * and claim, never the real store; `deposit-expired` is that record past its reservation deadline with no deposit — see OnboardingScreen's `mockRecord`/`freshClaim` seeding;
  * `&min=<tokens>&fee=<tokens>` set the schedule the previews quote, its minimum and its fee
  * (18 decimals, with a default per kind below);
  * `&token=DAI|USDC|USDT` picks the deposit token and
@@ -21,13 +20,6 @@ const MOCKS = {
   "claiming": { step: "claim", busy: true },
   "deposit": { step: "pending", busy: false, depositPhase: "awaiting_deposit", free: false },
   "deposit-free": { step: "pending", busy: false, depositPhase: "awaiting_deposit", free: true },
-  "deposit-wrong-chain": {
-    step: "pending",
-    busy: false,
-    depositPhase: "awaiting_deposit",
-    free: false,
-    wrongChain: true,
-  },
   "deposit-expired": {
     step: "pending",
     busy: false,
@@ -47,8 +39,6 @@ export function mockOnboarding(): {
   /** Set only for the deposit-panel previews; seeds a synthetic record instead of hitting the chain. */
   depositPhase?: "awaiting_deposit" | "funded"
   free?: boolean
-  /** The synthetic record's chain differs from the wallet's, so the pending step shows the wrong-network state. */
-  wrongChain?: boolean
   /** The synthetic claim's deadline is already past, so the pending step shows the lapsed reservation. */
   expired?: boolean
   /** The schedule the previews quote: its minimum and its fee, in base units. */

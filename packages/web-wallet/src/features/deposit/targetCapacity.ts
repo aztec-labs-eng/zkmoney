@@ -104,13 +104,11 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   // Until the stored records load, a missing record is not yet evidence of a missing origin.
   const recordLoading = !!sipa && !record && (!loaded || failed)
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
-  // A record from another L1 names a bucket this client cannot read.
-  const otherChain = !!record && record.l1ChainId !== getConfig().l1ChainId
   const activeToken = target.kind === "active" ? target.token?.toLowerCase() : undefined
   const id =
     target.kind === "active"
       ? `active|${activeToken ?? ""}`
-      : route && !otherChain
+      : route
       ? recordedRowKey(route, record?.tokenAddress)
       : undefined
 
@@ -158,12 +156,6 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
   const unknown: CapacityEligibility | undefined = !id
     ? recordLoading
       ? { kind: "checking" }
-      : otherChain
-      ? {
-          kind: "unsupported",
-          reason: "chain-mismatch",
-          detail: "The address is on another network.",
-        }
       : UNPROVEN
     : current?.error !== undefined
     ? {

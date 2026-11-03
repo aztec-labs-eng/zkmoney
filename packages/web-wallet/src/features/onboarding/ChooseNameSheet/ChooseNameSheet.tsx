@@ -4,20 +4,22 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { normalizeTag, useResource } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { Modal } from "../../ui/Modal"
-import { InviteFriendActions, InviteFriendRow } from "../invite/InviteFriendRow"
-import { useInvite } from "../invite/useInvite"
-import { fireOnboardingEvent } from "../../lib/analytics"
-import { usdFigure } from "../../ui/format"
-import { chooseOwnName } from "./chooseOwnName"
-import { confirmRegistrationTag, openRegistration } from "../registration/openRegistration"
-import { useNameAvailability, type NameAvailability } from "./nameAvailability"
-import { askedTotal } from "../registration/registrationAsk"
+import { Modal } from "../../../ui/Modal"
+import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
+import { useInvite } from "../../invite/useInvite"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import { usdFigure } from "../../../ui/format"
+import { chooseOwnName } from "../chooseOwnName"
+import { confirmRegistrationTag, openRegistration } from "../../registration/openRegistration"
+import { useNameAvailability, type NameAvailability } from "../nameAvailability"
+import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
-import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
-import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
-import { VerifyPastUserModal } from "./VerifyPastUserModal"
-import { useSession } from "../../session/session"
+import { TagAvailabilityNotes } from "../steps/TagAvailabilityNotes"
+import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "../usePastUserCheck"
+import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
+import { useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./ChooseNameSheet.copy"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
@@ -105,21 +107,21 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     <Modal
       variant="bare"
       className="ww-deposit-warning ww-deposit-sheet ww-choose-name"
-      label="Choose your name"
+      label={copy.title}
       onClose={busy ? undefined : onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={busy ? undefined : onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={busy ? undefined : onClose} />
       </div>
       <GradientText size={24} weight={700}>
-        Choose your name
+        {copy.title}
       </GradientText>
       <div className="ww-choose-name__name">
         <span className="ww-invite-field__input ww-choose-name__field">
-          <span>@</span>
+          <span>{copy.at}</span>
           <input
-            aria-label="Your name"
-            placeholder="name"
+            aria-label={copy.nameLabel}
+            placeholder={copy.namePlaceholder}
             value={typed}
             autoFocus
             disabled={busy}
@@ -128,7 +130,8 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         </span>
         {available ? (
           <p className="ww-choose-name__ok">
-            <Icon name="check-circle" size={14} color="var(--accent-green)" />@{name} is available
+            <Icon name="check-circle" size={14} color="var(--accent-green)" />
+            {fmt(copy.available, { name: name ?? "" })}
           </p>
         ) : (
           <TagAvailabilityNotes
@@ -146,7 +149,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
         aria-labelledby="ww-choose-name-label"
       >
         <p id="ww-choose-name-label" className="ww-choose-name__label">
-          How to get it
+          {copy.routesLabel}
         </p>
         <InviteFriendRow
           invite={invite}
@@ -164,8 +167,8 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           }}
         >
           <span className="ww-choose-name__dot" />
-          <span>Used zk.money before</span>
-          <b>Free</b>
+          <span>{copy.pastUser}</span>
+          <b>{copy.free}</b>
         </button>
         <button
           type="button"
@@ -175,7 +178,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           onClick={() => setRoute("pay")}
         >
           <span className="ww-choose-name__dot" />
-          <span>Pay</span>
+          <span>{copy.pay}</span>
           <b>{PAY_PRICE}</b>
         </button>
       </div>
@@ -187,7 +190,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
       {route === "invite" ? (
         <InviteFriendActions
           invite={invite}
-          depositLabel={`Deposit now as @${tag}`}
+          depositLabel={fmt(copy.depositAs, { tag })}
           name={available ? name : null}
           busy={busy}
           onClaim={() => void claim(true)}
@@ -198,10 +201,10 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           <PrimaryGradientButton
             title={
               route === "pay"
-                ? `Make my deposit ${PAY_PRICE}`
+                ? fmt(copy.makeDeposit, { price: PAY_PRICE })
                 : verified
-                ? `Claim ${name ? `@${name} ` : ""}for free`
-                : "Verify to claim for free"
+                ? fmt(copy.claim, { name: name ? fmt(copy.claimName, { name }) : "" })
+                : copy.verifyToClaim
             }
             isDisabled={!available}
             isLoading={busy}
@@ -217,7 +220,7 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
             disabled={busy}
             onClick={onClose}
           >
-            Keep @{tag}
+            {fmt(copy.keep, { tag })}
           </button>
         </>
       )}

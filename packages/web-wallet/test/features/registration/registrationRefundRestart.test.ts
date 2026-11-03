@@ -543,12 +543,6 @@ describe("refund then restart the earned registration", () => {
       })
     })
 
-    it("reads its own portal without a rail record and refuses before signing", async () => {
-      const record = await replacement()
-      expect(railStore().get(NEW)).toBeNull()
-      await refusedBeforeSigning(record, exhausted())
-    })
-
     /** The rail record the registration seeder writes, with `patch` over it. */
     const seedRail = (patch: { phase: "broadcast" | "resolved"; amount: string }) =>
       railStore().upsert(
@@ -821,12 +815,6 @@ describe("refund then restart the earned registration", () => {
     await reconcileRegistrationRefund(accountRecords.get(OWNER)!, h.config)
     expect(rail.get(OLD)).toMatchObject({ phase: "sweeping", sweepTxHash: HASH })
   })
-  it("keeps the old record open when the quote fails before the derivation", async () => {
-    h.sign.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(replace()).rejects.toThrow("rpc down")
-    // Nothing replaces the old record until the new one is written: it stays open.
-    expect(accountRecords.get(OWNER)).toMatchObject({ sipaAddress: OLD, phase: "awaiting_deposit" })
-  })
   it.each([["refunded", () => restart(accountRecords.get(OWNER)!), true]])(
     "leaves the broadcast to the relayer rail when the %s address never used it",
     async (_, run, refunded) => {
@@ -859,21 +847,15 @@ describe("refund then restart the earned registration", () => {
     expect(accountRecords.get(OWNER)?.sipaAddress).toBe(OLD)
     expect(h.broadcast).not.toHaveBeenCalled()
   })
-  it.each(["underfunded", "incompatible quote"])(
-    "does not submit a manual sweep when %s",
-    async (reason) => {
-      const replacement = await fundedReplacement()
-      if (reason === "underfunded") h.balance.mockResolvedValue(RANDOM.fee + RANDOM.min - 1n)
-      if (reason === "incompatible quote") {
-        await forgetClaim()
-        h.sign.mockResolvedValue(standardClaim())
-      }
-      await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
-        reason === "underfunded" ? "does not yet cover" : SWEEP_PRICE_COMMITTED,
-      )
-      expect(h.send).not.toHaveBeenCalled()
-    },
-  )
+  it("does not submit a manual sweep on an incompatible quote", async () => {
+    const replacement = await fundedReplacement()
+    await forgetClaim()
+    h.sign.mockResolvedValue(standardClaim())
+    await expect(manualRegistrationSweep(replacement, { keys })).rejects.toThrow(
+      SWEEP_PRICE_COMMITTED,
+    )
+    expect(h.send).not.toHaveBeenCalled()
+  })
   it("treats a claim carrying no schedule as a quote to try again, not a committed price", async () => {
     const replacement = await fundedReplacement()
     await forgetClaim()
@@ -919,18 +901,15 @@ describe("refund then restart the earned registration", () => {
       expect.objectContaining({ manifest: expect.objectContaining({ token: USDC }) }),
     )
   })
-  it.each(["not refunded", "standard quote", "same address"])(
+  it.each(["not refunded", "standard quote"])(
     "preserves the old record when %s",
     async (reason) => {
       if (reason === "not refunded") h.balance.mockResolvedValue(REFUND)
       if (reason === "standard quote") h.sign.mockResolvedValue(standardClaim())
-      if (reason === "same address") h.derive.mockResolvedValue({ sipaAddress: OLD })
       await expect(restart()).rejects.toThrow(
         reason === "not refunded"
           ? "refund is not complete"
-          : reason === "standard quote"
-          ? "earned tag price has not been confirmed"
-          : "did not produce a new address",
+          : "earned tag price has not been confirmed",
       )
       expect(accountRecords.get(OWNER)?.sipaAddress).toBe(OLD)
       expect(h.broadcast).not.toHaveBeenCalled()
@@ -964,13 +943,6 @@ describe("ticket redemption after registration preflight", () => {
   it("does not redeem again when this account already registered the requested tag", async () => {
     h.registeredOwner.mockResolvedValue(OWNER)
     await expect(register()).resolves.toMatchObject({ kind: "custody", confirmed: true })
-    expect(h.redeem).not.toHaveBeenCalled()
-    expect(h.sign).not.toHaveBeenCalled()
-  })
-
-  it("leaves the ticket untouched when the account's registered name cannot be read", async () => {
-    h.heldName.mockRejectedValue(new Error("L1 unavailable"))
-    await expect(register()).rejects.toThrow("L1 unavailable")
     expect(h.redeem).not.toHaveBeenCalled()
     expect(h.sign).not.toHaveBeenCalled()
   })

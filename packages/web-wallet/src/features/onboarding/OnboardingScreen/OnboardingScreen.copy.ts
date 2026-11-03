@@ -28,8 +28,6 @@ export default {
     claiming: "Claiming @{tag}…",
   },
   pendingBody: {
-    wrongChain:
-      "This claim was started on a different network. Open the wallet on that network to finish it.",
     refunded:
       "The original deposit was recovered. Request a new address at the earned price, then fund that address. Do not send more to the old address.",
     refundAdmitted:

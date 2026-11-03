@@ -2,6 +2,7 @@
 export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
+  | "tx.overGasLimit"
   | "balance.unread"
   | "scan.incomplete"
   | "refund.unchecked"
@@ -16,6 +17,8 @@ export type ErrorCode =
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
+  | "account.locked"
+  | "account.noPasskeyCredential"
   | "wallet.notReady"
   | "wallet.missing"
   | "contact.unavailable"

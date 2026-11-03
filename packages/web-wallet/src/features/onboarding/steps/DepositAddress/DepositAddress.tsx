@@ -16,23 +16,23 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig, l1ChainFor } from "../../../config/env"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import { showErrorModal, showReportableError } from "../../../errors/errorModal"
-import { shortL1Addr } from "../../../ui/format"
-import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
-import { useCopy } from "../../../ui/hooks"
-import { Modal } from "../../../ui/Modal"
-import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { getConfig, l1ChainFor } from "../../../../config/env"
+import { l1PublicClient } from "../../../../config/oxideTuple"
+import { showErrorModal, showReportableError } from "../../../../errors/errorModal"
+import { shortL1Addr } from "../../../../ui/format"
+import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
+import { useCopy } from "../../../../ui/hooks"
+import { Modal } from "../../../../ui/Modal"
+import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import {
   getL1Clients,
   isWalletDisconnect,
   isWalletRejection,
   isWrongNetwork,
   useL1Wallet,
-} from "../../../session/l1Wallet"
-import { useDepositTokensRead, type DepositTokenOption } from "../../sipa/loadDepositFacts"
-import { DepositTokensStatus } from "../../deposit/DepositCoinModal"
+} from "../../../../session/l1Wallet"
+import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
+import { DepositTokensStatus } from "../../../deposit/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,
@@ -40,42 +40,38 @@ import {
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,
-} from "../../deposit/targetCapacity"
-import { capacityShareWarning } from "../../deposit/AddressCapacity"
-import { fundingCapacityView, type FundingCapacityView } from "../../deposit/fundingCapacity"
-import { FundingPreflightError, runFundingPreflight } from "../../deposit/fundingPreflight"
-import { readL1DepositTokenBalance } from "../../deposit/l1DepositTokenBalance"
-import { OneTimeAddressWarning } from "../../deposit/OneTimeAddressWarning"
+} from "../../../deposit/targetCapacity"
+import { capacityShareWarning } from "../../../deposit/AddressCapacity"
+import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
+import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
+import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "../../deposit/walletPrompt"
-import { formatPublicLimit } from "../../limits/publicLimit"
+} from "../../../deposit/walletPrompt"
+import { formatPublicLimit } from "../../../limits/publicLimit"
 import {
   DEPOSIT_TERMS_PENDING,
   depositTermsSplit,
   formatDepositAmount,
-  formatDepositDue,
   type DepositTerms,
-} from "./DepositTermsRows"
-import connectIcon from "../../../assets/deposit/eth-fill.svg"
-import ethIcon from "../../../assets/deposit/ethereum.webp"
+} from "../DepositTermsRows"
+import { formatDepositDue } from "../../../registration/depositAmounts"
+import connectIcon from "../../../../assets/deposit/eth-fill.svg"
+import ethIcon from "../../../../assets/deposit/ethereum.webp"
+import { fmt } from "../../../../lib/fmt"
+import copy from "./DepositAddress.copy"
 
 type OverLimit = "public" | "protocol"
 
 const OVER_LIMIT_COPY: Record<OverLimit | CapacityHold, string> = {
-  public: `This deposit is over the ${formatPublicLimit()} limit.`,
-  protocol: "This deposit is over the network's maximum per deposit.",
-  // The capacity line says why; this says what it holds.
-  capacity: "Copy is paused until this deposit fits current capacity.",
-  ceiling: "This deposit can't fit the network's deposit capacity, even when it is full.",
+  ...copy.row.overLimit,
+  public: fmt(copy.row.overLimit.public, { limit: formatPublicLimit() }),
 }
-
-const CAPACITY_UNCONFIRMED = "Paying from your wallet waits until network capacity is confirmed."
-const WALLET_HOLDING = "Your wallet still holds this payment. Approve or reject it there."
 
 /** What a connected payment to a registration address needs from shared capacity. */
 export interface RegistrationFunding {
@@ -129,7 +125,7 @@ export function useRegistrationFunding(input: {
       store: capacity.store,
       required,
       canFund,
-      reason: canFund ? undefined : view.statusText ?? CAPACITY_UNCONFIRMED,
+      reason: canFund ? undefined : view.statusText ?? copy.capacityUnconfirmed,
     },
   }
 }
@@ -176,7 +172,7 @@ export function DepositAddressRow({
   /** Said on every copy while capacity is zero or unconfirmed. */
   capacityWarning?: string
 }) {
-  const { copied, copy } = useCopy()
+  const { copied, copy: copyAddress } = useCopy()
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
@@ -189,12 +185,12 @@ export function DepositAddressRow({
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-send-to__copy"
-          aria-label={`Copy deposit address ${address}`}
+          aria-label={fmt(copy.row.copyAddress, { address })}
           title={address}
           disabled={!!held}
-          onClick={() => (capacityWarning ? setWarning(true) : copy(address))}
+          onClick={() => (capacityWarning ? setWarning(true) : copyAddress(address))}
         >
-          <span className="ww-send-to__label">Send to</span>
+          <span className="ww-send-to__label">{copy.row.sendTo}</span>
           <span className="ww-send-to__value">
             <Blockie address={address} />
             <L1AddressText address={address} cut />
@@ -220,7 +216,7 @@ export function DepositAddressRow({
           onClose={() => setWarning(false)}
           onGotIt={() => {
             setWarning(false)
-            if (!held) void copy(address)
+            if (!held) void copyAddress(address)
           }}
         />
       )}
@@ -361,24 +357,23 @@ function ConnectedWalletPay({
     setPayment(key, { state: hash ? "confirming" : "checking", hash })
     try {
       const config = getConfig()
-      if (config.l1ChainId !== chainId) throw new Error("Switch to the registration network first.")
+      if (config.l1ChainId !== chainId) throw new Error(copy.pay.switchNetwork) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
       const publicClient = l1PublicClient(config)
       if (!hash) {
         const balance = await readL1DepositTokenBalance(l1.account!, pick.address)
         if (balance.raw < amount) {
           setPayment(key, undefined)
           setRefusal(
-            `This wallet holds ${balance.display}, and this payment needs ${formatUnits(
-              amount,
-              balance.decimals,
-            )} ${balance.symbol}. Add ${
-              balance.symbol
-            } to it, or send from another wallet to the address above.`,
+            fmt(copy.pay.lowBalance, {
+              held: balance.display,
+              needed: formatUnits(amount, balance.decimals),
+              symbol: balance.symbol,
+            }),
           )
           return
         }
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
-        if (!funding.store) throw new FundingPreflightError("capacity", CAPACITY_UNCONFIRMED)
+        if (!funding.store) throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
         await runFundingPreflight({ store: funding.store, required: funding.required })
         request = prompt.begin()
         setPayment(key, { state: "sending" })
@@ -403,7 +398,7 @@ function ConnectedWalletPay({
         },
       })
       failed ||= receipt.status !== "success"
-      if (failed) throw new Error("The funding transaction failed or was replaced. Try again.")
+      if (failed) throw new Error(copy.pay.txFailed) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
       setPayment(key, { state: "sent", hash })
     } catch (e) {
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
@@ -413,12 +408,12 @@ function ConnectedWalletPay({
       else if (e instanceof FundingPreflightError) setRefusal(e.message)
       else if (isWalletDisconnect(e)) {
         showErrorModal({
-          title: "Wallet disconnected",
-          message: "Your wallet disconnected during the payment. Connect it again to pay.",
+          title: copy.pay.disconnectedTitle,
+          message: copy.pay.disconnectedMessage,
         })
       } else if (isWrongNetwork(e)) {
         const network = l1ChainFor(chainId).name
-        setRefusal(`Your wallet is on another network. Switch it to ${network} and try again.`)
+        setRefusal(fmt(copy.pay.wrongNetwork, { network }))
       } else if (!isWalletRejection(e)) showReportableError(e, "registration:fund")
     } finally {
       prompt.settle(request)
@@ -428,26 +423,29 @@ function ConnectedWalletPay({
   // ponytail: an open amount has no one-click send; the connected wallet pays the address by hand.
   const title =
     state === "sent"
-      ? "Payment sent"
+      ? copy.pay.title.sent
       : state === "checking"
-      ? "Checking network capacity…"
+      ? copy.pay.title.checking
       : state === "sending"
-      ? "Approve in your wallet…"
+      ? copy.pay.title.sending
       : state === "confirming"
-      ? "Confirming payment…"
+      ? copy.pay.title.confirming
       : state === "check"
-      ? "Check payment status"
+      ? copy.pay.title.check
       : l1.connecting && !l1.account
-      ? "Connecting…"
+      ? copy.pay.title.connecting
       : !l1.account
-      ? "Connect your wallet"
+      ? copy.pay.title.connect
       : total === 0n
-      ? "Wallet connected"
-      : `Pay ${formatDepositDue(total, feeToken.decimals)} from ${l1.walletName ?? "wallet"}`
+      ? copy.pay.title.connected
+      : fmt(copy.pay.title.pay, {
+          amount: formatDepositDue(total, feeToken.decimals),
+          wallet: l1.walletName ?? copy.pay.title.payWallet,
+        })
   const subtitle = !l1.account
-    ? "Use Rainbow, MetaMask, Rabby, or WalletConnect"
+    ? copy.pay.subtitle.connect
     : total === 0n
-    ? "Send any amount to the address above"
+    ? copy.pay.subtitle.openAmount
     : shortL1Addr(l1.account)
   // A payment already sent can still be rechecked; only a new one is held.
   const disabled =
@@ -457,7 +455,7 @@ function ConnectedWalletPay({
       (!!l1.account && (!cleared || total === 0n || !funding.canFund || !registrationTokens)))
   const reason =
     state === "holding"
-      ? WALLET_HOLDING
+      ? copy.pay.walletHolding
       : state === "idle" && l1.account && total > 0n && !overLimit
       ? refusal ?? funding.reason
       : undefined
@@ -469,15 +467,15 @@ function ConnectedWalletPay({
     <>
       <div className="ww-deposit__or">
         <hr className="ww-divider" />
-        <span>or</span>
+        <span>{copy.pay.or}</span>
         <hr className="ww-divider" />
       </div>
       {l1.account && !cleared && (
         <ScreeningNotice
           verdict={verdict}
-          checkingCopy="Checking your wallet…"
-          blockedFallback="This wallet can't be used to pay. Connect a different one."
-          errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
+          checkingCopy={copy.pay.screening.checking}
+          blockedFallback={copy.pay.screening.blocked}
+          errorCopy={copy.pay.screening.error}
           onRetry={rescreen}
         />
       )}
@@ -518,13 +516,16 @@ function ConnectedWalletPay({
           className="zkm-btn-reset ww-deposit__disconnect"
           onClick={l1.disconnect}
         >
-          Disconnect
+          {copy.pay.disconnect}
         </button>
       )}
       {/* Once the transfer is broadcast the row tracks it; the modal is only the ask. */}
       {confirming && l1.account && registrationTokens && state in PAY_STAGE_LABEL && (
         <PayConfirmModal
-          from={`${l1.walletName ?? "Wallet"} · ${shortL1Addr(l1.account)}`}
+          from={fmt(copy.pay.from, {
+            wallet: l1.walletName ?? copy.pay.fromWallet,
+            address: shortL1Addr(l1.account),
+          })}
           to={address}
           total={total}
           feeToken={feeToken}
@@ -550,11 +551,7 @@ function ConnectedWalletPay({
   )
 }
 
-const PAY_STAGE_LABEL = {
-  idle: "Confirm payment",
-  checking: "Checking network capacity…",
-  sending: "Approve the transfer in your wallet",
-}
+const PAY_STAGE_LABEL = copy.confirm.stage
 
 /** The deposit screen's confirmation step for a fixed registration ask: what is sent, and what it buys. */
 function PayConfirmModal({
@@ -607,12 +604,16 @@ function PayConfirmModal({
   return (
     <Modal
       variant="bare"
-      label="Pay from wallet"
+      label={copy.confirm.label}
       className="ww-deposit-warning ww-fund"
       onClose={busy ? undefined : onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={() => !busy && onClose()} />
+        <TopNavIconButton
+          icon="x"
+          ariaLabel={copy.confirm.close}
+          onClick={() => !busy && onClose()}
+        />
       </div>
       <span className="ww-deposit__connect-icon">
         <Icon name="coins" size={24} color="#fff" />
@@ -621,18 +622,16 @@ function PayConfirmModal({
         <GradientText size={32} weight={700}>
           {formatDepositDue(total, feeToken.decimals)}
         </GradientText>
-        <div className="ww-fund__addr">
-          {topUp ? "Registration top-up" : "Registration payment"}
-        </div>
+        <div className="ww-fund__addr">{topUp ? copy.confirm.topUp : copy.confirm.payment}</div>
       </div>
       <div className="ww-fund__fields">
         <div className="ww-deposit__facts" data-testid="registration-pay-breakdown">
           <div className="ww-deposit__fact">
-            <span>From</span>
+            <span>{copy.confirm.from}</span>
             <b>{from}</b>
           </div>
           <div className="ww-deposit__fact">
-            <span id="registration-pay-with">Token</span>
+            <span id="registration-pay-with">{copy.confirm.token}</span>
             {tokens.length > 1 && !busy ? (
               <button
                 type="button"
@@ -673,7 +672,7 @@ function PayConfirmModal({
                     <img src={t.icon} alt="" width={30} height={30} />
                     <span>
                       <b>{t.symbol}</b>
-                      <small>1 {t.symbol} ≈ $1</small>
+                      <small>{fmt(copy.confirm.tokenRate, { symbol: t.symbol })}</small>
                     </span>
                   </button>
                 ))}
@@ -681,14 +680,14 @@ function PayConfirmModal({
             )}
           </div>
           <div className="ww-deposit__fact">
-            <span>Network</span>
+            <span>{copy.confirm.network}</span>
             <b>
               <img src={ethIcon} alt="" width={16} height={16} />
-              Ethereum (ERC20)
+              {copy.confirm.networkValue}
             </b>
           </div>
           <div className="ww-deposit__fact">
-            <span>To</span>
+            <span>{copy.confirm.to}</span>
             <b title={to}>
               <Blockie address={to} />
               {shortL1Addr(to)}
@@ -696,7 +695,7 @@ function PayConfirmModal({
           </div>
           <hr className="ww-divider" />
           <div className="ww-deposit__fact">
-            <span>You send</span>
+            <span>{copy.confirm.youSend}</span>
             <b data-testid="registration-pay-amount">
               {formatUnits(amount, pick.decimals)} {pick.symbol}
             </b>
@@ -704,25 +703,25 @@ function PayConfirmModal({
           {split && (
             <>
               <div className="ww-deposit__fact">
-                <span>Tag price</span>
+                <span>{copy.confirm.tagPrice}</span>
                 <b>
                   {terms!.kind === "earned_tag" ? (
-                    <span style={{ color: "var(--accent-green)" }}>Waived</span>
+                    <span style={{ color: "var(--accent-green)" }}>{copy.confirm.waived}</span>
                   ) : (
                     usd(split.price)
                   )}
                 </b>
               </div>
               <div className="ww-deposit__fact">
-                <span>Network funding</span>
+                <span>{copy.confirm.networkFunding}</span>
                 <b>{usd(split.funding)}</b>
               </div>
               <hr className="ww-divider" />
               <div className="ww-deposit__fact">
-                <span>Opening balance</span>
+                <span>{copy.confirm.openingBalance}</span>
                 <b data-testid="registration-pay-opening">
                   {/* A swap settles at the market rate, so the figure is an estimate. */}
-                  {swapped && split.opening !== undefined ? "~" : ""}
+                  {swapped && split.opening !== undefined ? copy.confirm.estimate : ""}
                   {usd(split.opening)}
                 </b>
               </div>
@@ -730,8 +729,11 @@ function PayConfirmModal({
           )}
           {swapped && (
             <p className="ww-limits__note">
-              {pick.symbol} is swapped to {feeToken.symbol} at the market rate
-              {split ? ", so the opening balance can differ" : ""}.
+              {fmt(copy.confirm.swapped, {
+                from: pick.symbol,
+                to: feeToken.symbol,
+                detail: split ? copy.confirm.swappedDetail : "",
+              })}
             </p>
           )}
         </div>

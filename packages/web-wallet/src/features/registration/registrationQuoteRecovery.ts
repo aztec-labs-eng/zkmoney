@@ -9,11 +9,11 @@ import {
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import {
-  bestEffort,
   latestRegistration,
   loadRecords,
   registrationAt,
   selectSipaDeposit,
+  useStore,
   inRowUnits,
   readSipaBalance,
   readSipaHolding,
@@ -55,8 +55,7 @@ export function registrationNeedsRefund(
     (record.phase !== "awaiting_deposit" && record.phase !== "funded")
   )
     return false
-  const fee = record.fee ?? terms?.fee
-  if (fee === undefined) return true
+  const { fee } = record
   if (sweepFee !== undefined && BigInt(fee) < sweepFee) return true
   if (
     terms?.fee === fee &&
@@ -101,10 +100,8 @@ export function registrationRecoveryNeeded(
   return registrationNeedsRefund(record, terms, reached, sweepFee)
 }
 
-function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfig): void {
+function assertCurrent(record: PendingRegistrationRecord): void {
   const current = latestRegistration(knownRegistrations(), record.account)
-  if (config.l1ChainId !== record.l1ChainId)
-    throw new Error("Switch to the registration network first.")
   if (
     !current ||
     current.sipaAddress !== record.sipaAddress ||
@@ -122,10 +119,7 @@ function assertCurrent(record: PendingRegistrationRecord, config: WebWalletConfi
 }
 
 function depositMatches(record: PendingRegistrationRecord, deposit: SipaDeposit): boolean {
-  return (
-    deposit.l1ChainId === record.l1ChainId &&
-    deposit.recipientL2Address?.toLowerCase() === record.l2Address.toLowerCase()
-  )
+  return deposit.recipientL2Address?.toLowerCase() === record.l2Address.toLowerCase()
 }
 
 /** Every token the address accepts, the registration token first. */
@@ -297,17 +291,12 @@ function railRecord(record: PendingRegistrationRecord): SipaDeposit | null {
 /**
  * The record's deposit was recovered in a confirmed L1 transaction and nothing came back since:
  * funds the rail sees at the address again want another recovery, whatever was refunded before.
- * A refund is remembered the first time the rail's record shows it.
+ * Reconciliation remembers the refund the rail's record shows.
  */
 export function registrationRefunded(record: PendingRegistrationRecord): boolean {
   const deposit = railRecord(record)
   if (deposit?.phase === "recoverable" || deposit?.phase === "sweeping") return false
-  if (deposit?.phase === "recovered" && deposit.recoveryTxHash) {
-    // Remembered the first time the rail's record shows it.
-    if (!refundEvidence(record).includes(deposit.recoveryTxHash))
-      void bestEffort("unknown", rememberRefund(record, deposit.recoveryTxHash))
-    return true
-  }
+  if (deposit?.phase === "recovered" && deposit.recoveryTxHash) return true
   return refundEvidence(record).length > 0
 }
 
@@ -321,12 +310,11 @@ export function registrationRefunded(record: PendingRegistrationRecord): boolean
 export async function registrationRefundConfirmed(
   sipa: string,
   token: string,
-  l1ChainId: number,
   txHash: Hash,
   readReceipt: (hash: Hash) => Promise<TransactionReceipt>,
 ): Promise<void> {
   const record = registrationRecordForSipa(sipa)
-  if (!record || record.l1ChainId !== l1ChainId || !acceptedToken(record, token)) return
+  if (!record || !acceptedToken(record, token)) return
   await rememberRefund(record, txHash)
   const receipt = await readReceipt(txHash).catch(() => undefined)
   if (!receipt) return
@@ -352,8 +340,7 @@ export function reconcileRegistrationRefund(
 ): Promise<void> {
   const store = session().sipaDeposits
   const deposit = depositOf(record.sipaAddress)
-  if (!deposit || !depositMatches(record, deposit) || config.l1ChainId !== record.l1ChainId)
-    return Promise.resolve()
+  if (!deposit || !depositMatches(record, deposit)) return Promise.resolve()
   const hash = deposit.recoveryTxHash
   const settled = deposit.phase === "recovered"
   const named = acceptedToken(record, deposit.tokenAddress)
@@ -427,12 +414,16 @@ export async function reopenRefundedDeposit(record: PendingRegistrationRecord): 
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
   const { sipaDeposits, registrations } = useSession()
   const { view } = sipaDeposits
+  // Each change to the rail's record is reconciled, so the refund it shows is remembered.
+  const deposit = useStore(view, (state) =>
+    record === null ? null : selectSipaDeposit(state, record.sipaAddress) ?? null,
+  )
   useEffect(() => {
     if (record === null) return
     void loadRecords(view)
       .then(() => reconcileRegistrationRefund(record, getConfig()))
       .catch((err) => console.warn("registration refund reconcile failed", err))
-  }, [view, record])
+  }, [view, record, deposit])
   return useSyncExternalStore(
     (notify) => {
       const offDeposits = view.subscribe(notify)
@@ -457,7 +448,7 @@ export async function assertRegistrationUnfunded(
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
 ): Promise<void> {
-  assertCurrent(record, config)
+  assertCurrent(record)
   const reached = "A deposit reached this address. Recover it before requesting a new address."
   if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) throw new Error(reached)
   const balance = await readSipaBalance(
@@ -466,7 +457,7 @@ export async function assertRegistrationUnfunded(
     await fundingTokens(record, config),
   )
   if (balance !== 0n) throw new Error(reached)
-  assertCurrent(record, config)
+  assertCurrent(record)
 }
 
 /** Reconstruct the original recovery inputs; never derive them from a replacement quote. */
@@ -475,7 +466,7 @@ export async function prepareRegistrationRefund(
   config: WebWalletConfig,
   networkId: string,
 ): Promise<SipaDeposit> {
-  assertCurrent(record, config)
+  assertCurrent(record)
   await healRegistrationDeposits(config, networkId)
   const deposit = (await session().sipaDeposits.get(record.sipaAddress)) ?? null
   assertDeposit(record, deposit)
@@ -486,7 +477,7 @@ export async function prepareRegistrationRefund(
   )
   if (status.balance === 0n)
     throw new Error("No funds remain at this address. Check its recovery or registration status.")
-  assertCurrent(record, config)
+  assertCurrent(record)
   // The rail's record names whatever token reached the address last; the refund moves the token
   // that holds the funds.
   return {
@@ -507,7 +498,7 @@ export async function assertRegistrationRefunded(
   record: PendingRegistrationRecord,
   config: WebWalletConfig,
 ): Promise<RegistrationRefund> {
-  assertCurrent(record, config)
+  assertCurrent(record)
   await loadRecords(session().sipaDeposits.view)
   await reconcileRegistrationRefund(record, config)
   const refunded = registrationRefunded(record)
@@ -562,6 +553,6 @@ export async function assertRegistrationRefunded(
   // drop it, so only evidence that qualifies by itself goes ahead without it.
   if (largest === undefined || (unread && largest.amount < admissionFloor(record)))
     throw new Error("A refund receipt could not be read. Try again.")
-  assertCurrent(record, config)
+  assertCurrent(record)
   return largest
 }

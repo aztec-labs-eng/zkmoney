@@ -72,7 +72,7 @@ import {
   DepositPayBlock,
   registrationOverLimit,
   useRegistrationFunding,
-} from "../steps/DepositAddress"
+} from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"

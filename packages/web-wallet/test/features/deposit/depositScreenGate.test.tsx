@@ -82,9 +82,9 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 const targeted = vi.hoisted(() => ({
   target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
 }))
-vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
-    typeof import("../../../src/features/onboarding/registrationDepositTarget")
+    typeof import("../../../src/features/registration/registrationDepositTarget")
   >()
   return {
     useRegistrationDepositTarget: (
@@ -413,7 +413,9 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
-    await seedPendingClaim({ l1ChainId: 1 })
+    // A lapsed quote needs a re-sign, which only the pending step runs.
+    await seedPendingClaim({ l1ChainId: getConfig().l1ChainId })
+    await saveTerms({ deadline: 1 })
     await render()
 
     expect(container.textContent).toContain("Registration needs a checkCheck on @alice")

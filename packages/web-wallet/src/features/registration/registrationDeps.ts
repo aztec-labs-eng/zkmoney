@@ -1,5 +1,6 @@
 /** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { WalletError } from "@obsidion/core/errors"
 import { signedInAccount } from "../../session/session"
 import { toBytes, toHex, type Hex, type PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -70,7 +71,8 @@ export function accountServiceFor(
 async function requireCredentialId(): Promise<string> {
   const credentialId = (await signedInAccount().get())?.signKeyConfig.webauthnData.credentialId
   if (!credentialId) {
-    throw new Error( // slice-check-ignore: moved verbatim from oxideOnboarding
+    throw new WalletError(
+      "account.noPasskeyCredential",
       "no passkey credential id for the current account — cannot install the r1 key on registration",
     )
   }

@@ -5,6 +5,7 @@
  * the funds go to an address the user types (any EOA can submit — only `target` is paid).
  */
 import type { Address, Hex, PublicClient } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { submitViaDesktopBridge } from "../../platform/desktopBridge"
@@ -51,7 +52,7 @@ export async function injectedWalletChannel(
       // Propagate estimation errors before signing; never let a wallet substitute a fallback.
       const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
       if (estimate > limit) {
-        throw new Error(copy.gasLimit) // slice-check-ignore: moved verbatim from sipaRecovery
+        throw new WalletError("tx.overGasLimit", copy.gasLimit)
       }
       const buffered = (estimate * 120n + 99n) / 100n
       const gas = buffered < limit ? buffered : limit

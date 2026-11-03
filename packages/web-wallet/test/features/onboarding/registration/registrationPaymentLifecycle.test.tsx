@@ -77,7 +77,7 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
   const tokens = singleToken("0x00000000000000000000000000000000000000dd")
   return mockLoadDepositFacts(importOriginal, () => tokens)
 })
-import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress"
+import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
 import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 import { CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"

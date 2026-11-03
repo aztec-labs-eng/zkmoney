@@ -52,9 +52,9 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 const targeted = vi.hoisted(() => ({
   target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
 }))
-vi.mock("../../../src/features/onboarding/registrationDepositTarget", async (importOriginal) => {
+vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
-    typeof import("../../../src/features/onboarding/registrationDepositTarget")
+    typeof import("../../../src/features/registration/registrationDepositTarget")
   >()
   return {
     useRegistrationDepositTarget: (

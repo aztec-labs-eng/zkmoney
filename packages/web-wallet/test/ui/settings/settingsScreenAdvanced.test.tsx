@@ -42,7 +42,7 @@ vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
 }))
-vi.mock("../../../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
+vi.mock("../../../src/features/onboarding/ChooseNameSheet/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({

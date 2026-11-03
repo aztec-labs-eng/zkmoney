@@ -173,7 +173,6 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
   await registrationRefundConfirmed(
     record.sipaAddress,
     (held.find((t) => !isNativeEth(t.address)) ?? token).address,
-    deps.chainId,
     hash,
     deps.readReceipt,
   ).catch(() => {})

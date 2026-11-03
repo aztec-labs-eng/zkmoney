@@ -112,12 +112,6 @@ export async function manualRegistrationSweep(
     env,
     tuple,
   })
-  // The record's committed payment: a record from before the intent committed it cannot re-derive.
-  if (record.fee === undefined || record.beneficiary === undefined) {
-    throw new Error(
-      "This claim predates the committed registration fee, so the sweep was stopped before signing.",
-    )
-  }
   const derivation = await deriveRecordedRegistrationSipa(
     derive,
     {

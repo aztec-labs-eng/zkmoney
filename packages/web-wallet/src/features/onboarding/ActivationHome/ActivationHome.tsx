@@ -1,55 +1,54 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
-import type { InviteNotice } from "./steps/TagAvailabilityNotes"
+import type { InviteNotice } from "../steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, useResource } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { getConfig } from "../../config/env"
-import { fireOnboardingEvent } from "../../lib/analytics"
-import pastUserArt from "../../assets/onboarding/past-user-banner.webp"
-import pastUserVerifiedArt from "../../assets/onboarding/past-user-banner-verified.webp"
-import { usdFigure, shortL1Addr } from "../../ui/format"
+import { getConfig } from "../../../config/env"
+import { fireOnboardingEvent } from "../../../lib/analytics"
+import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
+import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
+import { usdFigure, shortL1Addr } from "../../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
   activationSteps,
   type ActivationStep,
-} from "./activationSteps"
-import { PAY_PRICE } from "./ChooseNameSheet"
-import { chooseOwnName } from "./chooseOwnName"
-import { OwnTagSheet } from "./OwnTagSheet"
+} from "../activationSteps"
+import { PAY_PRICE } from "../ChooseNameSheet/ChooseNameSheet"
+import { chooseOwnName } from "../chooseOwnName"
+import { OwnTagSheet } from "../OwnTagSheet"
 import {
   setVerifyOpen,
   usePastUserCheck,
   usePastUserVerified,
   useVerifyOpen,
-} from "./usePastUserCheck"
-import { useRegistrationAsk } from "./RegistrationAskLine"
-import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { askedTotal, registrationOffer } from "../registration/registrationAsk"
-import { useRegistrationTerms } from "../registration/registrationTerms"
+} from "../usePastUserCheck"
+import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
+import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../registration/openRegistration"
-import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
-import { saveTagDraft } from "./tagPick"
-import { VerifyPastUserModal } from "./VerifyPastUserModal"
-import { DepositScreen } from "../deposit/DepositScreen/DepositScreen"
-import { useSession } from "../../session/session"
+} from "../../registration/openRegistration"
+import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
+import { saveTagDraft } from "../tagPick"
+import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
+import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
+import { useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
 const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
-const TITLES: Record<ActivationStep["id"], string> = {
-  passkey: "Save your account",
-  deposit: "Deposit funds",
-}
-const TAG_PITCH = "Complete these 2 steps to use private payments."
-const PASSKEY_PITCH = "No password, syncs across your devices."
-const depositPitch = (amount: string) => `Activate your account with a ${amount} deposit.`
+const TITLES: Record<ActivationStep["id"], string> = copy.titles
+const TAG_PITCH = copy.tagPitch
+const PASSKEY_PITCH = copy.passkeyPitch
+const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
 
 /**
  * The welcome card: done steps and the ones after it as rows, the current step as `current`.
@@ -75,16 +74,16 @@ function ActivationSteps(props: {
     <section className="ww-activation" data-testid={props.testId}>
       {props.onBack && (
         <span className="ww-activation__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel="Back" onClick={props.onBack} />
+          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={props.onBack} />
         </span>
       )}
       <header className="ww-activation__head">
         <div className="ww-activation__title">
           <h2 className="ww-activation__welcome">
-            Hi, you’re
+            {copy.welcome}
             <br />
             <span key={props.tag} className="ww-tag-swap">
-              @{props.tag}
+              {fmt(copy.tag, { tag: props.tag })}
             </span>
           </h2>
           {props.tagActions}
@@ -128,7 +127,10 @@ function StepHero(props: {
       <GradientHeroCard
         avatar={
           <span className="ww-activation__eyebrow">
-            Step {activationStepNumber(props.step)} of {ACTIVATION_STEP_COUNT}
+            {fmt(copy.stepOf, {
+              step: activationStepNumber(props.step),
+              count: ACTIVATION_STEP_COUNT,
+            })}
           </span>
         }
         title={props.title}
@@ -156,7 +158,7 @@ function TagActions(props: {
           type="button"
           className="zkm-btn-reset ww-activation__chip"
           data-testid="activation-reroll-tag"
-          aria-label={`Swap @${props.tag} for another random tag`}
+          aria-label={fmt(copy.rerollLabel, { tag: props.tag })}
           disabled={busy}
           onClick={() => {
             setBusy(true)
@@ -164,7 +166,7 @@ function TagActions(props: {
           }}
         >
           <Icon name="refresh" size={12} />
-          Shuffle tag
+          {copy.reroll}
         </button>
       )}
       <button
@@ -173,7 +175,7 @@ function TagActions(props: {
         data-testid="activation-choose-own"
         onClick={props.onChooseOwn}
       >
-        {props.free ? "Choose your own for free" : `Choose your own · ${PAY_PRICE}`}
+        {props.free ? copy.chooseOwnFree : fmt(copy.chooseOwnPaid, { price: PAY_PRICE })}
       </button>
     </span>
   )
@@ -192,7 +194,7 @@ function PasskeyHero(props: { onCreate: () => void }) {
           data-testid="activation-create-passkey"
           onClick={props.onCreate}
         >
-          Add passkey
+          {copy.addPasskey}
           <Icon name="key" size={14} />
         </button>
       }
@@ -216,19 +218,15 @@ function PastUserBanner(props: { verified: boolean }) {
         src={props.verified ? pastUserVerifiedArt : pastUserArt}
         alt=""
       />
-      <b>{props.verified ? "Verified as past zk.money user" : "Used zk.money before?"}</b>
-      <span>
-        {props.verified
-          ? "Welcome back old friend, activate your account to continue."
-          : "Verify your old wallet and choose your own tag for free."}
-      </span>
+      <b>{props.verified ? copy.pastUser.verifiedTitle : copy.pastUser.title}</b>
+      <span>{props.verified ? copy.pastUser.verifiedBody : copy.pastUser.body}</span>
       {!props.verified && (
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-past-user__verify"
           data-testid="past-user-verify"
         >
-          {checking ? "Checking…" : "Verify"}
+          {checking ? copy.pastUser.checking : copy.pastUser.verify}
           {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
         </button>
       )}
@@ -357,9 +355,11 @@ export function ActivationHome() {
       tag={record.tag}
       subtitle={
         pastUser
-          ? `Your own tag, free as a past zk.money user.${
-              verifiedAccount ? ` Verified ${shortL1Addr(verifiedAccount)}.` : ""
-            }`
+          ? fmt(copy.pastUserSubtitle, {
+              verified: verifiedAccount
+                ? fmt(copy.pastUserVerified, { address: shortL1Addr(verifiedAccount) })
+                : "",
+            })
           : undefined
       }
       steps={steps}
@@ -383,13 +383,11 @@ export function ActivationHome() {
               body={
                 <>
                   {ask?.total !== undefined && ask.remaining !== undefined
-                    ? `${formatDepositSeen(
-                        ask.seen,
-                        decimals,
-                      )} of ${total} received. Deposit at least ${formatDepositDue(
-                        ask.remaining,
-                        decimals,
-                      )} more to activate your account.`
+                    ? fmt(copy.depositProgress, {
+                        seen: formatDepositSeen(ask.seen, decimals),
+                        total,
+                        remaining: formatDepositDue(ask.remaining, decimals),
+                      })
                     : depositPitch(total)}
                   {note && <span className="ww-activation__note">{note}</span>}
                 </>
@@ -404,10 +402,12 @@ export function ActivationHome() {
                     setDepositing(true)
                   }}
                 >
-                  Deposit{" "}
-                  {ask?.total !== undefined && ask.remaining !== undefined
-                    ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
-                    : total}
+                  {fmt(copy.deposit, {
+                    amount:
+                      ask?.total !== undefined && ask.remaining !== undefined
+                        ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
+                        : total,
+                  })}
                   <Icon name="arrow-right" size={14} />
                 </button>
               }
@@ -427,12 +427,11 @@ export function ActivationHome() {
         <OwnTagSheet
           free={free}
           current={record.tag}
-          submitLabel={free ? "Claim for free" : `Make my deposit ${PAY_PRICE}`}
+          submitLabel={free ? copy.claimFree : fmt(copy.makeDeposit, { price: PAY_PRICE })}
           onVerify={() => setVerifyOpen(true)}
           onClose={() => setOwn(false)}
           onPick={async (name) => {
-            if (!obsidionAccount || !obsidionWallet)
-              throw new Error("The wallet is still starting.")
+            if (!obsidionAccount || !obsidionWallet) throw new Error(copy.walletStarting) // slice-check-ignore: its copy moved verbatim; the caller shows the text until it throws a code
             await chooseOwnName(
               name,
               obsidionAccount,

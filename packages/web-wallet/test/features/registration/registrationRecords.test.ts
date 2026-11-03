@@ -5,7 +5,7 @@
  */
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { pageDatabase, writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
@@ -32,7 +32,8 @@ import {
   openRegistration,
   registrationCustody,
 } from "../../../src/features/registration/openRegistration"
-import { useOwedRegistration } from "../../../src/features/onboarding/owedRegistration"
+import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
+import { useRegistrationRefunded } from "../../../src/features/registration/registrationQuoteRecovery"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -40,6 +41,7 @@ import {
   SIPA,
   pendingRecord,
   seedRegistration,
+  seedRegistrationRail,
   storedRegistration,
 } from "../../support/registrationFixtures"
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -127,6 +129,28 @@ describe("a view over the registrations", () => {
     expect(pending).toBe(true)
     await act(async () => void (await seed({ phase: "confirmed", endTime: 1 })))
     expect(pending).toBe(false)
+    await act(async () => root.unmount())
+  })
+})
+
+describe("a view of a registration's refund", () => {
+  it("remembers the refund the rail's record shows once the view is mounted", async () => {
+    await open()
+    await seed()
+    await seedRegistrationRail(record, { phase: "broadcast" })
+    const root = createRoot(document.createElement("div"))
+    const Probe = () => {
+      useRegistrationRefunded(record)
+      return null
+    }
+    await act(async () => root.render(createElement(Probe)))
+    const hash = `0x${"66".repeat(32)}` as const
+    await act(async () =>
+      seedRegistrationRail(record, { phase: "recovered", recoveryTxHash: hash }),
+    )
+    await vi.waitFor(async () =>
+      expect((await storedRegistration())?.refunds?.txHashes).toEqual([hash]),
+    )
     await act(async () => root.unmount())
   })
 })
