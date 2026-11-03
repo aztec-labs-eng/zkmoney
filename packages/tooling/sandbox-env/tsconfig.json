@@ -22,7 +22,6 @@
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/registerSandboxEnclave.ts",
-    "scripts/transferAnvil.ts",
-    "scripts/updateRegistryRecordSandbox.ts"
+    "scripts/transferAnvil.ts"
   ]
 }

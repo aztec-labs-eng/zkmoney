@@ -61,6 +61,7 @@ import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import copy from "./WithdrawToWalletModal.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 /**
@@ -195,7 +196,7 @@ export function WithdrawToWalletModal({
       })
     : undefined
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
+    wallet.live && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -333,7 +334,9 @@ export function WithdrawToWalletModal({
               <span>{copy.amountToSend}</span>
               <span>
                 {copy.available}{" "}
-                <b>{usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}</b>
+                <b className="ww-available" aria-busy={!wallet.live}>
+                  {usdFigureGrouped(fixedCents(wallet.main && { ...wallet.main, decimals }))}
+                </b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -431,8 +434,8 @@ export function WithdrawToWalletModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={copy.review}
-            isDisabled={!valid || overspent || !cleared}
+            title={wallet.live ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.live || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

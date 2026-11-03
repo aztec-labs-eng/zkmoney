@@ -6,7 +6,6 @@ import {
   deriveBootstrapKey,
   deriveStealthKey,
   observeSipas,
-  planMove,
   pubkeyToR1KeyArg,
   signAccountUserOp,
   unreadDeposits,
@@ -75,7 +74,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
 import { l2TokenService } from "../token/l2TokenService"
-import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
+import { teeSignerOfToken } from "../token/oxideToken"
 import {
   currentDeployment,
   noteSponsoredMine,
@@ -83,6 +82,7 @@ import {
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
@@ -255,10 +255,9 @@ export async function buildBackupFlowDeps(input: {
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
-  const [tuple, env, cap] = await Promise.all([
+  const [tuple, env] = await Promise.all([
     readBridgeDestination(client, envTuple),
     oxideEnvFor(config),
-    currentTxAmountCap(),
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
@@ -492,8 +491,7 @@ export async function buildBackupFlowDeps(input: {
         envelope: `0x${envelopeHex}`,
       }
       const recipient = await twoKeyAddress(wallet, session, record.backup.pubkeyHex)
-      const token = await getWebOxideToken(wallet, contractService, l2Token)
-      const [prepared, funding, shape, cap, head] = await Promise.all([
+      const [prepared, funding, balances, head] = await Promise.all([
         prepareBackupRotation(client, {
           tuple,
           owner,
@@ -506,8 +504,7 @@ export async function buildBackupFlowDeps(input: {
           recipient,
         }),
         liveFunding(),
-        readSpendShape(wallet, token, keys.account.getAddress()),
-        currentTxAmountCap(),
+        readMoveBalances(wallet, contractService, keys.account.getAddress()),
         client.getBlockNumber(),
       ])
       const { rotation } = prepared
@@ -530,7 +527,7 @@ export async function buildBackupFlowDeps(input: {
           deposited: depositedAmount(funding, funding.amount).toString(),
           credited: funding.credited.toString(),
           approvals: 1,
-          moves: planMove(shape, cap, unreadDeposits(shape)).m,
+          moves: moveCount(balances),
         },
         fromBlock: Number(head),
       }
@@ -669,7 +666,7 @@ export async function buildBackupFlowDeps(input: {
         checkpoint,
       ),
     move: {
-      tokens: async () => [l2Token],
+      tokens: backupMoveTokens,
       shape: async (token) => {
         const { source } = await signedChange()
         return readSpendShape(
@@ -680,7 +677,7 @@ export async function buildBackupFlowDeps(input: {
       },
       // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
       deposits: async (_token, shape) => unreadDeposits(shape),
-      cap,
+      cap: moveCap,
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
       send: async (token, amount, onTxHash, signal) => {

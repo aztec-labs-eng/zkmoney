@@ -3,6 +3,9 @@ import { migrated } from "@obsidion/lint-config"
 export default migrated({
   tsconfigRootDir: import.meta.dirname,
   copyFreeTests: true,
+  platformStorage: ["src/platform/storage/**"],
+  // Direct storage access the slices have not removed yet, with no owning issue.
+  storageBaseline: ["src/dev/seedDemo.ts"],
   react: [
     "src/**/*.copy.ts",
     "src/config/env.ts",
@@ -114,7 +117,6 @@ export default migrated({
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
-    "src/dev/DemoEmptyBalance/DemoEmptyBalance.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
     "src/features/contacts/ContactPayScreen/ContactPayScreen.tsx",

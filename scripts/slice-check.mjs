@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
 
 const writeBaseline = process.argv.includes("--write-layout-baseline")
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
@@ -169,8 +170,10 @@ for (const [i, { file, line, text }] of added.entries()) {
 }
 
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
-// feature and nothing from app/, platform/ imports only platform/, and no import joins two features
-// into a cycle.
+// feature and nothing from app/, platform/ imports only platform/, no import joins two features
+// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Engine code
+// (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
+// a lint list has its folder, copy file and CSS module.
 const SRC = "packages/web-wallet/src"
 const LAYOUT_BASELINE = "scripts/slice-check-layout-baseline.txt"
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
@@ -224,8 +227,10 @@ for (const [file, text] of contents) {
     }
     if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
     if (from === "platform") layout.add(`platform ${edge}`)
+    if (to === "dev" && !target.endsWith("/dev/demoFlag.ts")) layout.add(`dev ${edge}`)
   }
 }
+
 // Tarjan's strongly connected components over the feature graph: an edge inside one is a cycle.
 const component = new Map()
 {
@@ -255,8 +260,72 @@ for (const [a, targets] of featureEdges)
   for (const b of targets)
     if (component.get(a) === component.get(b)) layout.add(`cycle features/${a} -> features/${b}`)
 
-if (writeBaseline) writeFileSync(LAYOUT_BASELINE, [...layout].sort().join("\n") + "\n")
-const baseline = new Set(readFileSync(LAYOUT_BASELINE, "utf8").split("\n").filter(Boolean))
+// A component folder is `Foo/` holding `Foo.tsx`; a file under one, at any depth, is view code. A
+// screen flow (`fooFlow.ts`, `fooTransition.ts`) sits beside the screen that runs it through
+// useScreenFlow, with its state in a memoryStore and one transition (rewrite plan §4.4).
+const inComponentFolder = (file) => {
+  for (let dir = path.posix.dirname(file); dir.startsWith(`${SRC}/`); dir = path.posix.dirname(dir))
+    if (headFiles.has(`${dir}/${path.posix.basename(dir)}.tsx`)) return dir
+  return undefined
+}
+const call = (names) => new RegExp(`\\b(${names})\\s*(<[^()]*>)?\\s*\\(`)
+const STORES = call("persistentStore|derived|legacyStore|task")
+const MEMORY = call("memoryStore")
+const SELECTORS = /export (function|const) select[A-Z]\w*\b/
+const TRANSITIONS = /export (function|const) \w+Transition\b/
+for (const [file, text] of contents) {
+  const folder = inComponentFolder(file)
+  if (!file.startsWith(`${SRC}/ui/`) && !folder) continue
+  const screen = folder && contents.get(`${folder}/${path.posix.basename(folder)}.tsx`)
+  const screenFlow = /(Flow|Transition)\.ts$/.test(file) && screen?.includes("useScreenFlow")
+  const own = screenFlow ? false : MEMORY.test(text) || TRANSITIONS.test(text)
+  if (own || STORES.test(text) || SELECTORS.test(text))
+    layout.add(`engine ${path.posix.relative(SRC, file)}`)
+}
+
+// Each component a lint list names, by path or by glob, has its folder and copy file, and a CSS
+// module when it has styles of its own: it imports a CSS module, or one of its class names appears in
+// no other file. A component styled only by shared sheets needs none.
+const LINT_CONFIG = "packages/web-wallet/eslint.config.mjs"
+const globToRegExp = (glob) =>
+  new RegExp(
+    `^${glob
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*\//g, "\0")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\0/g, "(?:.*/)?")}$`,
+  )
+const lintGlobs = [...readFileSync(LINT_CONFIG, "utf8").matchAll(/"(src\/[^"]+)"/g)].map(([, glob]) =>
+  globToRegExp(`packages/web-wallet/${glob}`),
+)
+const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
+const classUsers = classUsersOf(contents.values())
+for (const file of linted) {
+  const name = path.posix.basename(file, ".tsx")
+  const dir = path.posix.dirname(file)
+  const where = path.posix.relative(SRC, file)
+  if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
+  if (!headFiles.has(`${dir}/${name}.copy.ts`)) layout.add(`folder ${where} no-copy`)
+  if (!headFiles.has(`${dir}/${name}.module.css`) && hasOwnStyles(contents.get(file), classUsers))
+    layout.add(`folder ${where} no-css`)
+}
+
+// A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps.
+const owners = new Map(
+  readFileSync(LAYOUT_BASELINE, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => row.split("  # ")),
+)
+const baseline = writeBaseline ? layout : new Set(owners.keys())
+if (writeBaseline)
+  writeFileSync(
+    LAYOUT_BASELINE,
+    [...layout]
+      .sort()
+      .map((entry) => (owners.get(entry) ? `${entry}  # ${owners.get(entry)}` : entry))
+      .join("\n") + "\n",
+  )
 for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked not in ${PREAMBLE}`)
 for (const entry of [...layout].sort())
   if (!baseline.has(entry)) hits.push(`${SRC} layout-${entry}`)

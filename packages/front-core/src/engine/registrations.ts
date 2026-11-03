@@ -29,7 +29,6 @@ import {
 import type { SipaDeposits } from "./sipaDeposits"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
-import { completeAddressWireFormat } from "../utils/completeAddressWireFormat"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 export * from "./registrationTransition"
@@ -87,11 +86,11 @@ function carried(value: unknown): PendingRegistrationRecord {
   return record as unknown as PendingRegistrationRecord
 }
 
-/** The L2 address of the namespace's saved account. Unlock rewrites any older layout to v5. */
+/** The L2 address of the namespace's saved account. */
 export async function ownAddress(raw: string | undefined): Promise<string | undefined> {
   const saved = sideValue(raw)
   const complete = isObject(saved) ? saved.completeAddress : undefined
-  if (typeof complete !== "string" || completeAddressWireFormat(complete) !== "v5") return undefined
+  if (typeof complete !== "string") return undefined
   return (await CompleteAddress.fromString(complete)).address.toString().toLowerCase()
 }
 

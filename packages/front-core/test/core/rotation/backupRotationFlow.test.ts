@@ -40,6 +40,7 @@ import {
   moveProgress,
   persistedRotation,
   type BackupPublish,
+  type BackupRotationRecord,
 } from "../../../src/core/storages/BackupRotationStore"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
@@ -152,7 +153,7 @@ function harness(over: Partial<World> = {}) {
       tokens: vi.fn(async () => ["tok"]),
       shape: vi.fn(async () => world.shape),
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
-      cap: 2n * DAI,
+      cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
       send: vi.fn(async (_t: string, _a: bigint, onTxHash) => {
         const hash = nextHash()
@@ -2251,6 +2252,43 @@ describe("the move", () => {
     })
     expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function), undefined)
     expect(deps.move.shape).toHaveBeenLastCalledWith("tok2")
+  })
+
+  /** Main Account's token and Savings' shares, each under its own portal's cap. */
+  const twoTokens = (deps: ReturnType<typeof harness>["deps"], shapes: Record<string, bigint>) => {
+    const caps: Record<string, bigint> = { main: 2n * DAI, savings: 4n * DAI }
+    ;(deps.move.tokens as ReturnType<typeof vi.fn>).mockResolvedValue(["main", "savings"])
+    ;(deps.move.cap as ReturnType<typeof vi.fn>).mockImplementation(async (t: string) => caps[t])
+    ;(deps.move.shape as ReturnType<typeof vi.fn>).mockImplementation(async (t: string) => ({
+      notes: shapes[t]! > 0n ? [shapes[t]] : [],
+      depositTotal: 0n,
+      balance: shapes[t],
+    }))
+  }
+  const planned = (record: BackupRotationRecord) =>
+    record.move?.runs[0]?.chunks.map((c) => [c.token, BigInt(c.amount)])
+
+  it("moves Main Account's balance and the Savings shares, each cut to its own cap", async () => {
+    const { deps, store } = harness()
+    twoTokens(deps, { main: 3n * DAI, savings: 5n * DAI })
+    await store.put(signedRecord("rerooted"))
+    const { record } = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(planned(record)).toEqual([
+      ["main", 2n * DAI],
+      ["main", DAI],
+      ["savings", 4n * DAI],
+      ["savings", DAI],
+    ])
+    expect(record.move?.runs[0]?.m).toBe(4)
+  })
+
+  it("moves Savings shares alone, down to a single share, when Main Account holds nothing", async () => {
+    const { deps, store } = harness()
+    twoTokens(deps, { main: 0n, savings: 1n })
+    await store.put(signedRecord("rerooted"))
+    const { record } = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(planned(record)).toEqual([["savings", 1n]])
+    expect(deps.move.send).toHaveBeenCalledWith("savings", 1n, expect.any(Function), undefined)
   })
 
   it("stops on a refused envelope as attention until the user tries again, and pauses when the sponsored uses ran out", async () => {
