@@ -388,6 +388,12 @@ export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
 export const PAYLINK_CANCEL_MARGIN_SECONDS = 30n
 
 /**
+ * The shortest claim window a paylink is made with. A device rebuilding a refunded link from chain
+ * cannot read its expiry, so it reads a refund this soon after the funding as a cancel.
+ */
+export const PAYLINK_MIN_CLAIM_WINDOW_SECONDS = SECONDS_IN_A_DAY
+
+/**
  * Length of the `meta` passthrough on the oxide token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet fills it with a versioned TLV byte stream (sdk `transferMeta.ts`); other sends are all-zero. The

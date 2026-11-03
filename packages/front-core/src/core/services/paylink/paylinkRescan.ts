@@ -14,7 +14,11 @@
  */
 
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import {
+  PAYLINK_MIN_CLAIM_WINDOW_SECONDS,
+  PaylinkActionEnum,
+  TokenActionEnum,
+} from "@obsidion/core/constants"
 import type {
   PaylinkService,
   RecoveredPaylinkParams,
@@ -135,6 +139,10 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     const outcome = spent ? spentOutcome(event, payout) : undefined
     const timestamp = await blockTime(deps, event.blockNumber)
     const claimedAt = outcome === "claimed" ? await blockTime(deps, claimBlock!) : undefined
+    const refundKind =
+      outcome === "refunded"
+        ? refundKindOf(timestamp, await blockTime(deps, payout!.blockNumber))
+        : undefined
     if (deps.signal?.aborted) break
     const paylink = await deps.linkFor(params)
     if (deps.signal?.aborted) break
@@ -160,7 +168,9 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       ...(outcome === "claimed"
         ? { isClaimed: true, claimedAt, claimedBy: payout ? ("self" as const) : ("chain" as const) }
         : {}),
-      ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
+      ...(outcome === "refunded"
+        ? { isRefunded: true, refundTxHash: payout!.txHash, ...(refundKind ? { refundKind } : {}) }
+        : {}),
     })
     writes.push(async (w) => {
       // Upgrades the plain send the transfer scan filed for the funding tx.
@@ -241,16 +251,42 @@ async function settlePayout(
   return async (w) => {
     const row = await deps.store.byHash(funding.txHash, w)
     if (pay(row)) {
+      const { timestamp, untilClaimable } = row as PaylinkTransaction
       await deps.store.apply(
         row.id,
         outcome === "refunded"
-          ? { type: "refunded", refundTxHash: payout.txHash }
+          ? {
+              type: "refunded",
+              refundTxHash: payout.txHash,
+              refundKind: refundKindOf(timestamp, at, untilClaimable),
+            }
           : { type: "claimed", at, epoch, refundInFlight: false, by: "self" },
         w,
       )
     }
     await writePayoutRow(w)
   }
+}
+
+/**
+ * An hour short of the shortest claim window, because a window starts at a chain time read before
+ * its funding is proven and mined.
+ */
+const SURELY_CANCELLED_MS = Number(PAYLINK_MIN_CLAIM_WINDOW_SECONDS - 3_600n) * 1_000
+
+/**
+ * Which refund paid the creator back: a cancel before the link expired, a reclaim after. A spent
+ * link's expiry can no longer be read, but none expires sooner than a day, so a refund sooner than
+ * that was a cancel, and a later one stays unnamed.
+ */
+function refundKindOf(
+  fundedAt: number,
+  refundedAt: number,
+  untilClaimable?: number,
+): PaylinkTransaction["refundKind"] {
+  if (untilClaimable !== undefined)
+    return refundedAt > untilClaimable * 1_000 ? "reclaim" : "cancel"
+  return refundedAt - fundedAt < SURELY_CANCELLED_MS ? "cancel" : undefined
 }
 
 async function writePayout(
