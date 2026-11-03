@@ -337,7 +337,7 @@ async function openPage() {
 }
 
 async function render(path = "/enter", strictMode = false) {
-  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
   await openPage()
   const tree = (
     <MemoryRouter initialEntries={[path]}>
@@ -805,7 +805,7 @@ describe("the field", () => {
   )
 
   it("a pause in typing reads the tag without leaving the field", async () => {
-    const { RESOLVE_DEBOUNCE_MS } = await import("../../../src/features/onboarding/EnterAppScreen")
+    const { RESOLVE_DEBOUNCE_MS } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
     await arrive()
     resolvedLookup("bob")
     await type("bob")

@@ -45,9 +45,8 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
-const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
-  "../../../src/features/deposit/DepositScreen"
-)
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { default: depositCopy } = await import("../../../src/features/deposit/DepositScreen/DepositScreen.copy")
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { tokenFigure } = await import("../../../src/ui/format")
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -142,7 +141,7 @@ describe("DepositScreen — deposit quote", () => {
     await openDrawer()
     expect(gateway.depositAddress).toHaveBeenCalledOnce()
     expect(copyButton()?.disabled).toBe(true)
-    expect(note()?.textContent).toBe(FEE_UNAVAILABLE_NOTE)
+    expect(note()?.textContent).toBe(depositCopy.feeUnavailableNote)
 
     loadDepositDisplayFacts.mockResolvedValue(FACTS)
     await act(async () => retry()!.click())
@@ -162,7 +161,7 @@ describe("DepositScreen — deposit quote", () => {
     await act(async () => retry()!.click())
 
     expect(retry()).toBeNull()
-    expect(feeValue()).toBe(QUOTE_PENDING)
+    expect(feeValue()).toBe(depositCopy.quotePending)
   })
 
   it("holds the funding controls while the quote is still out, with nothing to retry", async () => {

@@ -15,39 +15,39 @@ import {
 } from "@obsidion/front-core"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { GradientText, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import paylinkCoins from "../../assets/home/paylink-coins.webp"
-import { getConfig } from "../../config/env"
-import { useUserFlowActive } from "../provingGate"
-import { showReportableError } from "../../errors/errorModal"
-import { errorCopy } from "../../errors/catalog"
+import paylinkCoins from "../../../assets/home/paylink-coins.webp"
+import { getConfig } from "../../../config/env"
+import { useUserFlowActive } from "../../provingGate"
+import { showReportableError } from "../../../errors/errorModal"
+import { errorCopy } from "../../../errors/catalog"
 import {
   amountBucket,
   failureCode,
   fireEvent,
   fireOnboardingEvent,
   lapTimer,
-} from "../../lib/analytics"
-import { useCopy } from "../../ui/hooks"
-import { shortL1Addr, tokenFigure } from "../../ui/format"
-import { loadWalletIdentity } from "../../session/account"
-import { useRegistrationEscalated, useTagPresentationPending } from "../registration/webRegistration"
-import { RegistrationPendingError } from "../registration/registrationRail"
-import { useOwedRegistration } from "../onboarding/owedRegistration"
-import { useRegistrationDepositTarget } from "../onboarding/registrationDepositTarget"
-import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
-import { RegistrationAskLine, useRegistrationAsk } from "../onboarding/RegistrationAskLine"
-import { formatDepositDue } from "../onboarding/steps/DepositTermsRows"
-import { ChooseNameSheet } from "../onboarding/ChooseNameSheet"
+} from "../../../lib/analytics"
+import { useCopy } from "../../../ui/hooks"
+import { shortL1Addr, tokenFigure } from "../../../ui/format"
+import { loadWalletIdentity } from "../../../session/account"
+import { useRegistrationEscalated, useTagPresentationPending } from "../../registration/webRegistration"
+import { RegistrationPendingError } from "../../registration/registrationRail"
+import { useOwedRegistration } from "../../onboarding/owedRegistration"
+import { useRegistrationDepositTarget } from "../../onboarding/registrationDepositTarget"
+import { OweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
+import { RegistrationAskLine, useRegistrationAsk } from "../../onboarding/RegistrationAskLine"
+import { formatDepositDue } from "../../onboarding/steps/DepositTermsRows"
+import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../registration/openRegistration"
-import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
-import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
-import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
-import { isDemoMode } from "../../dev/demoFlag"
-import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
+} from "../../registration/openRegistration"
+import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
+import { DepositFromWalletModal, type SentDeposit } from "../DepositFromWalletModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import { isDemoMode } from "../../../dev/demoFlag"
+import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
   depositCreditNote,
   loadDepositDisplayFacts,
@@ -56,46 +56,49 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
-} from "../sipa/loadDepositFacts"
-import { sentDepositRecord } from "./sentDepositRecord"
-import { AddressLimitsDetail } from "./AddressLimits"
-import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../limits/limitsCopy"
-import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { InfoButton } from "../limits/InfoButton"
-import { formatPublicLimit, usdFigureGrouped } from "../limits/publicLimit"
-import { sourceFromTarget } from "../limits/capacitySources"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
-import { targetEligibility, useTargetCapacity } from "./targetCapacity"
-import { fundingCapacityView } from "./fundingCapacity"
-import { useL1Wallet } from "../../session/l1Wallet"
-import { useDepositWatch } from "../sipa/useDepositWatch"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
+} from "../../sipa/loadDepositFacts"
+import { sentDepositRecord } from "../sentDepositRecord"
+import { AddressLimitsDetail } from "../AddressLimits"
+import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
+import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { InfoButton } from "../../limits/InfoButton"
+import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
+import { sourceFromTarget } from "../../limits/capacitySources"
+import type { LimitsTopic } from "../../limits/aboutLimitsView"
+import { targetEligibility, useTargetCapacity } from "../targetCapacity"
+import { fundingCapacityView } from "../fundingCapacity"
+import { useL1Wallet } from "../../../session/l1Wallet"
+import { useDepositWatch } from "../../sipa/useDepositWatch"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
 import {
   DepositPrivacyDisclaimer,
   isDepositPrivacyDisclaimerHidden,
-} from "./DepositPrivacyDisclaimer"
+} from "../DepositPrivacyDisclaimer"
 import {
   CoinIcon,
   DepositAddressSheet,
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "./DepositAddressSheet"
-import { CheckAgainPill } from "./WaitingBlock"
-import type { DepositStage } from "./sipaAddresses"
-import type { ShownAddress } from "../sipa/depositTarget"
-import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+} from "../DepositAddressSheet"
+import { CheckAgainPill } from "../WaitingBlock"
+import type { DepositStage } from "../sipaAddresses"
+import type { ShownAddress } from "../../sipa/depositTarget"
+import { AddressesPublishingError, addressesPublishing } from "../addressesPublishing"
 import {
   clearUnresolvedSend,
   holdUnresolvedSend,
   readUnresolvedSend,
   UnresolvedSendHeldError,
   type UnresolvedSendState,
-} from "./unresolvedSend"
-import { depositValuation } from "./depositValuation"
-import { useDepositArrivalMinutes } from "./depositArrival"
-import { useSession } from "../../session/session"
+} from "../unresolvedSend"
+import { depositValuation } from "../depositValuation"
+import { useDepositArrivalMinutes } from "../depositArrival"
+import { useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import depositCopy from "./DepositScreen.copy"
+import styles from "./DepositScreen.module.css"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -114,14 +117,14 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
   {
     id: "loss",
     icon: "coins",
-    title: "Risk of loss",
-    body: "Only send available tokens on Ethereum. Anything else is not credited, and getting it back requires manual recovery.",
+    title: depositCopy.info.lossTitle,
+    body: depositCopy.info.lossBody,
   },
   {
     id: "rotates",
     icon: "shield-check",
-    title: "Each deposit gets a new address",
-    body: "Addresses you already shared keep working. Use each one only once for the best privacy.",
+    title: depositCopy.info.rotatesTitle,
+    body: depositCopy.info.rotatesBody,
   },
 ]
 
@@ -129,16 +132,10 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
 function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
   if (/UserNotFound|User not found/i.test(msg)) {
-    return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
+    return depositCopy.userNotFound
   }
   return errorCopy(e) ?? msg
 }
-
-/** The Fee row while the quote is still being read. */
-export const QUOTE_PENDING = "Checking…"
-
-/** What to do when the fee read failed and the funding controls are held. */
-export const FEE_UNAVAILABLE_NOTE = "Use Retry to load the fee and continue."
 
 /**
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
@@ -158,7 +155,7 @@ export function DepositScreen(props: { onClose?: () => void } = {}) {
   const { tokens, failed, retry } = useDepositTokensRead(intent)
   if (known && tokens?.offered.length)
     return <DepositScreenBody {...props} tokens={tokens} intent={intent} />
-  const title = owed ? "Deposit to activate your account" : "Deposit funds"
+  const title = owed ? depositCopy.titleActivate : depositCopy.title
   // A table that offers Main no token has nothing to deposit, as when it cannot be read.
   const status = (
     <DepositTokensStatus failed={failed || (!!tokens && !tokens.offered.length)} onRetry={retry} />
@@ -168,7 +165,7 @@ export function DepositScreen(props: { onClose?: () => void } = {}) {
   }
   return (
     <div className="ww-panel ww-deposit">
-      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+      <div className={`ww-deposit__stealth ${styles.top}`}>
         <GradientText size={24} weight={700}>
           {title}
         </GradientText>
@@ -346,7 +343,7 @@ function DepositScreenBody({
   useEffect(() => {
     if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
     let stale = false
-    void import("../../dev/demoDeposit")
+    void import("../../../dev/demoDeposit")
       .then(({ demoDepositAddress }) => {
         if (!stale) setDeposit(demoDepositAddress(handle))
       })
@@ -560,30 +557,33 @@ function DepositScreenBody({
   const depositMinimum = !target
     ? MINIMUM_DEPOSIT
     : askLeft === undefined
-    ? QUOTE_PENDING
+    ? depositCopy.quotePending
     : formatDepositDue(askLeft, settlement.decimals).replace(/\.00$/, "")
   const limitsDrawer = (
     <>
       <LimitsRow
-        label="Minimum deposit"
+        label={depositCopy.limits.minimum}
         value={depositMinimum}
         info={
-          <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+          <InfoButton
+            label={depositCopy.limits.aboutLimit}
+            onClick={() => setAboutLimits("limit")}
+          />
         }
       />
       <LimitsRow
-        label="Limit right now"
+        label={depositCopy.limits.now}
         value={
           capacityKnown
-            ? `${limitNow} incl. fees`
+            ? fmt(depositCopy.limits.nowValue, { limit: limitNow })
             : capacityEligibility.kind === "checking"
-            ? QUOTE_PENDING
-            : "Could not check"
+            ? depositCopy.quotePending
+            : depositCopy.limits.unchecked
         }
         testId="deposit-limit-now"
         info={
           <InfoButton
-            label="About network capacity"
+            label={depositCopy.limits.aboutCapacity}
             testId="about-capacity-link"
             onClick={() => setAboutLimits("capacity")}
           />
@@ -597,16 +597,18 @@ function DepositScreenBody({
         }
       />
       <LimitsRow
-        label="Fee"
+        label={depositCopy.limits.fee}
         value={
           depositFee != null
             ? tokenFigure(depositFee, settlement.symbol)
             : quoteFailed
-            ? "Unavailable"
-            : QUOTE_PENDING
+            ? depositCopy.limits.unavailable
+            : depositCopy.quotePending
         }
         testId="deposit-fee"
-        info={<InfoButton label="About the deposit fee" onClick={() => setAboutLimits("limit")} />}
+        info={
+          <InfoButton label={depositCopy.limits.aboutFee} onClick={() => setAboutLimits("limit")} />
+        }
         action={
           quoteFailed && (
             <button
@@ -615,18 +617,22 @@ function DepositScreenBody({
               data-testid="deposit-facts-retry"
               onClick={reloadFacts}
             >
-              Retry
+              {depositCopy.limits.retry}
             </button>
           )
         }
       />
       <LimitsRow
-        label="Deposit arrival time"
-        value={arrivalMinutes === undefined ? "A few minutes" : `~${arrivalMinutes} minutes`}
+        label={depositCopy.limits.arrival}
+        value={
+          arrivalMinutes === undefined
+            ? depositCopy.limits.arrivalUnknown
+            : fmt(depositCopy.limits.arrivalMinutes, { minutes: arrivalMinutes })
+        }
       />
       {quoteFailed && (
         <p className="ww-deposit-sheet__fine" data-testid="deposit-fee-unavailable">
-          {FEE_UNAVAILABLE_NOTE}
+          {depositCopy.feeUnavailableNote}
         </p>
       )}
       <p
@@ -826,12 +832,15 @@ function DepositScreenBody({
           token.symbol,
         )
       : undefined
-  const tagLabel = handle ? `@${handle}` : "your @tag"
+  const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
-    ? `Deposit from ${l1.walletName ?? "wallet"} · ${shortL1Addr(l1.account)}`
+    ? fmt(depositCopy.fromWallet, {
+        wallet: l1.walletName ?? depositCopy.walletFallback,
+        address: shortL1Addr(l1.account),
+      })
     : bridgeMode
-    ? "Or deposit from your browser"
-    : "Or connect a wallet to fund"
+    ? depositCopy.fromBrowser
+    : depositCopy.connectWallet
   const connectLink = (
     <p className="ww-deposit__note">
       <button
@@ -854,7 +863,7 @@ function DepositScreenBody({
         <>
           {" "}
           <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={l1.disconnect}>
-            Disconnect
+            {depositCopy.disconnect}
           </button>
         </>
       )}
@@ -866,22 +875,22 @@ function DepositScreenBody({
     <>
       <button
         type="button"
-        className="zkm-btn-reset ww-banner ww-banner--activate ww-deposit__claiming"
+        className={`zkm-btn-reset ww-banner ww-banner--activate ${styles.claiming}`}
         data-testid="deposit-claiming"
         onClick={() => navigate(handle ? `/claim/${handle}` : "/claim")}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">
-            {owed ? "Registration needs a check" : `Claiming ${tagLabel}`}
+            {owed
+              ? depositCopy.claiming.checkTitle
+              : fmt(depositCopy.claiming.title, { tag: tagLabel })}
           </span>
           <span className="ww-banner__body">
             {owed
-              ? `Check on ${tagLabel} before you deposit.`
-              : `Your tag is still being claimed. ${
-                  escalated
-                    ? "This is taking longer than usual. Check on it."
-                    : "This usually takes about a minute."
-                }`}
+              ? fmt(depositCopy.claiming.checkBody, { tag: tagLabel })
+              : fmt(depositCopy.claiming.body, {
+                  status: escalated ? depositCopy.claiming.slow : depositCopy.claiming.usual,
+                })}
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
@@ -893,32 +902,25 @@ function DepositScreenBody({
           )}
         </span>
       </button>
-      <p className="ww-deposit__note">
-        Deposit addresses will be available here once {tagLabel} is successfully registered.
-      </p>
+      <p className="ww-deposit__note">{fmt(depositCopy.claiming.note, { tag: tagLabel })}</p>
     </>
   )
   const holdBlock = hold.status !== "none" && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-send-unresolved">
       {unresolved ? (
         <>
-          <b>Waiting for your browser wallet</b>
-          <p>
-            A transfer to {shortL1Addr(unresolved.address)} may still be sent from your browser
-            wallet. If it is, the deposit appears in your activity.
-          </p>
+          <b>{depositCopy.hold.waitingTitle}</b>
+          <p>{fmt(depositCopy.hold.waitingBody, { address: shortL1Addr(unresolved.address) })}</p>
         </>
       ) : (
         <>
-          <b>Deposit state unavailable</b>
-          <p>This browser's saved deposit state can't be read.</p>
+          <b>{depositCopy.hold.unreadTitle}</b>
+          <p>{depositCopy.hold.unreadBody}</p>
         </>
       )}
-      <p>New deposits are paused here so the same funds are not sent twice.</p>
+      <p>{depositCopy.hold.paused}</p>
       {holdError && (
-        <p data-testid="deposit-send-unresolved-error">
-          This browser couldn't update its saved state. Try again.
-        </p>
+        <p data-testid="deposit-send-unresolved-error">{depositCopy.hold.writeFailed}</p>
       )}
       <div className="ww-deposit__unresolved-actions">
         <button
@@ -930,7 +932,7 @@ function DepositScreenBody({
               : setHold(readUnresolvedSend(network, unresolvedScope))
           }
         >
-          {unresolved ? "View activity" : "Check again"}
+          {unresolved ? depositCopy.hold.viewActivity : depositCopy.hold.checkAgain}
         </button>
         <button
           type="button"
@@ -938,7 +940,7 @@ function DepositScreenBody({
           data-testid="deposit-send-unresolved-restart"
           onClick={startNewDeposit}
         >
-          Start a new deposit
+          {depositCopy.hold.restart}
         </button>
       </div>
     </div>
@@ -1077,7 +1079,7 @@ function DepositScreenBody({
         {registration && <OweRegistrationBroadcast record={registration} />}
         {!sheetOpen && !fundOpen && !sentRecord && !discovered && (
           <DepositCoinModal
-            title={owed ? "Deposit to activate your account" : "Deposit funds"}
+            title={owed ? depositCopy.titleActivate : depositCopy.title}
             coins={coins}
             coinName={coinName}
             token={token}
@@ -1085,29 +1087,29 @@ function DepositScreenBody({
             rows={
               <>
                 <LimitsRow
-                  label="Fee"
+                  label={depositCopy.limits.fee}
                   value={
                     depositFee != null
                       ? tokenFigure(depositFee, settlement.symbol)
                       : quoteFailed
-                      ? "Unavailable"
-                      : QUOTE_PENDING
+                      ? depositCopy.limits.unavailable
+                      : depositCopy.quotePending
                   }
                   testId="deposit-fee"
                   info={
                     <InfoButton
-                      label="About the deposit fee"
+                      label={depositCopy.limits.aboutFee}
                       onClick={() => setAboutLimits("limit")}
                     />
                   }
                 />
                 <LimitsRow
-                  label="Minimum deposit"
+                  label={depositCopy.limits.minimum}
                   value={depositMinimum}
                   testId="deposit-minimum"
                   info={
                     <InfoButton
-                      label="About the deposit limit"
+                      label={depositCopy.limits.aboutLimit}
                       onClick={() => setAboutLimits("limit")}
                     />
                   }
@@ -1127,17 +1129,17 @@ function DepositScreenBody({
   return (
     <div className="ww-panel ww-deposit">
       {registration && <OweRegistrationBroadcast record={registration} />}
-      <div className="ww-deposit__stealth ww-deposit__stealth--top">
+      <div className={`ww-deposit__stealth ${styles.top}`}>
         <GradientText size={24} weight={700}>
-          Deposit funds
+          {depositCopy.title}
         </GradientText>
 
         {claimingBlock || holdBlock || (
           <>
             <div className="ww-deposit__fields">
               {owed && (
-                <div className="ww-deposit__tag" data-testid="deposit-tag-row">
-                  <span>Your name</span>
+                <div className={styles.tag} data-testid="deposit-tag-row">
+                  <span>{depositCopy.yourName}</span>
                   <b>@{handle}</b>
                   {tagConfirmed ? (
                     <Icon name="lock" size={14} color="var(--text-secondary)" />
@@ -1147,19 +1149,16 @@ function DepositScreenBody({
                       className="zkm-btn-reset ww-deposit__link"
                       onClick={() => setChoosingName(true)}
                     >
-                      Choose your own
+                      {depositCopy.chooseOwn}
                     </button>
                   )}
                 </div>
               )}
               {owed && !tagConfirmed && registration && (
-                <div className="ww-deposit__confirm" data-testid="deposit-confirm-tag">
-                  <p>
-                    Keep @{handle} or choose your own. Once you confirm, your name can&apos;t change
-                    while it registers.
-                  </p>
+                <div className={styles.confirm} data-testid="deposit-confirm-tag">
+                  <p>{fmt(depositCopy.keepOrChoose, { tag: handle ?? "" })}</p>
                   <PrimaryGradientButton
-                    title={`Keep @${handle}`}
+                    title={fmt(depositCopy.keep, { tag: String(handle) })}
                     onClick={() => confirmRegistrationTag(registration)}
                   />
                 </div>
@@ -1167,8 +1166,8 @@ function DepositScreenBody({
               {owed && <RegistrationAskLine />}
               {(!owed || tagConfirmed) && (
                 <>
-                  <p className="ww-deposit__label">Which token are you sending?</p>
-                  <div className="ww-deposit__coins">
+                  <p className={styles.label}>{depositCopy.whichToken}</p>
+                  <div className={styles.coins}>
                     {coins.map((t) => (
                       <button
                         key={t.symbol}
@@ -1186,9 +1185,9 @@ function DepositScreenBody({
                       </button>
                     ))}
                   </div>
-                  <div className="ww-deposit__network">
+                  <div className={styles.network}>
                     <span>
-                      Network
+                      {depositCopy.network}
                       <Icon name="lock" size={14} />
                     </span>
                     <b>{chainName}</b>
@@ -1203,7 +1202,7 @@ function DepositScreenBody({
                 aria-expanded={infoOpen}
                 onClick={() => setInfoOpen((o) => !o)}
               >
-                Important information
+                {depositCopy.info.head}
                 <Icon name={infoOpen ? "chevron-up" : "chevron-down"} size={16} />
               </button>
               {infoOpen && <OneTimeAddressPoints points={DEPOSIT_INFO_POINTS} />}

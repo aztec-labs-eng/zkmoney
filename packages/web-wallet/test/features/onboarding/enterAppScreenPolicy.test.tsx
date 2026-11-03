@@ -266,7 +266,7 @@ async function openPage() {
 }
 
 async function render(path: string | Entry = "/enter") {
-  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen")
+  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
   await openPage()
   await act(async () => {
     root.render(
