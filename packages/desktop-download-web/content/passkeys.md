@@ -31,7 +31,8 @@ secret key that changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
 security key or Windows Hello holds the only copy: lose the key, or reset or replace the computer,
-and you lose the wallet.
+and you lose the wallet unless you have added a backup passkey. Add one in
+**Settings > Passkeys > Add a backup passkey**.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
