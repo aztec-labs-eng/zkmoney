@@ -5,21 +5,23 @@
 # "-tests" targets don't run tests: they append their test commands to /tmp/test_cmds, which CI3's test engine runs
 # as they arrive, so each kind starts as soon as what it needs is built.
 #
-#   make fast    everything CI runs (make full is the same for now)
+#   make fast    everything a pull request's CI runs
+#   make full    that and the v5 migration suite (the ci-full label, and every push to main)
 #   make build   every build step, no tests queued
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
 #   deps ─┬─ contracts ── web-deps ─┬─ unit-tests (also waits for desktop-deps)
 #         │                         ├─ chain-tests
-#         │                         └─ e2e-runtime ── e2e-world ── wallet-dist ── e2e-tests
+#         │                         └─ e2e-runtime ─┬─ e2e-world ── wallet-dist ── e2e-tests
+#         │                                         └─ v5-deps ── v5-tests (full only)
 #         └─ desktop-deps
 #
 # Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
 # built and never rebuilds or deletes it.
 #
 # The Aztec toolchain is no target: contracts, web-deps and e2e-runtime install it only to compile what their cache
-# lacks.
+# lacks, and v5-deps for the local network its suite starts.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := fast
@@ -55,7 +57,7 @@ endef
 
 fast: unit-tests chain-tests e2e-tests
 
-full: fast
+full: fast v5-tests
 
 build: web-deps desktop-deps e2e-runtime e2e-world wallet-dist
 
@@ -90,6 +92,10 @@ e2e-world: e2e-runtime
 wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
+# The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
+v5-deps: e2e-runtime
+	$(call build,$@,v5_deps)
+
 #==============================================================================
 # TESTS
 #==============================================================================
@@ -106,5 +112,9 @@ chain-tests: web-deps
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
-.PHONY: fast full build deps desktop-deps contracts web-deps e2e-runtime e2e-world wallet-dist unit-tests chain-tests \
-	e2e-tests
+# The v5 migration suite, on a local network in a container of its own.
+v5-tests: v5-deps
+	$(call test,$@,v5)
+
+.PHONY: fast full build deps desktop-deps contracts web-deps e2e-runtime e2e-world wallet-dist v5-deps unit-tests \
+	chain-tests e2e-tests v5-tests

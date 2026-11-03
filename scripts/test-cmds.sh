@@ -7,6 +7,9 @@
 #   scripts/test-cmds.sh                 every command
 #   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
 #   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
+#   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
+#                                        starts a local network, so its line starts with CI3's variables for a
+#                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
 #
 # Assumes a built checkout (./bootstrap.sh, the Makefile's build): a kind's commands need only what the Makefile builds
 # before that kind's -tests target, and so does listing them.
@@ -22,7 +25,7 @@ const run = promisify(execFile)
 const args = process.argv.slice(2)
 const kindAt = args.indexOf("--kind")
 const kind = kindAt >= 0 ? args.splice(kindAt, 2)[1] : undefined
-if (kind !== undefined && !["unit", "chain", "e2e"].includes(kind)) throw new Error(`unknown --kind ${kind}`)
+if (kind !== undefined && !["unit", "chain", "e2e", "v5"].includes(kind)) throw new Error(`unknown --kind ${kind}`)
 const want = (k) => kind === undefined || kind === k
 const filters = args
 const root = process.cwd()
@@ -111,6 +114,9 @@ const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.ligh
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
   slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
 }
+
+if (kind === "v5")
+  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s ${runTest("packages/front-core", "v5-migration")}`)
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
 // Two tests at one line run under one command.

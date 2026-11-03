@@ -5,6 +5,9 @@
 #   An L1 test (*.l1.test.ts) runs on its own L1 sim, and a sandbox E2E suite (test/e2e/*.e2e.ts) on its own light
 #   node and L1, with 120s for each test and hook. The metadata settlement suite's relayer is a child process, so its
 #   light node and L1 also listen on local ports; METADATA_TWO_ROLLUP=1 runs its two-rollup modes.
+#   scripts/run_test.sh v5-migration                 the suite's v5-frozen mode, which needs a local network: it starts
+#   one (`aztec start --local-network`), so CI runs it in a container of its own (ISOLATE=1). It reads the v5 inputs
+#   the Makefile's v5-deps fetches.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
@@ -18,6 +21,19 @@ case "$1" in
     ;;
   test/e2e/*.e2e.ts)
     TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} exec "$root/scripts/run_vitest.sh" -c vitest.e2e.light.config.ts "$@"
+    ;;
+  v5-migration)
+    export PATH=$HOME/.aztec/current/bin:$PATH
+    [ -d /opt/ms-playwright ] && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+    log=$(mktemp)
+    aztec start --local-network > "$log" 2>&1 &
+    network=$!
+    # No wait on it: a passing run takes the trap's status, and a killed network's is 143.
+    trap 'kill $network 2>/dev/null || true' EXIT
+    AZTEC_LOG_FILE=$log "$root/.github/scripts/wait-for-sandbox.sh" 300
+    METADATA_V5_SOURCE=1 MIGRATION_SOURCE_ARTIFACTS=file://$root/.test-all/v5-runner/ \
+      TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-900000} "$root/scripts/run_vitest.sh" -c vitest.e2e.config.ts \
+      test/e2e/metadataSettlement.e2e.ts "${@:2}"
     ;;
   *.test.* | *.spec.*) exec "$root/scripts/run_vitest.sh" "$@" ;;
   *) exec pnpm run "$@" ;;

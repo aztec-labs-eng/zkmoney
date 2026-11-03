@@ -39,6 +39,7 @@ else
   export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$root/.pw-browsers}
 fi
 export E2E_WORLD_SNAPSHOT=$root/.test-all/e2e-world
+export V5_RUNNER_DIR=$root/.test-all/v5-runner
 
 ### CACHE ##############################################################################################################
 # A build step's output: restored from CI3's cache entry <name>-<hash>, else built by the build function and uploaded
@@ -101,11 +102,12 @@ function hash_of {
 # Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
-  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH
+  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH
   DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
   E2E_HASH=$(hash_of e2e_world_patterns)
   WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
+  V5_DEPS_HASH=$(hash_of v5_deps_patterns)
 }
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
@@ -249,6 +251,26 @@ function e2e_world {
   cached e2e-world "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_world e2e_world_outputs
 }
 
+# The v5 migration suite's inputs (ci-full), fetched here because its isolated container gets no token: the published
+# v5 bundle (generation-v5's dist, with the workflow's GITHUB_TOKEN or a developer's GH_TOKEN), and Oxide's pinned v5
+# source runner (with OXIDE_PAT). The suite also starts a local network, so it needs the toolchain on any run.
+function v5_deps_patterns {
+  printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
+}
+function build_v5_deps {
+  pnpm --filter @obsidion/generation-v5 fetch:bundle
+  local fetch='import("./test/e2e/metadataMigration/v5Runner.ts")'
+  fetch+='.then((m) => m.downloadPinnedV5Runner(process.argv[1]))'
+  (cd packages/front-core && GH_TOKEN=${OXIDE_PAT:-${GH_TOKEN:-}} pnpm exec tsx -e "$fetch" "$V5_RUNNER_DIR")
+}
+function v5_deps_outputs {
+  echo packages/generation-v5/dist .test-all/v5-runner
+}
+function v5_deps {
+  toolchain
+  cached v5-deps "${V5_DEPS_HASH:-$(hash_of v5_deps_patterns)}" build_v5_deps v5_deps_outputs
+}
+
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every
 # world. Read from its workspace packages' dists (web-deps).
 function build_wallet_dist {
@@ -278,7 +300,8 @@ function wallet_dist {
 # per test's own inputs, are the next step. build_and_test takes it once, before any test runs (TEST_HASH).
 function test_cmds {
   local hash=${TEST_HASH:-$(cache_content_hash '^')}
-  scripts/test-cmds.sh "$@" | sed "s|^|$hash |"
+  # A line that starts with ':' carries CI3's variables, which go on the hash.
+  scripts/test-cmds.sh "$@" | sed -E "s|^:|$hash:|;t;s|^|$hash |"
 }
 
 function build {

@@ -42,7 +42,8 @@ its own (the light-node configs give each run one under the system's temporary d
 
 `unit-tests`, `chain-tests` and `e2e-tests` queue `./bootstrap.sh test_cmds --kind
 unit|chain|e2e` (`scripts/test-cmds.sh` behind a hash of the repository) as soon as what they need
-is built, and the test engine skips a command that already passed at the same hash.
+is built, and the test engine skips a command that already passed at the same hash. Under `make full`
+(`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
@@ -66,6 +67,7 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
 | A web wallet E2E test | Its own E2E world in the Playwright worker. |
 | A package typecheck, a Postgres suite, a repository check | As the package defines it. |
+| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
 process that imports it, not once per test file, and without its results cache, which every process

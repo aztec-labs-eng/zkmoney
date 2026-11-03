@@ -10,8 +10,9 @@ cmd=${1:-}
 arch=${ARCH:-$(arch)}
 BRANCH=${BRANCH:-$(git rev-parse --abbrev-ref HEAD)}
 
-# The private vendor/oxide submodule's token, passed into the build container out of the logged command.
-export CI3_PASS_ENV="OXIDE_PAT ${CI3_PASS_ENV:-}"
+# Tokens passed into the build container out of the logged command: the private vendor/oxide submodule's, and a
+# developer's GitHub token, which fetches the v5 bundle when no workflow's GITHUB_TOKEN does (ci-full).
+export CI3_PASS_ENV="OXIDE_PAT GH_TOKEN ${CI3_PASS_ENV:-}"
 
 function print_usage {
   echo "usage: $(basename "$0") <cmd>"
