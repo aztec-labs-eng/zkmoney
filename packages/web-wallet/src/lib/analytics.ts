@@ -79,8 +79,8 @@ export type AnalyticsEvent =
   // The address was shown before any rail could pay for its broadcast (`reason` is the
   // registration's pending state); the sync loop sends it later.
   | "address_publish_deferred"
-  // The user opened Peer to buy USDC into the shown address; `deposit_funded` then carries
-  // `funding: "peer"`.
+  // The user opened Peer to buy USDC into the shown address (`pay_with` is the payment app);
+  // `deposit_funded` then carries `funding: "peer"`.
   | "deposit_peer_opened"
   | "deposit_funded"
   | "deposit_swept"

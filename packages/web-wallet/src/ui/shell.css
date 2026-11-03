@@ -3712,6 +3712,11 @@
   opacity: 0.5;
   cursor: default;
 }
+/* The same row as a link out, as on the ether.fi and Peer sheets. */
+a.ww-deposit__connect {
+  box-sizing: border-box;
+  text-decoration: none;
+}
 .ww-deposit__connect-icon {
   flex: none;
   display: inline-flex;
@@ -8579,4 +8584,35 @@ details[open] .ww-withdraw__warning-chevron {
     top: 16px;
     left: 16px;
   }
+}
+
+/* Peer buy sheet: the payment apps, two to a row. */
+.ww-peer-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.zkm-btn-reset.ww-peer-method {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+  text-decoration: none;
+}
+.ww-peer-method b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-peer-method small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-peer-method:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

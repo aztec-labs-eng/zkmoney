@@ -193,6 +193,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "outcome",
   "page",
   "path",
+  "pay_with",
   "phase",
   "pooled",
   "address_source",
@@ -1420,6 +1421,13 @@ group by week order by week desc`,
             filters: [where("funding", "peer")],
           }),
         ]),
+      },
+      {
+        name: "Peer payment apps",
+        description: "Peer purchases opened, by the payment app the user picked.",
+        query: trends([ev("deposit_peer_opened", { label: "Peer opened" })], {
+          breakdown: ["pay_with"],
+        }),
       },
       {
         name: "Derive fallback",

@@ -2,7 +2,7 @@ export default {
   title: "Cash out with Peer",
   close: "Close",
   subtitle:
-    "Sell USDC on Peer to people who pay you by Venmo, Revolut, Wise and more. The money goes to your own account.",
+    "Sell USDC on Peer. Buyers pay you by Revolut, Wise, Venmo, PayPal and more, and sellers stake nothing.",
   steps: [
     "Open Peer and sign in. Peer creates a wallet for you if you don't have one.",
     "Start a sell order and add USDC from Ethereum. Copy the address Peer gives you.",

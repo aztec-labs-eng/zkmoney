@@ -233,22 +233,34 @@ describe("DepositScreen with the address sheet", () => {
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
   })
 
-  it("opens Peer for USDC at the shown address, waits for the purchase, and credits it to Peer", async () => {
+  const picker = () => document.querySelector("dialog[aria-label='Buy with cash']")
+  const pickMethod = async (id: string) => {
+    const link = byTestId(`peer-method-${id}`) as HTMLAnchorElement
+    link.addEventListener("click", (e) => e.preventDefault())
+    await act(async () => link.click())
+  }
+
+  it("buys with cash from the coin list: picks USDC, opens Peer for the app, then waits", async () => {
     vi.useFakeTimers()
     await render()
-    await openCoin("USDC")
-    const link = byTestId("deposit-buy-peer") as HTMLAnchorElement
+    await act(async () => byTestId("deposit-buy-with-cash")!.click())
+    expect(picker()).not.toBeNull()
+    expect(sheet()).toBeNull()
+
+    const link = byTestId("peer-method-revolut") as HTMLAnchorElement
     const url = new URL(link.href)
     expect(url.origin + url.pathname).toBe("https://app.peer.xyz/buy")
     expect(url.searchParams.get("recipientAddress")).toBe(ADDRESS)
     expect(url.searchParams.get("toToken")).toBe(`1:${USDC}`)
+    expect(url.searchParams.get("paymentPlatform")).toBe("revolut")
     expect(link.target).toBe("_blank")
+    expect(byTestId("peer-method-venmo")!.textContent).toContain("needs a stake")
+    expect(link.textContent).not.toContain("stake")
 
-    link.addEventListener("click", (e) => e.preventDefault())
-    await act(async () => link.click())
-    expect(fireEvent).toHaveBeenCalledWith("deposit_peer_opened")
+    await pickMethod("revolut")
+    expect(fireEvent).toHaveBeenCalledWith("deposit_peer_opened", { pay_with: "revolut" })
+    expect(picker()).toBeNull()
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
-    expect(byTestId("deposit-buy-peer")).not.toBeNull()
 
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
@@ -258,11 +270,32 @@ describe("DepositScreen with the address sheet", () => {
     )
   })
 
+  it("closes the picker back to the coin list when it was opened there", async () => {
+    await render()
+    await act(async () => byTestId("deposit-buy-with-cash")!.click())
+    const close = picker()!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!
+    await act(async () => close.click())
+    expect(picker()).toBeNull()
+    expect(sheet()).toBeNull()
+    expect(byTestId("deposit-coin-USDC")).not.toBeNull()
+  })
+
+  it("opens the picker from the USDC address sheet and returns there on close", async () => {
+    await render()
+    await openCoin("USDC")
+    const row = sheet()!.querySelector<HTMLButtonElement>("[data-testid='deposit-buy-with-cash']")!
+    await act(async () => row.click())
+    expect(sheet()).toBeNull()
+    const close = picker()!.querySelector<HTMLButtonElement>("button[aria-label='Close']")!
+    await act(async () => close.click())
+    expect(sheet()!.textContent).toContain("Send USDC to this address")
+  })
+
   it("offers Peer for USDC only", async () => {
     await render()
     await openCoin("DAI")
     expect(sheet()!.textContent).toContain("Send DAI to this address")
-    expect(byTestId("deposit-buy-peer")).toBeNull()
+    expect(sheet()!.querySelector("[data-testid='deposit-buy-with-cash']")).toBeNull()
   })
 
   it("stays on the address when the clipboard refuses the copy", async () => {

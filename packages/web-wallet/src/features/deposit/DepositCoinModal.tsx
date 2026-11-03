@@ -10,6 +10,7 @@ import { Modal } from "../../ui/Modal"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
 import { CoinIcon } from "./DepositAddressSheet"
 import type { DepositTokenOption } from "./loadDepositFacts"
+import { BuyWithCashRow } from "../peer/PeerBuySheet/PeerBuySheet"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
@@ -22,6 +23,7 @@ export function DepositCoinModal({
   status,
   canContinue = false,
   onContinue = () => {},
+  onBuyWithCash,
   onClose,
 }: {
   title: string
@@ -36,6 +38,8 @@ export function DepositCoinModal({
   status?: ReactNode
   canContinue?: boolean
   onContinue?: () => void
+  /** Buys USDC with cash through Peer instead; absent where Peer can't deliver. */
+  onBuyWithCash?: () => void
   onClose: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -127,6 +131,7 @@ export function DepositCoinModal({
               onClick={onContinue}
               className="ww-deposit-sheet__cta"
             />
+            {onBuyWithCash && <BuyWithCashRow disabled={!canContinue} onClick={onBuyWithCash} />}
           </>
         ))}
     </Modal>

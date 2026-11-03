@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PEER_USDC, peerBuysToken, peerBuyUrl } from "../../../src/features/peer/peer"
+import { PEER_METHODS, PEER_USDC, peerBuysToken, peerBuyUrl } from "../../../src/features/peer/peer"
 
 const SIPA = "0x1111111111111111111111111111111111111111"
 
@@ -26,5 +26,27 @@ describe("peerBuyUrl", () => {
       recipientAddress: SIPA,
       callbackUrl: "https://app.zk.money",
     })
+  })
+
+  it("picks the payment app, with its currency when Peer takes only one", () => {
+    const params = (id: string) =>
+      new URL(
+        peerBuyUrl({
+          recipient: SIPA,
+          returnUrl: "https://app.zk.money",
+          method: PEER_METHODS.find((m) => m.id === id),
+        }),
+      ).searchParams
+    expect(params("venmo").get("paymentPlatform")).toBe("venmo")
+    expect(params("venmo").get("inputCurrency")).toBe("USD")
+    expect(params("monzo").get("inputCurrency")).toBe("GBP")
+    expect(params("revolut").get("paymentPlatform")).toBe("revolut")
+    expect(params("revolut").has("inputCurrency")).toBe(false)
+  })
+})
+
+describe("PEER_METHODS", () => {
+  it("marks only the chargeback apps as needing a stake", () => {
+    expect(PEER_METHODS.filter((m) => m.stake).map((m) => m.id)).toEqual(["venmo", "paypal"])
   })
 })

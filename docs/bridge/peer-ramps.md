@@ -10,20 +10,20 @@ status: Current
 
 The wallet uses Peer in both directions without an integration agreement or a backend:
 
-- **Buy (on-ramp).** The deposit sheet opens Peer's buy page with a one-time SIPA address as the recipient. Peer delivers USDC on Ethereum to that address, and the normal SIPA deposit path sweeps it to the user's private balance.
-- **Sell (off-ramp).** A withdrawal method sends USDC on Ethereum to an address that Peer gives the user. The user then completes a sell order on Peer, and buyers pay the user in fiat.
+- **Buy (on-ramp).** "Buy with cash" asks for the user's payment app, then opens Peer's buy page with that app picked and a one-time SIPA address as the recipient. Peer delivers USDC on Ethereum to that address, and the normal SIPA deposit path sweeps it to the user's private balance.
+- **Sell (off-ramp).** A withdrawal method sends USDC on Ethereum to an address that Peer gives the user. The user then completes a sell order on Peer, and buyers pay the user in fiat. Sellers need no stake on any payment app.
 
-The code is in `packages/web-wallet/src/features/peer/peer.ts`, the deposit address sheet, and `WithdrawPeerScreen`.
+The code is in `packages/web-wallet/src/features/peer/` (`peer.ts` and `PeerBuySheet`), the deposit screen, and `WithdrawPeerScreen`.
 
 ## Buy: Peer to a SIPA address
 
 ### Flow
 
-1. The user opens Deposit funds and picks USDC.
-2. The address sheet shows a fresh SIPA address, as for any other deposit.
-3. The sheet offers "Buy USDC with cash on Peer". The link opens Peer's buy page in a new tab.
-4. The sheet moves to its waiting state, as it does after a copy, and watches the address.
-5. On Peer, the user chooses the amount and payment method, pays the seller, and Peer proves the payment.
+1. The user opens Deposit funds and taps "Buy with cash". The same row is on the USDC address sheet.
+2. The wallet picks USDC and derives a fresh SIPA address, as for any other deposit.
+3. The Buy with cash sheet lists payment apps. Each one opens Peer's buy page in a new tab with that app picked.
+4. The wallet shows the USDC address sheet in its waiting state, as it does after a copy, and watches the address.
+5. On Peer, the user chooses the amount, pays the seller, and Peer proves the payment.
 6. Peer releases USDC on Base and bridges it to the SIPA address on Ethereum.
 7. The SIPA rail sees the funds, and the sweep credits the user's private balance. On mainnet the sweep swaps USDC into DAI.
 
@@ -31,12 +31,14 @@ Peer's buy page reads referrer parameters from its URL. The wallet sets these:
 
 | Parameter | Value | Effect on Peer's page |
 | --- | --- | --- |
+| `paymentPlatform` | The picked app, such as `revolut` | Selects the payment app. |
+| `inputCurrency` | The app's currency, for an app Peer takes in one currency | Selects the currency. Peer drops `paymentPlatform` when the currency does not match the app. |
 | `toToken` | `1:<USDC on Ethereum>` | Selects USDC on Ethereum as the output, which Peer reaches through Relay. |
 | `recipientAddress` | The SIPA address | Fills the recipient and shows it with a copy button. |
 | `referrer`, `referrerLogo` | `zk.money` and the wallet's favicon | Shows Peer's integration banner. |
 | `callbackUrl` | The wallet's origin | Adds a "go back" button after the order completes. |
 
-The wallet does not set the amount or the payment method. The user picks both on Peer, where the quotes are.
+The wallet does not set the amount. The user picks it on Peer, where the quotes are. A multi-currency app, such as Revolut or Wise, gets no `inputCurrency`, so Peer uses the visitor's local currency.
 
 ### Why a SIPA address fits
 
@@ -55,9 +57,32 @@ The amount that arrives is less than the fiat paid. It loses the seller's rate, 
 
 Small orders have thin liquidity on Peer, and the Ethereum leg has a fixed cost. Purchases of a few dollars can fail to get a quote or lose a large share to fees.
 
-### What Peer needs from the user
+### Payment apps and stake
 
-Peer confirms a payment with a proof that comes from the payer's own payment-app session. On desktop, Peer's browser extension captures it. Peer's mobile apps do the same on a phone. Some payment methods with chargebacks, such as Venmo and PayPal, also need the buyer to stake USDC on Peer. Peer's app explains these steps. The wallet does not.
+The sheet names eight apps and links "Other apps" to Peer's full list:
+
+| App | Currencies Peer takes | Buyer stake |
+| --- | --- | --- |
+| Revolut | USD, EUR, GBP and more | None |
+| Wise | USD, EUR, GBP and more | None |
+| Cash App | USD | None |
+| Zelle | USD | None |
+| Monzo | GBP | None |
+| N26 | EUR | None |
+| Venmo | USD | Equal to the order |
+| PayPal | USD, EUR, GBP and 4 more | Equal to the order |
+
+Peer's [Stake to Take](https://docs.peer.xyz/guides/for-buyers/staking) protects sellers on payment methods with a chargeback window. Today only Venmo and PayPal have one, 14 days long. A protected order locks buyer USDC equal to the order amount in Peer's `StakeVault` until the window ends. A buyer with too little stake cannot take the order. The sheet lists the six apps that need no stake first, and marks Venmo and PayPal "needs a stake".
+
+Peer's app also confirms a payment with a proof from the payer's own payment-app session. On desktop, Peer's browser extension captures it. Peer's mobile apps do the same on a phone. Peer's app explains these steps. The wallet does not.
+
+### Venmo and PayPal without a user stake
+
+The wallet cannot remove the stake for Venmo and PayPal by itself. These are the ways to remove it:
+
+- **Peer's deferred payouts.** Peer's docs announce an `OrchestratorV4` release in which a protected order settles without stake, and Peer holds the net USDC until the dispute window ends. For a SIPA purchase, the USDC would then arrive about 14 days after the payment. No wallet change is needed except the "needs a stake" hint.
+- **Stake shared by zk.money.** Peer lets a stake owner authorize another buyer address. A zk.money account would back each user's protected orders, and an upheld chargeback would be paid from it. The user would give the wallet their Peer address, and a backend would authorize it on Base. This adds an operated Base key, a funded stake, abuse limits, and a chargeback cost for zk.money. It is a policy decision, so this change does not build it.
+- **zk.money signals the order.** A backend could take the order itself with its own stake, as the Alternatives section describes. The user would still need Peer's extension for the proof, unless the seller releases automatically.
 
 ## Sell: a withdrawal that funds a Peer sale
 
@@ -97,4 +122,4 @@ For a sale, the wallet trusts that the pasted address belongs to the user's Peer
 
 - Whether Peer's sell flow takes USDC from Ethereum for every account type. The copy describes the step in general terms, and the sell flow is not exercised end to end.
 - Whether to offer Peer for the registration deposit with an `inputAmount` that covers the ask after fees.
-- Whether to add a "Buy with cash" entry before the coin picker, for users who do not know which coin to pick.
+- Whether zk.money should share stake so that Venmo and PayPal buyers stake nothing. See "Venmo and PayPal without a user stake".

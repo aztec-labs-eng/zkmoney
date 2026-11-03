@@ -2,8 +2,8 @@ import { getConfig } from "../../config/env"
 import { SWAP_ROUTE_SHOWCASE, useSwapOutputsAvailable } from "../withdraw/freshAddressAvailability"
 
 /**
- * Peer (formerly ZKP2P) is a peer-to-peer fiat ramp on Base: a buyer pays a seller by Venmo, Revolut,
- * Wise and the like, and a proof of that payment releases the seller's USDC. Its app bridges a
+ * Peer (formerly ZKP2P) is a peer-to-peer fiat ramp on Base: a buyer pays a seller by Revolut, Wise,
+ * Venmo and the like, and a proof of that payment releases the seller's USDC. Its app bridges a
  * release to Ethereum, so a SIPA address can receive a purchase and a withdrawal can fund a sale.
  */
 
@@ -18,12 +18,36 @@ export function peerBuysToken(l1ChainId: number, token: string): boolean {
   return l1ChainId === 1 && token.toLowerCase() === PEER_USDC.toLowerCase()
 }
 
+export type PeerMethod = { id: string; name: string; currency?: string; stake?: boolean }
+
+/** Payment apps the buy sheet names. Peer lists more, reached through "Other". */
+export const PEER_METHODS: readonly PeerMethod[] = [
+  { id: "revolut", name: "Revolut" },
+  { id: "wise", name: "Wise" },
+  { id: "cashapp", name: "Cash App", currency: "USD" },
+  { id: "zelle", name: "Zelle", currency: "USD" },
+  { id: "monzo", name: "Monzo", currency: "GBP" },
+  { id: "n26", name: "N26", currency: "EUR" },
+  // Chargebacks are possible on these, so Peer asks the buyer for a USDC stake as large as the order.
+  { id: "venmo", name: "Venmo", currency: "USD", stake: true },
+  { id: "paypal", name: "PayPal", stake: true },
+]
+
 /**
  * Peer's buy page, filled in through its referrer parameters: USDC on Ethereum, sent to `recipient`.
- * The user picks the amount and payment method there. `returnUrl` is the "Go back" button Peer shows
- * once the order completes.
+ * The user picks the amount there. Peer keeps `method` only with a currency it is paid in, so a
+ * single-currency app names its currency; otherwise Peer uses the visitor's local one. `returnUrl` is
+ * the "Go back" button Peer shows once the order completes.
  */
-export function peerBuyUrl({ recipient, returnUrl }: { recipient: string; returnUrl: string }) {
+export function peerBuyUrl({
+  recipient,
+  returnUrl,
+  method,
+}: {
+  recipient: string
+  returnUrl: string
+  method?: PeerMethod
+}) {
   const params = new URLSearchParams({
     referrer: "zk.money",
     referrerLogo: new URL("/favicon.png", returnUrl).href,
@@ -31,6 +55,8 @@ export function peerBuyUrl({ recipient, returnUrl }: { recipient: string; return
     recipientAddress: recipient,
     callbackUrl: returnUrl,
   })
+  if (method) params.set("paymentPlatform", method.id)
+  if (method?.currency) params.set("inputCurrency", method.currency)
   return `${PEER_APP_URL}/buy?${params}`
 }
 

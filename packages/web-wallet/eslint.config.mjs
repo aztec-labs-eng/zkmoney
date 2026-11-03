@@ -60,6 +60,7 @@ export default migrated({
     "src/features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx",
     "src/features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx",
     "src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx",
+    "src/features/peer/PeerBuySheet/PeerBuySheet.tsx",
     "src/features/onboarding/RegistrationRefundAction/RegistrationRefundAction.tsx",
     "src/features/paylink/NewLinkScreen/NewLinkScreen.tsx",
     "src/features/receive/RequestContactPicker/RequestContactPicker.tsx",

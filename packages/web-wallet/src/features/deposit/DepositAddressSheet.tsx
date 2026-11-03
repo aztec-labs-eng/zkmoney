@@ -17,6 +17,7 @@ import type { DepositTokenOption } from "./loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
 import { L1AddressText } from "../../ui/L1AddressText"
 import ethBadge from "../../assets/deposit/eth-fill.svg"
+import { BuyWithCashRow } from "../peer/PeerBuySheet/PeerBuySheet"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -92,8 +93,7 @@ export function DepositAddressSheet({
   arrivalMinutes,
   onPayWithWallet,
   walletLabel = "Or connect a wallet to fund",
-  peerUrl,
-  onPeerOpen,
+  onBuyWithCash,
   readError = false,
   problem,
   limitLabel,
@@ -136,10 +136,8 @@ export function DepositAddressSheet({
   /** The connected-wallet path: the sheet closes and the funding flow takes over. */
   onPayWithWallet?: () => void
   walletLabel?: string
-  /** Peer's buy page for this address; absent when Peer can't deliver the coin here. */
-  peerUrl?: string
-  /** The user opened Peer: the sheet waits for the purchase like it does after a copy. */
-  onPeerOpen?: () => void
+  /** Opens the Peer purchase into this address; absent when Peer can't deliver the coin here. */
+  onBuyWithCash?: () => void
   /** The last balance read failed. */
   readError?: boolean
   problem?: DepositSpottedProblem
@@ -182,25 +180,7 @@ export function DepositAddressSheet({
       : `Your funds are on their way to your private balance and should arrive in about ${arrivalPhrase}.`
 
   const showQr = !phone && !!paymentUri
-  const peerLink = peerUrl && address && (
-    <a
-      className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-      href={peerUrl}
-      target="_blank"
-      rel="noreferrer"
-      data-testid="deposit-buy-peer"
-      onClick={onPeerOpen}
-    >
-      <span className="ww-deposit__connect-icon">
-        <Icon name="bank" size={22} color="#fff" />
-      </span>
-      <span className="ww-deposit__connect-text">
-        <b>Buy {symbol} with cash on Peer</b>
-        <span>Pay by Venmo, Revolut, Wise and more. Peer sends it here.</span>
-      </span>
-      <Icon name="share-box" size={16} color="var(--text-secondary)" />
-    </a>
-  )
+  const peerLink = onBuyWithCash && address && <BuyWithCashRow onClick={onBuyWithCash} />
   const copyButton = (className: string, children: ReactNode) =>
     address ? (
       <button

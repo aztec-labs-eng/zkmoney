@@ -203,7 +203,7 @@ export function WithdrawMethodScreen() {
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
                 title="Cash out with Peer"
-                body="Sell USDC to people who pay you by Venmo, Revolut, Wise and more."
+                body="Sell USDC to buyers who pay you by Revolut, Wise, Venmo, PayPal and more."
                 onOpen={() => navigate("/withdraw/peer")}
               />
             )}
