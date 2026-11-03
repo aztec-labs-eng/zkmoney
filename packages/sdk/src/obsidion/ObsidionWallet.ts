@@ -203,6 +203,9 @@ export async function readNetworkId(
   return opts?.networkId ?? (await node.getNodeInfo()).l1ContractAddresses.rollupAddress.toString()
 }
 
+/** Reads of one snapshot before it gives up on an anchor that keeps moving. */
+const SNAPSHOT_READ_ATTEMPTS = 3
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -700,14 +703,17 @@ export class ObsidionWallet extends BaseWallet {
     this.snapshotHeld = true
     try {
       if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
-      const before = await this.pxe.getSyncedBlockHeader()
-      const beforeHash = (await before.hash()).toString()
-      const value = await read()
-      const after = await this.pxe.getSyncedBlockHeader()
-      if ((await after.hash()).toString() !== beforeHash) {
-        throw new Error("PXE anchor changed during wallet snapshot; retry the read")
+      // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
+      for (let attempt = 1; ; attempt++) {
+        const before = await this.pxe.getSyncedBlockHeader()
+        const beforeHash = (await before.hash()).toString()
+        const value = await read()
+        const after = await this.pxe.getSyncedBlockHeader()
+        if ((await after.hash()).toString() === beforeHash)
+          return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
+        if (attempt === SNAPSHOT_READ_ATTEMPTS)
+          throw new Error("PXE anchor changed during wallet snapshot; retry the read")
       }
-      return { value, anchorBlock: Number(before.globalVariables.blockNumber) }
     } finally {
       this.snapshotHeld = false
     }
