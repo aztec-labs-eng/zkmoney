@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   resolverSender: `0x${"ab".repeat(32)}`,
@@ -82,14 +83,12 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: h.savingsTuple,
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    getSecretKey: async () => {
-      h.onSecretKey()
-      return "0x01"
-    },
-  }),
-}))
+const fakeAuth = () => ({
+  getSecretKey: async () => {
+    h.onSecretKey()
+    return "0x01"
+  },
+})
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: h.getItem },
 }))
@@ -100,9 +99,6 @@ vi.mock("../../../src/features/migration/upgradeLock", () => ({
 }))
 vi.mock("../../../src/features/migration/sourceSavingsDeposits", () => ({
   sourceSavingsDeposits: h.savingsDeposits,
-}))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({
-  getActiveStorageId: () => h.storageId,
 }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
@@ -130,7 +126,8 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
   "../../../src/features/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
-const { closeSession, switchSession } = await import("../../../src/platform/session")
+const { closeSession, switchSession } = await import("../../../src/session/session")
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const NETWORK = "0xrollup"
 const wallet = { node: {}, pxe: {}, networkId: NETWORK } as never
@@ -164,7 +161,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  const { milestones } = switchSession({ id: null, prefix: "" })
+  // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
+  const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
+  const deps = pageSessionDeps(page as never)
+  const { milestones } = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
+    ...deps(namespace),
+    signIn: undefined,
+  }))
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")
@@ -238,7 +241,7 @@ describe("probeAccountResiduals — frozen sources", () => {
       expect.objectContaining({ wallet, account, tuple, depositDescriptors: expect.any(Function) }),
     )
     await h.frozenSourceSummary.mock.calls[0]![0].escrows()
-    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, own: expect.anything() })
     expect(h.sourceFrozenEscrows).toHaveBeenCalledWith({
       chain: { kind: "pxe", wallet, account },
       tuple,
@@ -453,7 +456,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     await expect(session.frozenSummary.mock.calls[0]![0].paylinkRows()).resolves.toEqual([
       { link: "row" },
     ])
-    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, storageId: "acct" })
+    expect(h.sourceLinkRows).toHaveBeenCalledWith({ tuple, current, own: expect.anything() })
     expect(h.frozenSourceSummary).not.toHaveBeenCalled()
   })
 
@@ -473,7 +476,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       session,
       tuple,
       current,
-      storageId: "acct",
+      own: expect.anything(),
     })
     expect(order).toEqual(["replay", "browser", "mark"])
   })

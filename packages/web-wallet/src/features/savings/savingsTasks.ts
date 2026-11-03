@@ -8,8 +8,8 @@ import {
   type Task,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import { rescanWithdrawals } from "../withdraw/withdrawGateway"
-import { savingsRescanToken } from "./savingsGateway"
+import type { rescanWithdrawals } from "../withdraw/withdrawGateway"
+import type { savingsRescanToken } from "./savingsGateway"
 
 /** How long a failed read of the deployment, or a failed replay, waits before it tries again. */
 export const SAVINGS_RETRY_MS = 30_000
@@ -39,7 +39,10 @@ export const savingsResource = (
 export function savingsMovesReplay(
   needs: Inputs & { savings: Resource<SavingsSource | null> },
   milestones: Pick<Milestones, "mark">,
-  chain = { rescan: rescanWithdrawals, savingsToken: savingsRescanToken },
+  chain: {
+    rescan: ReturnType<typeof rescanWithdrawals>
+    savingsToken: typeof savingsRescanToken
+  },
 ): Task {
   return task("savingsMovesReplay", {
     needs,
@@ -50,10 +53,12 @@ export function savingsMovesReplay(
       try {
         if (!savings) return
         const rebuilt = Promise.all([
-          chain.rescan(wallet, [{ tokenService: token }]),
+          chain.rescan(wallet, account, [{ tokenService: token }]),
           chain
             .savingsToken(wallet, account)
-            .then((savingsToken) => (savingsToken ? chain.rescan(wallet, [savingsToken]) : [])),
+            .then((savingsToken) =>
+              savingsToken ? chain.rescan(wallet, account, [savingsToken]) : [],
+            ),
         ])
         await within(rebuilt, "savingsMovesReplay", { signal })
         await within(savings.settle(), "savings settle", { signal })

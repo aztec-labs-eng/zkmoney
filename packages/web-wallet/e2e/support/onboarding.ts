@@ -7,19 +7,37 @@ import { CHAIN_POLL, mineBlocks } from "./chain"
 import {
   chooseSignUpOption,
   continuePastPhoneSteps,
-  readAccountStorage,
+  readAccountRecords,
   readWalletKey,
-  walletEntries,
 } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
-// registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
-// is the prefix itself).
-const TERMS_KEY = "webwallet.registration.terms"
+/** The durable registration record's fields the e2e asserts on. */
+export interface StoredRegistrationRecord {
+  /** The predicted L1 OxideAccount. */
+  account: string
+  tag: string
+  l2Address: string
+  startTime: number
+  phase: string
+  sipaAddress: string
+  broadcast: boolean
+  fundedAt?: number
+  sweptAt?: number
+  retries: number
+  terms?: Record<string, unknown>
+  notice?: { recovery?: true; acknowledged?: true }
+}
 
-/** The stored quote, whichever registration on this device holds one. */
+/** The active account's registration records, newest first. */
+async function registrationRecords(page: Page): Promise<StoredRegistrationRecord[]> {
+  const records = await readAccountRecords<StoredRegistrationRecord>(page, "registrations")
+  return records.sort((a, b) => b.startTime - a.startTime)
+}
+
+/** The stored quote of the newest registration holding one. */
 const termsSnapshot = async (page: Page) =>
-  Object.values(await walletEntries(page, TERMS_KEY))[0] ?? null
+  (await registrationRecords(page)).find((r) => r.terms)?.terms ?? null
 
 /** The signed schedule the wallet stored at claim time, once it is there. */
 export async function storedRegistrationTerms(
@@ -27,34 +45,14 @@ export async function storedRegistrationTerms(
   timeoutMs = 30_000,
 ): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
   await expect.poll(() => termsSnapshot(page), { timeout: timeoutMs }).not.toBeNull()
-  return JSON.parse((await termsSnapshot(page))!) as never
+  return (await termsSnapshot(page)) as never
 }
 
-// PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
-const RECORDS_KEY = "@obsidion/pending-registration/records"
-
-/** The durable registration record's fields the e2e asserts on. */
-export interface StoredRegistrationRecord {
-  /** The predicted L1 OxideAccount the record is keyed by. */
-  account: string
-  tag: string
-  phase: string
-  sipaAddress: string
-  broadcast: boolean
-  fundedAt?: number
-  sweptAt?: number
-  retries: number
-}
-
-/** The open (or latest) durable registration record. */
+/** The account's newest durable registration record. */
 export async function pendingRegistrationRecord(
   page: Page,
 ): Promise<StoredRegistrationRecord | null> {
-  const records = await readAccountStorage<Record<string, StoredRegistrationRecord>>(
-    page,
-    RECORDS_KEY,
-  )
-  return records ? Object.values(records)[0] ?? null : null
+  return (await registrationRecords(page))[0] ?? null
 }
 
 /**
@@ -96,6 +94,8 @@ export async function onboard(
     posture?: "laptop" | "phone"
     /** A laptop's pick on its sheet; the default takes the phone route. */
     route?: "local"
+    /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
+    broadcast?: false
   },
 ): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -122,7 +122,13 @@ export async function onboard(
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
-    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 180_000 })
+    .poll(
+      async () => {
+        const record = await pendingRegistrationRecord(page)
+        return opts?.broadcast === false ? !!record?.sipaAddress : record?.broadcast
+      },
+      { timeout: 180_000 },
+    )
     .toBe(true)
   const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
@@ -177,7 +183,18 @@ export async function passkeyNameHint(page: Page): Promise<string | null> {
  */
 export async function isIdentitySettled(page: Page): Promise<boolean> {
   const raw = await readWalletKey(page, "webwallet.identity")
-  return raw ? (JSON.parse(raw) as { pending?: boolean }).pending !== true : false
+  if (!raw) return false
+  // The wallet derives it as `isTagPresentationPending` does: the tag's newest record is confirmed,
+  // and owes no recovery notice.
+  const identity = JSON.parse(raw) as { handle?: string; address: string }
+  const record = (await registrationRecords(page)).find(
+    (r) =>
+      r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
+  )
+  // A tag with no record is unknown, never settled.
+  if (!record) return !identity.handle
+  const recoveryOwed = record.notice?.recovery === true && record.notice.acknowledged !== true
+  return record.phase === "confirmed" && !recoveryOwed
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */
@@ -205,8 +222,8 @@ export async function hasCachedNameClaim(
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const claims = await readAccountStorage<Record<string, unknown>>(page, "obsidion_name_claims")
-    const cached = !!claims && claims[address.toLowerCase()] !== undefined
+    const claims = await readAccountRecords<{ address: string }>(page, "nameClaims")
+    const cached = claims.some((claim) => claim.address.toLowerCase() === address.toLowerCase())
     if (cached || Date.now() >= deadline) return cached
     await page.waitForTimeout(1_000)
   }

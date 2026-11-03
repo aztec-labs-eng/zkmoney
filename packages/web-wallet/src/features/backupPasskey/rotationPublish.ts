@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { oweRotationBroadcast } from "../broadcasts/rotationBroadcastExecutor"
 
 export interface RotationDepositInput {

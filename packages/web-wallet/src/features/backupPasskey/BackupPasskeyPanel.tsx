@@ -24,7 +24,7 @@ import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
-import type { StrandedToken } from "../deposit/sipaRecovery"
+import type { StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { BackupStepError, LeftoverPasskeyError, passkeyDeclined } from "./backupPasskeyAdd"
 import {
   approveCopy,

@@ -7,7 +7,7 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 
