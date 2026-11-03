@@ -103,7 +103,10 @@ export interface Transfers {
 
 const lower = (value: string) => value.toLowerCase()
 
-const PREFIX = "acct/activity"
+const PREFIX = "acct/transfers"
+/** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
+const ACTIVITY = "acct/activity"
+const ACTIVITY_VERSION = "acct/meta/activity"
 const LINKS = "acct/paylinks"
 const OPERATIONS = "acct/operations"
 
@@ -145,7 +148,7 @@ export function storedTransfers(db: {
     })
   const ops = read<OperationRecord>(OPERATIONS)
   const saved = legacyLinkRows(
-    read<Transaction>(PREFIX),
+    [...read<Transaction>(PREFIX), ...read<Transaction>(ACTIVITY)],
     read<PaylinkRecord>(LINKS),
     operationIndex(ops),
   )
@@ -155,14 +158,43 @@ export function storedTransfers(db: {
 }
 
 /**
- * Imports the legacy blob's rows on the first open, rows saved under the store winning, and moves
- * every created link out to `paylinks`. The blob is never edited. An own row an older build left
- * pending with no hash was never sent, and fails as interrupted: nothing sends it now.
+ * Moves the rows an `activity` store kept to this store's keys, and drops its index entries and
+ * version, in `w`. Returns the version they were migrated to and their ids; none when it never
+ * opened.
  */
-async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3)
+async function moveActivity(
+  db: Database,
+  w: Write,
+): Promise<{ from: number | undefined; ids: string[] }> {
+  const [saved, build] = await w.getMany([ACTIVITY_VERSION, `${ACTIVITY_VERSION}.build`])
+  // An index build in progress ran its migration already, to the version it builds.
+  const at = build === undefined ? saved : String((JSON.parse(build) as { to: number }).to)
+  if (at === undefined) return { from: undefined, ids: [] }
+  const rows = await db.range(`${ACTIVITY}/`)
+  for (const [key, raw] of rows) {
+    w.put(`${PREFIX}${key.slice(ACTIVITY.length)}`, raw)
+    w.remove(key)
+  }
+  for (const [key] of await db.range(`${ACTIVITY}.i/`)) w.remove(key)
+  w.remove(ACTIVITY_VERSION)
+  w.remove(`${ACTIVITY_VERSION}.build`)
+  return { from: Number(at), ids: rows.map(([key]) => key.slice(ACTIVITY.length + 1)) }
+}
+
+/**
+ * Takes over an `activity` store's rows, or imports the legacy blob's on the first open, rows saved
+ * under the store winning, and moves every created link out to `paylinks`. The blob is never
+ * edited. An own row an older build left pending with no hash was never sent, and fails as
+ * interrupted: nothing sends it now.
+ */
+async function migrate(db: Database, saved: number | undefined, w: Write): Promise<void> {
+  if (saved !== undefined) throw new WalletError("invariant", `transfers: unknown version ${saved}`)
+  const moved = await moveActivity(db, w)
+  const { from } = moved
+  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
     throw new WalletError("invariant", `activity: unknown version ${from}`)
-  const ids = new Set((await db.range(`${PREFIX}/`)).map(([key]) => key.slice(PREFIX.length + 1)))
+  const ids = new Set(moved.ids)
+  for (const [key] of await db.range(`${PREFIX}/`)) ids.add(key.slice(PREFIX.length + 1))
   if (from === undefined) {
     const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
     const legacy = new Map<string, string | undefined>([
@@ -196,7 +228,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
-    version: 4,
+    version: 5,
     id: (row) => row.id,
     migrate: (from, w) => migrate(db, from, w),
     indexes: INDEXES,

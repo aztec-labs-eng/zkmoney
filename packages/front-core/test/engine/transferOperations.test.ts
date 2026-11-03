@@ -170,7 +170,7 @@ describe("the operations store: transfers", () => {
     }
     const entries = new Map([
       [OPERATIONS_STORAGE_KEY, JSON.stringify(blob)],
-      ["ns.acct/activity/a", encodeRecord({ id: "a", txHash: HASH })],
+      ["ns.acct/transfers/a", encodeRecord({ id: "a", txHash: HASH })],
       ["ns.acct/withdrawals/w", encodeRecord({ localId: "w", operationId: "b", l2TxHash: "0xb" })],
     ])
     const { operations } = open(entries)

@@ -83,7 +83,7 @@ describe("switchSession", () => {
   it("keeps the account's rows under its namespace", async () => {
     const { backend, db } = page()
     await sessionOn(a, db).transfers.record(chainRow("0xaa"))
-    expect(backend.entries.get("a.acct/activity/0xaa")).toBeDefined()
+    expect(backend.entries.get("a.acct/transfers/0xaa")).toBeDefined()
     expect(await sessionOn(anonymous, db).transfers.all()).toEqual([])
   })
 

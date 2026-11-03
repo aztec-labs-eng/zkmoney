@@ -38,12 +38,12 @@ describe("transfer scan: rows and cursor save together", () => {
     await expect(scanner.pass(ctx, { full: true })).rejects.toMatchObject({ code: "unknown" })
     expect(await transfers.hasTxHash(HASH)).toBe(false)
     expect(backend.entries.get(CURSOR)).toBeUndefined()
-    expect([...backend.entries.keys()].filter((k) => k.startsWith("acct/activity/"))).toEqual([])
+    expect([...backend.entries.keys()].filter((k) => k.startsWith("acct/transfers/"))).toEqual([])
 
     backend.failing.commits = false
     await scanner.pass(ctx, { full: true })
     expect(await transfers.hasTxHash(HASH)).toBe(true)
     expect(backend.entries.get(CURSOR)).toBe("100")
-    expect(backend.entries.get(`acct/activity/${HASH}`)).toBeDefined()
+    expect(backend.entries.get(`acct/transfers/${HASH}`)).toBeDefined()
   })
 })

@@ -61,7 +61,7 @@ export function linkIdOf(
 export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
-const ACTIVITY = "acct/activity"
+const TRANSFERS = "acct/transfers"
 const OPERATIONS = "acct/operations"
 /** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
@@ -238,13 +238,13 @@ async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Prom
  * through `w`, which sees what the write staged. The legacy blob is never edited.
  */
 export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<void> {
-  const raws = await w.getMany(ids.map((id) => `${ACTIVITY}/${id}`))
+  const raws = await w.getMany(ids.map((id) => `${TRANSFERS}/${id}`))
   const rows = raws.flatMap((raw) => (raw === undefined ? [] : [decodeRecord(raw) as Transaction]))
   await file(w, rows)
   for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
-    w.put(`${ACTIVITY}/${row.id}`, encodeRecord(fundingOf(row)))
+    w.put(`${TRANSFERS}/${row.id}`, encodeRecord(fundingOf(row)))
     // The rows' own index entries that name the link: its secret's, its escrow's and its claim's.
-    const index = `${ACTIVITY}.i`
+    const index = `${TRANSFERS}.i`
     w.remove(`${index}/link/${row.payToEmailSecret.toLowerCase()}/${row.id}`)
     w.remove(`${index}/open/${OPEN_ROW}/${row.id}`)
     if (row.claimedAt !== undefined)

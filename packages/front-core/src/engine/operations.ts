@@ -153,7 +153,7 @@ async function carried(
   return Promise.all(
     records.map(async (r) => {
       if (r.state !== "local") return r
-      const raw = await w.get(`acct/activity/${r.operationId}`)
+      const raw = await w.get(`acct/transfers/${r.operationId}`)
       const row = raw === undefined ? undefined : (decodeRecord(raw) as { txHash?: string })
       const txHash = row?.txHash || burns.get(r.operationId)
       return txHash ? { ...r, state: "sent" as const, txHash } : r

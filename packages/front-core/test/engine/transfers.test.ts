@@ -343,7 +343,7 @@ describe("activity: migration", () => {
     expect(rows.get("op-e")).toMatchObject({ flavor: "email", amountAtomic: 1_500_000n })
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
-    expect(backend.entries.get("acct/meta/activity")).toBe("4")
+    expect(backend.entries.get("acct/meta/transfers")).toBe("5")
     expect((await transfers.byHash("0xc"))?.id).toBe("0xc")
   })
 
@@ -366,6 +366,30 @@ describe("activity: migration", () => {
     expect(await ids(transfers)).toEqual(["0xee"])
     expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
   })
+
+  it.each(["1", "4"])(
+    "moves an activity store's rows at version %s to its keys in one write, and only once",
+    async (version) => {
+      const backend = memoryBackend()
+      backend.entries.set("acct/meta/activity", version)
+      backend.entries.set("acct/activity/0xee", encodeRecord(scanned({ txHash: "0xee" })))
+      backend.entries.set("acct/activity.i/hash/0xee/0xee", "")
+      backend.failing.commits = true
+      await expect(open(backend).ready).rejects.toThrow()
+      expect(backend.entries.get("acct/meta/activity")).toBe(version)
+
+      backend.failing.commits = false
+      const transfers = open(backend)
+      expect(await ids(transfers)).toEqual(["0xee"])
+      expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
+      const keys = [...backend.entries.keys()]
+      expect(keys.filter((k) => k.includes("activity"))).toEqual([])
+      expect(backend.entries.get("acct/meta/transfers")).toBe("5")
+      const moved = new Map(backend.entries)
+      await open(backend).ready
+      expect(new Map(backend.entries)).toEqual(moved)
+    },
+  )
 
   it("opens empty from a malformed or missing blob", async () => {
     const backend = memoryBackend()
