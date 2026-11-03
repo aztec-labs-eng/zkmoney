@@ -70,6 +70,9 @@ function cached {
 roots=('^bootstrap\.sh$' '^package\.json$' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^patches/' '^tsconfig\.json$'
   '^vendor/oxide$')
 not_inputs=('!^.*\.(test|spec)\.[cm]?[jt]sx?$' '!^.*\.md$')
+# A package's test/ directory, which no package build reads (each builds from src): test infrastructure, such as the
+# light node, changes no package's dist. The E2E world's steps still read it.
+not_built=('!^packages/([^/]+/)?[^/]+/test/')
 
 # The packages pnpm build:web-deps builds, from its own --filter arguments: the web wallet's dependency closure.
 function web_deps_dirs {
@@ -83,7 +86,7 @@ function web_deps_patterns {
   local d
   printf '%s\n' "${roots[@]}"
   for d in $(web_deps_dirs); do echo "^$d/"; done
-  printf '%s\n' "${not_inputs[@]}"
+  printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
@@ -261,7 +264,7 @@ app_dirs=(packages/auth-web packages/desktop-download-web packages/paylink-web p
 function app_builds_patterns {
   web_deps_patterns
   printf '^%s/\n' "${app_dirs[@]}"
-  printf '%s\n' "${not_inputs[@]}"
+  printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
 function build_app_builds {
   local d
