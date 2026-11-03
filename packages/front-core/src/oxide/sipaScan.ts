@@ -220,7 +220,8 @@ export interface SipaScanDeps {
   historyStartBlock?: (head: bigint) => Promise<bigint>
   /**
    * A claimed SIPA holds new funds. The relayer sweeps it again only after a newer publish on
-   * Aztec, so the caller publishes it again. Fired once, when the record reopens.
+   * Aztec, so the caller publishes it again. Fired once, when the record reopens. A pass without
+   * it leaves the record claimed, so a pass that can publish still reopens it.
    */
   onSweptAddressFunded?: (sipaAddress: Address) => Promise<void>
   /**
@@ -1577,9 +1578,11 @@ async function scanOne(due: DueScan): Promise<void> {
       observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
       result.recoverable += 1
     } else if (paidAgain) {
+      // Reopened unpublished, the record would wait an hour for the overdue republish.
+      if (!deps.onSweptAddressFunded) return
       // Publish first: the record keeps its claim until then, so a failed publish retries next scan.
       try {
-        await deps.onSweptAddressFunded?.(sipaAddress)
+        await deps.onSweptAddressFunded(sipaAddress)
       } catch (err) {
         run.incomplete()
         logger.warn(`[sipaScan] ${sipaAddress} republish failed, retrying next scan:`, err)
