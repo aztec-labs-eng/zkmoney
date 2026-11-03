@@ -105,9 +105,12 @@ describe("selectPositionMoveState", () => {
     expect(selectPositionMoveState(claimed, seen({ escrow: undefined }))).toEqual({ kind: "done" })
   })
 
-  it("ends recovered once the escrow's funds were sent out, and failed for a burn that never landed", () => {
+  it("ends recovered once the escrow's funds were sent out", () => {
     const recovered: PositionMove = { ...out, recovered: { to: OWNER, txHashes: [] } }
     expect(selectPositionMoveState(recovered, seen())).toEqual({ kind: "recovered", to: OWNER })
+  })
+
+  it("is failed for a burn that never landed", () => {
     expect(selectPositionMoveState(out, seen(phase("failed")))).toEqual({ kind: "failed" })
   })
 })
