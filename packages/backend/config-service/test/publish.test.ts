@@ -5,21 +5,23 @@ import { tmpdir } from "os"
 import { describe, expect, it } from "vitest"
 import { executePublish, planPublish } from "../src/publish.ts"
 import { parseConfigProfile } from "@obsidion/config-client"
-import {
-  STAGING_PROFILE_ID,
-  STAGING_PROFILE_PATH,
-  stagingDoc,
-  writeProfilesDir,
-} from "./helpers.ts"
+import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 const NOW = new Date("2026-08-08T12:00:00Z")
 const SHA = "a".repeat(40)
 
+/** The shipped seed without its artifact pin, so a plan needs no artifact manifest. */
+function unpinnedProfilePath(): string {
+  const doc = stagingDoc()
+  for (const version of Object.values<any>(doc.versions)) delete version.artifactManifestSha256
+  return join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`)
+}
+
 const plan = (overrides: Partial<Parameters<typeof planPublish>[0]> = {}) =>
   planPublish({
-    profilePath: STAGING_PROFILE_PATH,
+    profilePath: overrides.profilePath ?? unpinnedProfilePath(),
     bucket: "b",
-    generation: "v5",
+    generation: "v6",
     gitSha: SHA,
     now: () => NOW,
     ...overrides,
@@ -30,15 +32,15 @@ describe("planPublish", () => {
     const p = plan({ distributionId: "D1" })
     const [versionId] = Object.keys(p.profile.versions)
     expect(p.objects.map((o) => o.key)).toEqual([
-      `profiles/v5/${versionId}.json`,
-      "profiles/v5/current.json",
+      `profiles/v6/${versionId}.json`,
+      "profiles/v6/current.json",
     ])
-    expect(p.invalidationPaths).toEqual(["/profiles/v5/current.json"])
+    expect(p.invalidationPaths).toEqual(["/profiles/v6/current.json"])
     expect(p.invalidationCallerReference).toMatch(
-      /^config-service-staging-v5-2026-08-08T12:00:00\.000Z-[0-9a-f]{12}$/,
+      /^config-service-staging-v6-2026-08-08T12:00:00\.000Z-[0-9a-f]{12}$/,
     )
     expect(p.invalidationCallerReference).not.toBe(
-      "config-service-staging-v5-2026-08-08T12:00:00.000Z",
+      "config-service-staging-v6-2026-08-08T12:00:00.000Z",
     )
     expect(p.contentType).toBe("application/json")
     expect(p.objects[0].cacheControl).toContain("max-age=60")
@@ -54,6 +56,7 @@ describe("planPublish", () => {
   it("explodes every version into its own document, each naming itself, with its commit as metadata", () => {
     const doc = stagingDoc()
     const [liveId] = Object.keys(doc.versions)
+    delete doc.versions[liveId].artifactManifestSha256
     doc.versions["0.0.1"] = { ...doc.versions[liveId], gitSha: "c".repeat(40) }
     const p = plan({
       profilePath: join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`),
@@ -61,7 +64,7 @@ describe("planPublish", () => {
     })
 
     const [live, older, current] = p.objects
-    expect(older.key).toBe("profiles/v5/0.0.1.json")
+    expect(older.key).toBe("profiles/v6/0.0.1.json")
     expect(older.metadata).toEqual({ gitsha: "c".repeat(40) })
     expect(live.metadata).toEqual({ gitsha: doc.versions[liveId].gitSha })
     expect(current.body).toBe(live.body)
@@ -118,10 +121,10 @@ describe("planPublish", () => {
     })
 
     expect(result.objects.map((object) => object.key)).toEqual([
-      `artifacts/v5/${artifactSha}.json`,
-      `artifacts/v5/${versionId}.json`,
-      `profiles/v5/${versionId}.json`,
-      "profiles/v5/current.json",
+      `artifacts/v6/${artifactSha}.json`,
+      `artifacts/v6/${versionId}.json`,
+      `profiles/v6/${versionId}.json`,
+      "profiles/v6/current.json",
     ])
     expect(result.objects.slice(0, 3).every((object) => object.immutable)).toBe(true)
     expect(result.objects[3].immutable).toBe(false)
@@ -151,10 +154,10 @@ describe("planPublish", () => {
       }
     }
     expect(plan(write({ sha256: sha })).requiredArtifactObjects).toEqual([
-      { key: `artifacts/v5/${sha}.json` },
+      { key: `artifacts/v6/${sha}.json` },
     ])
     expect(() =>
-      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/v5/${sha}.json` })),
+      plan(write({ sha256: sha, url: `https://cdn.staging.zk.money/artifacts/v6/${sha}.json` })),
     ).toThrow(/names a URL/)
   })
 
@@ -208,7 +211,7 @@ describe("planPublish", () => {
     })
     const manifestObject = result.objects.find((object) => object.key.startsWith("artifacts/"))!
     const versionObject = result.objects.find(
-      (object) => object.key === `profiles/v5/${versionId}.json`,
+      (object) => object.key === `profiles/v6/${versionId}.json`,
     )!
 
     expect(manifestObject.body).toBe(manifestBody)
@@ -250,7 +253,7 @@ describe("executePublish", () => {
     const calls: string[] = []
     const p = {
       ...plan(),
-      requiredArtifactObjects: [{ key: `artifacts/v5/${sha256}.json` }],
+      requiredArtifactObjects: [{ key: `artifacts/v6/${sha256}.json` }],
     }
     const s3 = {
       send: async (command: unknown) => {
@@ -263,7 +266,7 @@ describe("executePublish", () => {
       },
     }
     await executePublish(p, { s3 })
-    expect(calls[0]).toBe(`HeadObjectCommand:artifacts/v5/${sha256}.json`)
+    expect(calls[0]).toBe(`HeadObjectCommand:artifacts/v6/${sha256}.json`)
     expect(calls[1]).toMatch(/^PutObjectCommand:/)
 
     const missing = { send: async () => Promise.reject(new Error("NotFound")) }

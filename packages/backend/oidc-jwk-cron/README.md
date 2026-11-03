@@ -31,8 +31,8 @@ Locally, serve the shipped profiles and point at them:
 
 ```bash
 pnpm --prefix ../config-service start   # localhost:8083
-CONFIG_PROFILE_URL=http://localhost:8083/profiles/staging-v5.json \
-CONFIG_EXPECTED_PROFILE_ID=staging-v5 NETWORK=testnet pnpm start
+CONFIG_PROFILE_URL=http://localhost:8083/profiles/staging-v6.json \
+CONFIG_EXPECTED_PROFILE_ID=staging-v6 NETWORK=testnet pnpm start
 ```
 
 Operator scripts for manual registry maintenance:
