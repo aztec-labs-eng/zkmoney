@@ -70,6 +70,17 @@ pnpm sandbox:vault cap max
 pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the share price
 ```
 
+## Mainnet fork
+
+`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n`, so the real tokens and vaults (DAI, USDC, the LitePSM, Morpho and Aave) are on the sandbox's L1. The rest of the bring-up is unchanged: the Aztec local network, the Oxide stack and the services deploy onto the fork. Start from `pnpm sandbox:down --wipe`, because the relayer keeps its state per sandbox.
+
+- **RPC.** It must serve state at the pinned block for the whole session, since anvil reads accounts and slots lazily. A block more than 128 behind the head needs an archive node. `https://eth.drpc.org`'s free tier worked, with no rate-limit errors.
+- **Cost.** A fresh bring-up took 173 s, about as long as a plain one. Anvil used 214 MB, and the whole stack about 6 GB.
+- **Chain id.** It stays 31337, so the profile's `sandbox` network and every service work as they do on a plain anvil. Signatures over a mainnet token's cached chain-1 domain separator (DAI's `permit`) do not verify.
+- **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, and the bring-up clears that code. Their mainnet nonces stay, so the contract addresses differ from a plain sandbox's.
+- **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1.
+- **Fee token.** It is still the sandbox's mock DAI, so the real DAI vaults cannot take it.
+
 ## The Obsidion contracts
 
 `pnpm deploy:contracts [--version <slot>]` runs [`@obsidion/l2-contracts-deployer`](../l2-contracts-deployer/README.md) against the sandbox. The deployer reads its oxide manifest, portal and domain-owner key from env on every network; this command fills them from the files the oxide deploy wrote, with the newest deployment's fee-token bridge as the portal, reads `ADMIN_SECRET_KEY` from this package's `.env` (`sandbox-up` generates it), and has the run write its contracts envelope to the deployer's `.deploy-state/sandbox/manifest-slice.json`, from which `pnpm generate:sandbox` in config-service builds the sandbox profile: an asset for every bridge of that deployment, named by its token's L1 symbol, and the contracts of its features. Other deployer flags pass through.
