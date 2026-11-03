@@ -432,4 +432,15 @@ describe("remembered accounts on earlier rollups", () => {
     ])
     expect(listUsertagCandidates(committed().passkeyMap, RP)).toEqual([])
   })
+
+  it("reads nothing from a store that is not persistent", async () => {
+    const dbs = testWalletDbs()
+    dbs.db("1000000001").state.set(
+      MAP_KEY,
+      JSON.stringify({ version: 1, entries: { c: remembered("c", "carol", 1) } }),
+    )
+    const list = vi.spyOn(dbs, "list")
+    expect(await listRetiredUsertagCandidates(RP)).toEqual([])
+    expect(list).not.toHaveBeenCalled()
+  })
 })
