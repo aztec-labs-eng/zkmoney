@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Sen;src:url('__SEN__');font-weight:100 900}
+*{box-sizing:border-box}body{margin:0;width:1080px;height:1920px;background:#181818;color:#FDFDFD;font-family:Sen;position:relative;overflow:hidden}
+.aurora{position:absolute;inset:0;background:radial-gradient(ellipse 760px 850px at 96% 37%,#A000FF40,transparent 75%),radial-gradient(ellipse 760px 830px at 4% 68%,#0099FF38,transparent 75%),radial-gradient(ellipse 600px 420px at 50% 49%,#A000FF18,transparent 75%)}
+.logo{position:absolute;top:182px;left:0;width:100%;text-align:center;font-size:48px;font-weight:700;letter-spacing:-2px}
+h1{position:absolute;top:370px;left:90px;right:90px;margin:0;font-size:73px;line-height:1.14;font-weight:600;letter-spacing:-3px;text-align:center}h1 span{display:block}
+.card{position:absolute;left:90px;top:742px;width:900px;height:548px;border-radius:42px;border:1px solid #ffffff17;background:#070707bf;box-shadow:0 30px 85px #00000045;overflow:hidden}
+.card:before{content:'';position:absolute;top:0;left:45px;right:45px;height:2px;background:linear-gradient(90deg,transparent,#A000FFaa,#0099FFaa,transparent)}
+.tag{font-size:94px;font-weight:600;letter-spacing:-4px;margin:79px 0 28px;text-align:center;background:linear-gradient(100deg,#A000FF 8%,#0099FF 96%);background-clip:text;color:transparent}
+.private{display:flex;align-items:center;justify-content:center;gap:16px;color:#BFC2D7;font-size:29px}.private svg{width:32px;height:32px;flex-shrink:0}
+.rule{height:1px;margin:48px 50px 33px;background:linear-gradient(90deg,#A000FF40,#0099FF40)}
+.data{display:grid;grid-template-columns:repeat(3,1fr);margin:0 50px;text-align:center}.label{color:#BFC2D7;font-size:24px}.dots{margin-top:22px;font-size:31px;letter-spacing:7px;padding-left:7px}
+.cta{position:absolute;top:1466px;left:90px;right:90px;text-align:center}.cta p{font-size:31px;color:#BFC2D7;margin:0 0 24px}.url{font-size:55px;letter-spacing:-1.6px;font-weight:600}
+
+.opening{position:absolute;inset:0}.opening h1{top:388px;line-height:1.2}.address{position:absolute;top:794px;left:90px;right:90px;text-align:center;font-size:91px;letter-spacing:-3px;font-weight:500}.ledger{position:absolute;top:978px;left:140px;right:140px}.ledger-row{display:flex;justify-content:space-between;align-items:center;padding:32px 0;border-top:1px solid #ffffff17}.ledger-row span{color:#BFC2D7;font-size:29px}.ledger-row strong{font-size:38px;font-weight:500}
+
+body.x{height:1350px}
+.x .logo{top:72px}
+.x h1{top:208px;font-size:65px;line-height:1.1;letter-spacing:-2.5px}
+.x .card{top:493px;height:462px}
+.x .tag{font-size:100px;margin:55px 0 22px}
+.x .private{font-size:30px}
+.x .rule{margin:34px 50px 29px}
+.x .label{font-size:29px}
+.x .dots{margin-top:20px;font-size:34px}
+.x .cta{top:1080px}
+.x .cta p{font-size:32px;margin-bottom:18px}
+.x .url{font-size:58px}
+.x .opening h1{top:234px;font-size:64px;line-height:1.18}
+.x .address{top:551px;font-size:96px}
+.x .ledger{top:730px;left:115px;right:115px}
+.x .ledger-row{padding:31px 0}
+.x .ledger-row span{font-size:35px}
+.x .ledger-row strong{font-size:48px}
+
+.hook{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:90px}
+.hook-copy{font-size:90px;line-height:1.14;font-weight:600;letter-spacing:-3px;text-align:center}
+.hook-copy span{display:block}
+.hook-copy .accent{background:linear-gradient(100deg,#A000FF,#0099FF);background-clip:text;color:transparent}
+</style></head><body><div class="aurora"></div><div class="logo">zk.money</div><div class="closing"><h1><span>Share your name.</span><span>Keep your</span><span>payments private.</span></h1><div class="card"><div class="tag">you.zk.money</div><div class="private">__EYE__<span>Private payments on Aztec</span></div><div class="rule"></div><div class="data"><div><div class="label">Balance</div><div class="dots">•••••</div></div><div><div class="label">Amount</div><div class="dots">•••••</div></div><div><div class="label">Paid to</div><div class="dots">•••••</div></div></div></div><div class="cta"><p>Claim your name</p><div class="url">launch.zk.money</div></div></div><div class="opening"><h1><span>Your ethereum address</span><span>is your public history</span></h1><div class="address">0x7a3f…c91e</div><div class="ledger"><div class="ledger-row"><span>Balance</span><strong>$8,472.63</strong></div><div class="ledger-row"><span>Amount</span><strong>$126.50</strong></div><div class="ledger-row"><span>Paid to</span><strong>0x4f2a…8b31</strong></div></div></div>
+<div class="hook"><div class="hook-copy"><span>Getting paid</span><span>shouldn’t expose</span><span class="accent">your balance.</span></div></div>
+<script>
+const opening=document.querySelector('.opening'),closing=document.querySelector('.closing'),card=document.querySelector('.card'),headline=document.querySelector('.closing h1'),cta=document.querySelector('.cta'),aurora=document.querySelector('.aurora');
+const hook=document.querySelector('.hook');
+const clamp=x=>Math.min(1,Math.max(0,x));
+window.render=t=>{
+ opening.style.display=t<2?'block':'none';
+ hook.style.display=t>=2&&t<4?'flex':'none';
+ closing.style.display=t>=4?'block':'none';
+ const p=clamp((t-4)/.7),settle=1-(1-p)**3;
+ card.style.transform=`translateY(${(1-settle)*28}px)`;
+ const reveal=clamp((t-4.65)/.35);
+ headline.style.opacity=reveal;cta.style.opacity=reveal;
+ aurora.style.transform=`translate(${Math.sin(t*1.1)*6}px,${Math.sin(t*.7)*5}px) scale(1.025)`;
+};
+window.ready=document.fonts.ready;window.render(0);
+</script></body></html>

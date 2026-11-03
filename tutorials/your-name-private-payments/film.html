@@ -1,0 +1,157 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #181818 }
+  canvas { display: block }
+</style>
+<canvas width="1920" height="1080"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const g = canvas.getContext('2d')
+const icons = __ICONS__
+const W = 1920, H = 1080, TAU = Math.PI * 2
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7'
+const clamp = x => Math.max(0, Math.min(1, x))
+const smooth = x => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+const prepared = new Map()
+function gradient(x, y, w, h = 0) {
+  const fill = g.createLinearGradient(x, y, x + w, y + h)
+  fill.addColorStop(0, '#A000FF')
+  fill.addColorStop(1, '#0099FF')
+  return fill
+}
+function text(s, x, y, size, fill = WHITE, weight = 500) {
+  g.font = `${weight} ${size}px Sen`
+  g.textAlign = 'center'
+  g.fillStyle = fill
+  g.fillText(s, x, y)
+}
+function round(x, y, w, h, r) {
+  g.beginPath()
+  g.roundRect(x, y, w, h, r)
+}
+function glass(x, y, w, h, r, edge = false) {
+  g.save()
+  g.shadowColor = '#00000040'
+  g.shadowBlur = 45
+  g.shadowOffsetY = 22
+  round(x, y, w, h, r)
+  g.fillStyle = 'rgba(7,7,7,0.75)'
+  g.fill()
+  g.shadowBlur = 0
+  g.shadowOffsetY = 0
+  const sheen = g.createLinearGradient(x, y, x + w, y + h)
+  sheen.addColorStop(0, '#ffffff0c')
+  sheen.addColorStop(0.48, '#ffffff02')
+  sheen.addColorStop(1, '#ffffff00')
+  g.fillStyle = sheen
+  g.fill()
+  g.strokeStyle = '#ffffff17'
+  g.lineWidth = 1
+  g.stroke()
+  if (edge) {
+    g.save()
+    g.globalAlpha *= 0.55
+    g.shadowColor = '#a000ff44'
+    g.shadowBlur = 24
+    g.strokeStyle = gradient(x, y, w, h)
+    g.lineWidth = 1.4
+    g.stroke()
+    g.restore()
+  }
+  g.restore()
+}
+function icon(name, x, y, size, color = MUTED, trace = 1, outline = false) {
+  const def = prepared.get(name)
+  if (!def) throw Error(`Missing icon ${name}`)
+  const [vx, vy, vw, vh] = def.viewBox
+  const width = size * vw / vh
+  g.save()
+  g.translate(x - width / 2, y - size / 2)
+  g.scale(size / vh, size / vh)
+  g.translate(-vx, -vy)
+  const fill = color === 'brand' ? gradient(vx, vy, vw, vh) : color
+  g.strokeStyle = fill
+  g.fillStyle = fill
+  g.lineWidth = outline && !def.stroke ? 0.3 : 1.55
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  let consumed = 0
+  for (const shape of def.shapes) {
+    if (def.stroke || outline) {
+      const amount = clamp((trace * def.total - consumed) / shape.length)
+      if (amount > 0) {
+        g.setLineDash(amount < 1 ? [shape.length * amount, shape.length * 2] : [])
+        g.stroke(shape.path)
+      }
+    } else g.fill(shape.path, shape.evenodd ? 'evenodd' : 'nonzero')
+    consumed += shape.length
+  }
+  g.restore()
+}
+
+
+function background(t) {
+  const base=g.createLinearGradient(0,0,0,H)
+  base.addColorStop(0,'#231045');base.addColorStop(1,'#07090e')
+  g.fillStyle=base;g.fillRect(0,0,W,H)
+  for(const [x,y,r,rgb,alpha] of [[1530+Math.sin(t)*60,160,1100,'160,0,255',.42],[180,890+Math.cos(t)*55,950,'0,153,255',.33]]){
+    const f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,`rgba(${rgb},${alpha})`);f.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=f;g.fillRect(0,0,W,H)
+  }
+  text('zk.money',960,110,43,WHITE,700)
+}
+function detail(x,label,hidden,t) {
+  glass(x-240,617,480,190,32)
+  text(label,x,678,29,MUTED)
+  g.save();g.globalAlpha*=1-hidden
+  text(label==='Balance'?'$8,472.63':label==='Amount'?'$126.50':'0x....',x,751,45,WHITE,500)
+  g.restore()
+  g.save();g.globalAlpha*=hidden
+  for(let i=0;i<5;i++){g.beginPath();g.arc(x+(i-2)*25,737,6,0,TAU);g.fillStyle=WHITE;g.fill()}
+  g.restore()
+}
+window.render=t=>{
+  g.globalAlpha=1;g.filter='none';background(t)
+  const p=smooth((t-1.25)/.48)
+  g.save();g.globalAlpha*=1-p;g.translate(0,-p*25)
+  text('Ethereum is public.',960,340,102,WHITE,700)
+  glass(450,398,1020,140,32,true)
+  text('0x....',865,490,63,MUTED,500)
+  glass(1200,444,192,50,25)
+  text('PUBLIC',1296,478,21,WHITE,600)
+  g.restore()
+  g.save();g.globalAlpha*=p;g.translate(0,(1-p)*30)
+  text('Public name. Private payments.',960,312,74,WHITE,600)
+  text('you.zk.money',960,488,136,gradient(495,0,930),700)
+  text('On Aztec',960,551,28,MUTED,500)
+  g.restore()
+  for(const [x,label]of [[430,'Balance'],[960,'Amount'],[1490,'Who you pay']])detail(x,label,p,t)
+  g.save();g.globalAlpha*=p
+  text('Claim your name',960,893,37,WHITE,600)
+  text('launch.zk.money',960,966,49,gradient(705,0,510),600)
+  g.restore()
+  if(p>0 && p<1){g.save();g.globalAlpha*=Math.sin(p*Math.PI)*.18;g.fillStyle=gradient(0,0,W);g.fillRect(170,605,W-340,215);g.restore()}
+}
+window.ready = document.fonts.load('500 80px Sen').then(async () => {
+  await document.fonts.load('700 110px Sen')
+  const measurement = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  measurement.style.cssText = 'position:absolute;top:0;left:0;opacity:0;pointer-events:none'
+  document.body.append(measurement)
+  for (const [name, def] of Object.entries(icons)) {
+    const shapes = def.shapes.map(shape => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', shape.tag)
+      for (const [key, val] of Object.entries(shape.attrs)) el.setAttribute(key, val)
+      measurement.append(el)
+      const path = new Path2D()
+      if (shape.tag === 'path') path.addPath(new Path2D(shape.attrs.d))
+      if (shape.tag === 'circle') path.arc(+shape.attrs.cx, +shape.attrs.cy, +shape.attrs.r, 0, TAU)
+      if (shape.tag === 'rect') path.roundRect(+shape.attrs.x, +shape.attrs.y, +shape.attrs.width, +shape.attrs.height, +shape.attrs.rx || 0)
+      return { path, length: el.getTotalLength(), evenodd: shape.attrs['fill-rule'] === 'evenodd' }
+    })
+    prepared.set(name, { ...def, shapes, total: shapes.reduce((n, s) => n + s.length, 0) })
+  }
+  measurement.remove()
+})
+</script>

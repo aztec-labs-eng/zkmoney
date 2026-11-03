@@ -1,0 +1,309 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "invite",
+      "at": 4.604046917,
+      "frame": "beat-00-invite.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding",
+      "note": "tag entry, invitation layout",
+      "proof": "shots/01-invite.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 9.210851042,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding",
+      "note": "valid tag, Activate enabled",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "claim",
+      "at": 11.43891225,
+      "frame": "beat-02-claim.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding",
+      "note": "instant-access claim card",
+      "proof": "shots/03-claim.jpg"
+    },
+    {
+      "id": "passkey",
+      "at": 13.18734325,
+      "frame": "beat-03-passkey.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding",
+      "note": "passkey choice card (claim requires it first)",
+      "proof": "shots/04-passkey.jpg"
+    },
+    {
+      "id": "reg-deposit",
+      "at": 16.248962875,
+      "frame": "beat-04-reg-deposit.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding&mock=deposit&handle=demo",
+      "note": "claim funding panel, fresh L1 address",
+      "proof": "shots/05-reg-deposit.jpg"
+    },
+    {
+      "id": "funded",
+      "at": 19.283216084,
+      "frame": "beat-05-funded.png",
+      "url": "http://127.0.0.1:60463/claim?demo=onboarding&mock=funded&handle=demo",
+      "note": "deposit received",
+      "proof": "shots/06-funded.jpg"
+    },
+    {
+      "id": "home",
+      "at": 21.894500042,
+      "frame": "beat-06-home.png",
+      "url": "http://127.0.0.1:60463/?demo=funded&flowFixture=success",
+      "note": "funded home",
+      "proof": "shots/07-home.jpg"
+    },
+    {
+      "id": "deposit-notice",
+      "at": 22.2938465,
+      "frame": "beat-07-deposit-notice.png",
+      "url": "http://127.0.0.1:60463/deposit",
+      "note": "privacy notice",
+      "proof": "shots/08-deposit-notice.jpg"
+    },
+    {
+      "id": "deposit-address",
+      "at": 23.249264667,
+      "frame": "beat-08-deposit-address.png",
+      "url": "http://127.0.0.1:60463/deposit",
+      "note": "fresh address + network + fee",
+      "proof": "shots/09-deposit-address.jpg"
+    },
+    {
+      "id": "qr",
+      "at": 25.024788042,
+      "frame": "beat-09-qr.png",
+      "url": "http://127.0.0.1:60463/deposit",
+      "note": "one-time-address QR sheet",
+      "proof": "shots/10-qr.jpg"
+    },
+    {
+      "id": "paylink-new",
+      "at": 29.765729167,
+      "frame": "beat-10-paylink-new.png",
+      "url": "http://127.0.0.1:60463/links/new",
+      "note": "amount form",
+      "proof": "shots/11-paylink-new.jpg"
+    },
+    {
+      "id": "paylink-form",
+      "at": 31.380827000000004,
+      "frame": "beat-11-paylink-form.png",
+      "url": "http://127.0.0.1:60463/links/new",
+      "note": "amount + note",
+      "proof": "shots/12-paylink-form.jpg"
+    },
+    {
+      "id": "paylink-options",
+      "at": 32.628383500000005,
+      "frame": "beat-12-paylink-options.png",
+      "url": "http://127.0.0.1:60463/links/new",
+      "note": "fee/expiry options",
+      "proof": "shots/13-paylink-options.jpg"
+    },
+    {
+      "id": "paylink-review",
+      "at": 33.601175500000004,
+      "frame": "beat-13-paylink-review.png",
+      "url": "http://127.0.0.1:60463/links/new",
+      "note": "review sheet",
+      "proof": "shots/14-paylink-review.jpg"
+    },
+    {
+      "id": "paylink-sign",
+      "at": 35.342433375,
+      "frame": "beat-14-paylink-sign.png",
+      "url": "http://127.0.0.1:60463/links/new",
+      "note": "passkey confirm (fixture)",
+      "proof": "shots/15-paylink-sign.jpg"
+    },
+    {
+      "id": "paylink-created",
+      "at": 41.317842125000006,
+      "frame": "beat-15-paylink-created.png",
+      "url": "http://127.0.0.1:60463/activity",
+      "note": "created link, Copy paylink",
+      "proof": "shots/16-paylink-created.jpg"
+    },
+    {
+      "id": "paylink-copied",
+      "at": 42.395823834000005,
+      "frame": "beat-16-paylink-copied.png",
+      "url": "http://127.0.0.1:60463/activity",
+      "note": "copied state",
+      "proof": "shots/17-paylink-copied.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 4.872930334,
+      "x": 195,
+      "y": 469.4322967529297,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 5.2066057500000005,
+      "keys": [
+        5.2066057500000005,
+        5.392514166999999,
+        5.544226500000001,
+        5.699018249999999
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 9.333676459,
+      "x": 218,
+      "y": 514.7656402587891,
+      "target": "unlock-access"
+    },
+    {
+      "type": "click",
+      "at": 11.442458334,
+      "x": 195,
+      "y": 783,
+      "target": "Deposit $"
+    },
+    {
+      "type": "nav",
+      "at": 13.187362209
+    },
+    {
+      "type": "nav",
+      "at": 16.248974292
+    },
+    {
+      "type": "nav",
+      "at": 19.283232709
+    },
+    {
+      "type": "click",
+      "at": 21.901718834000004,
+      "x": 59.25,
+      "y": 265.0651168823242,
+      "target": "Deposit"
+    },
+    {
+      "type": "click",
+      "at": 22.343159834,
+      "x": 195.0000114440918,
+      "y": 787,
+      "target": "Got it!"
+    },
+    {
+      "type": "click",
+      "at": 23.252139000000003,
+      "x": 123.5,
+      "y": 476.9895935058594,
+      "target": "Show"
+    },
+    {
+      "type": "click",
+      "at": 23.917880167000003,
+      "x": 195,
+      "y": 796,
+      "target": "Got it!"
+    },
+    {
+      "type": "nav",
+      "at": 25.024807
+    },
+    {
+      "type": "click",
+      "at": 27.883268625,
+      "x": 240.25,
+      "y": 265.0651168823242,
+      "target": "Send"
+    },
+    {
+      "type": "click",
+      "at": 28.505465209,
+      "x": 195,
+      "y": 199.796875,
+      "target": "Send via paylink"
+    },
+    {
+      "type": "click",
+      "at": 29.851234834000003,
+      "x": 175.27084350585938,
+      "y": 536.8541870117188,
+      "target": "Amount"
+    },
+    {
+      "type": "type",
+      "at": 29.997386459,
+      "keys": [
+        29.997386459
+      ],
+      "target": "Amount"
+    },
+    {
+      "type": "click",
+      "at": 30.102116125000002,
+      "x": 195,
+      "y": 631.703125,
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "type",
+      "at": 30.166414,
+      "keys": [
+        30.166414,
+        30.231613584,
+        30.298073209000002,
+        30.364537584,
+        30.430419750000002,
+        30.542984042,
+        30.6081355,
+        30.679601667000004,
+        30.746046334,
+        30.811769292000005,
+        30.876385042000003,
+        30.941377958999997,
+        31.052478584000003,
+        31.117993792,
+        31.188844292000002
+      ],
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "click",
+      "at": 31.383661542000002,
+      "x": 195,
+      "y": 784,
+      "target": "Next"
+    },
+    {
+      "type": "click",
+      "at": 32.63230191700001,
+      "x": 195,
+      "y": 784,
+      "target": "Confirm"
+    },
+    {
+      "type": "click",
+      "at": 33.603184584000005,
+      "x": 195,
+      "y": 784,
+      "target": "Create paylink"
+    },
+    {
+      "type": "click",
+      "at": 41.31978575,
+      "x": 195,
+      "y": 704,
+      "target": "Copy paylink"
+    }
+  ]
+}

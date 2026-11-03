@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face {font-family:Sen;src:url('__SEN__');font-weight:100 900}
+body{margin:0;background:#080910}canvas{display:block}
+</style>
+<canvas width="__WIDTH__" height="__HEIGHT__"></canvas>
+<script>
+const c=document.querySelector('canvas'),g=c.getContext('2d');
+const W=c.width,H=c.height,portrait=H>W;
+const clamp=x=>Math.max(0,Math.min(1,x));
+const ease=x=>{x=clamp(x);return x*x*(3-2*x)};
+const mix=(a,b,p)=>a+(b-a)*p;
+const white='#FDFDFD',muted='#BFC2D7';
+function text(s,x,y,size,color=white,weight=500,align='left'){
+ g.font=`${weight} ${size}px Sen`;g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;g.fillText(s,x,y);
+}
+function grad(x,y,w){let a=g.createLinearGradient(x,y,x+w,y);a.addColorStop(0,'#BC65FF');a.addColorStop(.5,'#987AFF');a.addColorStop(1,'#47BBFF');return a}
+function glow(x,y,r,color){let a=g.createRadialGradient(x,y,0,x,y,r);a.addColorStop(0,color);a.addColorStop(1,'transparent');g.fillStyle=a;g.fillRect(0,0,W,H)}
+function line(x,y,w,alpha=.14){g.fillStyle=`rgba(191,194,215,${alpha})`;g.fillRect(x,y,w,1)}
+window.render=t=>{
+ const p=ease((t-2.6)/.65),middle=ease((t-2.15)/.35),end=ease((t-4.65)/.35);
+ g.fillStyle='#080910';g.fillRect(0,0,W,H);
+ glow(W*(.84+.025*Math.sin(t)),H*.16,W*.95,'rgba(117,18,203,.32)');
+ glow(W*.02,H*.80,W*.85,'rgba(0,111,212,.25)');
+ glow(W*.57,H*.52,W*.50,`rgba(124,49,241,${.035+p*.07})`);
+ const margin=portrait?80:140;
+ text('zk.money',margin,portrait?105:91,portrait?38:40,white,700);
+ text('BUILT ON AZTEC',W-margin,portrait?105:91,portrait?17:19,muted,500,'right');
+ const headY=portrait?285:255;
+ g.save();g.globalAlpha=1-middle;g.translate(0,-middle*12);
+ text('Share your name.',margin,headY,portrait?67:84,white,600);
+ g.restore();
+ g.save();g.globalAlpha=middle*(1-end);
+ text('Not your balance.',margin,headY,portrait?67:84,white,600);
+ g.restore();
+ g.save();g.globalAlpha=end;
+ if(portrait){text('Your money.',margin,headY-10,64,white,600);text('Private on Aztec.',margin,headY+67,64,white,600)}
+ else text('Your money. Private on Aztec.',margin,headY,75,white,600);
+ g.restore();
+ const heroY=portrait?535:450;
+ text('you.zk.money',margin,heroY,portrait?110:152,grad(margin,heroY,portrait?850:1200),600);
+ g.save();g.globalAlpha=1-middle;
+ text('A name people can pay.',margin,heroY+(portrait?87:96),portrait?30:32,muted,400);
+ g.restore();
+ g.save();g.globalAlpha=ease((t-1.55)/.5);
+ const tableY=portrait?710:625,tableW=W-margin*2;
+ line(margin,tableY-45,tableW);
+ const labels=['Balance','Amount','Paid to'];
+ const values=['$8,472.63','$126.50','0x4F2a…8b31'];
+ const colW=tableW/3;
+ for(let i=0;i<3;i++){
+   const x=margin+i*colW;
+   text(labels[i],x,tableY,portrait?23:27,muted,400);
+   g.save();g.globalAlpha*=1-p;g.filter=`blur(${p*12}px)`;
+   text(values[i],x,tableY+57,portrait?30:41,white,500);g.restore();
+   g.save();g.globalAlpha*=p;
+   for(let n=0;n<5;n++){g.beginPath();g.arc(x+6+n*(portrait?20:25),tableY+57,portrait?4.5:5.5,0,Math.PI*2);g.fillStyle=white;g.fill()}
+   g.restore();
+ }
+ g.restore();
+ g.save();g.globalAlpha=middle;
+ text('Your name is public. Your payments stay private.',margin,portrait?894:782,portrait?29:30,muted,400);
+ g.restore();
+ g.save();g.globalAlpha=end;
+ const footer=portrait?1130:923;
+ line(margin,footer-59,tableW,.17);
+ text('Claim your name',margin,footer,portrait?26:28,muted,400);
+ text('launch.zk.money',margin,footer+56,portrait?42:42,white,600);
+ const ax=W-margin-18,ay=footer+53;
+ g.strokeStyle='#C3A1FF';g.lineWidth=3;g.beginPath();g.moveTo(ax-32,ay);g.lineTo(ax,ay);g.moveTo(ax-13,ay-13);g.lineTo(ax,ay);g.lineTo(ax-13,ay+13);g.stroke();
+ g.restore();
+};
+window.ready=Promise.all([document.fonts.load('400 40px Sen'),document.fonts.load('500 40px Sen'),document.fonts.load('600 40px Sen'),document.fonts.load('700 40px Sen')]);
+</script>

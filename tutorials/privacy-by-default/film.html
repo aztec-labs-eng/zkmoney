@@ -1,0 +1,234 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #181818 }
+  canvas { display: block }
+</style>
+<canvas width="1080" height="1920"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const g = canvas.getContext('2d')
+const icons = __ICONS__
+const W = 1080, H = 1920, TAU = Math.PI * 2
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7'
+const clamp = x => Math.max(0, Math.min(1, x))
+const smooth = x => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+const prepared = new Map()
+function gradient(x, y, w, h = 0) {
+  const fill = g.createLinearGradient(x, y, x + w, y + h)
+  fill.addColorStop(0, '#A000FF')
+  fill.addColorStop(1, '#0099FF')
+  return fill
+}
+function text(s, x, y, size, fill = WHITE, weight = 500) {
+  g.font = `${weight} ${size}px Sen`
+  g.textAlign = 'center'
+  g.fillStyle = fill
+  g.fillText(s, x, y)
+}
+function round(x, y, w, h, r) {
+  g.beginPath()
+  g.roundRect(x, y, w, h, r)
+}
+function glass(x, y, w, h, r, edge = false) {
+  g.save()
+  g.shadowColor = '#00000040'
+  g.shadowBlur = 45
+  g.shadowOffsetY = 22
+  round(x, y, w, h, r)
+  g.fillStyle = 'rgba(7,7,7,0.75)'
+  g.fill()
+  g.shadowBlur = 0
+  g.shadowOffsetY = 0
+  const sheen = g.createLinearGradient(x, y, x + w, y + h)
+  sheen.addColorStop(0, '#ffffff0c')
+  sheen.addColorStop(0.48, '#ffffff02')
+  sheen.addColorStop(1, '#ffffff00')
+  g.fillStyle = sheen
+  g.fill()
+  g.strokeStyle = '#ffffff17'
+  g.lineWidth = 1
+  g.stroke()
+  if (edge) {
+    g.save()
+    g.globalAlpha *= 0.55
+    g.shadowColor = '#a000ff44'
+    g.shadowBlur = 24
+    g.strokeStyle = gradient(x, y, w, h)
+    g.lineWidth = 1.4
+    g.stroke()
+    g.restore()
+  }
+  g.restore()
+}
+function icon(name, x, y, size, color = MUTED, trace = 1, outline = false) {
+  const def = prepared.get(name)
+  if (!def) throw Error(`Missing icon ${name}`)
+  const [vx, vy, vw, vh] = def.viewBox
+  const width = size * vw / vh
+  g.save()
+  g.translate(x - width / 2, y - size / 2)
+  g.scale(size / vh, size / vh)
+  g.translate(-vx, -vy)
+  const fill = color === 'brand' ? gradient(vx, vy, vw, vh) : color
+  g.strokeStyle = fill
+  g.fillStyle = fill
+  g.lineWidth = outline && !def.stroke ? 0.3 : 1.55
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  let consumed = 0
+  for (const shape of def.shapes) {
+    if (def.stroke || outline) {
+      const amount = clamp((trace * def.total - consumed) / shape.length)
+      if (amount > 0) {
+        g.setLineDash(amount < 1 ? [shape.length * amount, shape.length * 2] : [])
+        g.stroke(shape.path)
+      }
+    } else g.fill(shape.path, shape.evenodd ? 'evenodd' : 'nonzero')
+    consumed += shape.length
+  }
+  g.restore()
+}
+function background(t) {
+  const base = g.createLinearGradient(0, 0, 0, H)
+  base.addColorStop(0, '#3B1D84')
+  base.addColorStop(0.37, '#1a1046')
+  base.addColorStop(0.68, '#0d0b17')
+  base.addColorStop(1, '#070707')
+  g.fillStyle = base
+  g.fillRect(0, 0, W, H)
+  const phase = TAU * t / 12
+  for (const [x, y, r, rgb, alpha] of [
+    [950 + 85 * Math.sin(phase), 460 + 65 * Math.cos(phase), 790, '160,0,255', 0.34],
+    [105 + 80 * Math.cos(phase), 1360 + 85 * Math.sin(phase), 860, '0,153,255', 0.27],
+  ]) {
+    const fill = g.createRadialGradient(x, y, 0, x, y, r)
+    fill.addColorStop(0, `rgba(${rgb},${alpha})`)
+    fill.addColorStop(1, `rgba(${rgb},0)`)
+    g.fillStyle = fill
+    g.fillRect(0, 0, W, H)
+  }
+}
+const orbit = [
+  { name: 'wallet', x: 230, y: 620, w: 160, h: 118, delay: 0.15, depth: 0.9 },
+  { name: 'coins', x: 796, y: 557, w: 128, h: 128, delay: 0.4, depth: 0.8 },
+  { name: 'at', x: 245, y: 1205, w: 116, h: 116, delay: 0.6, depth: 0.7 },
+  { name: 'link', x: 850, y: 1108, w: 164, h: 110, delay: 0.85, depth: 0.85 },
+  { name: 'fingerprint', x: 540, y: 1395, w: 136, h: 136, delay: 1.1, depth: 1 },
+]
+function floatingIcons(t, amount = 1) {
+  const masking = smooth((t - 6) / 0.85)
+  const exit = smooth((t - 8.5) / 0.5)
+  for (const [i, item] of orbit.entries()) {
+    const arrive = smooth((t - item.delay) / 1.65)
+    const angle = TAU * t / 12 + i * 1.1
+    const x = item.x + Math.sin(angle) * 17
+    const y = item.y + Math.cos(angle) * 16 + (1 - arrive) * 70
+    const scale = mix(0.78, 1, arrive)
+    g.save()
+    g.globalAlpha *= arrive * amount * (1 - exit) * mix(0.85, 0.28, masking)
+    g.translate(x, y)
+    g.scale(scale, scale)
+    g.filter = `blur(${(1 - item.depth) * 3 + (1 - arrive) * 5}px)`
+    glass(-item.w / 2, -item.h / 2, item.w, item.h, item.h / 2)
+    icon(item.name, 0, 0, 43, WHITE, 1, masking > 0.6)
+    g.restore()
+  }
+}
+function balanceCard(t) {
+  const enter = smooth((t - 3) / 0.85)
+  const exit = smooth((t - 8.65) / 0.35)
+  if (!enter || exit === 1) return
+  const conceal = smooth((t - 6.1) / 0.55)
+  const cy = 906 + (1 - enter) * 75 - exit * 28
+  g.save()
+  g.globalAlpha *= enter * (1 - exit)
+  glass(157, cy - 234, 766, 484, 48, true)
+  if (t < 6) icon('wallet', 540, cy - 139, 48, MUTED)
+  else icon('eye-off', 540, cy - 139, 78, 'brand', smooth((t - 6) / 0.7))
+  g.save()
+  g.globalAlpha *= 1 - clamp(conceal * 2)
+  g.filter = `blur(${conceal * 8}px)`
+  text('$....', 540, cy + 28, 112, WHITE, 500)
+  g.restore()
+  g.save()
+  g.globalAlpha *= smooth((conceal - 0.5) / 0.5)
+  for (let i = 0; i < 5; i++) {
+    g.beginPath()
+    g.arc(420 + i * 60, cy - 6, 13, 0, TAU)
+    g.fillStyle = WHITE
+    g.fill()
+  }
+  g.restore()
+  const arrival = smooth((t - 4.25) / 0.65)
+  if (arrival) {
+    g.save()
+    g.globalAlpha *= arrival
+    const y = cy + 140 + (1 - arrival) * 28
+    const width = mix(350, 110, conceal)
+    glass(540 - width / 2, y - 47, width, 94, 47)
+    g.save()
+    g.globalAlpha *= 1 - conceal
+    icon('arrow-down', 425, y, 33, WHITE)
+    text('$....', 535, y + 16, 46, WHITE)
+    icon('check', 655, y, 31, '#56E79D')
+    g.restore()
+    g.save()
+    g.globalAlpha *= conceal
+    icon('check-seal', 540, y, 40, MUTED)
+    g.restore()
+    g.restore()
+  }
+  g.restore()
+}
+function privacyLine(t) {
+  const enter = smooth((t - 6.05) / 0.25)
+  const exit = smooth((t - 8.7) / 0.3)
+  g.save()
+  g.globalAlpha *= enter * (1 - exit)
+  text('Private by default.', 540, 1290, 60, WHITE, 600)
+  g.restore()
+}
+function endCard(t) {
+  const enter = smooth((t - 8.7) / 0.3)
+  if (!enter) return
+  g.save()
+  g.globalAlpha *= enter
+  text('zk.money', 540, 800, 113, WHITE, 700)
+  text('Your money,', 540, 940, 49, MUTED)
+  text('private by default.', 540, 1005, 49, MUTED)
+  text('launch.zk.money', 540, 1170, 57, gradient(252, 0, 576), 600)
+  g.restore()
+}
+window.render = t => {
+  g.globalAlpha = 1
+  g.filter = 'none'
+  background(t)
+  floatingIcons(t)
+  balanceCard(t)
+  privacyLine(t)
+  endCard(t)
+}
+window.ready = document.fonts.load('500 80px Sen').then(async () => {
+  await document.fonts.load('700 110px Sen')
+  const measurement = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  measurement.style.cssText = 'position:absolute;top:0;left:0;opacity:0;pointer-events:none'
+  document.body.append(measurement)
+  for (const [name, def] of Object.entries(icons)) {
+    const shapes = def.shapes.map(shape => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', shape.tag)
+      for (const [key, val] of Object.entries(shape.attrs)) el.setAttribute(key, val)
+      measurement.append(el)
+      const path = new Path2D()
+      if (shape.tag === 'path') path.addPath(new Path2D(shape.attrs.d))
+      if (shape.tag === 'circle') path.arc(+shape.attrs.cx, +shape.attrs.cy, +shape.attrs.r, 0, TAU)
+      if (shape.tag === 'rect') path.roundRect(+shape.attrs.x, +shape.attrs.y, +shape.attrs.width, +shape.attrs.height, +shape.attrs.rx || 0)
+      return { path, length: el.getTotalLength(), evenodd: shape.attrs['fill-rule'] === 'evenodd' }
+    })
+    prepared.set(name, { ...def, shapes, total: shapes.reduce((n, s) => n + s.length, 0) })
+  }
+  measurement.remove()
+})
+</script>

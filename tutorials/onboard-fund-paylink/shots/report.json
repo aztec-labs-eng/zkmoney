@@ -1,0 +1,327 @@
+{
+  "ok": true,
+  "scenario": "onboarding",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "invite",
+      "at": 5.362566458,
+      "frame": "beat-00-invite.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding",
+      "note": "tag entry, invitation layout",
+      "proof": "shots/01-invite.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 10.367388917,
+      "frame": "beat-01-tag.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding",
+      "note": "valid tag, Activate enabled",
+      "proof": "shots/02-tag.jpg"
+    },
+    {
+      "id": "claim",
+      "at": 13.107320583,
+      "frame": "beat-02-claim.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding",
+      "note": "instant-access claim card",
+      "proof": "shots/03-claim.jpg"
+    },
+    {
+      "id": "passkey",
+      "at": 15.178774333,
+      "frame": "beat-03-passkey.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding",
+      "note": "passkey choice card (claim requires it first)",
+      "proof": "shots/04-passkey.jpg"
+    },
+    {
+      "id": "reg-deposit",
+      "at": 18.630825582999996,
+      "frame": "beat-04-reg-deposit.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding&mock=deposit&handle=demo",
+      "note": "claim funding panel, fresh L1 address",
+      "proof": "shots/05-reg-deposit.jpg"
+    },
+    {
+      "id": "funded",
+      "at": 22.125638,
+      "frame": "beat-05-funded.png",
+      "url": "http://127.0.0.1:56929/claim?demo=onboarding&mock=funded&handle=demo",
+      "note": "deposit received",
+      "proof": "shots/06-funded.jpg"
+    },
+    {
+      "id": "home",
+      "at": 25.793724875,
+      "frame": "beat-06-home.png",
+      "url": "http://127.0.0.1:56929/?demo=funded&flowFixture=success",
+      "note": "funded home",
+      "proof": "shots/07-home.jpg"
+    },
+    {
+      "id": "deposit-notice",
+      "at": 26.414962625,
+      "frame": "beat-07-deposit-notice.png",
+      "url": "http://127.0.0.1:56929/deposit",
+      "note": "privacy notice",
+      "proof": "shots/08-deposit-notice.jpg"
+    },
+    {
+      "id": "deposit-address",
+      "at": 27.945402083,
+      "frame": "beat-08-deposit-address.png",
+      "url": "http://127.0.0.1:56929/deposit",
+      "note": "fresh address + network + fee",
+      "proof": "shots/09-deposit-address.jpg"
+    },
+    {
+      "id": "qr",
+      "at": 30.000804042000002,
+      "frame": "beat-09-qr.png",
+      "url": "http://127.0.0.1:56929/deposit",
+      "note": "one-time-address QR sheet",
+      "proof": "shots/10-qr.jpg"
+    },
+    {
+      "id": "paylink-new",
+      "at": 34.461842125000004,
+      "frame": "beat-10-paylink-new.png",
+      "url": "http://127.0.0.1:56929/links/new",
+      "note": "amount form",
+      "proof": "shots/11-paylink-new.jpg"
+    },
+    {
+      "id": "paylink-form",
+      "at": 36.645676417000004,
+      "frame": "beat-11-paylink-form.png",
+      "url": "http://127.0.0.1:56929/links/new",
+      "note": "amount + note",
+      "proof": "shots/12-paylink-form.jpg"
+    },
+    {
+      "id": "paylink-options",
+      "at": 38.088006375000006,
+      "frame": "beat-12-paylink-options.png",
+      "url": "http://127.0.0.1:56929/links/new",
+      "note": "fee/expiry options",
+      "proof": "shots/13-paylink-options.jpg"
+    },
+    {
+      "id": "paylink-review",
+      "at": 39.412465875,
+      "frame": "beat-13-paylink-review.png",
+      "url": "http://127.0.0.1:56929/links/new",
+      "note": "review sheet",
+      "proof": "shots/14-paylink-review.jpg"
+    },
+    {
+      "id": "paylink-sign",
+      "at": 41.6857025,
+      "frame": "beat-14-paylink-sign.png",
+      "url": "http://127.0.0.1:56929/links/new",
+      "note": "passkey confirm (fixture)",
+      "proof": "shots/15-paylink-sign.jpg"
+    },
+    {
+      "id": "paylink-created",
+      "at": 47.442623375000004,
+      "frame": "beat-15-paylink-created.png",
+      "url": "http://127.0.0.1:56929/activity",
+      "note": "created link, Copy paylink",
+      "proof": "shots/16-paylink-created.jpg"
+    },
+    {
+      "id": "paylink-copied",
+      "at": 48.792679917,
+      "frame": "beat-16-paylink-copied.png",
+      "url": "http://127.0.0.1:56929/activity",
+      "note": "copied state",
+      "proof": "shots/17-paylink-copied.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.558119833000001,
+      "x": 880.88671875,
+      "y": 623.3515625,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 5.948648041999999,
+      "keys": [
+        5.948648041999999,
+        6.189904958000001,
+        6.419673833000001,
+        6.662032375000001
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 10.537938792,
+      "x": 1087.88671875,
+      "y": 623.3515625,
+      "target": "unlock-access"
+    },
+    {
+      "type": "click",
+      "at": 13.111360125000001,
+      "x": 960,
+      "y": 777.28125,
+      "target": "Deposit $"
+    },
+    {
+      "type": "nav",
+      "at": 15.178794457999999
+    },
+    {
+      "type": "nav",
+      "at": 18.630888874999997
+    },
+    {
+      "type": "nav",
+      "at": 22.125651875000003
+    },
+    {
+      "type": "click",
+      "at": 25.800376042000003,
+      "x": 153.5,
+      "y": 295,
+      "target": "Deposit"
+    },
+    {
+      "type": "click",
+      "at": 26.417512000000002,
+      "x": 959.99609375,
+      "y": 669.2890625,
+      "target": "Got it!"
+    },
+    {
+      "type": "click",
+      "at": 27.948056917000002,
+      "x": 824,
+      "y": 632,
+      "target": "Show"
+    },
+    {
+      "type": "click",
+      "at": 28.694864833,
+      "x": 960,
+      "y": 820.28125,
+      "target": "Got it!"
+    },
+    {
+      "type": "nav",
+      "at": 30.000822999999997
+    },
+    {
+      "type": "click",
+      "at": 32.876920750000004,
+      "x": 1401,
+      "y": 176.2890625,
+      "target": "Create payment link"
+    },
+    {
+      "type": "click",
+      "at": 34.6854185,
+      "x": 940.26953125,
+      "y": 497.25,
+      "target": "Amount"
+    },
+    {
+      "type": "type",
+      "at": 34.830677917,
+      "keys": [
+        34.830677917
+      ],
+      "target": "Amount"
+    },
+    {
+      "type": "click",
+      "at": 34.948069000000004,
+      "x": 960,
+      "y": 592.09375,
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "type",
+      "at": 35.012674042,
+      "keys": [
+        35.012674042,
+        35.077737458,
+        35.142854583,
+        35.293148167,
+        35.358233875,
+        35.42286970800001,
+        35.487448375,
+        35.552089375,
+        35.67668304200001,
+        35.74151175000001,
+        35.806162417,
+        35.871315958,
+        35.935688167,
+        36.043321792,
+        36.108450792000006
+      ],
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "click",
+      "at": 36.648616375,
+      "x": 960,
+      "y": 744.390625,
+      "target": "Next"
+    },
+    {
+      "type": "click",
+      "at": 38.090652083,
+      "x": 960,
+      "y": 656.8203125,
+      "target": "Confirm"
+    },
+    {
+      "type": "click",
+      "at": 39.415636042,
+      "x": 960,
+      "y": 734.140625,
+      "target": "Create paylink"
+    },
+    {
+      "type": "click",
+      "at": 47.445359833000005,
+      "x": 960,
+      "y": 725.109375,
+      "target": "Copy paylink"
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/claim?demo=onboarding",
+  "captureRetries": 0,
+  "endedAt": 49.242997042000006,
+  "sentinelBlocked": [
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/",
+    "http://l1.ui-capture.invalid/"
+  ],
+  "verificationErrors": []
+}

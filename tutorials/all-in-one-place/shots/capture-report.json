@@ -1,0 +1,39 @@
+{
+  "ok": true,
+  "scenario": "activity",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "deviceScaleFactor": 2,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "screens": [
+    {
+      "id": "home",
+      "path": "/",
+      "file": "shots/screens/home.png"
+    },
+    {
+      "id": "send",
+      "path": "/send",
+      "file": "shots/screens/send.png"
+    },
+    {
+      "id": "receive",
+      "path": "/receive",
+      "file": "shots/screens/receive.png"
+    },
+    {
+      "id": "deposit",
+      "path": "/deposit",
+      "file": "shots/screens/deposit.png"
+    }
+  ],
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": []
+}

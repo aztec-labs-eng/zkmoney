@@ -1,0 +1,166 @@
+{
+  "video": {
+    "width": 3840,
+    "height": 2160,
+    "fps": "60/1",
+    "duration": "71.424000"
+  },
+  "specDuration": 71.42382808233336,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3.2
+    },
+    {
+      "kind": "frames",
+      "beat": "sender",
+      "dur": 2.6,
+      "caption": "Start with Send",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "send",
+      "dur": 2.6,
+      "caption": "Choose Send via paylink",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "amount",
+      "dur": 2.6,
+      "caption": "Set the amount",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "filled",
+      "dur": 2.6,
+      "caption": "Add a note, then continue",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "expiry",
+      "dur": 2.6,
+      "caption": "Choose how long the link stays available",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "review",
+      "dur": 3,
+      "caption": "Review and create your paylink",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "signing",
+      "dur": 2.6,
+      "caption": "Authorize with your passkey",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "created",
+      "dur": 2.6,
+      "caption": "Copy the payment link",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "copied",
+      "dur": 3,
+      "caption": "Share it in a message, email, or QR code",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "recipient-choice",
+      "dur": 3.9158333329999984,
+      "caption": "They open the link and choose where to receive",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "l1-address",
+      "dur": 2.6,
+      "caption": "Option 1: claim directly to Ethereum",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "l1-entered",
+      "dur": 2.6,
+      "caption": "Enter an Ethereum address",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "l1-review",
+      "dur": 3.5,
+      "caption": "Check the amount and fee, then confirm",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "l1-working",
+      "dur": 2.6,
+      "caption": "Preparing your Ethereum claim",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "l1-status",
+      "dur": 5.9831447083333344,
+      "caption": "Reopen the link to track the Ethereum release",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "account-choice",
+      "dur": 3.146807833000004,
+      "caption": "Or choose Receive to zk.money",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tag",
+      "dur": 3.212932416000008,
+      "caption": "Choose your zk.money tag",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tag-ready",
+      "dur": 3.465109792,
+      "caption": null,
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "account-setup",
+      "dur": 5,
+      "caption": null,
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "account-funded",
+      "dur": 4.5,
+      "caption": "After setup, receive funds in your new wallet",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.5
+    }
+  ],
+  "files": {
+    "paylink-product-demo.mp4": 58569215,
+    "preview-1080p.mp4": 45680379,
+    "poster.png": 608926
+  }
+}

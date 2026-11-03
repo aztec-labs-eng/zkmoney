@@ -1,0 +1,50 @@
+{
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "deviceScaleFactor": 3,
+  "beats": [
+    {
+      "id": "claim-prompt",
+      "at": 5.882894875,
+      "frame": "beat-00-claim-prompt.png",
+      "url": "http://127.0.0.1:54085/",
+      "note": "claim your payment",
+      "proof": "shots/01-claim-prompt.jpg"
+    },
+    {
+      "id": "claiming",
+      "at": 6.236456708,
+      "frame": "beat-01-claiming.png",
+      "url": "http://127.0.0.1:54085/",
+      "note": "claim in progress (fixture)",
+      "proof": "shots/02-claiming.jpg"
+    },
+    {
+      "id": "home",
+      "at": 9.585072333,
+      "frame": "beat-02-home.png",
+      "url": "http://127.0.0.1:54085/",
+      "note": "payment received",
+      "proof": "shots/03-home.jpg"
+    },
+    {
+      "id": "home-settled",
+      "at": 15.672861292,
+      "frame": "beat-03-home-settled.png",
+      "url": "http://127.0.0.1:54085/",
+      "note": "feed settled",
+      "proof": "shots/04-home-settled.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.890222792,
+      "x": 282,
+      "y": 738.703125,
+      "target": "Accept"
+    }
+  ]
+}

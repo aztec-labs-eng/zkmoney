@@ -1,0 +1,82 @@
+{
+  "video": {
+    "width": 3840,
+    "height": 2160,
+    "fps": "60/1",
+    "duration": "31.016000"
+  },
+  "specDuration": 31.015626543000007,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "visitor",
+      "dur": 6.046592209,
+      "caption": "No account? The link opens signup — payment waiting",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "tag",
+      "dur": 3.169034334000001,
+      "caption": "Pick your tag right inside the link",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "after-create",
+      "dur": 2.6,
+      "caption": "Claim your tag with a small deposit",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "reg-deposit",
+      "dur": 2.6,
+      "caption": "Deposit money on L1 — DAI, USDC or USDT",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "funded",
+      "dur": 2.6,
+      "caption": "Deposit in — the tag registers on-chain",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "landed-claim",
+      "dur": 2.6,
+      "caption": "You land on your wallet — the payment is waiting",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claiming",
+      "dur": 2.6,
+      "caption": "Accept claims it into your account",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 2.6,
+      "caption": "Account created, payment received — one link did both",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "onboard-via-paylink.mp4": 27491755,
+    "preview-1080p.mp4": 22762366,
+    "poster.png": 604321
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "video": {
+    "width": 1170,
+    "height": 2532,
+    "fps": "60/1",
+    "duration": "40.100000"
+  },
+  "specDuration": 40.16898812433333,
+  "segments": [
+    {
+      "kind": "card",
+      "beat": "title",
+      "dur": 3
+    },
+    {
+      "kind": "frames",
+      "beat": "home",
+      "dur": 2.6,
+      "caption": "Have funds? You can pay anyone",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "send",
+      "dur": 2.6,
+      "caption": "Step 1: pick Send via paylink",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "form",
+      "dur": 3.8544488753333312,
+      "caption": null,
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "note",
+      "dur": 2.6,
+      "caption": "Step 2: enter an amount and a note",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "expiry",
+      "dur": 2.8370448329999984,
+      "caption": "Choose how long the link stays open",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "review",
+      "dur": 3.6423575409999955,
+      "caption": "Step 3: review and confirm",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "signing",
+      "dur": 2.6,
+      "caption": "One passkey, and the link is funded",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "created",
+      "dur": 2.6,
+      "caption": "Your paylink is ready",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "copied",
+      "dur": 2.6,
+      "caption": "Copy it and share it anywhere",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "recipient",
+      "dur": 2.8351368749999963,
+      "caption": "They open the link and accept",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "claiming",
+      "dur": 2.6,
+      "caption": "The funds move privately",
+      "zoom": 1
+    },
+    {
+      "kind": "frames",
+      "beat": "received",
+      "dur": 2.6,
+      "caption": "Paid. No address was ever shared",
+      "zoom": 1
+    },
+    {
+      "kind": "card",
+      "beat": "outro",
+      "dur": 3.2
+    }
+  ],
+  "files": {
+    "send-paylink-mobile.mp4": 29668255,
+    "preview-mobile.mp4": 24380534,
+    "poster-mobile.png": 134015
+  }
+}

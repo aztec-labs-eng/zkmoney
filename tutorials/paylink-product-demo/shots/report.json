@@ -1,0 +1,321 @@
+{
+  "ok": true,
+  "scenario": "funded",
+  "variant": null,
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "deviceScaleFactor": 2,
+  "fixtureTime": "2026-09-01T12:00:00.000Z",
+  "beats": [
+    {
+      "id": "sender",
+      "at": 5.4458481249999995,
+      "frame": "beat-00-sender.png",
+      "url": "http://127.0.0.1:61775/?demo=funded&flowFixture=success&balanceFixture=250&handle=demosender",
+      "proof": "shots/01-sender.jpg"
+    },
+    {
+      "id": "send",
+      "at": 6.3722080000000005,
+      "frame": "beat-01-send.png",
+      "url": "http://127.0.0.1:61775/send",
+      "proof": "shots/02-send.jpg"
+    },
+    {
+      "id": "amount",
+      "at": 7.368048999999999,
+      "frame": "beat-02-amount.png",
+      "url": "http://127.0.0.1:61775/links/new",
+      "proof": "shots/03-amount.jpg"
+    },
+    {
+      "id": "filled",
+      "at": 8.900422958,
+      "frame": "beat-03-filled.png",
+      "url": "http://127.0.0.1:61775/links/new",
+      "proof": "shots/04-filled.jpg"
+    },
+    {
+      "id": "expiry",
+      "at": 10.131174792,
+      "frame": "beat-04-expiry.png",
+      "url": "http://127.0.0.1:61775/links/new",
+      "proof": "shots/05-expiry.jpg"
+    },
+    {
+      "id": "review",
+      "at": 12.421039125,
+      "frame": "beat-05-review.png",
+      "url": "http://127.0.0.1:61775/links/new",
+      "proof": "shots/06-review.jpg"
+    },
+    {
+      "id": "signing",
+      "at": 14.201660458,
+      "frame": "beat-06-signing.png",
+      "url": "http://127.0.0.1:61775/links/new",
+      "proof": "shots/07-signing.jpg"
+    },
+    {
+      "id": "created",
+      "at": 19.578068208,
+      "frame": "beat-07-created.png",
+      "url": "http://127.0.0.1:61775/activity",
+      "proof": "shots/08-created.jpg"
+    },
+    {
+      "id": "copied",
+      "at": 20.043636,
+      "frame": "beat-08-copied.png",
+      "url": "http://127.0.0.1:61775/activity",
+      "proof": "shots/09-copied.jpg"
+    },
+    {
+      "id": "recipient-choice",
+      "at": 27.432632,
+      "frame": "beat-09-recipient-choice.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/10-recipient-choice.jpg"
+    },
+    {
+      "id": "l1-address",
+      "at": 31.368331332999997,
+      "frame": "beat-10-l1-address.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/11-l1-address.jpg"
+    },
+    {
+      "id": "l1-entered",
+      "at": 33.024834458,
+      "frame": "beat-11-l1-entered.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/12-l1-entered.jpg"
+    },
+    {
+      "id": "l1-review",
+      "at": 34.994263667000006,
+      "frame": "beat-12-l1-review.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/13-l1-review.jpg"
+    },
+    {
+      "id": "l1-working",
+      "at": 38.386301292000006,
+      "frame": "beat-13-l1-working.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/14-l1-working.jpg"
+    },
+    {
+      "id": "l1-status",
+      "at": 39.812179667,
+      "frame": "beat-14-l1-status.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/15-l1-status.jpg"
+    },
+    {
+      "id": "account-choice",
+      "at": 47.692239541999996,
+      "frame": "beat-15-account-choice.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/16-account-choice.jpg"
+    },
+    {
+      "id": "tag",
+      "at": 50.856875875,
+      "frame": "beat-16-tag.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/17-tag.jpg"
+    },
+    {
+      "id": "tag-ready",
+      "at": 54.087941208000004,
+      "frame": "beat-17-tag-ready.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/18-tag-ready.jpg"
+    },
+    {
+      "id": "account-setup",
+      "at": 57.572554917,
+      "frame": "beat-18-account-setup.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/19-account-setup.jpg"
+    },
+    {
+      "id": "setup-cut",
+      "at": 61.357368791999995,
+      "frame": "beat-19-setup-cut.png",
+      "url": "http://127.0.0.1:61775/link?demo=onboarding&flowFixture=success&memo=Weekend+groceries#2QEDqAECAgADWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQRYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiBRl6aQdYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjCAEGWEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAACzxNedQakXWMtJw1F8RgSlIM_xI2CPycs",
+      "proof": "shots/20-setup-cut.jpg"
+    },
+    {
+      "id": "account-funded",
+      "at": 64.864375875,
+      "frame": "beat-20-account-funded.png",
+      "url": "http://127.0.0.1:61775/?demo=fresh&flowFixture=success&balanceFixture=98.38&handle=demoreceiver",
+      "proof": "shots/21-account-funded.jpg"
+    }
+  ],
+  "events": [
+    {
+      "type": "click",
+      "at": 5.45425,
+      "x": 153.5,
+      "y": 363,
+      "target": "Send"
+    },
+    {
+      "type": "click",
+      "at": 6.3748281669999995,
+      "x": 934,
+      "y": 277.09375,
+      "target": "Send via paylink"
+    },
+    {
+      "type": "click",
+      "at": 7.375244666999999,
+      "x": 940.26953125,
+      "y": 469.0546875,
+      "target": "Amount"
+    },
+    {
+      "type": "type",
+      "at": 7.494000375,
+      "keys": [
+        7.494000375,
+        7.612152,
+        7.730472625
+      ],
+      "target": "Amount"
+    },
+    {
+      "type": "click",
+      "at": 7.732093583,
+      "x": 960,
+      "y": 563.8984375,
+      "target": "Add note (optional)"
+    },
+    {
+      "type": "click",
+      "at": 8.903612208,
+      "x": 960,
+      "y": 772.5859375,
+      "target": "Next"
+    },
+    {
+      "type": "click",
+      "at": 10.1335795,
+      "x": 960,
+      "y": 656.8203125,
+      "target": "Confirm"
+    },
+    {
+      "type": "click",
+      "at": 12.423341292,
+      "x": 960,
+      "y": 762.3359375,
+      "target": "Create paylink"
+    },
+    {
+      "type": "click",
+      "at": 19.581170792,
+      "x": 960,
+      "y": 725.109375,
+      "target": "Copy paylink"
+    },
+    {
+      "type": "nav",
+      "at": 22.546868500000002
+    },
+    {
+      "type": "click",
+      "at": 29.449356041999998,
+      "x": 960,
+      "y": 756,
+      "target": "Claim to an Ethereum wallet"
+    },
+    {
+      "type": "click",
+      "at": 31.372524291999998,
+      "x": 921.1484375,
+      "y": 382.29296875,
+      "target": ""
+    },
+    {
+      "type": "click",
+      "at": 33.028508708,
+      "x": 960,
+      "y": 805.59375,
+      "target": "Claim"
+    },
+    {
+      "type": "click",
+      "at": 36.700626082999996,
+      "x": 960,
+      "y": 751.8984375,
+      "target": "Confirm and claim"
+    },
+    {
+      "type": "nav",
+      "at": 42.815137042
+    },
+    {
+      "type": "click",
+      "at": 49.208806333,
+      "x": 960,
+      "y": 680,
+      "target": "Receive to zk.money"
+    },
+    {
+      "type": "click",
+      "at": 50.900657374999994,
+      "x": 931.4921875,
+      "y": 603.25,
+      "target": "Your tag"
+    },
+    {
+      "type": "type",
+      "at": 51.05175775000001,
+      "keys": [
+        51.05175775000001,
+        51.143647542000004,
+        51.232509957999994,
+        51.322912917,
+        51.41411175,
+        51.506032167,
+        51.597686,
+        51.68854975000001,
+        51.778449917,
+        51.86865529199999,
+        51.9575045,
+        52.048465042
+      ],
+      "target": "Your tag"
+    },
+    {
+      "type": "click",
+      "at": 54.092276207999994,
+      "x": 960,
+      "y": 679.25,
+      "target": "Claim tag"
+    },
+    {
+      "type": "nav",
+      "at": 61.359885333
+    }
+  ],
+  "commit": null,
+  "externalRequests": [],
+  "proxyRequests": [],
+  "blockedWebSockets": [],
+  "blockedRedirects": [],
+  "requestErrors": [],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "bootstrap": "/?demo=funded&flowFixture=success&balanceFixture=250&handle=demosender",
+  "captureRetries": 0,
+  "endedAt": 68.956563792,
+  "sentinelBlocked": [],
+  "verificationErrors": []
+}

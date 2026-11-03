@@ -1,0 +1,312 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Sen; src: url('__SEN__'); font-weight: 100 900 }
+  body { margin: 0; background: #070707 }
+  canvas { display: block }
+</style>
+<canvas width="1080" height="1920"></canvas>
+<script>
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const W = 1080, H = 1920, CX = 540
+const WHITE = '#FDFDFD', MUTED = '#BFC2D7', PURPLE = '#A000FF', BLUE = '#0099FF', GREEN = '#56E79D'
+const DUR = 12
+const clamp = (x) => Math.max(0, Math.min(1, x))
+const ease = (x) => 1 - (1 - clamp(x)) ** 3
+const smooth = (x) => { const p = clamp(x); return p * p * (3 - 2 * p) }
+const mix = (a, b, p) => a + (b - a) * p
+const TAU = Math.PI * 2
+
+const gradient = (x0, y0, x1, y1, alpha = 1) => {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1)
+  g.addColorStop(0, `rgba(160,0,255,${alpha})`)
+  g.addColorStop(1, `rgba(0,153,255,${alpha})`)
+  return g
+}
+function text(s, x, y, size, color, weight = 500) {
+  ctx.font = `${weight} ${size}px Sen`
+  ctx.fillStyle = color
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillText(s, x, y)
+}
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r) }
+function glass(x, y, w, h, r, { edge = 0 } = {}) {
+  rrect(x, y, w, h, r)
+  ctx.fillStyle = 'rgba(7,7,7,0.75)'
+  ctx.fill()
+  rrect(x + 0.5, y + 0.5, w - 1, h - 1, r)
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  if (edge > 0) {
+    ctx.save()
+    ctx.shadowColor = PURPLE
+    ctx.shadowBlur = 36 * edge
+    rrect(x, y, w, h, r)
+    ctx.strokeStyle = gradient(x, y, x + w, y + h, edge)
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.restore()
+  }
+}
+
+// ---- icons: 24-unit line glyphs, drawn with strokes only -------------------
+const ICONS = {
+  wallet(s) {
+    rrect(-10 * s, -7 * s, 20 * s, 14 * s, 3 * s); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-10 * s, -3 * s); ctx.lineTo(10 * s, -3 * s); ctx.stroke()
+    ctx.beginPath(); ctx.arc(5.5 * s, 2 * s, 1.4 * s, 0, TAU); ctx.stroke()
+  },
+  coins(s) {
+    ctx.beginPath(); ctx.ellipse(-2 * s, -4 * s, 7 * s, 3 * s, 0, 0, TAU); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-9 * s, -4 * s); ctx.lineTo(-9 * s, 1 * s); ctx.ellipse(-2 * s, 1 * s, 7 * s, 3 * s, 0, Math.PI, 0, true); ctx.lineTo(5 * s, -4 * s); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-9 * s, 1 * s); ctx.lineTo(-9 * s, 6 * s); ctx.ellipse(-2 * s, 6 * s, 7 * s, 3 * s, 0, Math.PI, 0, true); ctx.lineTo(5 * s, 1 * s); ctx.stroke()
+  },
+  at(s) {
+    ctx.beginPath(); ctx.arc(0, 0, 4 * s, 0, TAU); ctx.stroke()
+    ctx.beginPath(); ctx.arc(0, 0, 10 * s, -0.4, 1.1 * Math.PI + 0.9); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(4 * s, -4 * s); ctx.lineTo(4 * s, 1 * s); ctx.quadraticCurveTo(4 * s, 5 * s, 8 * s, 4 * s); ctx.quadraticCurveTo(10 * s, 3 * s, 10 * s, 0); ctx.stroke()
+  },
+  link(s) {
+    ctx.beginPath(); ctx.moveTo(-1 * s, 3 * s); ctx.lineTo(-5 * s, 7 * s); ctx.arc(-7 * s, 5 * s, 2.8 * s, Math.PI / 4, 1.25 * Math.PI); ctx.lineTo(-3 * s, -1 * s); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(1 * s, -3 * s); ctx.lineTo(5 * s, -7 * s); ctx.arc(7 * s, -5 * s, 2.8 * s, 1.25 * Math.PI, Math.PI / 4); ctx.lineTo(3 * s, 1 * s); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-3 * s, 3 * s); ctx.lineTo(3 * s, -3 * s); ctx.stroke()
+  },
+  fingerprint(s) {
+    for (const [r, a0, a1] of [[3, 0.2, 2.9], [6, -0.6, 3.2], [9, -1.2, 3.6]]) {
+      ctx.beginPath(); ctx.arc(0, 1 * s, r * s, a0, a1); ctx.stroke()
+    }
+  },
+  arrowDown(s) {
+    ctx.beginPath(); ctx.moveTo(0, -9 * s); ctx.lineTo(0, 9 * s); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-7 * s, 2 * s); ctx.lineTo(0, 9 * s); ctx.lineTo(7 * s, 2 * s); ctx.stroke()
+  },
+  check(s) {
+    ctx.beginPath(); ctx.moveTo(-6 * s, 0.5 * s); ctx.lineTo(-1.5 * s, 5 * s); ctx.lineTo(7 * s, -5 * s); ctx.stroke()
+  },
+  seal(s) {
+    ctx.beginPath()
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU, r = (i % 2 ? 10 : 11.6) * s
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+    }
+    ctx.closePath(); ctx.stroke()
+    ICONS.check(s * 0.72)
+  },
+}
+function icon(name, x, y, size, color, lw = 2.2) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.strokeStyle = color
+  ctx.lineWidth = lw
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ICONS[name](size / 24)
+  ctx.restore()
+}
+// eye-off traced progressively: eye outline → pupil → slash
+function eyeOff(x, y, size, p, color, lw = 3) {
+  const s = size / 24
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.strokeStyle = color
+  ctx.lineWidth = lw
+  ctx.lineCap = 'round'
+  const seg = (a, b) => clamp((p - a) / (b - a))
+  // eye outline as two arcs, drawn out from the left corner
+  const o = seg(0, 0.55)
+  if (o > 0) {
+    ctx.beginPath()
+    for (let i = 0; i <= 60 * o; i++) {
+      const u = -1 + (2 * i) / 60
+      ctx.lineTo(u * 11 * s, -Math.sqrt(Math.max(0, 1 - u * u)) * 6.5 * s)
+    }
+    ctx.stroke()
+    ctx.beginPath()
+    for (let i = 0; i <= 60 * o; i++) {
+      const u = -1 + (2 * i) / 60
+      ctx.lineTo(u * 11 * s, Math.sqrt(Math.max(0, 1 - u * u)) * 6.5 * s)
+    }
+    ctx.stroke()
+  }
+  const pu = seg(0.45, 0.72)
+  if (pu > 0) { ctx.beginPath(); ctx.arc(0, 0, 3.4 * s, -Math.PI / 2, -Math.PI / 2 + TAU * pu); ctx.stroke() }
+  const sl = seg(0.7, 1)
+  if (sl > 0) { ctx.beginPath(); ctx.moveTo(-10 * s, 10 * s); ctx.lineTo(mix(-10, 10, sl) * s, mix(10, -10, sl) * s); ctx.stroke() }
+  ctx.restore()
+}
+
+// ---- background -------------------------------------------------------------
+function background(t) {
+  const g = ctx.createLinearGradient(0, H, 0, 0)
+  g.addColorStop(0, '#070707')
+  g.addColorStop(0.5, '#0d0b17')
+  g.addColorStop(1, '#3B1D84')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  // the two aurora blobs drift on a 12s cycle so the loop closes
+  const ph = (t / DUR) * TAU
+  for (const [x, y, r, rgb, a] of [
+    [W * 0.8 + Math.sin(ph) * 70, 360 + Math.cos(ph) * 50, 760, '160,0,255', 0.3],
+    [W * 0.2 + Math.cos(ph) * 60, 1300 + Math.sin(ph) * 80, 820, '0,153,255', 0.22],
+  ]) {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r)
+    rg.addColorStop(0, `rgba(${rgb},${a})`)
+    rg.addColorStop(1, `rgba(${rgb},0)`)
+    ctx.fillStyle = rg
+    ctx.fillRect(0, 0, W, H)
+  }
+}
+
+// ---- orbiting glass pills ---------------------------------------------------
+const ORBIT = [
+  { icon: 'wallet', a: -1.9, r: 400, d: 0.0, size: 104, depth: 1 },
+  { icon: 'coins', a: -0.6, r: 420, d: 0.12, size: 92, depth: 0.85 },
+  { icon: 'at', a: 0.5, r: 410, d: 0.24, size: 110, depth: 1 },
+  { icon: 'link', a: 1.6, r: 440, d: 0.36, size: 88, depth: 0.8 },
+  { icon: 'fingerprint', a: 2.75, r: 405, d: 0.48, size: 100, depth: 0.95 },
+  { icon: 'coins', a: 3.9, r: 455, d: 0.6, size: 80, depth: 0.7 },
+]
+function orbit(t, dim, fade) {
+  for (const o of ORBIT) {
+    const born = ease((t - 0.3 - o.d) / 1.4)
+    if (born <= 0) continue
+    const ang = o.a + t * 0.09
+    const r = mix(o.r * 1.5, o.r, born)
+    const x = CX + Math.cos(ang) * r
+    const y = 920 + Math.sin(ang) * r * 1.35
+    ctx.save()
+    ctx.globalAlpha = born * mix(1, 0.45, dim) * fade * (0.55 + 0.45 * o.depth)
+    if (o.depth < 1) ctx.filter = `blur(${(1 - o.depth) * 6}px)`
+    const s = o.size
+    glass(x - s / 2, y - s / 2, s, s, s * 0.32)
+    icon(o.icon, x, y, s * 0.46, dim > 0.5 ? 'rgba(191,194,215,0.55)' : MUTED, 2.4)
+    ctx.restore()
+  }
+}
+
+// ---- the balance card -------------------------------------------------------
+const CARD_W = 760, CARD_H = 420, CARD_Y = 720
+const fmt = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function card(t, fade) {
+  const rise = ease((t - 3.0) / 0.9)
+  if (rise <= 0) return
+  const hide = smooth((t - 7.25) / 0.8) // numerals soften into dots once the eye docks
+  const x = CX - CARD_W / 2, y = CARD_Y - CARD_H / 2 + (1 - rise) * 120
+  ctx.save()
+  ctx.globalAlpha = rise * fade
+  const edge = 0.35 + 0.65 * smooth((t - 4.6) / 0.6) * (1 - 0.4 * hide)
+  glass(x, y, CARD_W, CARD_H, 44, { edge })
+  // label
+  text('Balance', CX - 28 * smooth((t - 7.25) / 0.6), y + 92, 34, MUTED, 600)
+  // numerals count up 3.4 → 4.4, transfer adds at 4.8
+  const base = 1840 * ease((t - 3.4) / 1.0)
+  const inc = 120 * ease((t - 4.75) / 0.5)
+  const total = base + inc
+  if (hide < 1) {
+    ctx.save()
+    ctx.globalAlpha *= 1 - hide
+    text(fmt(total), CX, y + 215, 112, WHITE, 800)
+    ctx.restore()
+  }
+  if (hide > 0) {
+    ctx.save()
+    ctx.globalAlpha *= hide
+    ctx.fillStyle = WHITE
+    for (let i = 0; i < 6; i++) {
+      const dp = smooth((hide - i * 0.08) / 0.5)
+      ctx.beginPath(); ctx.arc(CX - 125 + i * 50, y + 176, 11 * dp, 0, TAU); ctx.fill()
+    }
+    ctx.restore()
+  }
+  // the arriving transfer pill
+  const pillIn = ease((t - 4.6) / 0.6)
+  if (pillIn > 0) {
+    const pw = 360, ph = 84, px = CX - pw / 2, py = y + 270 + (1 - pillIn) * 30
+    ctx.save()
+    ctx.globalAlpha *= pillIn
+    glass(px, py, pw, ph, 42)
+    // sealed check replaces the arrow + value
+    if (hide < 1) {
+      ctx.save()
+      ctx.globalAlpha *= 1 - hide
+      icon('arrowDown', px + 54, py + ph / 2, 30, GREEN, 3)
+      ctx.font = '700 36px Sen'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillStyle = WHITE
+      ctx.fillText('+$120.00', px + 92, py + ph / 2 + 2)
+      const tick = ease((t - 5.3) / 0.35)
+      if (tick > 0) {
+        ctx.save(); ctx.globalAlpha *= tick
+        icon('check', px + pw - 48, py + ph / 2, 30 * mix(0.6, 1, tick), GREEN, 3.2)
+        ctx.restore()
+      }
+      ctx.restore()
+    }
+    const sealIn = smooth((hide - 0.45) / 0.55)
+    if (sealIn > 0) {
+      ctx.save()
+      ctx.globalAlpha *= sealIn
+      icon('seal', CX, py + ph / 2, 42 * mix(0.7, 1, sealIn), MUTED, 2.6)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+  ctx.restore()
+  // the eye-off traces over the card as it goes private
+  // 6.1→7.2 it traces large over the numerals; then it shrinks and docks
+  // beside the label, the wallet's own hide-balance position.
+  const trace = clamp((t - 6.1) / 1.1)
+  if (trace > 0) {
+    const dock = smooth((t - 7.25) / 0.6)
+    const ex = mix(CX, CX + 62, dock), ey = mix(y + 176, y + 80, dock), es = mix(230, 44, dock)
+    ctx.save()
+    ctx.globalAlpha = fade
+    ctx.shadowColor = BLUE
+    ctx.shadowBlur = 28 * (1 - dock)
+    eyeOff(ex, ey, es, trace, gradient(ex - es / 2, ey, ex + es / 2, ey), mix(4, 2.6, dock))
+    ctx.restore()
+  }
+}
+
+// ---- scenes -----------------------------------------------------------------
+window.render = (t) => {
+  ctx.globalAlpha = 1
+  background(t)
+
+  const sceneOut = t < 8.9 ? 1 : 1 - smooth((t - 8.9) / 0.6)
+  const dim = smooth((t - 6.3) / 1.0)
+  orbit(t, dim, sceneOut)
+  card(t, sceneOut)
+
+  // "Private by default." lands once the view has closed
+  const tagIn = smooth((t - 7.7) / 0.6)
+  if (tagIn > 0 && sceneOut > 0) {
+    ctx.save()
+    ctx.globalAlpha = tagIn * sceneOut
+    ctx.translate(0, 22 * (1 - ease((t - 7.7) / 0.6)))
+    text('Private by default.', CX, 1130, 84, WHITE, 700)
+    ctx.restore()
+  }
+
+  // 9–12: end card, URL stationary
+  const end = smooth((t - 9.1) / 0.5)
+  if (end > 0) {
+    ctx.save()
+    ctx.globalAlpha = end
+    ctx.translate(0, 16 * (1 - ease((t - 9.1) / 0.5)))
+    text('zk.money', CX, 820, 64, WHITE, 700)
+    text('Your money, private by default.', CX, 930, 50, MUTED, 600)
+    ctx.fillStyle = gradient(390, 0, 690, 0)
+    rrect(390, 980, 300, 7, 3.5); ctx.fill()
+    text('launch.zk.money', CX, 1098, 62, gradient(330, 0, 750, 0), 700)
+    ctx.restore()
+  }
+}
+window.ready = Promise.all([
+  document.fonts.load('800 112px Sen'),
+  document.fonts.load('700 84px Sen'),
+  document.fonts.load('600 50px Sen'),
+])
+</script>

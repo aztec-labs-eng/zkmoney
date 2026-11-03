@@ -1,0 +1,86 @@
+{
+  "duration": 44,
+  "beats": [
+    {
+      "id": "intro",
+      "start": 0,
+      "duration": 5,
+      "source": null
+    },
+    {
+      "id": "tag",
+      "start": 5,
+      "duration": 4,
+      "source": "02-tag.jpg"
+    },
+    {
+      "id": "passkey",
+      "start": 9,
+      "duration": 4,
+      "source": "04-passkey.jpg"
+    },
+    {
+      "id": "deposit",
+      "start": 13,
+      "duration": 4,
+      "source": "05-reg-deposit.jpg"
+    },
+    {
+      "id": "home",
+      "start": 17,
+      "duration": 4,
+      "source": "07-home.jpg"
+    },
+    {
+      "id": "form",
+      "start": 21,
+      "duration": 5,
+      "source": "12-paylink-form.jpg"
+    },
+    {
+      "id": "options",
+      "start": 26,
+      "duration": 4,
+      "source": "13-paylink-options.jpg"
+    },
+    {
+      "id": "review",
+      "start": 30,
+      "duration": 4,
+      "source": "14-paylink-review.jpg"
+    },
+    {
+      "id": "copied",
+      "start": 34,
+      "duration": 5,
+      "source": "17-paylink-copied.jpg"
+    },
+    {
+      "id": "outro",
+      "start": 39,
+      "duration": 5,
+      "source": null
+    }
+  ],
+  "metadata": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "profile": "High",
+        "width": 3840,
+        "height": 2160,
+        "r_frame_rate": "60/1",
+        "duration": "44.000000"
+      },
+      {
+        "codec_name": "aac",
+        "profile": "LC",
+        "sample_rate": "48000",
+        "r_frame_rate": "0/0",
+        "duration": "44.000000"
+      }
+    ]
+  }
+}
