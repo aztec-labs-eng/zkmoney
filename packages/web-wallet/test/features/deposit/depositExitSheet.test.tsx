@@ -133,6 +133,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   DoubleCheckIcon: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  GradientToggle: () => null,
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
@@ -1067,6 +1068,7 @@ describe("StrandedRecoveryModal", () => {
       stuck.sipaAddress,
       "0x00000000000000000000000000000000000000d4",
       "0x00000000000000000000000000000000000000e1",
+      { previousVersion: undefined },
     )
     expect(document.body.querySelector("input")).toBeNull()
     expect(document.body.textContent).toContain("DAI")

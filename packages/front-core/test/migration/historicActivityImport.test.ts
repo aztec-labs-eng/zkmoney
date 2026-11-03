@@ -7,6 +7,7 @@ import {
   importHistoricActivity,
   KEY_SAVINGS_MOVES,
   retiredDatabaseOf,
+  retiredSipaDeposit,
   SavingsMoveStorage,
   TRANSACTIONS_STORAGE_KEY,
   TRANSFER_SCAN_CURSOR_PREFIX,
@@ -530,6 +531,25 @@ describe("importHistoricActivity from a source generation", () => {
     })
 
     expect((await transactions.all())[0]).toMatchObject({ from: "alice" })
+  })
+})
+
+describe("retiredSipaDeposit", () => {
+  it("finds an unswept deposit the import skips, stamped with the database's network", () => {
+    const unswept = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
+    const db = database("7", { scanned: [OLD], deposits: [unswept] })
+
+    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...unswept, networkId: OLD })
+    expect(retiredSipaDeposit(db, "0xother")).toBeNull()
+  })
+
+  it("returns null for a record whose network cannot be told", () => {
+    const db = database("7", {
+      scanned: [OLD, "0xolder"],
+      deposits: [deposit({ phase: "broadcast" })],
+    })
+
+    expect(retiredSipaDeposit(db, "0xsipa1")).toBeNull()
   })
 })
 
