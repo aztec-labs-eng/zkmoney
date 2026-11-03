@@ -17,6 +17,11 @@ type Hex = `0x${string}`
 /** An EIP-1193 provider: what viem's `custom()` transport and the page's wallet adapters call. */
 export interface L1Provider {
   request(args: { method: string; params?: unknown[] | Record<string, unknown> }): Promise<unknown>
+  /**
+   * Runs `step` in the requests' own order, with no request between its reads and writes: for a caller in this process
+   * that writes the chain directly beside callers over JSON-RPC.
+   */
+  exclusive<T>(step: () => Promise<T>): Promise<T>
 }
 
 const hex = (n: bigint | number) => `0x${n.toString(16)}` as Hex
@@ -211,20 +216,26 @@ export function createL1Provider(chain: L1Chain): L1Provider {
 
   // One request at a time: every write mines, and a read mid-mine would see half a block.
   let queue: Promise<unknown> = Promise.resolve()
+  const exclusive = <T>(step: () => Promise<T>): Promise<T> => {
+    const run = queue.then(step)
+    // The tail only orders the steps; each caller's promise carries its own step's failure.
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
   return {
     request({ method, params }) {
       const handler = handlers[method]
       if (!handler)
         return Promise.reject(rpcError(-32601, `l1-sim: method ${method} is not supported`))
       const args = Array.isArray(params) ? params : params === undefined ? [] : [params]
-      const run = queue.then(() => handler(args))
-      // The tail only orders the requests; each caller's promise carries its own request's failure.
-      queue = run.then(
-        () => undefined,
-        () => undefined,
+      return exclusive(async () => handler(args)).then((result) =>
+        result === undefined ? null : result,
       )
-      return run.then((result) => (result === undefined ? null : result))
     },
+    exclusive,
   }
 }
 
