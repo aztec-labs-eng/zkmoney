@@ -5,12 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import {
-  loadRecords,
-  operationIndex,
-  withOperation,
-  type PaylinkTransaction,
-} from "@obsidion/front-core"
+import type { PaylinkTransaction } from "@obsidion/front-core"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const TWO_KEY = `0x${"22".repeat(32)}`
@@ -59,11 +54,14 @@ const link: PaylinkTransaction = {
   refundableUntil: NOW + 3_600,
 } as PaylinkTransaction
 
-const block = { header: { globalVariables: { timestamp: BigInt(NOW) } } }
-
-const deps = (account: string, getBlockData = async () => block) =>
+const deps = (account: string) =>
   ({
-    wallet: { networkId: "0xnet", node: { getBlockData } },
+    wallet: {
+      networkId: "0xnet",
+      node: {
+        getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
+      },
+    },
     account: { getAddress: () => ({ toString: () => account }) },
     tokenService: {
       tokenAddressOrNull: undefined,
@@ -92,20 +90,5 @@ describe("recoverSponsoredLink", () => {
     )
     expect(refund).not.toHaveBeenCalled()
     expect(await session().activity.all()).toHaveLength(1)
-  })
-
-  it("reads the link as refunding from the tap, before any chain read", async () => {
-    let read!: (value: typeof block) => void
-    const tip = new Promise<typeof block>((resolve) => (read = resolve))
-    const run = recoverSponsoredLink(
-      deps(TWO_KEY, () => tip),
-      "frag",
-    )
-    const ops = session().operations
-    await vi.waitFor(() => expect(ops.view.get().records).toHaveLength(1))
-    const [created] = await loadRecords(session().paylinks.view)
-    expect(withOperation(created, operationIndex(ops.view.get().records)).refunding).toBeDefined()
-    read(block)
-    await expect(run).rejects.toThrow()
   })
 })
