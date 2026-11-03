@@ -5,7 +5,7 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
@@ -74,7 +74,7 @@ export function RegistrationRefundAction({
       else setDeposit(await own.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
-      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
+      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: errorMessage(err) })
       else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)

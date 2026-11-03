@@ -1,5 +1,6 @@
 import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 
 /**
  * Dev-only `?mock=create|creating|claim|claiming|deposit|deposit-free|deposit-expired|funded&handle=<tag>`
@@ -32,24 +33,7 @@ const MOCKS = {
 
 const TOKENS = ["DAI", "USDC", "USDT"] as const
 
-export function mockOnboarding(): {
-  step: "create" | "claim" | "pending"
-  busy: boolean
-  handle: string
-  /** Set only for the deposit-panel previews; seeds a synthetic record instead of hitting the chain. */
-  depositPhase?: "awaiting_deposit" | "funded"
-  free?: boolean
-  /** The synthetic claim's deadline is already past, so the pending step shows the lapsed reservation. */
-  expired?: boolean
-  /** The schedule the previews quote: its minimum and its fee, in base units. */
-  min: bigint
-  fee: bigint
-  /** The deposit token. A token other than the settlement one adds the panel's note about the
-   *  opening balance. */
-  tokenSymbol: string
-  /** A deposit already seen at the address, in base units; absent means nothing sent yet. */
-  received?: bigint
-} | null {
+export function mockOnboarding(): OnboardingMock | null {
   if (!import.meta.env.DEV || typeof window === "undefined") return null
   const q = new URLSearchParams(window.location.search)
   const mock = MOCKS[q.get("mock") as keyof typeof MOCKS]

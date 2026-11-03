@@ -317,6 +317,7 @@ function DepositScreenBody({
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
   }, [])
   const reportedOwed = useRef(false)
   useEffect(() => {
@@ -344,22 +345,15 @@ function DepositScreenBody({
     return () => {
       stale = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the row it settles on keys the quote
   }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
-  // Dev demo: the fixture address stands in for a derived one. `import.meta.env.DEV` is a
-  // build-time literal, so a production build drops this body and the dynamic import with it.
+  // A demo page's fixture address stands in for a derived one.
+  const { demoDepositAddress } = session
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || claiming || deposit || !handle) return
-    let stale = false
-    void import("../../../dev/demoDeposit")
-      .then(({ demoDepositAddress }) => {
-        if (!stale) setDeposit(demoDepositAddress(handle))
-      })
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [claiming, deposit, handle])
+    if (!demoDepositAddress || claiming || deposit || !handle) return
+    setDeposit(demoDepositAddress(handle))
+  }, [demoDepositAddress, claiming, deposit, handle])
 
   // A resolve waiting for the account's keys ends when the screen does.
   const screen = useRef<AbortController | null>(null)
@@ -760,6 +754,7 @@ function DepositScreenBody({
   // A sheet with nothing to show and nothing coming closes: the derivation failed or never started.
   useEffect(() => {
     if (sheetOpen && !shown && !generating && !capped) setSheetOpen(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on sheet or address changes
   }, [sheetOpen, shown, generating])
 
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -1073,7 +1068,9 @@ function DepositScreenBody({
           onClose={() => {
             setSent(undefined)
             // A registration's deposit is in flight: asking for it again risks a second payment.
-            if (target) onClose ? onClose() : navigate("/")
+            if (!target) return
+            if (onClose) onClose()
+            else navigate("/")
           }}
         />
       )}

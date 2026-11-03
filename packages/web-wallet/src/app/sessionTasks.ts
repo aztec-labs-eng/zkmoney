@@ -61,6 +61,7 @@ import {
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
@@ -139,7 +140,10 @@ function views(core: SessionCore) {
 }
 
 /** Builds the session's feature tasks, services and views over `core`. */
-export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pastUser">) {
+export function sessionTasks(
+  core: SessionCore,
+  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
@@ -320,11 +324,12 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     },
     save: (identity) => saveIdentity(deps, identity),
   })
-  const seeding = { ...registrationBroadcasts, auth: deps.auth }
+  const seeding = { ...registrationBroadcasts, auth: deps.auth, config: getConfig }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(chainPricing(getConfig))
+  const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
     await core.registrations.confirmTag(record.sipaAddress)
@@ -343,7 +348,12 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     ...broadcasting,
     executors: (wallet) => ({
       ...broadcasting.executors(wallet),
-      registration: registrationExecutor(wallet, getConfig(), registrationBroadcasts),
+      registration: registrationExecutor(
+        wallet,
+        getConfig(),
+        registrationBroadcasts,
+        contractService,
+      ),
     }),
     wallet,
     store: sipaDeposits,
@@ -407,6 +417,8 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      onboardingMock: page.onboardingMock,
+      demoDepositAddress: page.demoDepositAddress,
       /** This page sends the address's broadcast itself: the task leaves it until released. */
       holdBroadcast(address: string) {
         const release = broadcasts.hold(address)
@@ -428,6 +440,8 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
+      /** Who funded each registration address, read once a view demands it. */
+      fundingTransfers: funding,
       /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending: railPending.readonly,
       /** The account's SIPA keys; null for a visitor. */
@@ -464,6 +478,7 @@ export function sessionTasks(core: SessionCore, page: Pick<Page, "signup" | "pas
       registrationReads.close()
       pricing.sweepFee.close()
       pricing.registrationSchedule.close()
+      funding.close()
       sipaDiscovery.close()
       resolverDeployments?.close()
     },

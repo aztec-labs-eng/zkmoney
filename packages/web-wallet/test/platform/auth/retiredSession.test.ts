@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { signOut } from "../../../src/features/identity/signOut"
-import { committed, pageOver, reloadDevice, testCore, testPage } from "../../support/page"
-import {
-  findRetiredSession,
-  forgetRetiredSession,
-  retiredSession,
-} from "../../../src/platform/auth/retiredSession"
+import { pageOver, reloadDevice, testPage } from "../../support/page"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { storageIdFromSecret } from "../../../src/platform/storage/activeStorage"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
@@ -63,14 +58,16 @@ async function boot() {
   setActiveRollup(ACTIVE)
   await openWalletStore(ACTIVE, { persistent: true })
   await reloadDevice()
-  await findRetiredSession(testCore().device, RP)
+  await auth.findRetiredSession()
 }
 
-beforeEach(() => forgetRetiredSession())
+let auth: WebAlphaAuthService
+beforeEach(() => {
+  auth = service()
+})
 
 describe("retired session", () => {
   it("answers the cache source with the retired key, its tag, and no address", async () => {
-    const auth = service()
     const created = await auth.createPasskey("@alice")
     await seedRetired("111", created)
     await boot()
@@ -89,7 +86,7 @@ describe("retired session", () => {
     await seedRetired("111", await service().createPasskey("@alice"))
     await seedRetired("222", await service().createPasskey("@bob"))
     await boot()
-    expect(retiredSession(committed())).toBeUndefined()
+    expect(auth.retiredSession()).toBeUndefined()
   })
 
   it("is none for a key that does not derive its storage id", async () => {
@@ -98,7 +95,7 @@ describe("retired session", () => {
     const cache = JSON.parse(state.get("webwallet.msk")!)
     state.set("webwallet.msk", JSON.stringify({ ...cache, msk: `0x${"01".repeat(32)}` }))
     await boot()
-    expect(retiredSession(committed())).toBeUndefined()
+    expect(auth.retiredSession()).toBeUndefined()
   })
 
   it.each([
@@ -109,16 +106,16 @@ describe("retired session", () => {
     await seedRetired("111", created, passkeySet)
     await seedRetired("222", created)
     await boot()
-    expect(retiredSession(committed())?.credentialId).toBe(created.credentialId)
+    expect(auth.retiredSession()?.credentialId).toBe(created.credentialId)
   })
 
   it("is gone after a sign-out, which also removes it from the retired database", async () => {
     await seedRetired("111", await service().createPasskey("@alice"))
     await boot()
-    expect(retiredSession(committed())).toBeDefined()
-    await signOut(testPage())
-    expect(retiredSession(committed())).toBeUndefined()
-    await findRetiredSession(testCore().device, RP)
-    expect(retiredSession(committed())).toBeUndefined()
+    expect(auth.retiredSession()).toBeDefined()
+    await signOut({ ...testPage(), auth })
+    expect(auth.retiredSession()).toBeUndefined()
+    await auth.findRetiredSession()
+    expect(auth.retiredSession()).toBeUndefined()
   })
 })

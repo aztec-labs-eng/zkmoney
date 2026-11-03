@@ -34,7 +34,7 @@ import {
 } from "@obsidion/passkey-web"
 import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
-import { mockOnboarding } from "../../../dev/mockOnboarding"
+import { errorMessage } from "../../../errors/catalog"
 import { showReportableError } from "../../../errors/errorModal"
 import {
   failureCode,
@@ -155,10 +155,28 @@ export const SIGNUP_IO = {
   ticketActivation,
 }
 
+/** A dev build's `?mock=` preview, which fakes every backend step (`dev/mockOnboarding.ts`). */
+export interface OnboardingMock {
+  step: "create" | "claim" | "pending"
+  busy: boolean
+  handle: string
+  /** Set only for the deposit-panel previews: a synthetic record, never the chain's. */
+  depositPhase?: "awaiting_deposit" | "funded"
+  free?: boolean
+  expired?: boolean
+  /** The schedule the previews quote, and a deposit already at the address, in base units. */
+  min: bigint
+  fee: bigint
+  received?: bigint
+  tokenSymbol: string
+}
+
 export interface SignupDeps {
   /** The session the screen opened under. */
   own: Session
   io?: Partial<typeof SIGNUP_IO>
+  /** The page's preview, in a dev build that asked for one. */
+  mock?: OnboardingMock | null
 }
 
 /** The screen's latest render: what the flow reads when it acts, not when it opened. */
@@ -194,7 +212,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
 }
 
 /** Dev preview only: a claim and record the deposit panel renders, never written anywhere. */
-function previewOf(mock: ReturnType<typeof mockOnboarding>): {
+function previewOf(mock: OnboardingMock | null): {
   claim: NameClaimResponse | undefined
   record: PendingRegistrationRecord | null
 } {
@@ -260,7 +278,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const resuming = params.get("resume") === "1"
   const recoveryVisit = params.get("recovery") === "1"
   const entryCohort = routeHandle ? "link" : "direct"
-  const mock = mockOnboarding()
+  const mock = deps.mock ?? null
   const preview = previewOf(mock)
   const openRecord = ticketFragment
     ? ticketSignupRegistration(ticketFragment, resumedTicket ? ticketAttempt.l2Address : undefined)
@@ -451,11 +469,14 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
 
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
   const mockAdvance = () => {
+    op = restart(op)
+    const { signal } = op
     dispatch({ type: "claiming" })
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       dispatch({ type: "opEnded" })
       enterWallet()
     }, 200000)
+    signal.addEventListener("abort", () => clearTimeout(timer))
   }
 
   const logIn = () => {
@@ -1142,7 +1163,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
               io.fire("action_failed", { action: "pending_retry", code: failureCode(err) })
               return dispatch({
                 type: "pendingRefusal",
-                refusal: { name: err.name, message: err.message },
+                refusal: { name: err.name, message: errorMessage(err) },
               })
             }
           }

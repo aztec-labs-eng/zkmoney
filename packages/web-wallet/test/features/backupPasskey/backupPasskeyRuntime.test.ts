@@ -24,6 +24,7 @@ import {
   word,
 } from "../../support/backupAdd"
 import { MemoryStorage } from "../../support/fakePasskeyCeremony"
+import catalogCopy from "../../../src/errors/catalog.copy"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({
@@ -364,12 +365,12 @@ describe("the stranded deposit's recovery", () => {
     await expect(deps.l1.recovery(SIPA, 50)).rejects.toThrow("did not complete")
   })
 
-  it("keeps the read's own words for the user, and passes an empty address through", async () => {
+  it("gives an uncoded read the generic words, and passes an empty address through", async () => {
     const deps = await setup()
     fakes.readStrandedToken.mockRejectedValueOnce(new Error("Switch networks and try again."))
     const failed = deps.strandedDeposit(record)
     await expect(failed).rejects.toBeInstanceOf(DepositReadError)
-    await expect(failed).rejects.toThrow("Switch networks and try again.")
+    await expect(failed).rejects.toThrow(catalogCopy.unknown)
     fakes.readStrandedToken.mockRejectedValueOnce(new EmptyDepositError())
     await expect(deps.strandedDeposit(record)).rejects.toBeInstanceOf(EmptyDepositError)
     fakes.seed.mockRejectedValueOnce(new Error("nothing signed to publish"))

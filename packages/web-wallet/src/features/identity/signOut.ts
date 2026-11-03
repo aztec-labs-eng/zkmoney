@@ -1,5 +1,4 @@
 import { stageIdentity, type Database, type ReadonlyStore } from "@obsidion/front-core"
-import { forgetRetiredSession } from "../../platform/auth/retiredSession"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import {
   NO_SESSION,
@@ -35,7 +34,6 @@ export type SignOutOptions = {
  */
 export async function signOut(page: SignOutPage, options: SignOutOptions = {}): Promise<void> {
   page.auth.lockOut()
-  forgetRetiredSession()
   await page.sessionLock(async () => {
     if (!options.localOnly) await clearSessionEverywhere()
     await page.database.write(async (w) => {

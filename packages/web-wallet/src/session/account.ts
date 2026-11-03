@@ -2,7 +2,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { stageIdentity, type IdentityView, type WalletIdentity } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 import { activeNamespace, session, type Session } from "./session"
@@ -31,7 +31,10 @@ export async function saveIdentity(
   const { credentialId } = device.get()
   const handle = identity.handle
   if (identity.pending || !handle || !credentialId) return
-  await rememberUsertag(database, getConfig().rpId, credentialId, handle, stillOwns).catch(() => {})
+  await bestEffort(
+    "unknown",
+    rememberUsertag(database, getConfig().rpId, credentialId, handle, stillOwns),
+  )
 }
 
 /**

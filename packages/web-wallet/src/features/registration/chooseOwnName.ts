@@ -4,7 +4,7 @@ import {
   type RegistrationRoute,
 } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
@@ -68,5 +68,5 @@ export async function chooseOwnName(
   const userHandle = userHandleFor(passkeyMap, rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
   else console.warn("[passkey] rename skipped: no user handle stored for this passkey")
-  await rememberUsertag(own.database, rpId, credentialId, tag).catch(() => {})
+  await bestEffort("unknown", rememberUsertag(own.database, rpId, credentialId, tag))
 }

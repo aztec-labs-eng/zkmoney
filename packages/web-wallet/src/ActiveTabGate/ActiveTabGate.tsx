@@ -17,7 +17,6 @@ import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
-import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
 import {
@@ -158,7 +157,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await discardIncompatiblePasskeyState(page.database, page.device, config.rpId, (w) =>
         stageIdentity(w, activeNamespace(page.device).prefix, null),
       )
-      await findRetiredSession(page.device, config.rpId)
+      await page.auth.findRetiredSession()
       bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
       const session = switchSession(activeNamespace(page.device), pageSessionDeps(page))
       // The tag's pending state derives from these stores, and the first render reads them. A

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   formatDateLabel,
@@ -54,10 +54,9 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
+import { wallClock } from "../../../lib/clock"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
-
-const CLOCK_MS = 60_000
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
 function directLink(fragment: string): boolean {
@@ -146,7 +145,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const navigate = useNavigate()
   const config = getConfig()
   const escalated = useRegistrationEscalated()
-  const [nowMs, setNowMs] = useState(() => Date.now())
+  const nowMs = useStore(wallClock)
   const open = useOpenRegistration()
   const record = open?.record ?? null
   const own = useSession()
@@ -157,16 +156,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     currentRegistration(loadedRegistrations(own.registrations)),
     deposits,
     (sipa) => observer?.stateFor(sipa),
+    nowMs,
   )
   const rail = railLabel(railAt)
   const moment = railAt.openEnded ? "" : copy.moment
-  const { stuckAt } = railAt
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (stuckAt === null) return
-    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, stuckAt - Date.now()))
-    return () => clearTimeout(timer)
-  }, [stuckAt])
   const depositAdmitted = useDepositAdmission(record)
   const seen = useDepositShown(record)
   const refunded = useRegistrationRefunded(record)
@@ -183,11 +176,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     record !== null,
     unsignedFallback,
   )
-  useEffect(() => {
-    if (!record) return
-    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS)
-    return () => clearInterval(timer)
-  }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
   const burns = useStore(own.withdrawals.list)
 

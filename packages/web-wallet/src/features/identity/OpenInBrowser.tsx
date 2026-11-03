@@ -10,6 +10,7 @@ import {
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
+import words from "./OpenInBrowser.copy"
 import { hasConnectStash } from "../contacts/connectReceive"
 import { peekClaimStash } from "../paylink/claimStash"
 import { useSession } from "../../session/session"
@@ -71,6 +72,7 @@ export function OpenInBrowser({
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
   useEffect(() => {
     if (counted) inAppCardShown(counted)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per card and screen
   }, [counted?.when, counted?.screen])
 
   const copyLink = async (url: string) => {
@@ -156,11 +158,11 @@ export function OpenInBrowser({
             disabled={retry.busy}
             onClick={retry.onClick}
           >
-            Try again
+            {words.retry}
           </button>
         ) : (
           <PrimaryGradientButton
-            title="Try again"
+            title={words.retry}
             testId={retry.testId}
             isLoading={retry.busy}
             onClick={retry.onClick}

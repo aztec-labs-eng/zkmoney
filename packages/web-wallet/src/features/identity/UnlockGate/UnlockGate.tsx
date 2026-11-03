@@ -27,7 +27,7 @@ import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAu
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
-import { errorCopy } from "../../../errors/catalog"
+import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "./UnlockGate.copy"
 import {
@@ -69,9 +69,9 @@ function sessionKeys(
     return { others: [{ label }] }
   }
   // The session's key opened the wallet last, whatever the records' stamps say.
-  const cards = (signInKeyChoices(recorded.map(({ usedAt: _, ...key }) => key)) ?? []).map((c) =>
-    c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c,
-  )
+  const cards = (
+    signInKeyChoices(recorded.map((key) => ({ ...key, usedAt: undefined }))) ?? []
+  ).map((c) => (c.credentialId === credentialId ? { ...c, lastUsed: true as const } : c))
   const others = cards
     .filter((c) => c.credentialId !== failed)
     .map((c) => ({
@@ -176,8 +176,9 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const obsidionAccount = account.status === "ready" ? account.value : undefined
   const unlockError =
     account.status === "failed"
-      ? errorCopy(account.error) ??
-        (account.error instanceof Error ? account.error.message : copy.unlockFailed)
+      ? account.error instanceof Error
+        ? errorMessage(account.error)
+        : copy.unlockFailed
       : undefined
   const accountExists = useStore(session.accountRecord?.view ?? NO_RECORD, existence)
   const obsidionWallet = useResource(useSession().wallet)
@@ -275,7 +276,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
           fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
-          refuse({ name: e.name, message: e.message })
+          refuse({ name: e.name, message: errorMessage(e) })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.

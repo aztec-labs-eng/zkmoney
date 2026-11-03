@@ -81,6 +81,7 @@ import {
   ticketHoldNotice,
   ticketSignupCommitted,
   ticketSignupContinuation,
+  ticketSignupSpent,
   unfundedRegistration,
 } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
@@ -270,11 +271,11 @@ export function useClaimLinkFlow(
   // A claim of this link at work, from this mount or an earlier one.
   const running = useClaimRunning(fragment)
   const failure = useClaimFailure(fragment)
-  // The link's registration moved past the claim, its funds seen and the name confirmed: the link
-  // is done with, and so is its review.
+  // A registration took the link, its claim's burn went out, and it owes the link nothing more: the
+  // link is done with, and so is its review.
   useEffect(() => {
     if (!fragment || !claimDeps || !burnsLoaded || continuation !== null) return
-    if (!ticketSignupCommitted(fragment)) return
+    if (!ticketSignupSpent(fragment, burns)) return
     clearClaimStash(fragment)
     onDone()
     // eslint-disable-next-line react-hooks/exhaustive-deps

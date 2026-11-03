@@ -1,4 +1,4 @@
-import { memoryStore, openDatabase, type Database } from "@obsidion/front-core"
+import { memoryStore, openDatabase, resource, type Database } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import {
   WebAlphaAuthService,
@@ -56,6 +56,14 @@ export function testPage(auth?: unknown): Page {
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
+    // A suite's page reaches no fleet signer and builds no contract service.
+    teeSignerSource: { label: "test", load: async () => undefined },
+    contractService: () =>
+      resource(
+        "contractService",
+        { from: [], lazy: true, backoff: "manual" },
+        () => new Promise<never>(() => {}),
+      ),
   }
 }
 

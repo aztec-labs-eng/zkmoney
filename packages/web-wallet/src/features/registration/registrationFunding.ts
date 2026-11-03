@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   inRowUnits,
   resource,
+  selectSipaDeposit,
   useResource,
   type PendingRegistrationRecord,
   type Resource,
+  type SipaDeposits,
   type SipaFundingToken,
 } from "@obsidion/front-core"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { useSession } from "../../session/session"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 
 export interface RegistrationFunding {
@@ -58,48 +61,76 @@ export function registrationFunding(
 /** A failed read retries 24 s later, doubling to 5 minutes, until it lands. */
 const FUNDING_BACKOFF = { baseMs: 24_000, maxMs: 300_000 }
 
-/** One address's funding read, retried on `FUNDING_BACKOFF`; its owner closes it. */
-export function fundingTransferRead(
-  read: () => Promise<RegistrationFunding | null>,
-): Resource<RegistrationFunding | null> {
-  return resource("fundingTransfer", { from: [], backoff: FUNDING_BACKOFF }, read)
+type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFunding | null>
+
+/**
+ * The session's funding reads, one per registration address, each built on its first demand and
+ * retried on `FUNDING_BACKOFF`. A rise in the address's held amount reads again: a top-up adds to
+ * the total.
+ */
+export function fundingTransfers(read: FundingRead, deposits: Pick<SipaDeposits, "view">) {
+  const reads = new Map<string, Resource<RegistrationFunding | null>>()
+  const heldAt = (sipa: string) =>
+    BigInt(selectSipaDeposit(deposits.view.get(), sipa)?.heldBalance ?? 0)
+  return {
+    of(record: Pick<PendingRegistrationRecord, "depositToken" | "sipaAddress">) {
+      const sipa = record.sipaAddress.toLowerCase()
+      let r = reads.get(sipa)
+      if (r) return r
+      r = resource(
+        "fundingTransfer",
+        {
+          from: [],
+          lazy: true,
+          backoff: FUNDING_BACKOFF,
+          changes(onChange) {
+            let held = heldAt(sipa)
+            return deposits.view.subscribe(() => {
+              const now = heldAt(sipa)
+              const rose = now > held
+              held = now
+              if (rose) onChange()
+            })
+          },
+        },
+        () => read(record.depositToken as Address, record.sipaAddress as Address),
+      )
+      reads.set(sipa, r)
+      return r
+    },
+    close() {
+      for (const r of reads.values()) r.close()
+    },
+  }
 }
 
-async function readFunding(token: Address, sipa: Address): Promise<RegistrationFunding | null> {
-  const config = getConfig()
-  const client = l1PublicClient(config)
-  const tokens = await sipaFundingTokens(
-    config,
-    {
-      address: token,
-      symbol: WALLET_TOKEN_SYMBOL,
-      decimals: tokenDecimalsForNetwork(config.network),
-    },
-    "registration",
-  )
-  const perToken = await Promise.all(
-    tokens.map((t) => readFundingTransfers(client, t.address, sipa)),
-  )
-  return registrationFunding(tokens, perToken)
-}
+/** Reads the address's funding from every accepted token's Transfer logs. */
+export const chainFunding =
+  (config: () => WebWalletConfig): FundingRead =>
+  async (token, sipa) => {
+    const c = config()
+    const client = l1PublicClient(c)
+    const tokens = await sipaFundingTokens(
+      c,
+      { address: token, symbol: WALLET_TOKEN_SYMBOL, decimals: tokenDecimalsForNetwork(c.network) },
+      "registration",
+    )
+    const perToken = await Promise.all(
+      tokens.map((t) => readFundingTransfers(client, t.address, sipa)),
+    )
+    return registrationFunding(tokens, perToken)
+  }
 
 /**
  * Who funded the SIPA, with which token and tx and how much, read from the accepted tokens'
  * Transfer logs: the record only stamps the hash, and only once a tick has seen the deposit.
  *
  * Undefined while the read is out or has failed, so a gross priced off it waits rather than
- * reading as nothing funded; null once the read lands on an address nothing has reached. The read
- * closes with its user.
+ * reading as nothing funded; null once the read lands on an address nothing has reached.
  */
 export function useFundingTransfer(record: PendingRegistrationRecord | null) {
-  const token = record?.depositToken as Address | undefined
-  const sipa = record?.sipaAddress as Address | undefined
-  const [read, setRead] = useState<Resource<RegistrationFunding | null>>()
-  useEffect(() => {
-    if (!token || !sipa) return
-    const r = fundingTransferRead(() => readFunding(token, sipa))
-    setRead(r)
-    return () => r.close()
-  }, [token, sipa])
+  const { fundingTransfers } = useSession()
+  const read = record ? fundingTransfers.of(record) : null
+  useEffect(() => read?.demand(), [read])
   return useResource(read)
 }

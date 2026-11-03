@@ -44,7 +44,7 @@ import {
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
   claimTerms,
   wireTermsFundLink,
@@ -498,7 +498,7 @@ export async function linkCoversDeposit(
   readWithdrawalFee: () => Promise<bigint> = activeWithdrawalFee,
 ): Promise<boolean> {
   if (!terms || !wireTermsFundLink(terms)) return false
-  const withdrawalFee = await readWithdrawalFee().catch(() => undefined)
+  const withdrawalFee = await bestEffort("unknown", readWithdrawalFee())
   if (withdrawalFee === undefined) return false
   const schedule = { fee: BigInt(terms.fee), min: BigInt(terms.minDeposit) }
   return goldenTicketCoverage(link.amount, schedule, link.proverTip, withdrawalFee).covers
@@ -785,7 +785,7 @@ export async function enterWithPasskey(
   // Started before the prompt, so the assertion still opens inside the click's activation window,
   // and awaited before the first account prediction.
   const generationsRead = loadOxideGenerations(wallet, options.contractService, config)
-  void generationsRead.catch(() => undefined)
+  void bestEffort("unknown", generationsRead)
 
   const material = await enterKeyMaterial(options)
   if (!material) return { entered: false, reason: "ceremony-required" }

@@ -962,11 +962,7 @@ async function rebuildBody(
     return wait(RESUME_TRANSIENT_RETRY_MS, "Another account is unlocked")
 
   // Counted before anything is spent; a strict-write failure aborts.
-  try {
-    await registrations.apply(sipa, { type: "retried" })
-  } catch {
-    return wait(RESUME_TRANSIENT_RETRY_MS, "Could not save the registration")
-  }
+  await registrations.apply(sipa, { type: "retried" })
 
   // The record's own committed payment, never a fresh quote: the SIPA address commits to it.
   const committed = { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }

@@ -15,6 +15,7 @@ import {
   type SignUpChoice,
 } from "@obsidion/passkey-web"
 import type { RouteRefusal } from "../../identity/PasskeyRefusal"
+import { errorMessage } from "../../../errors/catalog"
 import { passkeyErrorMessage } from "../onboardingErrorCopy"
 
 /** A creation as the gate opened it, and the ticket attempt it began. */
@@ -107,7 +108,7 @@ export function classifyCreateFailure(
     const appleRefusedHere = err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere
     const refusal: CreateRefusal = {
       name: err.name,
-      message: err.message,
+      message: errorMessage(err),
       leftover,
       ...(appleRefusedHere ? { appleRefusedHere } : {}),
       ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),

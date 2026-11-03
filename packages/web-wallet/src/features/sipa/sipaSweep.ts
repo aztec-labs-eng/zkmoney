@@ -55,7 +55,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -281,7 +281,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
 
   const hash = await submitSweep(deps.channel, call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    const state = await deps.checkCapacity?.(live).catch(() => undefined)
+    const state = deps.checkCapacity && (await bestEffort("unknown", deps.checkCapacity(live)))
     throw revertedSweepError(hash, state, ["sweep.reverted", "sweep.revertedCapacity"])
   }
   // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on

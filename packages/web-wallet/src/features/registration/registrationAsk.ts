@@ -13,6 +13,7 @@
  * registration without dragging a wallet runtime in behind them.
  */
 import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
 
 /** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
@@ -77,7 +78,7 @@ function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
 
 /** A kind no branch here prices. Unreachable while every switch below stays exhaustive. */
 function unpricedKind(kind: never): never {
-  throw new Error(`no registration ask is defined for kind ${String(kind)}`)
+  throw new WalletError("invariant", `no registration ask is defined for kind ${String(kind)}`)
 }
 
 /** Name of the env var that overrides one kind's asked total, for the misconfiguration report. */

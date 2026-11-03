@@ -250,6 +250,7 @@ async function openPage() {
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { testPage } = await import("../../support/page")
+  const { contractServiceResource } = await import("@obsidion/front-core")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -265,7 +266,8 @@ async function openPage() {
     recordsStale: () => h.recordsStale === true,
   }
   // The session of the account the device names, as boot opens it; its account tasks left out.
-  const page = testPage(auth)
+  // The suite's stand-in contract service (the front-core mock above), as the page would build it.
+  const page = { ...testPage(auth), contractService: () => contractServiceResource({} as never) }
   const deps = pageSessionDeps(page)
   switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
     ...deps(namespace),

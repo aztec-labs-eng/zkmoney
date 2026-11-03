@@ -42,6 +42,7 @@ const states: Record<string, Partial<PendingRegistrationRecord> | null> = {
   taken: { phase: "failed_taken", endTime: 300 },
   failed: { phase: "failed_terminal", endTime: 300 },
   recovery: { phase: "confirmed", endTime: 300, notice: { recovery: true } },
+  replaced: { phase: "replaced", endTime: 300 },
 }
 
 const entry = { sipaAddress: SIPA, recoveryTxHash: TX, amount: "10" }
@@ -131,6 +132,7 @@ const table: Record<string, Record<string, string>> = {
   taken: closed("failed_taken", "failed_taken notice"),
   failed: closed("failed_terminal", "failed_terminal notice"),
   recovery: closed("confirmed", "confirmed notice", "notice,"),
+  replaced: closed("replaced", "-"),
 }
 
 const recordOf = (state: string) =>

@@ -136,7 +136,10 @@ export async function openSignIn(
     nextRoute: options.next,
     gate,
   }
-  const flow = openSignInFlow({ own, io: io as never }, () => inputs)
+  const flow = openSignInFlow(
+    { own, origin: "http://localhost:3000", io: io as never },
+    () => inputs,
+  )
   const ended = new AbortController()
   const start = async () => {
     flow.start(ended.signal)

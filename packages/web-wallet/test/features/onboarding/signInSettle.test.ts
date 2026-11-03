@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The sign-in's pure readings: the card and code each failure and each pinned miss gets.
 import { afterEach, describe, expect, it } from "vitest"
 import {
@@ -12,6 +13,7 @@ import { PasskeySetUnreadError } from "../../../src/features/onboarding/oxideOnb
 import {
   classifyEntryFailure,
   pinnedMiss,
+  walletPath,
   type SignInKind,
 } from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
 import type { FailureCode } from "../../../src/lib/analytics"
@@ -186,5 +188,17 @@ describe("the code table", () => {
   it("the by-tag codes are distinct; the annotation pins each to FailureCode at typecheck", () => {
     const codes: FailureCode[] = [...Object.values(BY_TAG_FAILURE_CODES), "passkey_prompt_closed"]
     expect(new Set(codes).size).toBe(codes.length)
+  })
+})
+
+describe("walletPath", () => {
+  it.each([
+    ["/request?x=1#gift", "/request?x=1#gift"],
+    ["//evil.example/x", undefined],
+    ["/\\evil.example/x", undefined],
+    ["https://evil.example/", undefined],
+    [undefined, undefined],
+  ])("reads %s inside the page's origin as %s", (raw, path) => {
+    expect(walletPath(raw, "https://zk.money")).toBe(path)
   })
 })

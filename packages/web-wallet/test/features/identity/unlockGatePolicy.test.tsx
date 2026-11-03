@@ -17,6 +17,7 @@ import {
   passkeyTelemetryHarness,
 } from "../../support/passkeyTelemetryHarness"
 import { committed, seedDeviceKeys } from "../../support/page"
+import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -589,7 +590,7 @@ describe("UnlockGate", () => {
     expect(unlockButton()).toBeDefined()
   })
 
-  it("a passkey that worked but an account that would not install shows front-core's reason", async () => {
+  it("a passkey that worked but an account that would not install shows the generic words", async () => {
     h.wallet = new FakeWallet()
     await render()
     expect(byTestId("unlock-install-failed")).toBeNull()
@@ -600,9 +601,7 @@ describe("UnlockGate", () => {
     })
     await tapUnlock()
     expect(unlockButton()).toBeDefined()
-    expect(byTestId("unlock-install-failed")?.textContent).toContain(
-      "Historical contract instance is missing",
-    )
+    expect(byTestId("unlock-install-failed")?.textContent).toContain(catalogCopy.unknown)
 
     // The next tap starts clean.
     h.unlock.mockRejectedValueOnce(Object.assign(new Error("closed"), { name: "NotAllowedError" }))

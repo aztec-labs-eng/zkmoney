@@ -1,6 +1,7 @@
 import type { Hex } from "viem"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { getConfig } from "../../config/env"
 import { wagmiConfig } from "../../session/wagmi"
 import { NotPastUserError } from "./pastUserProof"
@@ -44,7 +45,7 @@ export async function provePastUser(req: {
   owner: Hex
 }): Promise<{ proof: Hex; publicInputs: string[] }> {
   const reply = await inWorker({ kind: "prove", ...req, leavesUrl: pastUserLeavesUrl() })
-  if (!("proof" in reply)) throw new Error("The proving worker gave no proof.")
+  if (!("proof" in reply)) throw new WalletError("unknown", "The proving worker gave no proof.")
   return reply
 }
 
