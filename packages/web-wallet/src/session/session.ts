@@ -14,6 +14,7 @@ import {
   createBalances,
   createMilestones,
   createNotifications,
+  createRegistrations,
   createSipaDeposits,
   createWithdrawals,
   derived,
@@ -160,6 +161,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
       slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
     },
   })
+  const registrations = createRegistrations({
+    db,
+    legacy: deps.database,
+    deposits: sipaDeposits,
+    account: namespace.id !== null,
+  })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
@@ -184,6 +191,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     activity: createActivity({ db }),
     withdrawals,
     sipaDeposits,
+    registrations,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -234,6 +242,8 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
+    /** The account's registration records; a page with no account files none. */
+    registrationStore: core.registrations,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {

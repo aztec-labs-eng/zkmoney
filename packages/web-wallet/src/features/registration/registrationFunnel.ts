@@ -4,17 +4,13 @@
  * onboarding panel, the activity feed row, the detail modal, the manual sweep) never
  * double-count. Keys carry the SIPA address / account only locally — no event does.
  */
+import type { RegistrationRoute } from "@obsidion/front-core"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { getPendingStore } from "./webRegistration"
 
 const REPORTED_KEY = "webwallet.registration.reported"
 const ROUTE_KEY = "webwallet.registration.route"
-
-/** How the open registration's tag was got, as registration_deposit_shown reports it. */
-export const REGISTRATION_ROUTES = ["random", "paid", "invite", "past_user", "ticket"] as const
-
-export type RegistrationRoute = (typeof REGISTRATION_ROUTES)[number]
 
 const memory = new Set<string>()
 

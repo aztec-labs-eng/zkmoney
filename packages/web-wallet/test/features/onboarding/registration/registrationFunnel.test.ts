@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { REGISTRATION_ROUTES } from "@obsidion/front-core"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import { ONBOARDING_EVENT_PROPS } from "../../../../../backend/zkmoney-api/src/routes/events"
 
@@ -10,7 +11,6 @@ vi.mock("../../../../src/features/registration/webRegistration", () => ({
 }))
 
 const {
-  REGISTRATION_ROUTES,
   rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositShown,

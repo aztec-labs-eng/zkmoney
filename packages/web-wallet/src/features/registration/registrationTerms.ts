@@ -7,6 +7,7 @@ import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import { deploymentSipaRoute } from "@obsidion/front-core"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import type { RegistrationTerms as RecordTerms } from "@obsidion/front-core"
 
 export {
   askedTotal,
@@ -36,51 +37,14 @@ export const PAYLINK_TICKET_PAUSED_MESSAGE =
   "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
 
 /**
- * What a fresh NameClaim told the user about their reservation: the deadline and the signed
- * schedule. The claim itself is never persisted (it is re-requestable), but these facts drive copy
- * and the floor after a reload — the pending step's deadline, the deposit rows, the in-wallet
- * reminder — so they live under their own key, one per registration account.
+ * One registration's terms, kept under their own key per registration account. The claim itself
+ * is never persisted (it is re-requestable), but these facts drive copy and the floor after a
+ * reload: the pending step's deadline, the deposit rows, the in-wallet reminder.
  */
-export interface RegistrationTerms {
+export interface RegistrationTerms extends RecordTerms {
   /** The registration's L1 account (the pending-record key). */
   account: string
   tag: string
-  /** End of the reservation, unix seconds: the claim server's hold. Past it, the deposit needs a
-   *  fresh quote. The NameClaim itself stays valid longer; the wallet holds the user to the hold. */
-  deadline: number
-  /** Signed-terms amounts (decimal wei); absent when the claim carried none and the contract's
-   *  immutable schedule prices the floor. */
-  fee?: string
-  minDeposit?: string
-  /** The signed schedule is the reduced one: the tag price is waived and `fee` is the relayer's
-   *  sweep fee. Stored, not derived, so pre-terms records stay readable. Absent where no signed
-   *  schedule has named a kind, which is not the same as one signed on the standard schedule. */
-  feeWaived?: boolean
-  /** A paylink's golden ticket bought this schedule; the link's claim funds the SIPA. */
-  paylinkFunded?: boolean
-  /** The link pays the signed deposit as quoted: no ticket priced it, so a renewal it covers keeps
-   *  it bound. */
-  paylinkDeposit?: boolean
-  /** The link's note, base units, and its creator's tag: a review names them once the link reads
-   *  as claimed and its note no longer can. */
-  paylinkAmount?: string
-  paylinkSender?: string
-  /** That link, as `linkIdentity` names it: never the fragment, whose secret spends the link. Only
-   *  a stashed marker for this link continues the signup, on Home or on the pending step. */
-  paylinkId?: string
-  /** The last re-sign quoted a schedule the link cannot pay. The link stays this registration's,
-   *  and nothing claims it, until a re-sign quotes a ticket again or the registration is
-   *  abandoned. */
-  paylinkBlocked?: boolean
-  /** The prover tip the link's burn carries, base units, as the review committed it. */
-  proverTip?: string
-  /** The speed the review committed; a later review starts from it. */
-  speed?: "standard" | "faster"
-  /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
-  earnedExpected?: boolean
-  /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
-   *  so the feed keeps the number from here. */
-  depositAmount?: string
 }
 
 /** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */

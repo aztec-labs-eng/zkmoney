@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createActivity,
   encodeRecord,
+  loadRecords,
   memoryBackend,
   openDatabase,
   scannedRow,
@@ -142,6 +143,39 @@ describe("switchSession", () => {
     await commitRow(db, "a.", "op-2")
     expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
     expect(session).toThrow()
+  })
+
+  it("carries an account's registrations with the page's side keys, and refuses a visitor's", async () => {
+    const { backend, db } = page()
+    const sipa = "0x00000000000000000000000000000000000000a1"
+    const record = {
+      account: "0xacct",
+      tag: "alice",
+      nameHash: "0x11",
+      l2Address: "0x22",
+      l1ChainId: 1,
+      sipaAddress: sipa,
+      fee: "10",
+      beneficiary: "0xbe",
+      depositToken: "0xdai",
+      broadcast: true,
+      phase: "awaiting_deposit",
+      retries: 0,
+      startTime: 1,
+    }
+    backend.entries.set(
+      "a.@obsidion/pending-registration/records",
+      JSON.stringify({ "0xacct": record }),
+    )
+    backend.entries.set("webwallet.registration.confirmed", JSON.stringify([sipa]))
+
+    const account = sessionOn(a, db).registrationStore
+    expect(await loadRecords(account.view)).toEqual([{ ...record, tagConfirmed: true }])
+    const visitor = sessionOn(anonymous, db).registrationStore
+    await visitor.ready
+    await expect(visitor.apply(sipa, { type: "retried" })).rejects.toMatchObject({
+      code: "wallet.notReady",
+    })
   })
 
   describe("the bell's rows", () => {
