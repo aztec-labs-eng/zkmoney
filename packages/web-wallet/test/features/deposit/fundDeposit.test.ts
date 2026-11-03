@@ -108,6 +108,29 @@ describe("fundDeposit record", () => {
   })
 })
 
+describe("fundDeposit hold before the wallet prompt", () => {
+  const params = (beforeSend: () => Promise<void>) => ({
+    target: { address: SIPA, name: "river" },
+    amountDisplay: "2.5",
+    from: `0x${"aa".repeat(20)}`,
+    tokenSymbol: "DAI",
+    preflight: async () => {},
+    record: false,
+    beforeSend,
+  })
+
+  it("saves it after the last check and before the prompt, so a page lost meanwhile keeps it", async () => {
+    await deposit(params(async () => void order.push("held")))
+    expect(order).toEqual(["balance", "held", "transfer"])
+  })
+
+  it("requests no transfer when it cannot be saved", async () => {
+    const unsaved = new Error("hold unsaved")
+    await expect(deposit(params(() => Promise.reject(unsaved)))).rejects.toBe(unsaved)
+    expect(writes).toEqual([])
+  })
+})
+
 describe("fundDeposit preflight", () => {
   it("checks right before the wallet transfer, with the fee read for this send", async () => {
     const preflight = vi.fn(async (fresh: { feeDisplay: string }) => {

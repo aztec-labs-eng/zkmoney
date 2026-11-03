@@ -122,6 +122,11 @@ export interface FundDepositParams {
    * may follow, or reject so the send is refused.
    */
   beforeApprove?: (submission: string) => Promise<void>
+  /**
+   * Browser wallet only: runs right before the wallet prompt. It must resolve once it has durably
+   * recorded that a send may follow, or reject so the send is refused.
+   */
+  beforeSend?: () => Promise<void>
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
@@ -258,6 +263,7 @@ export async function fundDeposit(
   const balance = await deps.balance(account, token)
   if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
   await params.preflight({ feeDisplay })
+  await params.beforeSend?.()
 
   onStage("sending")
   const txHash = await walletClient.writeContract({

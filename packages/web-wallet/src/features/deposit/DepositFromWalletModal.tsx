@@ -145,11 +145,12 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id; it must resolve once it has
-   * durably recorded that a send may follow, or reject so nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id, and, for a payer, before the
+   * browser wallet's prompt, with an id for that send. It must resolve once it has durably recorded that a send may
+   * follow, or reject so nothing is approved.
    */
   onApproving: (submission: string) => Promise<void>
-  /** The desktop submission `onApproving` ran for ended before any approval: nothing was sent under it. */
+  /** The submission `onApproving` ran for ended before any approval: nothing was sent under it. */
   onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
@@ -306,6 +307,13 @@ export function DepositFromWalletModal({
           approving = submission
           return onApproving(submission)
         },
+        // A payer's hold is saved before the wallet prompt: the page may close before the hash.
+        beforeSend: payee
+          ? () => {
+              approving = `browser:${crypto.randomUUID()}`
+              return onApproving(approving)
+            }
+          : undefined,
         preflight: (fresh) =>
           runFundingPreflight({
             store,
@@ -342,10 +350,18 @@ export function DepositFromWalletModal({
         setPhase("confirm")
         return
       }
-      if (approving && !submitted && !(e instanceof DesktopSendUnresolvedError)) {
+      // A browser wallet's failure other than a refusal may still have sent: its hold stays.
+      const refused = prompt.cancelled(request) || isWalletRejection(e)
+      const browser = approving?.startsWith("browser:")
+      if (
+        approving &&
+        !submitted &&
+        !(e instanceof DesktopSendUnresolvedError) &&
+        (!browser || refused)
+      ) {
         onNotApproved(approving)
       }
-      if (!submitted && (prompt.cancelled(request) || isWalletRejection(e))) {
+      if (!submitted && refused) {
         setPhase("confirm")
         return
       }
