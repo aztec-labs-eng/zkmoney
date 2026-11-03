@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// merge-checklist: fails while the PR description's "Before merging" checklist has an open item,
-// so a required status check can block the merge. Standalone and dependency-free (Node 18+): a
-// repository copies this one file into its tree and runs it from CI. The sf plugin's
+// merge-checklist: fails while the PR description's "Required before merging" checklist has an
+// open item, so a required status check can block the merge. Standalone and dependency-free
+// (Node 18+): a repository copies this one file into its tree and runs it from CI. The sf plugin's
 // merge-checklist skill installs it.
 //
 // The checklist is the part of the PR body between these two lines:

@@ -1,5 +1,6 @@
-# Blocks the merge while the PR description's "Before merging" checklist has an open item. Make the
-# "Merge checklist" job a required status check in the branch's protection rules or ruleset.
+# Blocks the merge while the PR description's "Required before merging" checklist has an open
+# item. Make the "Merge checklist" job a required status check in the branch's protection rules or
+# ruleset.
 name: Merge checklist
 
 on:
