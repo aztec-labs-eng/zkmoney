@@ -45,11 +45,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import {
-  collectOnboardingKeys,
-  loadWalletIdentity,
-  type OnboardingKeys,
-} from "../../session/account"
+import { collectOnboardingKeys, type OnboardingKeys } from "../../session/account"
 import { buildClaimSubscribeWitness } from "./registrationDeps"
 import {
   registrationGateWitness,
@@ -322,7 +318,7 @@ export function noteSubscribed(
 async function recoverNameClaim(
   nameClaims: Pick<NameClaims, "put">,
   secretKey: Parameters<typeof deriveBootstrapKey>[0],
-  address: string,
+  { address, tag }: { address: string; tag: string },
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
@@ -336,7 +332,7 @@ async function recoverNameClaim(
   )
   return cacheNameClaimFromLog(nameClaims, publicClient, registry, {
     account: oxideAccount,
-    tag: loadWalletIdentity()?.handle ?? "",
+    tag,
     l2Address: address,
   })
 }
@@ -376,10 +372,11 @@ async function gateWitness(
   if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
-  const { nameClaims } = session()
+  const { nameClaims, identity } = session()
+  const tag = identity.get().value?.handle ?? ""
   const record =
     (await nameClaims.get(address)) ??
-    (await recoverNameClaim(nameClaims, keys.secretKey, address, deps.config))
+    (await recoverNameClaim(nameClaims, keys.secretKey, { address, tag }, deps.config))
   if (!record) return undefined
 
   const claim = await buildClaimSubscribeWitness(

@@ -6,7 +6,8 @@ const { bindSavedConsent } = await import("../../src/lib/bootConsent")
 const { saveSetting } = await import("../../src/platform/storage/deviceKeys")
 const { closeWalletStore } = await import("../../src/platform/storage/walletStorage")
 const { reportBootFailure } = await import("../../src/ui/PxeBoot")
-const deviceDb = (await import("../support/page")).testPage().database
+const { testCore } = await import("../support/page")
+const deviceDb = testCore().database
 
 const sent = () => fetchSpy.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).event)
 
@@ -18,7 +19,7 @@ describe("a boot failure after the wallet database closes", () => {
     [false, []],
   ])("reports under the consent saved at boot: %s", async (granted, events) => {
     await saveSetting(deviceDb, "analyticsConsent", granted)
-    bindSavedConsent()
+    bindSavedConsent(testCore().device)
     await closeWalletStore()
     reportBootFailure(new Error("boom"), { bootStartedAt: undefined, attempts: 0 })
     expect(sent()).toEqual(events)

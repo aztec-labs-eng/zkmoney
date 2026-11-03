@@ -117,7 +117,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 }))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
-  authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
+  authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
@@ -249,7 +249,7 @@ function listKeys(count: number) {
   })
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
@@ -261,7 +261,7 @@ beforeEach(() => {
   h.probePhoneReach.mockResolvedValue("ok")
   h.addInputs.length = 0
   h.authenticators = {}
-  void setIdentity({ address: L2_ADDRESS, handle: "brave-otter-42" })
+  await setIdentity({ address: L2_ADDRESS, handle: "brave-otter-42" })
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0

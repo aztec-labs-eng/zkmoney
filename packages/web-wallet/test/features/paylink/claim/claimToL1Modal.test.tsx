@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -124,6 +125,7 @@ async function review() {
   await click("Claim")
 }
 beforeEach(() => {
+  openTestSession()
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   m.close.mockReset()

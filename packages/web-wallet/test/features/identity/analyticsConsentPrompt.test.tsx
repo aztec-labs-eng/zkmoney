@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { committed, testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -11,14 +11,13 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
 }))
-const { saveWalletIdentity } = await import("../../../src/session/account")
-const { readDeviceKey, saveSetting, writeDeviceKeys } = await import(
-  "../../../src/platform/storage/deviceKeys"
-)
+const { setIdentity } = await import("../../support/identity")
+const { saveSetting, writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { L2_ADDRESS, SIPA, pendingRecord, seedRegistration } = await import(
   "../../support/registrationFixtures"
 )
 const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
 const { AnalyticsConsentPrompt } = await import(
   "../../../src/features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 )
@@ -38,6 +37,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  closeSession()
 })
 
 const render = () => act(async () => root.render(<AnalyticsConsentPrompt />))
@@ -46,7 +46,7 @@ const prompt = () => container.querySelector("dialog")
 describe("AnalyticsConsentPrompt", () => {
   it("waits for the tag to confirm, then asks once and saves the answer", async () => {
     await seedRegistration(pendingRecord())
-    await saveWalletIdentity({ address: L2_ADDRESS, claimedAt: 1, handle: "taga" })
+    await setIdentity({ address: L2_ADDRESS, claimedAt: 1, handle: "taga" })
     await render()
     expect(prompt()).toBeNull()
 
@@ -57,14 +57,14 @@ describe("AnalyticsConsentPrompt", () => {
     expect(prompt()).not.toBeNull()
 
     await act(async () => container.querySelector<HTMLButtonElement>("button:last-child")!.click())
-    expect(readDeviceKey("analyticsConsent")).toBe("false")
+    expect(committed()).toMatchObject({ consentAsked: true, analyticsConsent: false })
     expect(prompt()).toBeNull()
   })
 
   it("asks nothing before a wallet exists or after an answer", async () => {
     await render()
     expect(prompt()).toBeNull()
-    await saveWalletIdentity({ address: "0x1", claimedAt: 1, handle: "taga" })
+    await setIdentity({ address: "0x1", claimedAt: 1, handle: "taga" })
     await saveSetting(deviceDb, "analyticsConsent", true)
     await render()
     expect(prompt()).toBeNull()

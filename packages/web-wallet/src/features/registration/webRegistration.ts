@@ -20,6 +20,7 @@ import {
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
+  stageIdentity,
   useStore,
   type NameClaimRecord,
   type OxideResume,
@@ -29,6 +30,7 @@ import {
   type RegistrationScheduleAnswer,
   type RegistrationStore,
   type ResumeOptions,
+  type WalletIdentity,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { scheduleSource, signedSchedule } from "./registrationTerms"
@@ -45,12 +47,6 @@ import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { session, useSession, type Session } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import {
-  loadWalletIdentity,
-  stageIdentityCleared,
-  type WalletIdentity,
-} from "../../session/account"
 import { clearNameGrant } from "./nameGrant"
 import { wallClock } from "../../lib/clock"
 
@@ -124,8 +120,8 @@ export function registrationScheduleForSipa(
 export async function resolveLocalTag(
   nameHash: Hex,
   config: WebWalletConfig,
+  identity: WalletIdentity | null,
 ): Promise<string | null> {
-  const identity = loadWalletIdentity()
   if (!identity) return null
   const tuple = await getOxideTuple(config)
   const ensDomain = requireTupleField(tuple, "ensDomain")
@@ -136,8 +132,10 @@ export async function resolveLocalTag(
 export interface WebDetectionDeps extends OxideResumeDeps {
   publicClient: PublicClient
   nameClaims: NameClaimCache
-  /** The page's database, where the passkey's tag is remembered. */
+  /** The page's database, where the passkey's tag is remembered, and its device keys. */
   database: Session["database"]
+  device: Session["device"]
+  identity: Session["identity"]
 }
 
 /** Where a confirmed claim's on-chain artifact is cached. */
@@ -148,7 +146,7 @@ export async function buildWebDetectionDeps(
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
-  return {
+  const deps: WebDetectionDeps = {
     env,
     l1: createOxideL1Reader(publicClient),
     publicClient,
@@ -184,7 +182,13 @@ export async function buildWebDetectionDeps(
     get database() {
       return session().database
     },
-    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
+    get device() {
+      return session().device
+    },
+    get identity() {
+      return session().identity
+    },
+    resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config, deps.identity.get().value),
     sweepSent: async (sipa, txHash) =>
       void (await session().sipaDeposits.apply(sipa, { type: "sweepSent", txHash })),
     oweBroadcast: (record, owed) => session().oweRegistrationBroadcast(record, owed),
@@ -192,6 +196,7 @@ export async function buildWebDetectionDeps(
     // step's forced retry supply the sign deps a spent-rail renewal needs.
     ...extras,
   }
+  return deps
 }
 
 /**
@@ -199,16 +204,16 @@ export async function buildWebDetectionDeps(
  * identity that presents it, in the same write: a lost name is never shown as owned.
  */
 export async function closeRegistration(
-  own: Pick<Session, "registrations" | "namespace" | "database">,
+  own: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
   record: PendingRegistrationRecord,
   event: RegistrationClose,
 ): Promise<void> {
   const lost = event.type === "replaced" || event.outcome !== "confirmed"
-  const identity = loadWalletIdentity()
-  const { registrations, namespace, database } = own
+  const { registrations, namespace, database, identity } = own
   await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, event, w.scoped(namespace.prefix))
-    if (lost && isIdentityRecord(identity, record)) stageIdentityCleared(w)
+    if (lost && isIdentityRecord(identity.get().value, record))
+      stageIdentity(w, namespace.prefix, null)
   })
 }
 
@@ -226,7 +231,7 @@ export async function runDetectionTick(
   const record =
     selected && registrationAt(loadedRegistrations(deps.registrations), selected.sipaAddress)
   if (resume.outcome === "confirmed" && record?.phase === "confirmed") {
-    settleConfirmedTag(deps.database, record)
+    settleConfirmedTag(deps, record)
     applyConfirmedSideEffects(deps, record)
   }
   return resume
@@ -310,11 +315,11 @@ export function cacheConfirmedNameClaim(
 
 /** The tag is confirmed: the session's passkey remembers it, and its name grant is spent. */
 function settleConfirmedTag(
-  database: Session["database"],
+  { database, device, identity }: Pick<WebDetectionDeps, "database" | "device" | "identity">,
   record: PendingRegistrationRecord,
 ): void {
-  if (!isIdentityRecord(loadWalletIdentity(), record)) return
-  const credentialId = getActiveCredentialId()
+  if (!isIdentityRecord(identity.get().value, record)) return
+  const { credentialId } = device.get()
   if (credentialId) {
     void bestEffort(
       "unknown",
@@ -482,17 +487,17 @@ export function isTagPresentationPending(
 const recoveryOwed = (record: PendingRegistrationRecord) =>
   record.notice?.recovery === true && record.notice.acknowledged !== true
 
-/** Re-renders on the records and the identity of the session the view runs in, and reads them. */
+/** Re-renders on the records of the session the view runs in, and reads them. */
 function useRegistrationReads(): Registrations {
   const session = useSession()
   useStore(session.registrations.view)
-  useStore(session.identity)
   return session.registrations
 }
 
 /** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
-  return isTagPresentationPending(useRegistrationReads(), loadWalletIdentity())
+  const registrations = useRegistrationReads()
+  return isTagPresentationPending(registrations, useStore(useSession().identity).value)
 }
 
 /**
@@ -548,10 +553,13 @@ export function logoutBlockedByRegistration(
   )
 }
 
-export function isLogoutBlockedByRegistration(registrations: Registrations): boolean {
+export function isLogoutBlockedByRegistration(
+  own: Pick<Session, "registrations" | "identity">,
+): boolean {
+  const { registrations, identity } = own
   // Records that cannot be read may hold funds in flight.
   if (registrations.view.get().failed) return true
-  return logoutBlockedByRegistration(loadedRegistrations(registrations), loadWalletIdentity())
+  return logoutBlockedByRegistration(loadedRegistrations(registrations), identity.get().value)
 }
 
 // ── Lost-race notice ───────────────────────────────────────────────────────────
@@ -603,14 +611,14 @@ export async function acknowledgeLostRegistration(
  * become the user's. Those settle to confirmed or failed on their own, and both have a flow.
  */
 export async function abandonPendingRegistration(
-  own: Pick<Session, "registrations" | "namespace" | "database">,
+  own: Pick<Session, "registrations" | "namespace" | "database" | "identity">,
   account?: string,
 ): Promise<boolean> {
   const records = loadedRegistrations(own.registrations)
   const record = account ? latestRegistration(records, account) : currentRegistration(records)
   if (!record) return true
   if (hasCustody(record)) return false
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   // A pending identity must never be presented as owned.
   const retract =
     (!account || isIdentityRecord(identity, record)) &&
@@ -618,7 +626,7 @@ export async function abandonPendingRegistration(
   const { registrations, namespace, database } = own
   await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, { type: "abandoned" }, w.scoped(namespace.prefix))
-    if (retract) stageIdentityCleared(w)
+    if (retract) stageIdentity(w, namespace.prefix, null)
   })
   return true
 }

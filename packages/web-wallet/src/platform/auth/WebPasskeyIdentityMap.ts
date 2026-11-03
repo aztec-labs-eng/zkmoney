@@ -1,7 +1,7 @@
 import { withFeePayer, type Database } from "@obsidion/front-core"
 import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
-import { DEVICE_KEYS, readDeviceKey } from "../storage/deviceKeys"
+import { DEVICE_KEYS } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1
 const MAP_KEY = DEVICE_KEYS.passkeyMap
@@ -37,9 +37,9 @@ function parseMap(raw: string | null): StoredMap | undefined {
   }
 }
 
-function readMap(): StoredMap | undefined {
-  return parseMap(readDeviceKey("passkeyMap"))
-}
+/** The saved map's entries; `map` is the page device's `passkeyMap`. */
+const entriesOf = (map: string | null): Record<string, StoredEntry | undefined> =>
+  parseMap(map)?.entries ?? {}
 
 /** The map a write starts from: one of another version, or unreadable, starts empty. */
 function writable(raw: string | null | undefined): StoredMap {
@@ -98,19 +98,26 @@ export function opensWallet(record: Pick<RecoveryMetadata, "isMskRoot" | "backup
 
 /**
  * Sync probe for route gating: does this device hold a breadcrumb for a passkey that opens a
- * wallet under `rpId`? Reads the partition directly (the adapter is async but backed by the same
- * store) so the router can gate without a loading frame. A breadcrumb only proves a passkey WAS
- * recorded here — deletion at the authenticator is invisible until an assertion fails.
+ * wallet under `rpId`? A breadcrumb only proves a passkey WAS recorded here — deletion at the
+ * authenticator is invisible until an assertion fails.
  */
-export function hasOpeningBreadcrumb(rpId: string): boolean {
-  return Object.values(readMap()?.entries ?? {}).some((e) => e?.rpId === rpId && opensWallet(e))
+export function hasOpeningBreadcrumb(map: string | null, rpId: string): boolean {
+  return Object.values(entriesOf(map)).some((e) => e?.rpId === rpId && opensWallet(e))
+}
+
+/** The address of this device's record for `credentialId` under `rpId`, if it holds one. */
+export function recordAddress(
+  map: string | null,
+  rpId: string,
+  credentialId: string,
+): string | undefined {
+  const entry = entriesOf(map)[credentialId]
+  return (entry?.rpId === rpId && entry.l2Address) || undefined
 }
 
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
-export function hasRecordFor(rpId: string, credentialId: string): boolean {
-  const entry = readMap()?.entries[credentialId]
-  return entry?.rpId === rpId && Boolean(entry.l2Address)
-}
+export const hasRecordFor = (map: string | null, rpId: string, credentialId: string): boolean =>
+  recordAddress(map, rpId, credentialId) !== undefined
 
 /** What the payment screen's passkey advice reads from a record. */
 export type AnswerRecord = Pick<
@@ -123,8 +130,11 @@ export type AnswerRecord = Pick<
  * authenticator. Takes no RP: it is asked about the session's own credential, and `answered` is
  * only ever written under the entry's RP.
  */
-export function answerRecordFor(credentialId: string): AnswerRecord | undefined {
-  return readMap()?.entries[credentialId]
+export function answerRecordFor(
+  map: string | null,
+  credentialId: string,
+): AnswerRecord | undefined {
+  return entriesOf(map)[credentialId]
 }
 
 /**
@@ -134,14 +144,22 @@ export function answerRecordFor(credentialId: string): AnswerRecord | undefined 
  * identity. Absent on a browser that has never held this account (the tag lives
  * on-chain as a hash and nowhere else), which is why /enter keeps the prompt.
  */
-export function usertagFor(rpId: string, credentialId: string): string | undefined {
-  const entry = readMap()?.entries[credentialId]
+export function usertagFor(
+  map: string | null,
+  rpId: string,
+  credentialId: string,
+): string | undefined {
+  const entry = entriesOf(map)[credentialId]
   return entry?.rpId === rpId ? entry.usertag : undefined
 }
 
 /** The handle this credential was created under on this browser; the key a rename needs. */
-export function userHandleFor(rpId: string, credentialId: string): string | undefined {
-  const entry = readMap()?.entries[credentialId]
+export function userHandleFor(
+  map: string | null,
+  rpId: string,
+  credentialId: string,
+): string | undefined {
+  const entry = entriesOf(map)[credentialId]
   return entry?.rpId === rpId ? entry.userHandle : undefined
 }
 
@@ -152,9 +170,12 @@ export type AuthenticatorRecord = Pick<
 >
 
 /** The authenticator this browser recorded for the passkey holding `pubkeyHex`, if it ever held one. */
-export function authenticatorFor(pubkeyHex: string): AuthenticatorRecord | undefined {
+export function authenticatorFor(
+  map: string | null,
+  pubkeyHex: string,
+): AuthenticatorRecord | undefined {
   const key = normalKey(pubkeyHex)
-  return Object.values(readMap()?.entries ?? {}).find(
+  return Object.values(entriesOf(map)).find(
     (e) => typeof e?.pubkey === "string" && normalKey(e.pubkey) === key,
   )
 }
@@ -180,12 +201,16 @@ export type WalletKey = { pubkeyHex: string; record?: AccountKey }
  * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record
  * opens a wallet under `rpId`. Sync, for the screens that offer a choice among them.
  */
-export function walletKeysFor(rpId: string, credentialId: string): WalletKey[] | undefined {
-  const map = readMap()?.entries ?? {}
-  const own = map[credentialId]
+export function walletKeysFor(
+  map: string | null,
+  rpId: string,
+  credentialId: string,
+): WalletKey[] | undefined {
+  const entries = entriesOf(map)
+  const own = entries[credentialId]
   if (!wellFormedUnder(own, rpId) || !opensWallet(own)) return undefined
   const address = own.l2Address.toLowerCase()
-  const opening = Object.values(map).filter(
+  const opening = Object.values(entries).filter(
     (e): e is WellFormedEntry =>
       wellFormedUnder(e, rpId) && opensWallet(e) && e.l2Address.toLowerCase() === address,
   )
@@ -221,8 +246,8 @@ const accountKeyOf = (e: WellFormedEntry): AccountKey => ({
  * sign-in screen's remembered-account rows. Sync, like the probes above, so the screen renders
  * without a loading frame. No cap — the screen shows five rows and scrolls the rest.
  */
-export function listUsertagCandidates(rpId: string): RememberedAccount[] {
-  return candidatesIn(readMap(), rpId, opensWallet)
+export function listUsertagCandidates(map: string | null, rpId: string): RememberedAccount[] {
+  return candidatesIn(parseMap(map), rpId, opensWallet)
 }
 
 /**

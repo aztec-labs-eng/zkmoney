@@ -1,6 +1,6 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { seedDeviceKeys, testPage } from "../../support/page"
+import { seedDeviceKeys, testPage, testCore } from "../../support/page"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
 import { activeNamespace, closeSession, session, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
@@ -26,7 +26,8 @@ const OTHER_SIPA = "0x00000000000000000000000000000000000000c9"
 
 beforeEach(async () => {
   await seedDeviceKeys({ storageId: "a1" })
-  await switchSession(activeNamespace(), pageSessionDeps(testPage())).registrations.ready
+  await switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
+    .ready
 })
 afterEach(closeSession)
 

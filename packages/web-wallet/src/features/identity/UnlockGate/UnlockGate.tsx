@@ -25,7 +25,6 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
 import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { errorCopy } from "../../../errors/catalog"
@@ -51,11 +50,12 @@ type OtherKey = { label: string; credentialId?: string }
  * card. A key with no record here is reached through /enter, which reads it from the chain.
  */
 function sessionKeys(
+  map: string | null,
   rpId: string,
   credentialId: string,
   failed = credentialId,
 ): { cards?: SignInKeyChoice[]; others: OtherKey[] } {
-  const keys = walletKeysFor(rpId, credentialId) ?? []
+  const keys = walletKeysFor(map, rpId, credentialId) ?? []
   if (keys.length < 2) return { others: [] }
   const recorded = keys.flatMap((k) => (k.record ? [k.record] : []))
   if (recorded.length < keys.length) {
@@ -171,6 +171,7 @@ function retryUnlock(account: Resource<ObsidionAccount> | null): Promise<void> {
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const session = useSession()
+  const { credentialId, passkeyMap } = useStore(session.device)
   const account = useStore(session.account ?? NO_ACCOUNT)
   const obsidionAccount = account.status === "ready" ? account.value : undefined
   const unlockError =
@@ -203,8 +204,10 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
   if (obsidionAccount || isDemoMode()) return <>{children}</>
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
-  const credentialId = getActiveCredentialId()
-  if (accountExists && (!credentialId || !hasRecordFor(getConfig().rpId, credentialId))) {
+  if (
+    accountExists &&
+    (!credentialId || !hasRecordFor(passkeyMap, getConfig().rpId, credentialId))
+  ) {
     return <Navigate to="/enter" replace />
   }
   if (!unlockError || !obsidionWallet) return <BootSplash inShell />
@@ -322,7 +325,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // On a card that leads with the phone, the credential that returned the wrong key is hidden there.
   const avoid = refusal?.macPhone ? failed : undefined
   const { cards, others } = credentialId
-    ? sessionKeys(getConfig().rpId, credentialId, failed)
+    ? sessionKeys(passkeyMap, getConfig().rpId, credentialId, failed)
     : { cards: undefined, others: [] }
   const exits = (
     <>

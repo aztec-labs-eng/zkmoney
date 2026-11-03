@@ -5,11 +5,10 @@ import { getConfig } from "../../../src/config/env"
 import { claimWith } from "../../../src/features/onboarding/oxideOnboarding"
 import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
+import { savedIdentity, setIdentity } from "../../support/identity"
 import { closeSession, type Session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, committed } from "../../support/page"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { accountRecords, nameClaim } from "../../support/registrationFixtures"
 import { HASH, L2, NEW, OLD, OWNER, TOKEN, claimHarness } from "../../support/claimHarness"
@@ -41,12 +40,12 @@ async function seed(patch: Partial<PendingRegistrationRecord> = {}) {
     startTime: Date.now(),
   }
   await accountRecords.upsert(OWNER, patch, record)
-  await saveWalletIdentity({ handle: DRAWN, address: L2, claimedAt: 1, pending: true })
+  await setIdentity({ handle: DRAWN, address: L2, claimedAt: 1, pending: true })
 }
 const choose = () => chooseOwnName(own, "river", account, over)
-const keptDrawn = () => {
+const keptDrawn = async () => {
   expect(accountRecords.current()?.sipaAddress).toBe(OLD)
-  expect(loadWalletIdentity()?.handle).toBe(DRAWN)
+  expect((await savedIdentity())?.handle).toBe(DRAWN)
 }
 
 beforeAll(seedBootConfig)
@@ -68,20 +67,19 @@ describe("chooseOwnName", () => {
     await choose()
     expect(accountRecords.current()).toMatchObject({ tag: "river", sipaAddress: NEW })
     expect(accountRecords.current()?.replaced).toMatchObject({ sipaAddress: OLD })
-    expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
+    expect(await savedIdentity()).toMatchObject({ handle: "river", pending: true })
   })
 
   it("renames the passkey under the handle it was created with and remembers the new name", async () => {
     await seed()
     const { rpId } = getConfig()
-    await seedDeviceKeys({ credentialId: "cred-1" })
-    walletStorage.setItem(
-      "obsidion.obsidion_web_passkey_identity_map",
-      JSON.stringify({
+    await seedDeviceKeys({
+      credentialId: "cred-1",
+      passkeyMap: JSON.stringify({
         version: 1,
         entries: { "cred-1": { credentialId: "cred-1", rpId, userHandle: "YQAB" } },
       }),
-    )
+    })
     const signalCurrentUserDetails = vi.fn(async () => {})
     vi.stubGlobal("PublicKeyCredential", { signalCurrentUserDetails })
     await choose()
@@ -92,19 +90,19 @@ describe("chooseOwnName", () => {
       name: "river",
       displayName: "river",
     })
-    expect(usertagFor(rpId, "cred-1")).toBe("river")
+    expect(usertagFor(committed().passkeyMap, rpId, "cred-1")).toBe("river")
   })
 
   it("refuses once the tag is confirmed and its address broadcast", async () => {
     await seed({ broadcast: true })
     await expect(choose()).rejects.toThrow()
-    keptDrawn()
+    await keptDrawn()
   })
 
   it("refuses once the first deposit has reached the address", async () => {
     await seed({ fundedAt: Date.now() })
     await expect(choose()).rejects.toThrow()
-    keptDrawn()
+    await keptDrawn()
   })
 
   it("reads the burns before it decides: a ticket's burn to the address keeps the name", async () => {
@@ -126,6 +124,6 @@ describe("chooseOwnName", () => {
     expect(own.withdrawals.list.get().hydrated).toBe(false)
     await own.registrations.ready
     await expect(choose()).rejects.toThrow()
-    keptDrawn()
+    await keptDrawn()
   })
 })

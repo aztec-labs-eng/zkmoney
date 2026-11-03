@@ -23,6 +23,7 @@ import {
   type RegistryTagResolution,
   type RequestInlinePacket,
   useContractServiceContext,
+  useStore,
 } from "@obsidion/front-core"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
@@ -40,7 +41,8 @@ import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analyti
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
-import { loadOnboardedIdentity } from "../../session/account"
+import { enteredIdentity } from "../../session/account"
+import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
@@ -142,6 +144,8 @@ function FullRequestLanding({
   const fragment = location.hash.replace(/^#/, "")
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
+  const session = useSession()
+  const entered = enteredIdentity(useStore(session.identity), useStore(session.device).passkeyMap)
   const standing = !fragment && pathTag !== undefined
   const packet = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
@@ -160,9 +164,9 @@ function FullRequestLanding({
       return null
     }
   }, [fragment, pathTag])
-  // Synchronous branch: stored identity + MSK breadcrumb, no gate needed.
-  const identity = loadOnboardedIdentity()
-  const hasIdentity = !!identity
+  // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
+  const identity = entered ?? undefined
+  const hasIdentity = entered !== null
 
   if (!packet) {
     return (

@@ -80,9 +80,8 @@ import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import {
   collectOnboardingKeys,
-  loadOnboardedIdentity,
-  loadWalletIdentity,
-  saveWalletIdentity,
+  enteredIdentity,
+  saveIdentity,
   type OnboardingKeys,
 } from "../../../session/account"
 import { markNewAccountHere } from "../../migration/upgradeLock"
@@ -129,7 +128,6 @@ import { useRegistrationSpeed, type RegistrationSpeed } from "../../paylink/regi
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId, getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
   claimTag,
@@ -430,7 +428,7 @@ export function OnboardingScreen({
   const navigate = useNavigate()
   const config = getConfig()
   const rendered = useSession()
-  const { auth, registrationRecovery, sipaDeposits } = rendered
+  const { auth, registrationRecovery, sipaDeposits, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(rendered.account)
@@ -498,9 +496,11 @@ export function OnboardingScreen({
       !resuming &&
       !recoveryVisit &&
       !hasRouteGrant &&
-      !loadWalletIdentity(),
+      !rendered.identity.get().value,
   )
-  const [returning] = useState(() => freshStart && hasOpeningBreadcrumb(config.rpId))
+  const [returning] = useState(
+    () => freshStart && hasOpeningBreadcrumb(device.get().passkeyMap, config.rpId),
+  )
   // A tag settled on before a reload: a kept draw or a past user's pick is still the drawn offer.
   const [restored] = useState(() => {
     const chosen = draftTag ? loadChosenTag() : undefined
@@ -747,6 +747,8 @@ export function OnboardingScreen({
     return latestOpenRegistration(records) ?? accountRecord()
   }
   useStore(rendered.registrations.view)
+  const identityView = useStore(rendered.identity)
+  const { passkeyMap } = useStore(device)
   const liveRecord = currentRegistration()
   const record = mockRecord ?? liveRecord
   useEffect(() => {
@@ -764,7 +766,7 @@ export function OnboardingScreen({
   }, [routeHandle, entryCohort])
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = (own: Session) => {
-    const address = loadWalletIdentity()?.address
+    const address = own.identity.get().value?.address
     const report = () =>
       fireOnboardingEvent("wallet_entered", {
         entry: fromPaylink ? "ticket" : entryCohort,
@@ -786,7 +788,7 @@ export function OnboardingScreen({
       !openRecord &&
       !recoveryVisit &&
       !resuming &&
-      !loadWalletIdentity(),
+      !rendered.identity.get().value,
   )
   useEffect(() => {
     if (!checkRouteGrant || !routeHandle || !routeGrantToken) return
@@ -1015,7 +1017,7 @@ export function OnboardingScreen({
   }, [drawnReady])
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
-  const resumeTicketWithKeys = (keys: OnboardingKeys, previousStorageId = getActiveStorageId()) => {
+  const resumeTicketWithKeys = (keys: OnboardingKeys, before = rendered) => {
     if (!fromPaylink || !ticketFragment) return false
     const ticketId = linkIdentity(ticketFragment)
     const binding = loadTicketSignupAccount(config.rpId, ticketId)
@@ -1023,7 +1025,7 @@ export function OnboardingScreen({
     if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
       throw new WalletError("onboarding.signupUnsaved")
     setTicketAttempt(binding)
-    if (reloadIfSessionSwitched(previousStorageId, address)) {
+    if (reloadIfSessionSwitched(before, address)) {
       abandonOp()
       return true
     }
@@ -1061,7 +1063,7 @@ export function OnboardingScreen({
     }
     const gen = ++opGen.current
     const signal = startOp()
-    const previousStorageId = getActiveStorageId()
+    const before = rendered
     lastAttempt.current = undefined
     setCreateBusyPhase("passkey")
     // A pick the screen's own sheet took carries its warning in; every other run starts clean.
@@ -1090,8 +1092,8 @@ export function OnboardingScreen({
         mode: lastAttempt.current === CREATE_PASSKEY ? "create" : "enter",
         route,
       })
-      if (resumeTicketWithKeys(keys, previousStorageId)) return
-      if (reloadIfSessionSwitched(previousStorageId, addressRef.current)) return abandonOp()
+      if (resumeTicketWithKeys(keys, before)) return
+      if (reloadIfSessionSwitched(before, addressRef.current)) return abandonOp()
       setCreateBusyPhase("claim")
       const { own, outcome } = await claimWithAnalytics(keys, route)
       await applyClaimOutcome(own, outcome)
@@ -1099,7 +1101,8 @@ export function OnboardingScreen({
       const claimed = drawn ? currentRegistration(own) : null
       if (claimed) await own.confirmTag(claimed)
       // The account is entered: Home stops hosting the signup and opens on it.
-      if (draftTag && loadOnboardedIdentity()) setDrawnOfferTag(undefined)
+      if (draftTag && enteredIdentity(own.identity.get(), own.device.get().passkeyMap))
+        setDrawnOfferTag(undefined)
       saveTagDraft("")
       saveChosenTag(undefined)
     } catch (err) {
@@ -1128,7 +1131,7 @@ export function OnboardingScreen({
         }
         // Only a fresh create can start again in another browser: a reuse, or any attempt in a
         // browser that holds an account, needs an account that browser doesn't have.
-        const portable = lastAttempt.current === CREATE_PASSKEY && !loadWalletIdentity()
+        const portable = lastAttempt.current === CREATE_PASSKEY && !rendered.identity.get().value
         const unusable = portable ? inAppBrowserRefusal(err) : undefined
         const leftover = passkeyWritten(err)
         const attempted = lastAttempt.current === CREATE_PASSKEY ? attemptedRef.current : undefined
@@ -1210,7 +1213,7 @@ export function OnboardingScreen({
       return
     }
     if (fromPaylink) ticketSpeedRef.current?.settle()
-    const identity = loadWalletIdentity()
+    const identity = rendered.identity.get().value
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     retryRef.current = createAccountStep
     return acquireAndClaim(async (gen, signal) => {
@@ -1276,8 +1279,8 @@ export function OnboardingScreen({
         // opening records must not be pinned to the newest. A session with no passkey opens the
         // chooser; only a tab with no session falls back to the record that opened this account,
         // and to the open prompt when it holds none.
-        const credentialId = getActiveCredentialId()
-        const hints: PasskeyHints = getActiveStorageId()
+        const { credentialId, storageId } = device.get()
+        const hints: PasskeyHints = storageId
           ? credentialId
             ? { credentialId }
             : { discover: true, chooser: true }
@@ -1442,7 +1445,7 @@ export function OnboardingScreen({
     })
     // Nothing advances until the identity is saved; a failure keeps this screen.
     try {
-      await saveWalletIdentity({
+      await saveIdentity(own, {
         handle: effectiveHandle,
         address: addressRef.current!,
         claimedAt: Date.now(),
@@ -1470,7 +1473,7 @@ export function OnboardingScreen({
   const depositIntentRef = useRef(true)
 
   // An app's built-in browser is told before the first prompt, and no passkey action starts there.
-  const inAppMode = walletInAppUpFront(config.rpId)
+  const inAppMode = walletInAppUpFront(device.get(), config.rpId)
   const inAppHold = inAppMode !== undefined
 
   /**
@@ -1629,7 +1632,7 @@ export function OnboardingScreen({
     if (enteringRef.current) return
     enteringRef.current = true
     try {
-      await saveWalletIdentity({
+      await saveIdentity(rendered, {
         handle: rec.tag,
         address: rec.l2Address,
         claimedAt: Date.now(),
@@ -1652,7 +1655,8 @@ export function OnboardingScreen({
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
     // A deposit grants access, but cannot recreate missing passkey metadata. Recover the
     // existing account instead of sending it to WalletGate, which bounces it back to /claim.
-    if (!loadOnboardedIdentity()) go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
+    if (!enteredIdentity(rendered.identity.get(), device.get().passkeyMap))
+      go(`/enter?handle=${encodeURIComponent(rec.tag)}`)
     else enterWallet(rendered)
   }
 
@@ -1769,7 +1773,7 @@ export function OnboardingScreen({
       return true
     }
     if (latest?.phase === "confirmed") {
-      const identity = loadWalletIdentity()
+      const identity = rendered.identity.get().value
       if (identity && identity.handle === latest.tag) intoWallet()
       else go("/enter")
       return true
@@ -1848,7 +1852,7 @@ export function OnboardingScreen({
             if (!obsidionWallet) throw new WalletError("wallet.notReady", "wallet not ready")
             setBusyStage("passkey")
             let keys: OnboardingKeys
-            const previousStorageId = getActiveStorageId()
+            const before = rendered
             try {
               const signal = startOp()
               keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
@@ -1881,7 +1885,7 @@ export function OnboardingScreen({
               }
               throw err
             }
-            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(before, rec.l2Address)) return
             handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -1929,7 +1933,7 @@ export function OnboardingScreen({
           if (!keysRef.current && (!paylinkDepsRef.current || fromPaylink)) {
             if (!obsidionWallet) throw new WalletError("wallet.notReady")
             setBusyStage("passkey")
-            const previousStorageId = getActiveStorageId()
+            const before = rendered
             const keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
               reusePasskeyAccount(
                 obsidionWallet,
@@ -1943,7 +1947,7 @@ export function OnboardingScreen({
                 own,
               ),
             )
-            if (reloadIfSessionSwitched(previousStorageId, rec.l2Address)) return
+            if (reloadIfSessionSwitched(before, rec.l2Address)) return
             handOffAccount(keys.account)
             keysRef.current = keys
             addressRef.current = keys.account.getAddress().toString()
@@ -2076,7 +2080,7 @@ export function OnboardingScreen({
       return
     }
     const timer = setTimeout(() => {
-      const identity = loadWalletIdentity()
+      const identity = rendered.identity.get().value
       if (identity && identity.handle === record.tag) intoWallet()
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
@@ -2098,7 +2102,7 @@ export function OnboardingScreen({
    * must never land on the invitation, which is the signup for someone with no account: that is the
    * loop where a passkey is touched, the sheet appears, and closing it returns to /claim.
    */
-  const alreadyEntered = loadOnboardedIdentity() !== null
+  const alreadyEntered = enteredIdentity(identityView, passkeyMap) !== null
   const stage = useRegistrationStage(record)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(record?.sipaAddress)

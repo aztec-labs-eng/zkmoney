@@ -6,14 +6,10 @@ import { closeSession, openedSession, session } from "../../../src/session/sessi
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
-import { saveWalletIdentity, loadWalletIdentity } from "../../../src/session/account"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-} from "../../../src/platform/storage/activeStorage"
+import { setIdentity, savedIdentity } from "../../support/identity"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage } from "../../support/page"
+import { testPage, committed } from "../../support/page"
 
 const page = testPage()
 const deviceDb = page.database
@@ -40,14 +36,15 @@ describe("logout", () => {
   afterEach(() => unsubscribe())
 
   it("clears the active session, stops the PXE, then hard-reloads", async () => {
-    saveWalletIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     await writeDeviceKeys(deviceDb, { storageId: "aaa", credentialId: "cred-a", msk: CACHE })
+    await setIdentity({ handle: "@alice", address: "0xa", claimedAt: 1 })
     walletStorage.setItem("obsidion.aaa.obsidion_contacts", "keep")
+    stopPxe.mockImplementationOnce(async () => void expect(page.leaving.get()).toBe(true))
     await logout(page, stopPxe)
-    expect(loadWalletIdentity()).toBeNull()
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
-    expect(readCachedMsk()).toBeNull()
+    expect(await savedIdentity("aaa")).toBeNull()
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
     expect(walletStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("keep")
     expect(stopPxe).toHaveBeenCalledOnce()
     expect(assign).toHaveBeenCalledWith("/claim")
@@ -80,6 +77,7 @@ describe("logout", () => {
       throw new Error("blocked")
     }
     await logout(page, stopPxe)
+    expect(page.leaving.get()).toBe(false)
     expect(reports).toEqual([
       expect.objectContaining({
         context: "identity:logout",

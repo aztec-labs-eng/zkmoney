@@ -6,7 +6,7 @@ import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { testPage } from "../support/page"
+import { testPage, pageOver } from "../support/page"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -131,7 +131,7 @@ describe("sending", () => {
     const storage = testPage().database
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
-        database: storage,
+        ...pageOver(storage),
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -202,7 +202,7 @@ describe("the wallet's own errors", () => {
     const storage = testPage().database
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
-        database: storage,
+        ...pageOver(storage),
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -240,7 +240,7 @@ describe("the wallet's own errors", () => {
     inner.opts.route = "cross-device"
     // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
-      database: testPage().database,
+      ...pageOver(testPage().database),
       rpId: "localhost",
       ceremony: passkeyTelemetry.wrap(inner),
       posture: () => "laptop",

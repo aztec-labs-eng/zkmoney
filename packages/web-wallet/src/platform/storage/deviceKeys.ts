@@ -1,23 +1,16 @@
 /**
- * This browser's device keys: the session tuple, the identity, the passkey identity map, the local
- * settings and the e2e build's create request. They sit beside the accounts' namespaces in the
- * rollup's wallet database and keep the keys older builds wrote. Reads take the saved value; writes
- * commit through the page's `Database`, so a failed write rejects and changes nothing.
+ * This browser's device keys: the session tuple, the passkey identity map, the local settings and
+ * the e2e build's create request. They sit beside the accounts' namespaces in the
+ * rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
+ * `Database`, so a failed write rejects and changes nothing.
  */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
 } from "@obsidion/core/constants"
-import {
-  memoryStore,
-  type Database,
-  type ReadonlyStore,
-  type Store,
-  type Write,
-} from "@obsidion/front-core"
+import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
-import { walletStorage } from "./walletStorage"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
 
@@ -25,7 +18,6 @@ export const DEVICE_KEYS = {
   storageId: "webwallet.storageId",
   credentialId: "webwallet.credentialId",
   msk: "webwallet.msk",
-  identity: "webwallet.identity",
   passkeyMap: WEB_STORAGE_PREFIX + PASSKEY_IDENTITY_MAP_KEY,
   analyticsConsent: setting("analyticsConsent"),
   allowNonContactRequests: setting("allowNonContactRequests"),
@@ -33,10 +25,6 @@ export const DEVICE_KEYS = {
 } as const
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
-
-/** A device key as saved; a write still committing is not seen. */
-export const readDeviceKey = (key: DeviceKey): string | null =>
-  walletStorage.getCommitted(DEVICE_KEYS[key])
 
 /** Stages device keys in `w`; null removes one. */
 export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, string | null>>): void {
@@ -57,20 +45,20 @@ export const saveSetting = <K extends keyof LocalConfig>(
   value: LocalConfig[K],
 ) => writeDeviceKeys(db, { [key]: JSON.stringify(value) })
 
-/** The device keys the page renders from. */
-export interface DeviceState {
-  storageId: string | null
+/** The device keys as saved; null for an absent key. */
+type Saved = Record<DeviceKey, string | null>
+
+const HELD = Object.keys(DEVICE_KEYS) as DeviceKey[]
+const HELD_BY_KEY: ReadonlyMap<string, DeviceKey> = new Map(HELD.map((k) => [DEVICE_KEYS[k], k]))
+const NOTHING_SAVED = Object.fromEntries(HELD.map((k) => [k, null])) as Saved
+
+/** The device keys as saved, with the settings decoded. */
+export type DeviceState = Omit<Saved, keyof LocalConfig> & {
   analyticsConsent: boolean
   /** The consent question was answered: a decline saves `false`. */
   consentAsked: boolean
   allowNonContactRequests: boolean
 }
-
-const WATCHED: ReadonlySet<string> = new Set([
-  DEVICE_KEYS.storageId,
-  DEVICE_KEYS.analyticsConsent,
-  DEVICE_KEYS.allowNonContactRequests,
-])
 
 /** A saved setting, or its default when absent or of another type. */
 function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalConfig[K] {
@@ -85,31 +73,40 @@ function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalC
   }
 }
 
-/** The device state as saved. */
-export function readDeviceState(): DeviceState {
-  const consent = readDeviceKey("analyticsConsent")
-  return {
-    storageId: readDeviceKey("storageId"),
-    analyticsConsent: decode("analyticsConsent", consent),
-    consentAsked: consent !== null,
-    allowNonContactRequests: decode(
-      "allowNonContactRequests",
-      readDeviceKey("allowNonContactRequests"),
-    ),
-  }
+const stateOf = (saved: Saved): DeviceState => ({
+  ...saved,
+  analyticsConsent: decode("analyticsConsent", saved.analyticsConsent),
+  consentAsked: saved.analyticsConsent !== null,
+  allowNonContactRequests: decode("allowNonContactRequests", saved.allowNonContactRequests),
+})
+
+/** The page's device keys: read once by `load`, then kept current by each commit's writes. */
+export interface Device extends ReadonlyStore<DeviceState> {
+  /**
+   * Reads the saved keys at its turn among the database's writes, so it sees every earlier commit
+   * and a later one lands over it. The page awaits it once the wallet database opens.
+   */
+  load(): Promise<void>
 }
 
-/**
- * The device state over `db`, read again when one of its keys commits. It is read on first use:
- * the page builds it before the wallet database opens.
- */
-export function deviceState(db: Database): ReadonlyStore<DeviceState> {
-  let state: Store<DeviceState> | undefined
-  const opened = () => {
-    if (state) return state
-    const store = (state = memoryStore(readDeviceState()))
-    db.onCommit((ops) => ops.some(([key]) => WATCHED.has(key)) && store.set(readDeviceState()))
-    return store
+export function deviceState(db: Database): Device {
+  let saved = NOTHING_SAVED
+  const state = memoryStore(stateOf(saved))
+  db.onCommit((ops) => {
+    const next = { ...saved }
+    for (const [key, value] of ops) {
+      const held = HELD_BY_KEY.get(key)
+      if (held) next[held] = value
+    }
+    if (ops.some(([key]) => HELD_BY_KEY.has(key))) state.set(stateOf((saved = next)))
+  })
+  return {
+    ...state.readonly,
+    load: () =>
+      db.write(async (w) => {
+        const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
+        saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
+        state.set(stateOf(saved))
+      }),
   }
-  return { get: () => opened().get(), subscribe: (listener) => opened().subscribe(listener) }
 }

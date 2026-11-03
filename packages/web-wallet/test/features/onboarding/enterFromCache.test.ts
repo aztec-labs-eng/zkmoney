@@ -9,6 +9,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
+import { testCore } from "../../support/page"
 import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
@@ -27,6 +28,7 @@ const h = vi.hoisted(() => ({
 
 const fakeAuth = () => ({
   rpId: "localhost",
+  device: testCore().device,
   adoptAccountPasskey: h.adoptAccountPasskey,
   beginRecovery: h.beginRecovery,
   recoverFromCache: h.recoverFromCache,

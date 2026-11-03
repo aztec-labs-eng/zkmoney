@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, pageOver } from "../../support/page"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 function laptop() {
   const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
   const service = new WebAlphaAuthService({
-    database: testPage().database,
+    ...pageOver(testPage().database),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",

@@ -5,14 +5,12 @@ import {
   WebPasskeyIdentityMap,
   hasOpeningBreadcrumb,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { stageIdentityCleared } from "../../../src/session/account"
-import {
-  getActiveCredentialId,
-  getActiveStorageId,
-  readCachedMsk,
-} from "../../../src/platform/storage/activeStorage"
+import { readIdentity, stageIdentity, type Write } from "@obsidion/front-core"
+import { activeNamespace, namespaceOf } from "../../../src/session/session"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { testPage } from "../../support/page"
+import { committed, testCore, testPage } from "../../support/page"
+import { setIdentity } from "../../support/identity"
 
 const deviceDb = testPage().database
 
@@ -29,6 +27,8 @@ const cache = {
   msk: `0x${"ef".repeat(32)}`,
 }
 const map = (rpId: string) => new WebPasskeyIdentityMap(deviceDb, rpId)
+const clearIdentity = (w: Write) =>
+  stageIdentity(w, activeNamespace(testCore().device).prefix, null)
 
 beforeEach(() => localStorage.clear())
 
@@ -40,17 +40,22 @@ describe("discarding state before account restoration", () => {
       credentialId: entry.credentialId,
       msk: JSON.stringify(cache),
     })
-    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: entry.l2Address }))
-    await walletStorage.flush()
-    await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
-    expect(getActiveStorageId()).toBeNull()
-    expect(getActiveCredentialId()).toBeNull()
-    expect(readCachedMsk()).toBeNull()
+    await setIdentity({ address: entry.l2Address })
+    await discardIncompatiblePasskeyState(
+      deviceDb,
+      testCore().device,
+      "auth.zk.money",
+      clearIdentity,
+    )
+    expect(committed().storageId).toBeNull()
+    expect(committed().credentialId).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
+    expect(await readIdentity(deviceDb.scoped(namespaceOf(cache.storageId).prefix))).toBeNull()
     expect(walletStorage.getItem("webwallet.identity")).toBeNull()
     expect(await map("wallet.zk.money").get(entry.credentialId)).toBeUndefined()
-    expect(hasOpeningBreadcrumb("auth.zk.money")).toBe(false)
+    expect(hasOpeningBreadcrumb(committed().passkeyMap, "auth.zk.money")).toBe(false)
     await map("auth.zk.money").upsert(entry)
-    expect(hasOpeningBreadcrumb("auth.zk.money")).toBe(true)
+    expect(hasOpeningBreadcrumb(committed().passkeyMap, "auth.zk.money")).toBe(true)
   })
 
   it("preserves current records and keys", async () => {
@@ -61,9 +66,9 @@ describe("discarding state before account restoration", () => {
       msk: JSON.stringify(cache),
     })
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState(deviceDb, "localhost", stageIdentityCleared)
-    expect(getActiveStorageId()).toBe(cache.storageId)
-    expect(readCachedMsk()).toEqual(cache)
+    await discardIncompatiblePasskeyState(deviceDb, testCore().device, "localhost", clearIdentity)
+    expect(committed().storageId).toBe(cache.storageId)
+    expect(cachedMsk(committed())).toEqual(cache)
   })
 
   it.each([null, [], { bad: null }])(
@@ -74,9 +79,14 @@ describe("discarding state before account restoration", () => {
         JSON.stringify({ version: 1, entries }),
       )
       await expect(
-        discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared),
+        discardIncompatiblePasskeyState(
+          deviceDb,
+          testCore().device,
+          "auth.zk.money",
+          clearIdentity,
+        ),
       ).resolves.toBeUndefined()
-      expect(getActiveStorageId()).toBeNull()
+      expect(committed().storageId).toBeNull()
     },
   )
 
@@ -88,8 +98,13 @@ describe("discarding state before account restoration", () => {
       msk: JSON.stringify({ ...cache, credentialId: "stale" }),
     })
     await walletStorage.flush()
-    await discardIncompatiblePasskeyState(deviceDb, "auth.zk.money", stageIdentityCleared)
-    expect(getActiveCredentialId()).toBe(entry.credentialId)
-    expect(readCachedMsk()).toBeNull()
+    await discardIncompatiblePasskeyState(
+      deviceDb,
+      testCore().device,
+      "auth.zk.money",
+      clearIdentity,
+    )
+    expect(committed().credentialId).toBe(entry.credentialId)
+    expect(cachedMsk(committed())).toBeNull()
   })
 })

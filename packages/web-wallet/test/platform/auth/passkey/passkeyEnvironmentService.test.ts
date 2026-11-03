@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { lastPasskeyEnvironment } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../../support/page"
+import { testPage, pageOver } from "../../../support/page"
 import { PASSKEY_ENVIRONMENT_KEY } from "../../../../src/platform/auth/passkeyEnvironmentKey"
 import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthService"
 import { FakePasskeyCeremony } from "../../../support/fakePasskeyCeremony"
@@ -25,7 +25,7 @@ const last = () => lastPasskeyEnvironment(PASSKEY_ENVIRONMENT_KEY)
 
 function laptop(ceremony: FakePasskeyCeremony, storage = testPage().database) {
   return new WebAlphaAuthService({
-    database: storage,
+    ...pageOver(storage),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
@@ -44,7 +44,7 @@ describe("passkey environment collection in the auth service", () => {
       attachment: "platform",
     })
     const service = new WebAlphaAuthService({
-      database: testPage().database,
+      ...pageOver(testPage().database),
       rpId: "localhost",
       ceremony,
       posture: () => "laptop",

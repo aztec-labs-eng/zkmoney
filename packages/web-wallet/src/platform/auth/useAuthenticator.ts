@@ -18,7 +18,11 @@ import {
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { writeDeviceKeys } from "../storage/deviceKeys"
-import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
+import {
+  WebAlphaAuthService,
+  type StoredAccountSnapshot,
+  type WebAlphaAuthServiceOptions,
+} from "./WebAlphaAuthService"
 
 /**
  * The e2e build writes each create request's device ask, hints and timeout into the wallet
@@ -45,10 +49,13 @@ function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): Passk
   }
 }
 
-/** The page's auth service over its database: `onSessionSaved` follows each saved session change. */
+/**
+ * The page's auth service over its database, device keys and session lock: `onSessionSaved`
+ * follows each saved session change.
+ */
 export function createAuthService(
   config: { network: Network; rpId: string; rpName: string },
-  database: Database,
+  page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock">,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
@@ -67,10 +74,10 @@ export function createAuthService(
     new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
   )
   return new WebAlphaAuthService({
-    database,
+    ...page,
     rpId: config.rpId,
     rpName: config.rpName,
-    ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, database) : ceremony,
+    ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, page.database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
     onSessionSaved,

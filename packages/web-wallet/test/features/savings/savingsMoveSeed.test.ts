@@ -3,7 +3,7 @@
  * seed through `runBurn`, and follows the seed's fate when the burn never goes out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import {
   SavingsMoveStorage,
   type SavingsMoveRecord,
@@ -34,7 +34,10 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 

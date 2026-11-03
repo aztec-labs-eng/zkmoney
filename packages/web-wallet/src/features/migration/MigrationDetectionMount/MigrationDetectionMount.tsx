@@ -137,7 +137,6 @@ import {
   type UpgradeState,
 } from "../migrationDialog"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
-import { loadWalletIdentity } from "../../../session/account"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -205,7 +204,8 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { auth, balances, sipaDeposits, registrations } = useSession()
+  const { auth, balances, sipaDeposits, registrations, device, namespace, identity } = useSession()
+  const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -391,7 +391,7 @@ export function MigrationDetectionMount() {
         found = await probeAccountResiduals(
           obsidionWallet,
           obsidionAccount,
-          loadWalletIdentity()?.handle,
+          identity.get().value?.handle,
         )
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
@@ -420,7 +420,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [obsidionWallet, obsidionAccount],
+    [obsidionWallet, obsidionAccount, identity],
   )
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
@@ -436,7 +436,7 @@ export function MigrationDetectionMount() {
       const found = await probeAccountResiduals(
         obsidionWallet,
         obsidionAccount,
-        loadWalletIdentity()?.handle,
+        identity.get().value?.handle,
       )
       logStep("probe answer")
       if (cancelled) return
@@ -467,7 +467,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [obsidionWallet, obsidionAccount, checks, milestones])
+  }, [obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -507,7 +507,8 @@ export function MigrationDetectionMount() {
             account: obsidionAccount,
             deposits: sipaDeposits,
             auth,
-            handle: loadWalletIdentity()?.handle,
+            own: { device, namespace },
+            handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
               obsidionWallet,
@@ -732,7 +733,8 @@ export function MigrationDetectionMount() {
               account: obsidionAccount,
               deposits: sipaDeposits,
               auth,
-              handle: loadWalletIdentity()?.handle,
+              own: { device, namespace },
+              handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
                 obsidionWallet,
@@ -770,6 +772,9 @@ export function MigrationDetectionMount() {
     }
   }, [
     auth,
+    device,
+    namespace,
+    identity,
     sipaDeposits,
     residuals,
     historic,
@@ -841,7 +846,8 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  handle: loadWalletIdentity()?.handle,
+                  own: { device, namespace },
+                  handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
                     obsidionWallet,
@@ -862,7 +868,8 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  handle: loadWalletIdentity()?.handle,
+                  own: { device, namespace },
+                  handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
                   historic: current,
@@ -982,7 +989,8 @@ export function MigrationDetectionMount() {
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          handle: loadWalletIdentity()?.handle,
+          own: { device, namespace },
+          handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
           historic: ask.current,
@@ -1010,7 +1018,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [auth, registrationAsk, sipaDeposits])
+  }, [auth, device, namespace, registrationAsk, sipaDeposits, identity])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1019,7 +1027,7 @@ export function MigrationDetectionMount() {
     registrationNeeded === false &&
     railPending === true &&
     !railUnread &&
-    !!loadWalletIdentity()?.handle
+    named
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
@@ -1428,7 +1436,8 @@ export function MigrationDetectionMount() {
         account: obsidionAccount!,
         deposits: sipaDeposits,
         auth,
-        handle: loadWalletIdentity()?.handle,
+        own: { device, namespace },
+        handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
           obsidionWallet!,
@@ -1599,7 +1608,8 @@ export function MigrationDetectionMount() {
           account: obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          handle: loadWalletIdentity()?.handle,
+          own: { device, namespace },
+          handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(
             obsidionWallet,

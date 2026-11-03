@@ -3,7 +3,7 @@
  * again after a failed connect; a move whose fees rose since its review stops before burning.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import {
   SavingsMoveStorage,
   SkyFactoryMismatchError,
@@ -129,7 +129,10 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({

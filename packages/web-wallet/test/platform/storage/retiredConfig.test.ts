@@ -8,6 +8,7 @@ import {
 } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
+import { testCore } from "../../support/page"
 
 const dbs = testWalletDbs()
 const ACTIVE = sandboxProfile().shared.rollupVersion
@@ -22,7 +23,7 @@ async function boot() {
   await closeWalletStore()
   setActiveRollup(ACTIVE)
   await openWalletStore(ACTIVE, { persistent: true })
-  await carryRetiredConfig()
+  await carryRetiredConfig(testCore().database)
 }
 
 const read = (setting: string) => walletStorage.getItem(key(setting))

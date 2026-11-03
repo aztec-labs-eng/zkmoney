@@ -70,7 +70,6 @@ import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
-import { walletIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
 import type { SessionCore, SignInDeps } from "../session/session"
 import {
@@ -101,15 +100,19 @@ function views(core: SessionCore) {
     })),
     legacyUnlisted,
   })
-  const identity = walletIdentity()
   const base = feedBase(requests, withdrawals, sipaDeposits, processing)
   const rows = bellRows(activity, notifications, reads.open)
-  const sources = notificationSources(base, rows, identity, milestones, core.registrations.view)
+  const sources = notificationSources(
+    base,
+    rows,
+    core.identity,
+    milestones,
+    core.registrations.view,
+  )
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
     requests,
-    identity,
     reads,
     base,
     homeRows,
@@ -155,7 +158,7 @@ export function sessionTasks(core: SessionCore) {
       account,
       token,
       contractService,
-      tag: () => open().identity.get().value?.handle,
+      tag: () => core.identity.get().value?.handle,
       endpointScope: () => deps.endpointScope,
       visible: deps.visible,
       coordinator: ({ wallet, account, token, contractService }, readBalances) =>
@@ -217,7 +220,7 @@ export function sessionTasks(core: SessionCore) {
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
       }),
-      ...historicImports(wallet, signIn),
+      ...historicImports(wallet, signIn, deps),
     ]
     return { scan, savings, tasks }
   }
@@ -266,6 +269,7 @@ export function sessionTasks(core: SessionCore) {
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
+      identity: core.identity,
       wakeBroadcasts,
       wake,
     })
@@ -356,6 +360,7 @@ export function sessionTasks(core: SessionCore) {
       registrationRecovery: registrationRecovery({
         registrations: core.registrations,
         sipaDeposits,
+        identity: core.identity,
         auth: deps.auth,
       }),
       /** The account's SIPA keys; null for a visitor. */

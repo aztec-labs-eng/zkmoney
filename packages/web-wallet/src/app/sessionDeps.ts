@@ -11,7 +11,9 @@ import {
   resolveAssetConstants,
   syncCatchUp,
   type Database,
+  memoryStore,
   type ReadonlyStore,
+  type Store,
   type Resource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
@@ -25,7 +27,7 @@ import {
 import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { getOperationStore } from "../features/operations/operations"
+import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
@@ -53,7 +55,8 @@ import {
 import { sessionTasks } from "./sessionTasks"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
-import { deviceState, type DeviceState } from "../platform/storage/deviceKeys"
+import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
+import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
 
@@ -179,7 +182,11 @@ export interface Page {
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
-  device: ReadonlyStore<DeviceState>
+  /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
+  leaving: Store<boolean>
+  /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
+  device: Device
+  sessionLock: SessionLock
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -187,8 +194,10 @@ export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(config: Parameters<typeof createAuthService>[0]): Page {
   const database = openDatabase(opfsBackend)
-  const auth = createAuthService(config, database, () => followSavedSession(sessions))
-  const page = { database, auth, visible: documentVisible, device: deviceState(database) }
+  const core = { database, device: deviceState(database), sessionLock: sessionLock() }
+  followOperationScope(core.device)
+  const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
+  const page = { ...core, auth, visible: documentVisible, leaving: memoryStore(false) }
   const sessions = pageSessionDeps(page)
   return page
 }
@@ -202,6 +211,8 @@ export const pageSessionDeps =
       database: page.database,
       auth: page.auth,
       device: page.device,
+      sessionLock: page.sessionLock,
+      leaving: page.leaving,
       wallet,
       contractService: pageContractService(wallet),
       visible: page.visible,

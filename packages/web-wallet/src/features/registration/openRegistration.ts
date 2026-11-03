@@ -19,7 +19,6 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
-import { loadWalletIdentity } from "../../session/account"
 import {
   isTagPresentationPending,
   loadedRegistrations,
@@ -30,7 +29,7 @@ import {
 type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">
 
 /** What the open registration reads. */
-export type RegistrationReads = StageReads & Pick<Session, "registrations">
+export type RegistrationReads = StageReads & Pick<Session, "registrations" | "identity">
 
 /**
  * Undefined until the session's deposits load, and while its withdrawals load and the stage would
@@ -85,7 +84,7 @@ export function openRegistration(
   own: RegistrationReads,
   burns?: readonly FundingBurn[],
 ): OpenRegistration | null {
-  const identity = loadWalletIdentity()
+  const identity = own.identity.get().value
   if (identity && own.registrations.view.get().failed) return { failed: true }
   const record = currentRegistration(loadedRegistrations(own.registrations))
   if (!identity || !isTagPresentationPending(own.registrations, identity) || !record) return null
@@ -102,6 +101,7 @@ function useStageReads(): RegistrationReads {
   useStore(session.registrations.view)
   useStore(session.sipaDeposits.view)
   useStore(session.withdrawals.list)
+  useStore(session.identity)
   return session
 }
 

@@ -29,7 +29,6 @@ import {
 } from "../../../lib/analytics"
 import { useCopy } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
-import { loadWalletIdentity } from "../../../session/account"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -192,7 +191,8 @@ function DepositScreenBody({
   intent: SipaIntentName
 }) {
   const navigate = useNavigate()
-  const handle = loadWalletIdentity()?.handle
+  const identity = useStore(useSession().identity).value
+  const handle = identity?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending()
@@ -252,7 +252,7 @@ function DepositScreenBody({
   const [fundOnConnect, setFundOnConnect] = useState(false)
   // A desktop send may have been approved without a known hash: that address may still be funded, so
   // new funding waits until funds reach it or the user starts again.
-  const unresolvedScope = loadWalletIdentity()?.address ?? "unknown"
+  const unresolvedScope = identity?.address ?? "unknown"
   const [hold, setHold] = useState<UnresolvedSendState>(() =>
     readUnresolvedSend(network, unresolvedScope),
   )

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed, startRuntime, valueOf, type ContactStorage } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { historicImports } from "../../src/features/migration/historicActivityImport"
+import { namespaceOf } from "../../src/session/session"
+import { testCore } from "../support/page"
 import {
   SAVINGS_RETRY_MS,
   savingsMovesReplay,
@@ -176,7 +178,8 @@ describe("the account's one-shot rescans and imports", () => {
     const activity = vi.fn(async () => null)
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
     const account = { storageId: "acct", contacts: {} as ContactStorage }
-    h.tasks.push(...historicImports(wallet.resource, account, { activity, contacts }))
+    const own = { ...testCore(), namespace: namespaceOf("acct") }
+    h.tasks.push(...historicImports(wallet.resource, account, own, { activity, contacts }))
     await table(
       onceSteps(h, () => wallet.ready(WALLET)),
       () => activity.mock.calls.length,

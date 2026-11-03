@@ -5,7 +5,7 @@
  * the recipient.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import type { Address, Hex } from "viem"
 import {
   memoryBackend,
@@ -82,7 +82,9 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage())))
+beforeEach(
+  () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
+)
 afterEach(closeSession)
 
 describe("selfFinalizeWithdrawal", () => {

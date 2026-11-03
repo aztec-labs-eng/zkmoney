@@ -59,14 +59,18 @@ const { activeNamespace, closeSession, switchSession } = await import(
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
-const { testPage } = await import("../../../support/page")
+const { testPage, testCore } = await import("../../../support/page")
 /** A session with no wallet or account up. */
 const servicesDown = async () => {
   wallet = account = contractService = null
   closeSession()
   await openTestSession().registrations.ready
 }
-beforeEach(() => switchSession(activeNamespace(), pageSessionDeps(testPage())).registrations.ready)
+beforeEach(
+  () =>
+    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
+      .ready,
+)
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {
@@ -84,7 +88,7 @@ describe("gates on the wallet's flows", () => {
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
-    void setIdentity(null)
+    await setIdentity(null)
     claimSponsorContext.mockReset()
     useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
@@ -118,23 +122,23 @@ describe("gates on the wallet's flows", () => {
     })
 
   describe("name gate", () => {
-    it("blocks the attempt, and says why, when the account has no name", () => {
-      void setIdentity({ address: "0xabc" })
+    it("blocks the attempt, and says why, when the account has no name", async () => {
+      await setIdentity({ address: "0xabc" })
       mount("deposit", "deposit")
       expect(host.querySelector('[data-testid="name-required"]')).toBeTruthy()
       expect(host.textContent).toContain("Register a name first")
       expect(host.textContent).not.toContain("deposit screen")
     })
 
-    it("does not block before an identity exists — WalletGate owns that case", () => {
-      void setIdentity(null)
+    it("does not block before an identity exists — WalletGate owns that case", async () => {
+      await setIdentity(null)
       mount("deposit", "deposit")
       expect(host.textContent).toContain("deposit screen")
     })
 
-    it("opens the deposit screen while the registration message is still in flight", () => {
+    it("opens the deposit screen while the registration message is still in flight", async () => {
       // The address needs no rail; its broadcast waits in the background.
-      void setIdentity({ address: "0xabc", handle: "taga" })
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockReturnValue(true)
       mount("deposit", "deposit")
       expect(host.textContent).toContain("deposit screen")
@@ -145,7 +149,7 @@ describe("gates on the wallet's flows", () => {
   describe("sponsored rail gate", () => {
     it("never mounts a sponsored flow while checking registration or waiting for its sweep", async () => {
       vi.useFakeTimers()
-      void setIdentity({ address: "0xabc", handle: "taga" })
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       let rejectCheck!: (reason: unknown) => void
       claimSponsorContext.mockReturnValueOnce(
@@ -216,7 +220,7 @@ describe("gates on the wallet's flows", () => {
     })
 
     it("opens a registered account's flow after the initial check succeeds", async () => {
-      void setIdentity({ address: "0xabc", handle: "taga" })
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       let resolveCheck!: (value: unknown) => void
       claimSponsorContext.mockReturnValueOnce(
@@ -233,7 +237,7 @@ describe("gates on the wallet's flows", () => {
     })
 
     it("asks once for every gate that reads the answer", async () => {
-      void setIdentity({ address: "0xabc", handle: "taga" })
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       claimSponsorContext.mockResolvedValue({})
       const gate = (path: string) => (
@@ -262,7 +266,7 @@ describe("gates on the wallet's flows", () => {
     it.each(["withdraw"])("opens the demo %s route without wallet services", async (path) => {
       window.history.replaceState({}, "", "/?demo=activity")
       await servicesDown()
-      void setIdentity({ address: "0xabc", handle: "demo" })
+      await setIdentity({ address: "0xabc", handle: "demo" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount(path, path as "send" | "withdraw")
       expect(host.textContent).toContain(`${path} screen`)
@@ -272,7 +276,7 @@ describe("gates on the wallet's flows", () => {
 
     it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", async () => {
       await servicesDown()
-      void setIdentity({ address: "0xabc", handle: "taga" })
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount("withdraw", "withdraw")
       expect(host.textContent).toContain("Loading zk.money")
@@ -309,8 +313,8 @@ describe("gates on the wallet's flows", () => {
 
     it.each([["send", "send"]] as const)(
       "leaves /%s for Home and asks to upgrade first, titled for the action",
-      (path, action) => {
-        void setIdentity({ address: "0xabc", handle: "taga" })
+      async (path, action) => {
+        await setIdentity({ address: "0xabc", handle: "taga" })
         setUpgradeStatus({ state: "offered", registration: false })
         const before = requests
         mountWithRequests(path, action)
@@ -321,8 +325,8 @@ describe("gates on the wallet's flows", () => {
       },
     )
 
-    it("asks to upgrade ahead of the registration the upgrade sends", () => {
-      void setIdentity({ address: "0xabc", handle: "taga" })
+    it("asks to upgrade ahead of the registration the upgrade sends", async () => {
+      await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockReturnValue(true)
       setUpgradeStatus({ state: "offered", registration: true })
       mountWithRequests("send", "send")
@@ -330,8 +334,8 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).not.toContain("Finishing your registration")
     })
 
-    it("holds the attempt while whether to upgrade is not known, then opens it", () => {
-      void setIdentity({ address: "0xabc", handle: "taga" })
+    it("holds the attempt while whether to upgrade is not known, then opens it", async () => {
+      await setIdentity({ address: "0xabc", handle: "taga" })
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("Loading zk.money")
@@ -340,16 +344,16 @@ describe("gates on the wallet's flows", () => {
       expect(host.textContent).toContain("send screen")
     })
 
-    it("never holds an account current on this version", () => {
-      void setIdentity({ address: "0xdef", handle: "tagb" })
+    it("never holds an account current on this version", async () => {
+      await setIdentity({ address: "0xdef", handle: "tagb" })
       markCreatedHere("0xdef")
       setUpgradeStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")
     })
 
-    it("opens the action once the upgrade is done", () => {
-      void setIdentity({ address: "0xabc", handle: "taga" })
+    it("opens the action once the upgrade is done", async () => {
+      await setIdentity({ address: "0xabc", handle: "taga" })
       setUpgradeStatus({ state: "running", phase: "arriving", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("home screen")
@@ -360,8 +364,8 @@ describe("gates on the wallet's flows", () => {
 
     it.each(["/contacts/bob/send/"])(
       "leaves a contact's Send at %s for the contact's page, as a payment link opens it",
-      (path) => {
-        void setIdentity({ address: "0xabc", handle: "taga" })
+      async (path) => {
+        await setIdentity({ address: "0xabc", handle: "taga" })
         setUpgradeStatus({ state: "offered", registration: false })
         const before = requests
         act(() => {

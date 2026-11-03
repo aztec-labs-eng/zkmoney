@@ -7,9 +7,9 @@
  */
 import {
   WalletError,
-  bestEffort,
   accountResource,
   createAccountRecord,
+  createIdentity,
   type AccountRecord,
   createActivity,
   createBalances,
@@ -37,6 +37,7 @@ import {
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
+  type Store,
   type RecordSet,
   type SipaDeposit,
   type Resource,
@@ -60,9 +61,11 @@ import type {
   TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
+import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
-import { getActiveStorageId } from "../platform/storage/activeStorage"
+import type { SessionLock } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 
 /** `id` is null for the namespace a page with no account writes under. */
@@ -74,7 +77,8 @@ export const namespaceOf = (id: string | null): Namespace => ({
 })
 
 /** The committed account's namespace, or the anonymous one when there is none. */
-export const activeNamespace = (): Namespace => namespaceOf(getActiveStorageId())
+export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
+  namespaceOf(device.get().storageId)
 
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
@@ -91,9 +95,11 @@ export interface SignInDeps {
 export interface SessionDeps {
   namespace: Namespace
   database: Database
-  /** The page's, as are `database`, `device` and `visible`. */
+  /** The page's, as are `database`, `device`, `sessionLock` and `visible`. */
   auth: WebAlphaAuthService
   device: ReadonlyStore<DeviceState>
+  sessionLock: SessionLock
+  leaving: Store<boolean>
   /** The page's: it outlives every session. */
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -184,6 +190,15 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     committed: deps.registrationCommitted,
   })
   const nameClaims = createNameClaims({ db })
+  const identity = createIdentity({
+    db,
+    legacy: deps.database,
+    opened: () => {
+      const { storageId, passkeyMap, credentialId } = deps.device.get()
+      if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+      return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+    },
+  })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
@@ -210,6 +225,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     sipaDeposits,
     registrations,
     nameClaims,
+    identity,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -252,6 +268,8 @@ export function openSession(deps: SessionDeps) {
     database: deps.database,
     auth: deps.auth,
     device: deps.device,
+    sessionLock: deps.sessionLock,
+    leaving: deps.leaving,
     get network() {
       return deps.network
     },
@@ -266,6 +284,8 @@ export function openSession(deps: SessionDeps) {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
+    /** The account this namespace entered; the first render reads it loaded. */
+    identity: core.identity,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
@@ -304,9 +324,6 @@ export function openSession(deps: SessionDeps) {
     },
     get requests() {
       return features.views().requests
-    },
-    get identity() {
-      return features.views().identity
     },
     /** What every activity feed reads beside its rows. */
     get feedBase() {
@@ -353,8 +370,8 @@ let pageAccount: string | undefined
 export const openedSession: ReadonlyStore<Session | null> = current.readonly
 
 /** Whether the committed account is not the one this page served, so the page must reload. */
-export function servesAnotherAccount(): boolean {
-  const id = getActiveStorageId()
+export function servesAnotherAccount(device: ReadonlyStore<DeviceState>): boolean {
+  const id = device.get().storageId
   return id !== null && pageAccount !== undefined && id !== pageAccount
 }
 
@@ -398,7 +415,8 @@ export function switchSession(
 
 /** Gives the account a sign-in built to the committed account's session, which it returns. */
 export function handOffAccount(account: ObsidionAccount): Session {
-  return switchSession(activeNamespace(), session().page, account)
+  const open = session()
+  return switchSession(activeNamespace(open.device), open.page, account)
 }
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
@@ -411,20 +429,27 @@ export function closeSession(): void {
   current.set(null)
 }
 
+/** Resolves once each store the first render reads has loaded or failed. */
+export const sessionLoaded = async (open: Session): Promise<void> =>
+  void (await Promise.allSettled([open.registrations.ready, open.identity.ready]))
+
 /**
  * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A
- * session it opens becomes current once its registrations have loaded, so no reader sees them
- * unloaded; the replaced session's work stops at once.
+ * session it opens becomes current once its registrations and identity have loaded, so no reader
+ * sees them unloaded; the replaced session's work stops at once.
  */
-export async function followSavedSession(page: PageSessionDeps): Promise<void> {
-  const namespace = activeNamespace()
+export async function followSavedSession(
+  device: ReadonlyStore<DeviceState>,
+  page: PageSessionDeps,
+): Promise<void> {
+  const namespace = activeNamespace(device)
   const open = current.get()
   const { next, replaces } =
     namespace.id === null && open && open.namespace.id !== null
       ? { next: openSession(page(namespace)), replaces: open }
       : nextSession(namespace, page)
   replaces?.close()
-  await bestEffort("unknown", next.registrations.ready)
+  await sessionLoaded(next)
   if (replaces === undefined) return
   // A switch that landed while this one loaded stands.
   if (current.get() !== replaces) return next.close()
@@ -457,7 +482,7 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
  */
 export function signedInAccount(): AccountRecord {
   const open = session()
-  const committed = activeNamespace()
+  const committed = activeNamespace(open.device)
   const record =
     open.namespace.prefix === committed.prefix
       ? open.accountRecord

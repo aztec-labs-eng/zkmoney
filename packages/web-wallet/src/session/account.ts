@@ -1,110 +1,53 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { legacyStore, type ReadonlyStore, type Sourced, type Write } from "@obsidion/front-core"
+import { stageIdentity, type IdentityView, type WalletIdentity } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
 import { WalletError } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
-import { getActiveCredentialId } from "../platform/storage/activeStorage"
-import { stageDeviceKeys } from "../platform/storage/deviceKeys"
-import { walletStorage } from "../platform/storage/walletStorage"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { session } from "./session"
+import { activeNamespace, session, type Session } from "./session"
 
-export type WalletIdentity = {
-  /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
-  handle?: string
-  address: string
-  claimedAt: number
-  /** Written while the tag's registration is open, for an older build; this one derives it. */
-  pending?: boolean
-}
-
-const STORAGE_KEY = "webwallet.identity"
+/** Where the page's identity writes go: the committed account's namespace. */
+type IdentityPage = Pick<Session, "database" | "device">
 
 /**
- * Device-local record of the entered account — its L2 address plus the claimed
- * @tag once one exists. Its presence is what gates the wallet routes; absence
- * sends the visitor to /claim. Clearing it means re-onboarding (or, later,
- * returning-user entry via /enter).
+ * Saves the committed account's identity, whose session may not be open yet, then the passkey
+ * hint; a caller about to enter the wallet or leave the page awaits it. It rejects when the
+ * identity could not be saved, and saves none once a sign-out left no committed account. Settled
+ * tags only reach the hint: a pending claim can still lose the name race, and a nameless save must
+ * not disturb a hint from an earlier claim. `stillOwns` reaches the hint's write: a sign-in that
+ * ended while the map write waited leaves it unwritten.
  */
-export function loadWalletIdentity({ saved = false } = {}): WalletIdentity | null {
-  return decodeIdentity(
-    saved ? walletStorage.getCommitted(STORAGE_KEY) : walletStorage.getItem(STORAGE_KEY),
-  )
-}
-
-function decodeIdentity(raw: string | null): WalletIdentity | null {
-  try {
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as WalletIdentity
-    if (typeof parsed.address !== "string") return null
-    if (parsed.handle !== undefined && typeof parsed.handle !== "string") return null
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-/** The identity, read again on every write. */
-export function walletIdentity(): ReadonlyStore<Sourced<WalletIdentity | null>> {
-  return legacyStore(
-    {
-      read: () => loadWalletIdentity(),
-      subscribe: (onChange) =>
-        walletStorage.onCommit((ops) => {
-          if (ops.some(([key]) => key === STORAGE_KEY)) onChange()
-        }),
-    },
-    null,
-  )
-}
-
-/**
- * Resolves once the identity is saved and the passkey hint is saved too, and rejects when the
- * identity could not be saved; a caller about to enter the wallet or leave the page awaits it.
- * Settled tags only: a pending claim can still lose the name race, and a nameless save must not
- * disturb a hint from an earlier claim. The session's passkey carries the tag through logout
- * and account switching, which clear this record. `stillOwns` reaches the hint's write: a sign-in
- * that ended while the map write waited leaves it unwritten.
- */
-export function saveWalletIdentity(
+export async function saveIdentity(
+  page: IdentityPage,
   identity: WalletIdentity,
   stillOwns?: () => boolean,
 ): Promise<void> {
-  const saved = walletStorage.commitItem(STORAGE_KEY, JSON.stringify(identity))
-  const credentialId = getActiveCredentialId()
+  const { database, device } = page
+  await database.write(async (w) => {
+    const committed = activeNamespace(device)
+    if (committed.id !== null) stageIdentity(w, committed.prefix, identity)
+  })
+  const { credentialId } = device.get()
   const handle = identity.handle
-  if (identity.pending || !handle || !credentialId) return saved
-  return saved.then(() =>
-    rememberUsertag(session().database, getConfig().rpId, credentialId, handle, stillOwns).catch(
-      () => {},
-    ),
-  )
-}
-
-/** Stages the identity's removal in `w`. */
-export function stageIdentityCleared(w: Write): void {
-  stageDeviceKeys(w, { identity: null })
-}
-
-export function clearWalletIdentity(): void {
-  walletStorage.removeItem(STORAGE_KEY)
+  if (identity.pending || !handle || !credentialId) return
+  await rememberUsertag(database, getConfig().rpId, credentialId, handle, stillOwns).catch(() => {})
 }
 
 /**
- * The wallet-route gate: entering the wallet needs BOTH the passkey breadcrumb
- * (created before entry) and the identity record — nameless is fine, the
- * record marks a completed entry while a missing one means onboarding died
- * before completion. An identity without the passkey breadcrumb is a stale
- * record (the account key is gone): treated as not onboarded. A passkey
- * deleted at the AUTHENTICATOR leaves both records intact and is locally
- * undetectable — that case surfaces as an assertion failure and belongs to the
- * /enter recovery slice.
+ * The wallet-route gate: entering the wallet needs BOTH the passkey breadcrumb (created before
+ * entry) and the identity record. Nameless is fine: the record marks a completed entry, while a
+ * missing one means onboarding died before completion. An identity without the breadcrumb is a
+ * stale record (the account key is gone), so not onboarded. A passkey deleted at the AUTHENTICATOR
+ * leaves both intact and is locally undetectable: it surfaces as an assertion failure on /enter.
+ * Undefined while the identity is unloaded or cannot be read: unknown, never onboarding.
  */
-/** `saved` reads only a record already persisted, for a caller about to enter on it. */
-export function loadOnboardedIdentity({ saved = false } = {}): WalletIdentity | null {
-  if (!hasOpeningBreadcrumb(getConfig().rpId)) return null
-  return loadWalletIdentity({ saved })
+export function enteredIdentity(
+  identity: IdentityView,
+  passkeyMap: string | null,
+): WalletIdentity | null | undefined {
+  if (!hasOpeningBreadcrumb(passkeyMap, getConfig().rpId)) return null
+  return identity.loaded && !identity.failed ? identity.value : undefined
 }
 
 /**

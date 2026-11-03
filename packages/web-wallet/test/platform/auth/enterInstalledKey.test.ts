@@ -9,12 +9,12 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, committed, pageOver } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
-import { getActiveStorageId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
+import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
@@ -113,7 +113,7 @@ function gateFor(route?: "this-device" | "phone" | "security-key") {
 
 const serviceOver = (ceremony: FakePasskeyCeremony) =>
   new WebAlphaAuthService({
-    database: testPage().database,
+    ...pageOver(testPage().database),
     rpId: "localhost",
     ceremony,
     posture: () => "phone",
@@ -122,7 +122,7 @@ const serviceOver = (ceremony: FakePasskeyCeremony) =>
 /** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>
   new WebAlphaAuthService({
-    database: testPage().database,
+    ...pageOver(testPage().database),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
@@ -363,11 +363,11 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       })
       const service = h.service as WebAlphaAuthService
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
-      expect(readCachedMsk()).toMatchObject({
+      expect(cachedMsk(committed())).toMatchObject({
         credentialId: created.credentialId,
         msk: created.secretKey.toString(),
       })
-      expect(getActiveStorageId()).toBe(readCachedMsk()?.storageId)
+      expect(committed().storageId).toBe(cachedMsk(committed())?.storageId)
     }
     const committedNothing = async (
       createObsidionAccount: ReturnType<typeof vi.fn>,
@@ -445,7 +445,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
           "cross-device",
         )
         await signIn(wallet, masterKeyOnly(created.secretKey))
-        expect(readCachedMsk()).toBeTruthy()
+        expect(cachedMsk(committed())).toBeTruthy()
         const asked = ceremony.assertRequests.length
         createObsidionAccount.mockClear()
         const result = await phoneSignIn(wallet, masterKeyOnly(created.secretKey))

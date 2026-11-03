@@ -29,6 +29,8 @@ import {
   WalletError,
   watchJob,
   type After,
+  type IdentityView,
+  type ReadonlyStore,
   type Resource,
   type SipaDeposit,
   type SipaDepositFields,
@@ -37,7 +39,6 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { loadWalletIdentity } from "../../session/account"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { registrationPending } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
@@ -203,6 +204,8 @@ export interface SipaAddressesDeps {
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: Resource<SipaDiscovery>
+  /** Whose pooled addresses a hand-out takes. */
+  identity: ReadonlyStore<IdentityView>
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
@@ -369,7 +372,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     ): Promise<DepositAddress> {
       const tuple = await getOxideTuple(getConfig())
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
-      const account = loadWalletIdentity()?.address
+      const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
       if (pooled) {
         void deps.wake(pool)
@@ -401,7 +404,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      * pooled one, else null. Never derives, so never asks for the passkey.
      */
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
-      const account = loadWalletIdentity()?.address
+      const account = deps.identity.get().value?.address
       if (!account) return null
       const tuple = await getOxideTuple(getConfig())
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)

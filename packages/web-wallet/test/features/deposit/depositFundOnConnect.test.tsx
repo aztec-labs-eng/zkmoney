@@ -72,7 +72,7 @@ const l1 = vi.hoisted(() => ({
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -125,7 +125,7 @@ describe("DepositScreen — funding click held across the wallet picker", () => 
     l1.pickerOpen = false
     bridge.active = false
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

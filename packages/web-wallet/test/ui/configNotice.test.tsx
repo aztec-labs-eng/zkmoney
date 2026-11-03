@@ -1,5 +1,5 @@
 import React, { act } from "react"
-import { testPage } from "../support/page"
+import { testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -89,7 +89,9 @@ describe("CustomProfileNotice", () => {
 })
 
 describe("AppShell", () => {
-  beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage())))
+  beforeEach(
+    () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
+  )
   afterEach(closeSession)
 
   const render = (notice?: React.ReactNode) =>

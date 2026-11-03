@@ -25,7 +25,6 @@ import {
   type WebRecoverResult,
   isUnsettled,
 } from "../../platform/auth/WebAlphaAuthService"
-import { withSessionLock } from "../../platform/storage/activeStorage"
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
 import { commitSecret, type Session } from "../../session/session"
@@ -136,13 +135,13 @@ export async function adoptRecoveredAccount(
   try {
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
-    await withSessionLock(async () => {
+    await own.sessionLock(async () => {
       if (!held()) throw new SessionChangedError()
       if (staleRecord) await writeRecord(held)
       if (!held()) throw new SessionChangedError()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
-    await withSessionLock(async () => {
+    await own.sessionLock(async () => {
       if (!held()) throw new SessionChangedError()
       await persistAccount(accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account

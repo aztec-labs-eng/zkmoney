@@ -16,7 +16,6 @@ import {
 import { useStore } from "@obsidion/front-core"
 import { saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
-import { loadWalletIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
@@ -73,9 +72,9 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 export function SettingsScreen() {
   const navigate = useNavigate()
   const config = getConfig()
-  const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
-  const { database, device } = useSession()
+  const { database, device, identity: entered } = useSession()
+  const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<

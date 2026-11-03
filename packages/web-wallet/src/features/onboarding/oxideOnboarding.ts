@@ -863,7 +863,8 @@ export async function enterWithPasskey(
   // Read before `adoptRecoveredAccount` rewrites the credential's breadcrumb.
   const remembered = strict
     ? undefined
-    : usertagFor(config.rpId, recovered.credentialId) ?? recovered.usertag
+    : usertagFor(options.auth.device.get().passkeyMap, config.rpId, recovered.credentialId) ??
+      recovered.usertag
 
   const derived = await deriver.derive(msk)
   let identity: ReturnType<typeof requireVerifiedIdentity>

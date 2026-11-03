@@ -106,9 +106,9 @@ describe("NewLinkScreen", () => {
     await mount()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     allowanceGate.reason = undefined
-    void setIdentity({ address: "0xabc" })
+    await setIdentity({ address: "0xabc" })
     ticket.offer = null
     act(() => root.unmount())
     container.remove()
@@ -154,7 +154,7 @@ describe("NewLinkScreen", () => {
     const sentTag = () => createSponsoredLink.mock.lastCall?.[3].senderTag
 
     it("leaves the tag off a link the creator turns it off for", async () => {
-      void setIdentity({ address: "0xabc", handle: "river" })
+      await setIdentity({ address: "0xabc", handle: "river" })
       await remount()
       await act(async () => setInput("25"))
       await act(async () => button("Next")?.click())

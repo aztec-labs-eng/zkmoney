@@ -114,6 +114,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { RequestLandingScreen } = await import("../../../src/features/requests/RequestLandingScreen")
 const { L1IdentityUnavailableError } = await import("@obsidion/front-core")
 
+const { openTestSession } = await import("../../support/session")
 /** The node's answer, agreeing with the portal; only the default node's L1-outage fallback boots on it. */
 const getNodeInfo = vi.fn(async () => ({
   l1ChainId: CHAIN_ID,
@@ -154,7 +155,7 @@ describe("RequestLandingScreen accountless landing", () => {
     return <div data-testid="enter-next">{(state as { next?: string } | null)?.next}</div>
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     resolve.mockReset()
     fireEvent.mockReset()
@@ -169,7 +170,9 @@ describe("RequestLandingScreen accountless landing", () => {
       rollupAddress: ROLLUP,
       inboxAddress: `0x${"b".repeat(40)}`,
     })
-    void setIdentity(null)
+    await setIdentity(null)
+    // The identity gate reads the passkey map from the open session's device keys.
+    openTestSession()
     nodeIsDefault.value = true
     getNodeInfo.mockClear()
     container = document.createElement("div")

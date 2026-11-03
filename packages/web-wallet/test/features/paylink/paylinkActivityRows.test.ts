@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { PaylinkActionEnum } from "@obsidion/sdk"
 import {
   TxInFlightError,
@@ -59,7 +59,7 @@ async function savedRows() {
 let store: Activity
 
 beforeEach(() => {
-  store = switchSession(activeNamespace(), pageSessionDeps(testPage())).activity
+  store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).activity
 })
 afterEach(closeSession)
 

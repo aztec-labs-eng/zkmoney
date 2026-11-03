@@ -177,12 +177,10 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => h.identity.current,
-}))
-
 vi.mock("../../../src/session/session", () => ({
   session: () => ({
+    namespace: { id: "acct" },
+    device: { get: () => ({ storageId: "acct" }) },
     activity: { all: async () => [] },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
@@ -232,7 +230,6 @@ vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => undefined,
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({
   latestChainSeconds: async () => 1_700_000_000,
 }))

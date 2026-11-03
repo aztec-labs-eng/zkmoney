@@ -8,7 +8,8 @@ import { signedRecord, storedRotation, TWO_KEY, word } from "../../support/backu
 
 const ONE_KEY = word(10)
 const OTHER = word(0x99)
-vi.mock("../../../src/features/registration/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/openRegistration")>()),
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
@@ -48,6 +49,8 @@ const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
  * same note the balance move's chunks spend. Each sponsored action waits from the re-root's switch
  * until the move ends, and says why.
  */
+const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -59,7 +62,8 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     await checkUpgradeLock(OTHER)
     localStorage.clear()
     resetBackupRotationStoreForTests()
-    void setIdentity({ address: TWO_KEY, handle: "taga" })
+    openTestSession()
+    await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
     showErrorModal.mockReset()
     host = document.createElement("div")
@@ -68,6 +72,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
   })
   afterEach(() => {
     act(() => root.unmount())
+    closeSession()
     host.remove()
   })
 
@@ -124,10 +129,10 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   it("pauses the one-key account too, and leaves another account alone", async () => {
     await save(moving())
-    void setIdentity({ address: ONE_KEY, handle: "taga" })
+    await setIdentity({ address: ONE_KEY, handle: "taga" })
     await mount("withdraw")
     expect(paused()).toBe(true)
-    void setIdentity({ address: OTHER, handle: "taga" })
+    await setIdentity({ address: OTHER, handle: "taga" })
     await mount("withdraw")
     expect(host.textContent).toContain("withdraw screen")
   })

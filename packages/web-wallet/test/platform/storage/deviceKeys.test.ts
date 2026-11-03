@@ -1,20 +1,18 @@
-/** The device keys commit through the page's database: one fact per write, and nothing on failure. */
+/**
+ * The device keys commit through the page's database, one fact per write and nothing on failure, and
+ * the page's device store follows each commit from its writes.
+ */
+import { memoryBackend, openDatabase, type DatabaseBackend } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import {
-  NO_SESSION,
-  readSessionTuple,
-  writeSessionTuple,
-} from "../../../src/platform/storage/activeStorage"
+import { NO_SESSION, tupleOf, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 import {
   DEVICE_KEYS,
   deviceState,
-  readDeviceState,
   saveSetting,
   writeDeviceKeys,
 } from "../../../src/platform/storage/deviceKeys"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
-import { testPage } from "../../support/page"
+import { committed, testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -29,7 +27,7 @@ describe("the session tuple", () => {
     await writeSessionTuple(deviceDb, TUPLE)
 
     expect(applied).toEqual([[DEVICE_KEYS.storageId, DEVICE_KEYS.credentialId, DEVICE_KEYS.msk]])
-    expect(readSessionTuple()).toEqual(TUPLE)
+    expect(tupleOf(committed())).toEqual(TUPLE)
   })
 
   it("is left as it was when its write is rejected", async () => {
@@ -40,25 +38,68 @@ describe("the session tuple", () => {
 
     await expect(writeSessionTuple(deviceDb, NO_SESSION)).rejects.toBeInstanceOf(Error)
 
-    expect(readSessionTuple()).toEqual(TUPLE)
+    expect(tupleOf(committed())).toEqual(TUPLE)
+  })
+})
+
+describe("the device store", () => {
+  /** A backend whose reads answer, with what was saved when asked, only once `release` runs. */
+  function slowReads(backend: DatabaseBackend) {
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const slow: DatabaseBackend = {
+      ...backend,
+      getMany: async (keys) => {
+        const values = await backend.getMany(keys)
+        await released
+        return values
+      },
+    }
+    return { slow, release }
+  }
+
+  it("keeps a commit that lands while its load is out", async () => {
+    const backend = memoryBackend()
+    await backend.apply([[DEVICE_KEYS.storageId, "old"]])
+    const { slow, release } = slowReads(backend)
+    const db = openDatabase(slow)
+    const device = deviceState(db)
+
+    const loaded = device.load()
+    const committing = writeSessionTuple(db, TUPLE)
+    release()
+    await Promise.all([loaded, committing])
+
+    expect(tupleOf(device.get())).toEqual(TUPLE)
+  })
+
+  it("reads every key the page holds", async () => {
+    const backend = memoryBackend()
+    await backend.apply([
+      [DEVICE_KEYS.passkeyMap, "{}"],
+      [DEVICE_KEYS.lastCreateRequest, "{}"],
+    ])
+    const device = deviceState(openDatabase(backend))
+    await device.load()
+
+    expect(device.get()).toMatchObject({ passkeyMap: "{}", lastCreateRequest: "{}" })
   })
 })
 
 describe("the analytics question", () => {
   it("is unanswered until a consent is saved, a decline included", async () => {
     await writeDeviceKeys(deviceDb, { analyticsConsent: null })
-    const device = deviceState(deviceDb)
-    expect(device.get()).toMatchObject({ consentAsked: false, analyticsConsent: false })
+    expect(committed()).toMatchObject({ consentAsked: false, analyticsConsent: false })
 
     await saveSetting(deviceDb, "analyticsConsent", false)
-    expect(device.get()).toMatchObject({ consentAsked: true, analyticsConsent: false })
+    expect(committed()).toMatchObject({ consentAsked: true, analyticsConsent: false })
 
     await saveSetting(deviceDb, "analyticsConsent", true)
-    expect(device.get()).toMatchObject({ consentAsked: true, analyticsConsent: true })
+    expect(committed()).toMatchObject({ consentAsked: true, analyticsConsent: true })
   })
 
   it("reads a value of another type as the default, still answered", async () => {
-    await walletStorage.commitItem(DEVICE_KEYS.analyticsConsent, '"yes"')
-    expect(readDeviceState()).toMatchObject({ consentAsked: true, analyticsConsent: false })
+    await writeDeviceKeys(deviceDb, { analyticsConsent: '"yes"' })
+    expect(committed()).toMatchObject({ consentAsked: true, analyticsConsent: false })
   })
 })

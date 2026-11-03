@@ -2,14 +2,15 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  NO_SESSION,
+  cachedMsk,
   clearCachedMsk,
-  readCachedMsk,
   storageIdFromSecret,
+  writeSessionTuple,
 } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage } from "../../support/page"
+import { committed, testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -30,13 +31,13 @@ describe("cached master key", () => {
   ])(
     "reads a blob this wallet did not write (%s) as no cache, and leaves it for the next commit",
     async (_name, raw) => {
-      await walletStorage.commitItem("webwallet.msk", raw)
-      expect(readCachedMsk()).toBeNull()
+      await writeDeviceKeys(deviceDb, { msk: raw })
+      expect(cachedMsk(committed())).toBeNull()
       expect(walletStorage.getItem("webwallet.msk")).toBe(raw)
       await writeDeviceKeys(deviceDb, {
         msk: JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: MSK }),
       })
-      expect(readCachedMsk()).not.toBeNull()
+      expect(cachedMsk(committed())).not.toBeNull()
     },
   )
 
@@ -46,7 +47,7 @@ describe("cached master key", () => {
       msk: JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: MSK }),
     })
     await writeSessionTuple(deviceDb, NO_SESSION)
-    expect(readCachedMsk()).toBeNull()
+    expect(cachedMsk(committed())).toBeNull()
     expect(walletStorage.getItem("webwallet.storageId")).toBeNull()
     await clearCachedMsk(deviceDb)
   })

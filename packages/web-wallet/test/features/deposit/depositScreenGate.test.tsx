@@ -114,7 +114,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/session/account")
+const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { RegistrationPendingError } = await import(
@@ -185,7 +185,7 @@ describe("DepositScreen — claiming gate", () => {
       ...over,
     }
     await seedRegistration(seeded)
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
     return {
       close: () => patch({ phase: "confirmed", endTime: Date.now() }),
       upsert: patch,
@@ -280,7 +280,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("resolves one address per open, even when its effects run twice", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await act(async () => {
       root.render(
         <React.StrictMode>
@@ -301,7 +301,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("reports a resolve that fails on the coin row, and resolves again on the next press", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     depositAddress.mockImplementation(async () => {
       throw new Error("node unreachable")
     })
@@ -318,7 +318,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("waits while too many shown addresses are still publishing, and resolves once one lands", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const { sipaDeposits } = session()
     const owed = (n: number, kind: "deposit" | "pool") =>
       sipaDeposits.oweBroadcast(`0x${n.toString(16).padStart(40, "0")}`, {
@@ -484,7 +484,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("shows a confirmed tag's address at once while its broadcast waits on the registration, and lets the wallet fund it", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const publish = vi.fn(async () => {
       throw new RegistrationPendingError({ pending: "import", messageHash: {} as never })
     })
@@ -519,7 +519,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("keeps the address on screen when an attempt fails, reporting it without an error modal", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     depositAddress.mockResolvedValueOnce({
       address: "0xdeadbeef",
       name: "alice.oxide.eth",
@@ -541,7 +541,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
     await dismissDisclaimer()
 
@@ -586,7 +586,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("reports the funds once the address it handed out is funded, and Close goes Home", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     vi.useFakeTimers()
     try {
       await render()
@@ -619,7 +619,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("emits deposit_funded once, however many passes see the funds", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     vi.useFakeTimers()
     try {
       await render()
@@ -641,7 +641,7 @@ describe("DepositScreen — claiming gate", () => {
 
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render()
@@ -703,10 +703,10 @@ describe("DepositScreen — a target", () => {
       [...document.querySelectorAll("button")].find((b) => b.textContent === title)!.click(),
     )
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     localStorage.clear()
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

@@ -14,6 +14,7 @@ import {
   setNodeApiKey,
   useContractServiceContext,
   useResource,
+  useStore,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import {
@@ -32,7 +33,7 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
-import { loadOnboardedIdentity } from "./session/account"
+import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
@@ -250,7 +251,7 @@ function AssetGate() {
 
 /**
  * Wallet routes require an entered identity (a name is NOT required — nameless accounts are
- * prompted to register from Home). It is a storage read, so this sits above BootHold: a visitor
+ * prompted to register from Home). It reads loaded stores, so this sits above BootHold: a visitor
  * without one is routed without waiting on the PXE. A tag drawn for this tab's signup lets the
  * visitor in to Home, which hosts the signup until the passkey exists. A visitor a retired
  * rollup's session names goes to /enter, which signs it in from that session's key.
@@ -258,10 +259,14 @@ function AssetGate() {
 export function WalletEntryGate() {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const ready = useBootReady()
-  if (!loadOnboardedIdentity() && !draft)
+  const session = useSession()
+  const device = useStore(session.device)
+  const entered = enteredIdentity(useStore(session.identity), device.passkeyMap)
+  const leaving = useStore(session.leaving)
+  if (entered === null && !draft && !leaving)
     return (
       <>
-        <Navigate to={retiredSession() ? "/enter" : "/claim"} replace />
+        <Navigate to={retiredSession(device) ? "/enter" : "/claim"} replace />
         {/* The redirect is no first screen: the boot screen holds until /claim's own wait. */}
         {!ready && <BootSplash />}
       </>
@@ -280,7 +285,10 @@ function WalletGate() {
   const location = useLocation()
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
   const claimPending = useNameClaimPending()
-  if (!loadOnboardedIdentity() && draft) return <DraftHome tag={draft} />
+  const session = useSession()
+  const { passkeyMap } = useStore(session.device)
+  const entered = enteredIdentity(useStore(session.identity), passkeyMap)
+  if (entered === null && draft) return <DraftHome tag={draft} />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
   // name claim is pending, /connect goes back to Home, so the replay waits for the claim.

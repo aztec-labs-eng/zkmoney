@@ -69,7 +69,7 @@ export function RegistrationRefundAction({
         undefined,
         gate,
       )
-      if (reloadIfSessionSwitched(null, record.l2Address)) return
+      if (reloadIfSessionSwitched(own, record.l2Address)) return
       if (restart) await onRestart(keys)
       else setDeposit(await own.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {

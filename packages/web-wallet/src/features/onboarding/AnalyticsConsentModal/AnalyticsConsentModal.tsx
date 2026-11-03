@@ -1,25 +1,20 @@
-import { useEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useRef } from "react"
 import { useStore } from "@obsidion/front-core"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import { walletStorage } from "../../../platform/storage/walletStorage"
-import { loadWalletIdentity } from "../../../session/account"
 import { useSession } from "../../../session/session"
-import { isTagPresentationPending, type Registrations } from "../../registration/webRegistration"
+import { isTagPresentationPending } from "../../registration/webRegistration"
 import copy from "./AnalyticsConsentModal.copy"
-
-const onboardingEnded = (registrations: Registrations) => {
-  const identity = loadWalletIdentity()
-  return !!identity && !isTagPresentationPending(registrations, identity)
-}
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */
 export function AnalyticsConsentPrompt() {
-  const { database, device, registrations } = useSession()
+  const { database, device, registrations, identity } = useSession()
   const asked = useStore(device, (s) => s.consentAsked)
-  const ended = useSyncExternalStore(walletStorage.onCommit, () => onboardingEnded(registrations))
+  const entered = useStore(identity).value
+  useStore(registrations.view)
+  const ended = !!entered && !isTagPresentationPending(registrations, entered)
   if (asked || !ended || isDemoMode()) return null
   return (
     <AnalyticsConsentModal

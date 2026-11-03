@@ -8,11 +8,11 @@
  * later tab opens without a passkey ceremony. The keys sit outside the account namespace, in the
  * rollup's wallet database.
  *
- * Readers take the saved pointers per call. Only the active tab opens the wallet database, so writes
- * here do not race another tab.
+ * Readers take them from the page's device store (`deviceKeys.ts`). Only the active tab opens the
+ * wallet database, so writes here do not race another tab.
  */
 import type { Database } from "@obsidion/front-core"
-import { DEVICE_KEYS, readDeviceKey, writeDeviceKeys } from "./deviceKeys"
+import { DEVICE_KEYS, writeDeviceKeys, type DeviceState } from "./deviceKeys"
 import { removeOldWalletKeys } from "./rollupStorage"
 import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"
 
@@ -24,29 +24,20 @@ const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 /** The whole tuple, for a caller that has to treat the session as one thing. */
 export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MSK_KEY]
 
-/**
- * The saved pointer, never one still being written: the namespace moves only once the session that
- * owns it is saved, together with the key the commit then installs.
- */
-export function getActiveStorageId(): string | null {
-  return readDeviceKey("storageId")
-}
-
-/** The passkey the active session was entered with — refresh-unlock asserts against it. */
-export function getActiveCredentialId(): string | null {
-  return readDeviceKey("credentialId")
-}
-
-let sessionTurn: Promise<unknown> = Promise.resolve()
+/** Runs `fn` after every earlier call's `fn` has settled. */
+export type SessionLock = <T>(fn: () => Promise<T>) => Promise<T>
 
 /**
- * Session commits and sign-outs on this page take turns: each reads the session it replaces, or may
+ * The page's lock for session commits and sign-outs: each reads the session it replaces, or may
  * put back, before it writes, so none may run between another's read and write.
  */
-export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = sessionTurn.then(fn)
-  sessionTurn = run.catch(() => {})
-  return run
+export function sessionLock(): SessionLock {
+  let turn: Promise<unknown> = Promise.resolve()
+  return (fn) => {
+    const run = turn.then(fn)
+    turn = run.catch(() => {})
+    return run
+  }
 }
 
 /** The tuple as device-key values; null for an absent key. */
@@ -55,14 +46,12 @@ export type SessionTuple = Record<"storageId" | "credentialId" | "msk", string |
 /** "This browser has no session": both pointers and the cached key go together. */
 export const NO_SESSION: SessionTuple = { storageId: null, credentialId: null, msk: null }
 
-/** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
-export function readSessionTuple(): SessionTuple {
-  return {
-    storageId: readDeviceKey("storageId"),
-    credentialId: readDeviceKey("credentialId"),
-    msk: readDeviceKey("msk"),
-  }
-}
+/** The saved tuple, raw, so a switch that does not go through can put it back as it was. */
+export const tupleOf = ({ storageId, credentialId, msk }: DeviceState): SessionTuple => ({
+  storageId,
+  credentialId,
+  msk,
+})
 
 /** Saves the whole tuple as one transaction. */
 export function writeSessionTuple(db: Database, tuple: SessionTuple): Promise<void> {
@@ -80,19 +69,6 @@ export async function clearSessionEverywhere(): Promise<void> {
   removeOldWalletKeys(SESSION_TUPLE_KEYS)
 }
 
-/** The session as saved, ignoring writes still in flight: what a cache restore may trust. */
-export function readCommittedSession(): {
-  storageId: string | null
-  credentialId: string | null
-  cache: CachedMsk | null
-} {
-  return {
-    storageId: readDeviceKey("storageId"),
-    credentialId: readDeviceKey("credentialId"),
-    cache: parseCachedMsk(readDeviceKey("msk")),
-  }
-}
-
 export async function storageIdFromSecret(msk: Uint8Array): Promise<string> {
   const preimage = new Uint8Array([...DOMAIN, ...msk])
   const digest = await crypto.subtle.digest("SHA-256", preimage)
@@ -106,13 +82,10 @@ const isHex32 = (value: unknown): value is string =>
   typeof value === "string" && /^0x[0-9a-fA-F]{64}$/.test(value)
 
 /**
- * The cache as stored, or null when absent or of another shape. A blob this wallet did not write
- * is left alone here: the next commit overwrites it and a sign-out removes it, so no read has to
- * race another tab's write to get rid of it.
+ * The saved cache, or null when absent or of another shape. A blob this wallet did not write is left
+ * alone here: the next commit overwrites it and a sign-out removes it.
  */
-export function readCachedMsk(): CachedMsk | null {
-  return parseCachedMsk(readDeviceKey("msk"))
-}
+export const cachedMsk = (device: DeviceState): CachedMsk | null => parseCachedMsk(device.msk)
 
 function parseCachedMsk(raw: string | null): CachedMsk | null {
   if (!raw) return null

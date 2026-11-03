@@ -1,12 +1,16 @@
 import { useSyncExternalStore } from "react"
-import { loadOnboardedIdentity } from "../../session/account"
+import { useStore } from "@obsidion/front-core"
+import { enteredIdentity } from "../../session/account"
+import { useSession } from "../../session/session"
 import { drawnOfferTag, subscribeDrawnOffer } from "../registration/nameGrant"
 import { tabStash } from "../../platform/storage/tabStash"
 
 /** Whether the drawn tag is still a draft: it stays hidden until the passkey is made. */
 export function useTagUnpicked(): boolean {
   const draft = useSyncExternalStore(subscribeDrawnOffer, drawnOfferTag)
-  return draft !== undefined && !loadOnboardedIdentity()
+  const { identity, device } = useSession()
+  const entered = enteredIdentity(useStore(identity), useStore(device).passkeyMap)
+  return draft !== undefined && entered === null
 }
 
 // The own tag typed so far, kept for the tab so the pick survives a detour through verification.

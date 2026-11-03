@@ -4,7 +4,7 @@
  * active that never got a hash fails at once; one with a hash is left to the chain.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { testPage } from "../../support/page"
+import { testPage, testCore } from "../../support/page"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   TRANSACTIONS_STORAGE_KEY,
@@ -45,7 +45,7 @@ afterEach(() => {
   closeSession()
 })
 
-const opened = () => switchSession(activeNamespace(), pageSessionDeps(testPage()))
+const opened = () => switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 const activity = () => opened().activity
 const sweepStores = () => {
   const { db, activity, withdrawals } = opened()

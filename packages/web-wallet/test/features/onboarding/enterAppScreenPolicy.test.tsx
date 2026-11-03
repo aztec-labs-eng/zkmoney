@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
   claimStash: undefined as string | undefined,
   showReportableError: vi.fn(),
   fireEvent: vi.fn(),
-  saveWalletIdentity: vi.fn(),
+  saveIdentity: vi.fn(),
   getConfig: vi.fn(),
   reservedNameHashes: vi.fn(),
   nameGrantToken: vi.fn(),
@@ -93,8 +93,7 @@ vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  saveWalletIdentity: h.saveWalletIdentity,
-  loadWalletIdentity: () => null,
+  saveIdentity: h.saveIdentity,
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => h.claimStash }))
 vi.mock("../../../src/features/paylink/linkIdentity", () => ({
@@ -239,7 +238,15 @@ async function seedCredential(credentialId: string) {
   await writeDeviceKeys(testPage().database, { credentialId })
 }
 
+/** Saves device keys through the page's database, so its device store hears them. */
+const seedDevice = async (values: Record<string, string | null>) =>
+  (await import("../../support/page")).seedDeviceKeys(values)
+
 async function openPage() {
+  // The page loads its device keys from what storage holds, as a boot does.
+  const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
+  await saved.flush()
+  await (await import("../../support/page")).reloadDevice()
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
@@ -259,7 +266,13 @@ async function openPage() {
     recoverFromCache: h.recoverFromCache,
     recordsStale: () => h.recordsStale === true,
   }
-  switchSession(namespaceOf(null), pageSessionDeps(testPage(auth)))
+  // The session of the account the device names, as boot opens it; its account tasks left out.
+  const page = testPage(auth)
+  const deps = pageSessionDeps(page)
+  switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
+    ...deps(namespace),
+    signIn: undefined,
+  }))
 }
 
 async function render(path: string | Entry = "/enter") {
@@ -353,7 +366,7 @@ beforeEach(() => {
   h.diagnoseMiss.mockReset()
   h.showReportableError.mockClear()
   h.fireEvent.mockClear()
-  h.saveWalletIdentity.mockClear()
+  h.saveIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])
   h.nameGrantToken.mockReset().mockReturnValue(undefined)
   h.boundNameGrantOwner.mockReset().mockResolvedValue(false)
@@ -512,16 +525,16 @@ describe("EnterAppScreen refusals", () => {
       held: () => true,
     })
     let release!: () => void
-    h.saveWalletIdentity.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
+    h.saveIdentity.mockImplementationOnce(() => new Promise<void>((r) => (release = r)))
     await render()
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(h.saveIdentity).toHaveBeenCalledTimes(1)
     expect(h.navigate).not.toHaveBeenCalled()
 
     await act(async () => byTestId("spinner-cancel")!.click())
     await flush()
     expect(leftForSignInStart()).toBe(true)
     // The save asks this before writing the passkey hint under the map lock.
-    const owns = h.saveWalletIdentity.mock.calls[0][1] as () => boolean
+    const owns = h.saveIdentity.mock.calls[0][2] as () => boolean
     expect(owns()).toBe(false)
 
     await act(async () => release())
@@ -534,7 +547,7 @@ describe("EnterAppScreen refusals", () => {
     await render()
     expect(h.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(refused()?.dataset.reason).toBe("GrantedRegistrationError")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(leftForSignInStart()).toBe(false)
 
     await act(async () => byTestId("enter-continue")!.click())
@@ -948,7 +961,7 @@ describe("EnterAppScreen reservation", () => {
     expect(h.navigate).not.toHaveBeenCalled()
     await click("enter-continue")
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 
   it("the reserved card's Back returns to the screen and forgets the reservation", async () => {
@@ -1170,7 +1183,8 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-submit")!.click())
     await flush()
     expect(h.confirmTag).toHaveBeenCalledTimes(1)
-    expect(h.saveWalletIdentity).toHaveBeenCalledWith(
+    expect(h.saveIdentity).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({ handle: "alice", address: L2 }),
       expect.any(Function),
     )
@@ -1202,7 +1216,7 @@ describe("EnterAppScreen reservation", () => {
     await flush()
     expect(h.confirmTag).not.toHaveBeenCalled()
     await click("enter-continue")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
   })
 })
@@ -1253,7 +1267,7 @@ describe("EnterAppScreen account switch", () => {
   /** A recovery that commits `id`; `stale` is what the auth service then reports. */
   const commits = (id: string, result: unknown = nameless(), stale = false) =>
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      await walletStorage.commitItem("webwallet.storageId", id)
+      await seedDevice({ storageId: id })
       h.recordsStale = stale
       return result
     })
@@ -1263,7 +1277,7 @@ describe("EnterAppScreen account switch", () => {
   beforeEach(async () => {
     assign.mockClear()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    await seedDevice({ storageId: "storage-a" })
   })
   afterEach(() => vi.unstubAllGlobals())
 
@@ -1271,7 +1285,7 @@ describe("EnterAppScreen account switch", () => {
     commits("storage-a", named)
     await render()
     expect(assign).not.toHaveBeenCalled()
-    expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+    expect(h.saveIdentity).toHaveBeenCalledTimes(1)
   })
 
   it("replaces the document before the reservation lookup when a different account is committed", async () => {
@@ -1291,7 +1305,7 @@ describe("EnterAppScreen account switch", () => {
     "%s that lands after a different account was committed still replaces the document",
     async (_label, error) => {
       h.enterWithPasskey.mockImplementationOnce(async () => {
-        await walletStorage.commitItem("webwallet.storageId", "storage-b")
+        await seedDevice({ storageId: "storage-b" })
         throw error
       })
       await render()
@@ -1331,7 +1345,7 @@ describe("EnterAppScreen account switch", () => {
   })
 
   it("the reloaded document still finishes at the carried destination", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=%2Frequest%23gift" })
     expect(assign).not.toHaveBeenCalled()
@@ -1345,7 +1359,9 @@ describe("EnterAppScreen account switch", () => {
     // Nothing is asked of account-service against the previous account's loaded records.
     expect(h.reservedNameHashes).not.toHaveBeenCalled()
 
+    // The reloaded document: its modules load again.
     act(() => root.unmount())
+    vi.resetModules()
     root = createRoot(container)
     commits("storage-b")
     h.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
@@ -1356,14 +1372,14 @@ describe("EnterAppScreen account switch", () => {
   })
 
   it("a carried destination that leaves this wallet is not followed", async () => {
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     commits("storage-b", named)
     await render({ pathname: "/enter", search: "?next=https%3A%2F%2Fevil.test%2Fsteal" })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
   describe("signed out, as after a logout", () => {
-    beforeEach(() => walletStorage.commitRemove("webwallet.storageId"))
+    beforeEach(() => seedDevice({ storageId: null }))
 
     it("replaces the document before the reservation lookup when the account's records are stale", async () => {
       commits("storage-b", nameless(), true)
@@ -1378,7 +1394,7 @@ describe("EnterAppScreen account switch", () => {
       commits("storage-b", named, true)
       await render()
       expect(assign).toHaveBeenCalledWith("/enter")
-      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+      expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
     it("replaces the document before asking which tag to confirm", async () => {
@@ -1402,7 +1418,7 @@ describe("EnterAppScreen account switch", () => {
       let land!: () => void
       h.enterWithPasskey.mockImplementationOnce(async () => {
         await new Promise<void>((resolve) => (land = resolve))
-        await walletStorage.commitItem("webwallet.storageId", "storage-b")
+        await seedDevice({ storageId: "storage-b" })
         h.recordsStale = true
         return named
       })
@@ -1412,14 +1428,14 @@ describe("EnterAppScreen account switch", () => {
       await act(async () => land())
       await flush()
       expect(assign).toHaveBeenCalledWith("/enter")
-      expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+      expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
     it("continues in place on a browser that never held the account", async () => {
       commits("storage-b", named)
       await render()
       expect(assign).not.toHaveBeenCalled()
-      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.saveIdentity).toHaveBeenCalledTimes(1)
       expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     })
 
@@ -1433,22 +1449,22 @@ describe("EnterAppScreen account switch", () => {
     it("treats a page with no auth service as fresh", async () => {
       h.recordsStale = undefined
       h.enterWithPasskey.mockImplementationOnce(async () => {
-        await walletStorage.commitItem("webwallet.storageId", "storage-b")
+        await seedDevice({ storageId: "storage-b" })
         return named
       })
       await render()
       expect(assign).not.toHaveBeenCalled()
-      expect(h.saveWalletIdentity).toHaveBeenCalledTimes(1)
+      expect(h.saveIdentity).toHaveBeenCalledTimes(1)
     })
   })
 
   it("replaces the document when an earlier commit on this page left the records stale", async () => {
     // A remount after an attempt that committed and then failed: the same account, already active.
-    await walletStorage.commitItem("webwallet.storageId", "storage-b")
+    await seedDevice({ storageId: "storage-b" })
     commits("storage-b", named, true)
     await render()
     expect(assign).toHaveBeenCalledWith("/enter")
-    expect(h.saveWalletIdentity).not.toHaveBeenCalled()
+    expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 })
 
@@ -1870,11 +1886,11 @@ describe("EnterAppScreen passkey telemetry", () => {
   it("a sign-in that replaces the document has reported before it does", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { assign, origin: "https://wallet.test" })
-    await walletStorage.commitItem("webwallet.storageId", "storage-a")
+    await seedDevice({ storageId: "storage-a" })
     try {
       await toScreen()
       answeredEntry(async () => {
-        await walletStorage.commitItem("webwallet.storageId", "storage-b")
+        await seedDevice({ storageId: "storage-b" })
         return ENTERED
       })
       await click("sign-in-show-passkeys")

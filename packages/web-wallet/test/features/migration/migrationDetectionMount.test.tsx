@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
+import type { IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { startTabBoundOperation } from "../../support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
@@ -35,6 +36,11 @@ const h = vi.hoisted(() => ({
   /** A saved run's storage key by source portal; one key for every source when absent. */
   keyFor: undefined as undefined | ((portal: string) => string),
 }))
+
+/** The session's identity, which `enter` sets. */
+const entered = vi.hoisted(() => ({ store: undefined as unknown as Store<IdentityView> }))
+const enter = (value: WalletIdentity | null) =>
+  entered.store.set({ value, loaded: true, failed: false })
 
 // A real notification store on memory, so a dismiss and the next scan's report meet as they would.
 // `store` reads an entry with its words; `upsert` sees every report the mount makes, worded.
@@ -105,9 +111,12 @@ vi.mock("../../../src/session/session", async () => {
       subscribe: () => () => {},
     },
   }
+  entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
   // The page's wallet, the account, the token and the balances, read at each render.
   return {
+    session: () => ({ identity: entered.store }),
     useSession: () => ({
+      identity: entered.store,
       notifications: bell,
       milestones,
       wallet: core.fixed("wallet", h.aztec.obsidionWallet),
@@ -295,6 +304,7 @@ let root: Root
 let client: QueryClient
 
 beforeEach(() => {
+  enter(null)
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.networkReady = true
@@ -483,7 +493,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
   })
 
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
-    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    enter({ address: "0xabc", claimedAt: 0 })
     markOldHoldingsRead("0xabc")
     h.balance = { main: 2n * 10n ** 18n, known: true }
     const dust: HistoricResidualSummary = {
@@ -521,7 +531,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       expect(upgradeLock("0xabc")).toEqual({ state: "held", main: 2n * 10n ** 18n })
     } finally {
       h.balance = { main: 0n, known: true }
-      walletStorage.removeItem("webwallet.identity")
+      enter(null)
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
       await BalanceStorage.get(webStorage).updateBalance(
         oldVersionScope(dust.tuple.portal, "0xabc"),
@@ -2369,7 +2379,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
 
   it("is never finishing for an account with no name", async () => {
     h.railPending = true
-    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    enter({ address: "0xabc", claimedAt: 0 })
     probe()
     await render({ request: false })
     expect(upgradeStatus()).toEqual({ state: "none", registration: false })
@@ -2377,10 +2387,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
 
   it("is finishing while the current registration waits to reach the rollup", async () => {
     h.railPending = true
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
-    )
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
     probe()
     await render()
     expect(upgradeStatus()).toEqual({ state: "finishing", registration: true })
@@ -2391,10 +2398,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
   it("keeps checking, not finishing, while the readiness read fails", async () => {
     h.railPending = true
     h.railReadFailed = true
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
-    )
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
     h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
     try {
       probe()
@@ -2407,10 +2411,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
 
   it("is nothing to do for an account this browser registered on this version", async () => {
     h.railPending = true
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: "0xabc", handle: "taga", claimedAt: 0 }),
-    )
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
     h.registrations = [{ l2Address: "0xABC" }]
     probe()
     await render({ request: false })
@@ -2466,7 +2467,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
   beforeEach(() => {
     holdings.mockClear()
     quote.mockClear()
-    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    enter({ address: "0xabc", claimedAt: 0 })
     walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
   })
 
@@ -3010,10 +3011,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         balance: 50n * wad,
       }
       const savingsDestination = { ...current, portal: "0x" + "05".repeat(20) }
-      walletStorage.setItem(
-        "webwallet.identity",
-        JSON.stringify({ address: "0xabc", claimedAt: 0 }),
-      )
+      enter({ address: "0xabc", claimedAt: 0 })
       if (alreadyCurrent)
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markOldHoldingsRead("0xabc")
@@ -3082,7 +3080,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
   )
 
   it("starts only once the figure it holds is known", async () => {
-    walletStorage.setItem("webwallet.identity", JSON.stringify({ address: "0xabc", claimedAt: 0 }))
+    enter({ address: "0xabc", claimedAt: 0 })
     markOldHoldingsRead("0xabc")
     h.balance = { main: 0n, known: false }
     withTokenService()

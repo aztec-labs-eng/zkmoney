@@ -8,7 +8,7 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { WalletError, bestEffort } from "@obsidion/front-core"
+import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -21,8 +21,12 @@ import { bindSavedConsent } from "../lib/bootConsent"
 import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import { stageIdentityCleared } from "../session/account"
-import { accountsOfSession, activeNamespace, switchSession } from "../session/session"
+import {
+  accountsOfSession,
+  activeNamespace,
+  sessionLoaded,
+  switchSession,
+} from "../session/session"
 import { pageSessionDeps, type Page, type PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
@@ -92,29 +96,29 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
+  // The genesis block and hashing WASM the PXE starts with.
+  const warmPxe = () => {
+    void node.getBlock(BlockNumber.ZERO)
+    void warmBarretenberg()
+  }
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
       const startedAt = (bootStartedAt ??= performance.now())
       // None of these needs a store, so they load while the stores open: the chain reads the
-      // identity check judges, and the genesis block and hashing WASM the PXE starts with.
+      // identity check judges, and the PXE's warmup. Whether a pay page's boot waits reads the
+      // session's identity, so its warmup waits for `prepare`.
       reads ??= identityReads(config, node)
-      const warmPxe = () => {
-        void node.getBlock(BlockNumber.ZERO)
-        void warmBarretenberg()
-      }
-      // Whether the PXE boot waits needs the wallet database; only a pay page can wait.
-      const payPage = isPayPath(location.pathname)
-      if (!payPage) warmPxe()
+      if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
       await originWasFresh()
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
-      if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
-        await carryRetiredConfig()
+        await page.device.load()
+        await carryRetiredConfig(page.database)
         // A boot failure reports under the saved consent, which the wallet database holds.
-        bindSavedConsent()
+        bindSavedConsent(page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node, reads)
@@ -152,13 +156,17 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(page.database, config.rpId, stageIdentityCleared)
-      await findRetiredSession(config.rpId)
+      await discardIncompatiblePasskeyState(page.database, page.device, config.rpId, (w) =>
+        stageIdentity(w, activeNamespace(page.device).prefix, null),
+      )
+      await findRetiredSession(page.device, config.rpId)
       bindWalletAuth(page.auth, startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
-      const session = switchSession(activeNamespace(), pageSessionDeps(page))
-      // The tag's pending state derives from these records, and the first render reads them. A
+      const session = switchSession(activeNamespace(page.device), pageSessionDeps(page))
+      // The tag's pending state derives from these stores, and the first render reads them. A
       // failed open is the store's `failed` view.
-      await bestEffort("unknown", session.registrations.ready)
+      await sessionLoaded(session)
+      const path = location.pathname
+      if (isPayPath(path) && !bootWaitsForDemand(session.identity.get(), path)) warmPxe()
     },
     activate: activateTab,
     revoke: revokeTab,

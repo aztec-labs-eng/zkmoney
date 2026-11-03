@@ -699,9 +699,13 @@ function installTestHook(): { opened(): void } | undefined {
     write: (key, value) => walletStorage.commitItem(key, value),
     remove: (key) => walletStorage.commitRemove(key),
     flush: () => walletStorage.flush(),
-    seedOther: (version, entries) => withOther(version, (db) => db.apply(Object.entries(entries))),
+    // In turn with the page's own reads of other databases, which hold each one while they run.
+    seedOther: (version, entries) =>
+      onOtherDatabases(() => withOther(version, (db) => db.apply(Object.entries(entries)))),
     readOther: (version) =>
-      withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
+      onOtherDatabases(() =>
+        withOther(version, async (db) => Object.fromEntries((await db.load()).state)),
+      ),
   }
   return { opened: () => opened() }
 }
