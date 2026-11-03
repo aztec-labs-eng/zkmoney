@@ -10,6 +10,7 @@ import {
   WalletError,
   type ErrorCode,
   type OperationEvent,
+  type OperationKind,
   type OperationRecord,
   type Operations,
   type RecordSet,
@@ -45,13 +46,13 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
-export interface OperationInput {
+export type OperationInput = {
   operationId: string
   flow: OperationFlow
   summary: string
   /** The operation this one runs inside. */
   parent?: string
-}
+} & OperationKind
 
 export interface OperationHandle {
   operationId: string

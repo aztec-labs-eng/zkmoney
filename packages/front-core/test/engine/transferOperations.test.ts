@@ -13,7 +13,8 @@ import {
   createOperations,
   OPERATIONS_STORAGE_KEY,
   operationRows,
-  refundsRunning,
+  operationIndex,
+  withOperation,
   type Operations,
 } from "../../src/engine/operations"
 import {
@@ -210,7 +211,7 @@ describe("the operations store: transfers", () => {
     expect(await operations.get("a")).toMatchObject({ state: "sent", txHash: HASH })
   })
 
-  it("derives each transfer's row, and the links whose refund this page runs", () => {
+  it("derives each transfer's row, and joins a link to its local refund", () => {
     const records = [
       sendOp({ operationId: "s", state: "sent", txHash: "0xAB" }),
       op({
@@ -231,8 +232,9 @@ describe("the operations store: transfers", () => {
     ])
     expect(rows[1].failure).toEqual({ code: "tx.interrupted" })
     expect(rows[0]).toMatchObject({ to: "0xbob", toTag: "bob", amountAtomic: 2_000_000n })
-    expect([...refundsRunning(records, new Set(["r"]))]).toEqual(["link-1"])
-    expect(refundsRunning(records, new Set()).size).toBe(0)
+    const index = operationIndex(records)
+    expect(withOperation({ id: "link-1" }, index).refunding?.operationId).toBe("r")
+    expect(withOperation({ id: "link-2" }, index).refunding).toBeUndefined()
   })
 })
 

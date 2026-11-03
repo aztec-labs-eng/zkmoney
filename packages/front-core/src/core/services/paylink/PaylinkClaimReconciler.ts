@@ -35,7 +35,7 @@ export interface LinkSweepDeps {
   checkSpent: CheckSpent
   links: Pick<Paylinks, "view" | "apply">
   /** The refunds' operations: one running keeps its link unclaimed, its outcome settles it. */
-  operations: Pick<Operations, "view" | "live">
+  operations: Pick<Operations, "view">
   /** A refund's row where an older build kept one. */
   activity: Pick<Activity, "byHash">
 }

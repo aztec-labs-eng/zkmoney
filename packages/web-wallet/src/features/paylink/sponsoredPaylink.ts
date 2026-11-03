@@ -83,6 +83,7 @@ import {
   goldenTicketCoverage,
   allowanceCovers,
   deriveAllowanceState,
+  type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import {
@@ -279,24 +280,36 @@ async function linkToken(
   }
 }
 
-/** A claim's or refund's operation takes what its row shows, before the proof. */
-async function startPayout(
-  op: OperationHandle,
+type Payout = Extract<OperationKind, { kind: "paylink-claim" | "paylink-refund" }>
+
+/** What a claim's or refund's row shows. */
+async function payout(
   deps: SponsoredPaylinkDeps,
-  kind: "paylink-claim" | "paylink-refund",
-  link: { flavor: LinkFlavor; params: PaylinkParams },
+  kind: Payout["kind"],
+  params: PaylinkParams,
   amount: { atomic: bigint; human: number } | undefined,
-): Promise<void> {
-  await op.transfer({
+): Promise<Payout> {
+  return {
     kind,
     payload: {
       networkId: deps.wallet.networkId.toLowerCase(),
       token: await linkToken(deps, amount),
       amountAtomic: String(amount?.atomic ?? 0n),
-      flavor: link.flavor,
-      linkId: linkIdFor(link.params),
+      flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+      linkId: linkIdFor(params),
     },
-  })
+  }
+}
+
+/** A claim's or refund's operation takes what its row shows, before the proof. */
+async function startPayout(
+  op: OperationHandle,
+  deps: SponsoredPaylinkDeps,
+  kind: Payout["kind"],
+  params: PaylinkParams,
+  amount: { atomic: bigint; human: number } | undefined,
+): Promise<void> {
+  await op.transfer(await payout(deps, kind, params, amount))
 }
 
 /** The operation's one-line name, e.g. "$25 paylink". */
@@ -880,7 +893,7 @@ async function claimSponsoredLinkFlow(
     op,
     deps,
     "paylink-claim",
-    { flavor, params },
+    params,
     note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
   )
   onStage?.("proving")
@@ -1562,20 +1575,23 @@ async function claimLinkToL1Flow(
  * creator's authwit, pays the note's bound sender, and decides the branch from chain time.
  * Recorded as a refund since the funds come back.
  */
-export function recoverSponsoredLink(
+export async function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
   /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
   onTxHash?: TxHashCallback,
 ): Promise<string> {
+  const params = decodePaylinkInline(fragment)
   return runOperation(
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
       summary: linkSummary(null),
+      // The link reads as refunding from the tap.
+      ...(await payout(deps, "paylink-refund", params, undefined)),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, onStage, onTxHash),
+    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash),
     (txHash) => txHash,
   )
 }
@@ -1625,11 +1641,11 @@ async function recoverSponsoredLinkFlow(
   op: OperationHandle,
   liveDeps: SponsoredPaylinkDeps,
   fragment: string,
+  params: PaylinkParams,
   onStage?: (stage: CreateStage) => void,
   onTxHash?: TxHashCallback,
 ): Promise<string> {
   onStage?.("building")
-  const params = decodePaylinkInline(fragment)
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   // The offer was made from a polled tip that may be seconds old; the refund tx expires at
@@ -1655,12 +1671,12 @@ async function recoverSponsoredLinkFlow(
   const rowAmount = row?.token?.amount
   op.describe(linkSummary(rowAmount))
   const { operationId } = op
-  // The link reads as refunding from here: it learns the refund's hash only at submit.
+  // The row's amount, and the token a retired deployment refunds.
   await startPayout(
     op,
     deps,
     "paylink-refund",
-    { flavor, params },
+    params,
     row && rowAmount !== undefined ? { atomic: row.amountAtomic, human: rowAmount } : undefined,
   )
   onStage?.("proving")

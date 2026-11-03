@@ -287,40 +287,41 @@ describe("TxDetailModal", () => {
     expect(container.querySelectorAll("button:not([aria-label])")).toHaveLength(0)
   })
 
-  it("creator paylink this page is refunding: Cancelling until the refund ends", async () => {
+  it("creator paylink with a local refund: Cancelling from its begin until it ends", async () => {
     const store = testOperations()
     const row = linkRow("success", { id: "link-refunding" })
     await show(<TxDetailModal row={row} onClose={vi.fn()} />)
     expect(value("Status")).toBe("Unclaimed")
 
     await act(async () => {
-      await store.begin({ operationId: "op-refund", flow: "paylink-reclaim", summary: "$25" })
-      await store.apply("op-refund", {
-        type: "transfer",
-        transfer: {
-          kind: "paylink-refund",
-          payload: {
-            networkId: "0xnet",
-            token: {
-              address: "0x1",
-              name: "DAI",
-              symbol: "DAI",
-              decimals: 18,
-              logo: "",
-              amount: 25,
-              price: 1,
-            },
-            amountAtomic: "0",
-            flavor: "direct",
-            linkId: "link-refunding",
+      await store.begin({
+        operationId: "op-refund",
+        flow: "paylink-reclaim",
+        summary: "$25",
+        kind: "paylink-refund",
+        payload: {
+          networkId: "0xnet",
+          token: {
+            address: "0x1",
+            name: "DAI",
+            symbol: "DAI",
+            decimals: 18,
+            logo: "",
+            amount: 25,
+            price: 1,
           },
+          amountAtomic: "0",
+          flavor: "direct",
+          linkId: "link-refunding",
         },
       })
     })
     expect(value("Status")).toBe("Cancelling")
     expect(container.textContent).not.toContain("Copy paylink")
 
-    await act(async () => store.release("op-refund"))
+    await act(async () => {
+      await store.apply("op-refund", { type: "failed", error: "refused", at: 1 })
+    })
     expect(value("Status")).toBe("Unclaimed")
     expect(container.textContent).toContain("Copy paylink")
   })

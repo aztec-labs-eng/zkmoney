@@ -105,7 +105,6 @@ function feedOf(
     rows: Transaction[]
     links: PaylinkRecord[]
     operations: OperationRecord[]
-    live: string[]
     requests: PaymentRequest[]
     deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
@@ -120,7 +119,6 @@ function feedOf(
     rows: { records: over.rows ?? [], loaded: true, failed: false },
     links: { records: over.links ?? [], loaded: true, failed: false },
     operations: { records: over.operations ?? [], loaded: true, failed: false },
-    live: new Set(over.live ?? []),
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], loaded: true, failed: false },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
@@ -201,7 +199,7 @@ describe("selectFeed", () => {
     expect(items[0]).toMatchObject({ amount: { atomic: 5n * E18, decimals: 18 } })
   })
 
-  it("shows a link as recovering only while this page runs its refund", () => {
+  it("shows a link as recovering while its refund is local, from the refund's begin", () => {
     const funded = link({ txHash: "0xf", untilClaimable: Math.floor(NOW / 1000) + 3600 })
     const refund = {
       operationId: "refund",
@@ -212,12 +210,13 @@ describe("selectFeed", () => {
       kind: "paylink-refund",
       payload: { networkId: "net", token, amountAtomic: "0", flavor: "direct", linkId: "0xf" },
     } as OperationRecord
-    const recovering = (live: string[]) => {
-      const [item] = feedOf({ links: [funded], operations: [refund], live }).items
+    const recovering = (state: OperationRecord["state"]) => {
+      const operations = [{ ...refund, state }]
+      const [item] = feedOf({ links: [funded], operations }).items
       return item.kind === "link" ? item.view.recovering : "none"
     }
-    expect(recovering(["refund"])).toBe("cancel")
-    expect(recovering([])).toBeFalsy()
+    expect(recovering("local")).toBe("cancel")
+    expect(recovering("failed")).toBeFalsy()
   })
 
   it("dates an L2-paid link at its payment, which can land long after the ask", () => {

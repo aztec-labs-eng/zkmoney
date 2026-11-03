@@ -18,12 +18,13 @@ import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
-  refundsRunning,
+  operationIndex,
   paylinkRowView,
   truncateMiddle,
   type PaylinkRowStatusLabel,
   useResource,
   useStore,
+  withOperation,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -107,11 +108,7 @@ export function TxDetailModal({
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(deps?.wallet.node)
-  // A refund this page runs, before the link learns its hash.
-  const refunding = refundsRunning(
-    useStore(session.operations.view).records,
-    useStore(session.operations.live),
-  )
+  const ops = useStore(session.operations.view).records
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
   const [recovering, setRecovering] = useState<{
@@ -142,7 +139,8 @@ export function TxDetailModal({
               })
             : null,
         refundStatus: row.refundStatus,
-        refundStarting: refunding.has(row.paylinkRow.id),
+        // A refund that began here, before the link holds its hash.
+        refundStarting: !!withOperation(row.paylinkRow, operationIndex(ops)).refunding,
         retired: isOtherRollupLink(row.paylinkRow, networkId),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })

@@ -114,13 +114,12 @@ export function feedBase(
   sipaDeposits: SipaDeposits,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   paylinks: Pick<Paylinks, "view">,
-  operations: Pick<Operations, "view" | "live">,
+  operations: Pick<Operations, "view">,
 ): ReadonlyStore<FeedBase> {
   return derived(
     [
       paylinks.view,
       operations.view,
-      operations.live,
       requests.view,
       requests.loaded,
       sipaDeposits.view,
@@ -135,7 +134,6 @@ export function feedBase(
     (
       links,
       ops,
-      live,
       requests,
       requestsLoaded,
       deposits,
@@ -149,7 +147,6 @@ export function feedBase(
     ) => ({
       links,
       operations: ops,
-      live,
       requests,
       requestsLoaded,
       deposits,

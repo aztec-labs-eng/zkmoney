@@ -9,6 +9,7 @@ import {
   operationTransition,
   type OperationBase,
   type OperationEvent,
+  type OperationKind,
   type OperationRecord,
 } from "./operationTransition"
 import {
@@ -34,7 +35,8 @@ const ENDED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export type OperationInput = Pick<
   OperationBase,
   "operationId" | "flow" | "summary" | "parent" | "resumable" | "background"
->
+> &
+  OperationKind
 
 export interface Operations {
   readonly ready: Promise<void>
@@ -162,20 +164,23 @@ async function carried(
 /** A record's funding: its operation's state, or as the record's own hash shows it. */
 export type Funding = OperationRecord["state"] | "unsent"
 
-/** Operations by id and by hash, for {@link withOperation}. */
+/** Operations by id and by hash, and `local` refunds by link, for {@link withOperation}. */
 export interface OperationIndex {
   byId: ReadonlyMap<string, OperationRecord>
   byHash: ReadonlyMap<string, OperationRecord>
+  refunds: ReadonlyMap<string, OperationRecord>
 }
 
 export function operationIndex(records: readonly OperationRecord[]): OperationIndex {
   const byId = new Map<string, OperationRecord>()
   const byHash = new Map<string, OperationRecord>()
+  const refunds = new Map<string, OperationRecord>()
   for (const r of records) {
     byId.set(r.operationId, r)
     if (r.txHash) byHash.set(r.txHash.toLowerCase(), r)
+    if (r.kind === "paylink-refund" && r.state === "local") refunds.set(r.payload.linkId, r)
   }
-  return { byId, byHash }
+  return { byId, byHash, refunds }
 }
 
 /** A funding as a row's status: one never sent reads failed. */
@@ -190,17 +195,20 @@ export const FUNDING_STATUS: Record<Funding, TransactionStatus> = {
 /**
  * The one join of a domain record to its operation, by `operationId`, else by hash. A record no
  * operation here ran (rebuilt from chain, made on another device) is funded once it holds a hash.
+ * A link also joins the refund that is `local` on it, from the refund's begin until its hash.
  */
-export function withOperation<R extends { operationId?: string; txHash?: string }>(
+export function withOperation<R extends { id?: string; operationId?: string; txHash?: string }>(
   record: R,
   index: OperationIndex,
-): { record: R; op?: OperationRecord; funding: Funding } {
+): { record: R; op?: OperationRecord; funding: Funding; refunding?: OperationRecord } {
   const op =
     (record.operationId && index.byId.get(record.operationId)) ||
     (record.txHash && index.byHash.get(record.txHash.toLowerCase())) ||
     undefined
-  if (op) return { record, op, funding: op.state }
-  return { record, funding: record.txHash ? "settled" : "unsent" }
+  const refunding = record.id === undefined ? undefined : index.refunds.get(record.id)
+  const joined = { record, ...(refunding ? { refunding } : {}) }
+  if (op) return { ...joined, op, funding: op.state }
+  return { ...joined, funding: record.txHash ? "settled" : "unsent" }
 }
 
 export type TransferOperation = Extract<OperationRecord, { kind: string }>
@@ -248,21 +256,9 @@ export function operationRows(
   return { records, loaded: ops.loaded, failed: ops.failed }
 }
 
-/** The links whose refund this page runs, by their `paylinks` key. */
-export function refundsRunning(
-  records: readonly OperationRecord[],
-  live: ReadonlySet<string>,
-): ReadonlySet<string> {
-  return new Set(
-    records.flatMap((r) =>
-      r.kind === "paylink-refund" && live.has(r.operationId) ? [r.payload.linkId] : [],
-    ),
-  )
-}
-
-/** Whether this page runs a refund of the link `linkId`. */
-export const refundRuns = (ops: Pick<Operations, "view" | "live">, linkId: string): boolean =>
-  refundsRunning(ops.view.get().records, ops.live.get()).has(linkId)
+/** Whether a refund of the link `id` is `local`, as the operations hold it now. */
+export const refundRuns = (ops: Pick<Operations, "view">, id: string): boolean =>
+  !!withOperation({ id }, operationIndex(ops.view.get().records)).refunding
 
 const listed = (r: OperationRecord) => !r.background
 const newestFirst = (a: OperationRecord, b: OperationRecord) => b.startedAt - a.startedAt
