@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
   passThroughScreener,
-  PendingRegistrationStore,
   ScreeningProvider,
   type AddressScreener,
   type PendingRegistrationRecord,
@@ -174,7 +173,7 @@ const { StrandedRecoveryModal } = await import(
   "../../../src/features/deposit/recovery/StrandedRecoveryModal"
 )
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
-const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
+const { seedRegistration } = await import("../../support/registrationFixtures")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
@@ -198,7 +197,7 @@ const stuck = {
   startTime: STARTED_AT,
 } as SipaDeposit
 
-beforeEach(() => void openTestSession({ sipaProcessingObserver: h.observer }))
+beforeEach(() => openTestSession({ sipaProcessingObserver: h.observer }).registrations.ready)
 afterEach(closeSession)
 
 describe("waitedLabel", () => {
@@ -480,12 +479,15 @@ describe("DepositExitModal — registration-backed deposit", () => {
 
   const registration = (
     over: Partial<PendingRegistrationRecord> = {},
-  ): Omit<PendingRegistrationRecord, "account"> => ({
+  ): PendingRegistrationRecord => ({
+    account: ACCOUNT,
     tag: "alice",
     nameHash: `0x${"77".repeat(32)}` as Hex,
     l2Address: stuck.recipientL2Address as Hex,
     l1ChainId: 11155111,
     sipaAddress: stuck.sipaAddress,
+    fee: "1",
+    beneficiary: ACCOUNT,
     depositToken: "0x00000000000000000000000000000000000000d4" as Hex,
     broadcast: true,
     phase: "awaiting_deposit",
@@ -510,12 +512,11 @@ describe("DepositExitModal — registration-backed deposit", () => {
     await act(() => new Promise((r) => setTimeout(r, 1)))
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     h.wallet.current = {}
-    openTestSession({ wallet: h.wallet.current })
+    await openTestSession({ wallet: h.wallet.current }).registrations.ready
     h.reusePasskeyAccount.mockResolvedValue({ secretKey: "0x1" })
     h.manualRegistrationSweep.mockResolvedValue(SWEEP_HASH)
   })
@@ -523,7 +524,6 @@ describe("DepositExitModal — registration-backed deposit", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     h.wallet.current = undefined
     vi.clearAllMocks()
@@ -545,7 +545,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
 
   it("on a laptop the sweep holds at the phone steps until Continue", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await seedRegistration(registration())
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
@@ -559,7 +559,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
 
   it("Cancel at the phone steps returns to the form with nothing reported", async () => {
     gatedRecovery(() => ({ secretKey: "0x1" }))
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await seedRegistration(registration())
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
@@ -576,7 +576,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     gatedRecovery(() => {
       throw new PhoneRequiredError()
     })
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await seedRegistration(registration())
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
@@ -593,7 +593,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
     gatedRecovery(() => {
       throw new RotatedCredentialError()
     })
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await seedRegistration(registration())
     await render()
     await act(async () => button("Sweep now")!.click())
     await flush()
@@ -617,18 +617,16 @@ describe("DepositExitModal — registration-backed deposit", () => {
       // A fresh page load: its own tracker, so attempt numbers and once-per-page events start over.
       vi.resetModules()
       const { ScreeningProvider: Screening } = await import("@obsidion/front-core")
-      const { getPendingStore: pendingStore } = await import(
-        "../../../src/features/registration/webRegistration"
-      )
+      const fixtures = await import("../../support/registrationFixtures")
       const { DepositExitModal: Exit } = await import(
         "../../../src/features/deposit/DepositExitModal/DepositExitModal"
       )
       // The fresh page's own session.
       const fresh = await import("../../support/session")
-      fresh.openTestSession({ wallet: h.wallet.current })
+      await fresh.openTestSession({ wallet: h.wallet.current }).registrations.ready
       harness = await passkeyTelemetryHarness()
       toSignInStep = async () => {
-        await pendingStore().upsert(ACCOUNT, {}, registration())
+        await fixtures.seedRegistration(registration())
         await render(Exit, Screening)
         await act(async () => button("Sweep now")!.click())
         await flush()
@@ -679,10 +677,10 @@ describe("DepositExitModal — registration-backed deposit", () => {
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {
-    await getPendingStore().upsert(ACCOUNT, {}, registration())
+    await seedRegistration(registration())
     await render()
     // The detection tick stamps the sweep after the sheet rendered its offer.
-    await getPendingStore().upsert(ACCOUNT, { sweepTxHash: SWEEP_HASH })
+    await seedRegistration(registration({ sweepTxHash: SWEEP_HASH }))
     await act(async () => button("Sweep now")!.click())
     expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
     expect(h.manualRegistrationSweep).not.toHaveBeenCalled()
@@ -1031,9 +1029,10 @@ describe("StrandedRecoveryModal", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }))
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+    await openTestSession({ wallet: { networkId: "0x00000000000000000000000000000000000000e1" } })
+      .registrations.ready
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

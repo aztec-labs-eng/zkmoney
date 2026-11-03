@@ -18,6 +18,7 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   useResource,
+  useStore,
   WalletError,
 } from "@obsidion/front-core"
 import {
@@ -130,10 +131,13 @@ export function DepositExitModal({
   const txAmountCap = useRowTxAmountCap(settlementToken(depositTokens, record.tokenAddress))
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const obsidionWallet = useResource(useSession().wallet)
+  const { wallet, registrations } = useSession()
+  const obsidionWallet = useResource(wallet)
   const { copied, copy: copyLink } = useCopy()
-  // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
-  const registration = registrationRecordForSipa(record.sipaAddress)
+  // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
+  // submit reads the records again, and holds while they cannot be read.
+  const unread = useStore(registrations.view, (view) => view.failed)
+  const registration = unread ? null : registrationRecordForSipa(record.sipaAddress)
 
   const [destination, setDestination] = useState("")
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
@@ -275,7 +279,7 @@ export function DepositExitModal({
       const hash =
         next === "recover"
           ? await recoverDeposit(record, opts)
-          : registration
+          : registrationRecordForSipa(record.sipaAddress)
           ? await runRegistrationSweep()
           : await selfSweep(record, opts)
       setTxHash(hash)

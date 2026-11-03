@@ -21,7 +21,6 @@ import { session } from "../../session/session"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { loadWalletIdentity } from "../../session/account"
 import { oxideEnvFor } from "../../config/oxideTuple"
-import { getPendingStore } from "./webRegistration"
 
 /** The salt seeded with a registration address on this device, if any. */
 export async function seededRegistrationSalt(sipaAddress: Address): Promise<Hex | undefined> {
@@ -89,14 +88,12 @@ export async function healRegistrationDeposits(
       d.registrationFee,
     ]),
   )
-  const candidates = getPendingStore()
-    .list()
-    .filter(
-      (r) =>
-        r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
-        (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
-        fees.get(r.sipaAddress.toLowerCase()) === undefined,
-    )
+  const candidates = (await loadRecords(session().registrations.view)).filter(
+    (r) =>
+      r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
+      (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
+      fees.get(r.sipaAddress.toLowerCase()) === undefined,
+  )
   if (candidates.length === 0) return 0
 
   const { tuple, env, publicClient } = await oxideEnvFor(config)

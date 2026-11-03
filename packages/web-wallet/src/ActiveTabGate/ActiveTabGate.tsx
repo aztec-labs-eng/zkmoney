@@ -16,7 +16,6 @@ import { getConfig, type WebBootConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
-import { getPendingStore } from "../features/registration/webRegistration"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
 import { findRetiredSession } from "../platform/auth/retiredSession"
@@ -155,12 +154,11 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       }
       await discardIncompatiblePasskeyState(config.rpId, stageIdentityCleared)
       await findRetiredSession(config.rpId)
-      // The tag's pending state derives from these records, and the first render reads it.
-      await getPendingStore().load()
       bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot), accountsOfSession)
       const session = switchSession(activeNamespace(), pageSessionDeps)
-      // A failed open is the store's `failed` view, which its readers show.
-      await bestEffort("unknown", session.registrationStore.ready)
+      // The tag's pending state derives from these records, and the first render reads them. A
+      // failed open is the store's `failed` view.
+      await bestEffort("unknown", session.registrations.ready)
     },
     activate: activateTab,
     revoke: revokeTab,

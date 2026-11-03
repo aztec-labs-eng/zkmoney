@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
@@ -13,7 +14,6 @@ import { confirmRegistrationTag, openRegistration } from "../registration/openRe
 import { useNameAvailability, type NameAvailability } from "./nameAvailability"
 import { askedTotal } from "../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
-import { rememberRegistrationRoute } from "../registration/registrationFunnel"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "./usePastUserCheck"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
@@ -87,12 +87,12 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     setBusy(true)
     setError(undefined)
     try {
-      await chooseOwnName(name, obsidionAccount, obsidionWallet, earned)
+      await chooseOwnName(name, obsidionAccount, obsidionWallet, earned, REGISTRATION_ROUTES[route])
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
-      rememberRegistrationRoute(name, REGISTRATION_ROUTES[route])
-      const open = openRegistration()
+      const open = openRegistration()?.record
       // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
-      if (route === "pay" && open && pathname === "/deposit") confirmRegistrationTag(open.record)
+      if (route === "pay" && open && pathname === "/deposit")
+        void bestEffort("unknown", confirmRegistrationTag(open))
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {

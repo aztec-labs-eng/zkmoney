@@ -6,6 +6,7 @@ import {
   PasskeyEnvelopeError,
   StoredAddressMismatchError,
   composeWireNameHash,
+  latestRegistration,
   normalizeTag,
   useContractServiceContext,
   useResource,
@@ -95,7 +96,6 @@ import {
 import {
   PasskeyMismatchError,
   PasskeySetUnreadError,
-  checkpointRegistrationTerms,
   claimTag,
   confirmTag,
   enterWithPasskey,
@@ -107,9 +107,8 @@ import {
 } from "../oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
 import { confirmRegistrationTag } from "../../registration/openRegistration"
-import { getPendingStore } from "../../registration/webRegistration"
+import { loadedRegistrations } from "../../registration/webRegistration"
 import { probeNameAvailability } from "../nameAvailability"
-import { saveRegistrationTerms } from "../../registration/registrationTerms"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
 import { type AccountFound, type Found, keyOptions, oneRowPerWallet, useRowKeys } from "../rowKeys"
@@ -610,15 +609,9 @@ export function EnterAppScreen() {
       await finish(result.account, { handle: tag, address }, live, LOGIN_METHODS[entry.action])
       return
     }
-    saveRegistrationTerms(
-      checkpointRegistrationTerms(outcome.oxideAccount, tag, outcome.claim, {
-        earnedExpected: false,
-        ticket: null,
-      }),
-    )
     // The reservation is the tag the signup settled on; this browser just never saw it confirmed.
-    const record = getPendingStore().get(outcome.oxideAccount)
-    if (record) confirmRegistrationTag(record)
+    const record = latestRegistration(loadedRegistrations(), outcome.oxideAccount)
+    if (record) await confirmRegistrationTag(record)
     if (!live()) return
     handOffAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)

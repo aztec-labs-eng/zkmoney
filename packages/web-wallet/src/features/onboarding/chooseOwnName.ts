@@ -1,4 +1,4 @@
-import { depositOwed } from "@obsidion/front-core"
+import { depositOwed, type RegistrationRoute } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
@@ -19,7 +19,8 @@ export async function chooseOwnName(
   tag: string,
   account: ObsidionAccount,
   wallet: ObsidionWallet,
-  earned = false,
+  earned: boolean,
+  route: RegistrationRoute,
 ): Promise<void> {
   // Read once the withdrawals load: a ticket's burn may already fund this address.
   const burns = await session().withdrawals.all()
@@ -38,7 +39,19 @@ export async function chooseOwnName(
     throw new Error("Your name is confirmed and cannot change during registration.")
   }
   const keys = await collectOnboardingKeys(account)
-  await claimTag(tag, keys, getConfig(), wallet, undefined, earned, undefined, open.record)
+  await claimTag(
+    tag,
+    keys,
+    getConfig(),
+    wallet,
+    undefined,
+    earned,
+    undefined,
+    open.record,
+    null,
+    undefined,
+    route,
+  )
   await saveWalletIdentity({ ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)
   const credentialId = getActiveCredentialId()

@@ -26,7 +26,7 @@ import { type OnboardingKeys } from "../../session/account"
 import { nameGrantToken } from "./nameGrant"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
-import { getPendingStore } from "./webRegistration"
+import { session } from "../../session/session"
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
@@ -126,7 +126,7 @@ export async function registrationSessionDeps(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(),
-    pendingStore: getPendingStore(),
+    registrations: session().registrations,
     onStage,
   }
 }

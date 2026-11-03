@@ -7,7 +7,6 @@ cycle features/backupPasskey -> features/paylink
 cycle features/backupPasskey -> features/withdraw
 cycle features/broadcasts -> features/backupPasskey
 cycle features/broadcasts -> features/deposit
-cycle features/broadcasts -> features/paylink
 cycle features/contacts -> features/allowance
 cycle features/contacts -> features/limits
 cycle features/contacts -> features/migration
@@ -102,14 +101,12 @@ platform platform/xmtp/xmtpLifecycle.ts -> lib/externalState.ts
 rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts
 rank features/broadcasts/rotationBroadcastExecutor.ts -> features/backupPasskey/backupRotationStore.ts
 rank features/broadcasts/slotExecutor.ts -> features/backupPasskey/backupRotationStore.ts
-rank features/broadcasts/useOweRegistrationBroadcast.tsx -> features/paylink/ticketContinuation.ts
 rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts
 rank features/contacts/useInlineContactSearch.ts -> features/onboarding/nameAvailability.ts
 rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
 rank features/deposit/DepositExitModal/DepositExitModal.tsx -> features/onboarding/oxideOnboarding.ts
-rank features/deposit/DepositScreen/DepositScreen.tsx -> features/broadcasts/useOweRegistrationBroadcast.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/ChooseNameSheet.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/RegistrationAskLine.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/owedRegistration.ts

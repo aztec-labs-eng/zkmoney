@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "./steps/TagAvailabilityNotes"
 import { formatUnits } from "viem"
@@ -24,7 +25,6 @@ import {
   usePastUserVerified,
   useVerifyOpen,
 } from "./usePastUserCheck"
-import { registrationRouteFor, rememberRegistrationRoute } from "../registration/registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
 import { askedTotal, registrationOffer } from "../registration/registrationAsk"
@@ -323,7 +323,7 @@ export function ActivationHome() {
   const open = useOpenRegistration()
   const confirmed = useRegistrationTagConfirmed(open?.record ?? null)
   const ask = useRegistrationAsk()
-  const terms = useRegistrationTerms(open?.record.account, open?.record.tag)
+  const terms = useRegistrationTerms(open?.record?.account, open?.record?.tag)
   const verified = usePastUserVerified()
   const verifying = useVerifyOpen()
   const free = usePastUserCheck().state.step === "confirmed"
@@ -334,7 +334,7 @@ export function ActivationHome() {
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
   if (!open || open.stage === undefined || open.stage === "failed") return null
   const { record } = open
-  const route = registrationRouteFor(record.tag)
+  const { route } = record
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(getConfig().network)
@@ -400,7 +400,7 @@ export function ActivationHome() {
                   className="zkm-btn-reset ww-activation__cta"
                   data-testid="activation-deposit"
                   onClick={() => {
-                    if (!confirmed) confirmRegistrationTag(record)
+                    if (!confirmed) void bestEffort("unknown", confirmRegistrationTag(record))
                     setDepositing(true)
                   }}
                 >
@@ -433,8 +433,13 @@ export function ActivationHome() {
           onPick={async (name) => {
             if (!obsidionAccount || !obsidionWallet)
               throw new Error("The wallet is still starting.")
-            await chooseOwnName(name, obsidionAccount, obsidionWallet, free)
-            rememberRegistrationRoute(name, free ? "past_user" : "paid")
+            await chooseOwnName(
+              name,
+              obsidionAccount,
+              obsidionWallet,
+              free,
+              free ? "past_user" : "paid",
+            )
             fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
             saveTagDraft("")
             setOwn(false)

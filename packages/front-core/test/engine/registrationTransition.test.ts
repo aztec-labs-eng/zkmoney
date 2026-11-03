@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   registrationTransition,
   type RegistrationEvent,
-  type RegistrationRecord,
+  type PendingRegistrationRecord,
   type RegistrationStart,
 } from "../../src/engine/registrationTransition"
 
@@ -23,7 +23,7 @@ const START: RegistrationStart = {
   depositToken: "0x00000000000000000000000000000000000000e5",
 }
 
-const base: RegistrationRecord = {
+const base: PendingRegistrationRecord = {
   ...START,
   phase: "awaiting_deposit",
   broadcast: false,
@@ -32,12 +32,12 @@ const base: RegistrationRecord = {
   terms: { deadline: 1 },
 }
 
-const states: Record<string, Partial<RegistrationRecord> | null> = {
+const states: Record<string, Partial<PendingRegistrationRecord> | null> = {
   absent: null,
   awaiting: {},
   published: { broadcast: true },
-  funded: { phase: "funded", fundedAt: 100, fundingTxHash: TX },
-  swept: { phase: "funded", fundedAt: 100, sweptAt: 200, sweepTxHash: TX },
+  funded: { phase: "funded", fundedAt: 100, firstFundedAt: 100, fundingTxHash: TX },
+  swept: { phase: "funded", fundedAt: 100, firstFundedAt: 100, sweptAt: 200, sweepTxHash: TX },
   confirmed: { phase: "confirmed", endTime: 300 },
   taken: { phase: "failed_taken", endTime: 300 },
   failed: { phase: "failed_terminal", endTime: 300 },
@@ -51,7 +51,6 @@ const events: Record<string, RegistrationEvent> = {
   "replaced": { type: "replaced" },
   "funded": { type: "funded", fundingTxHash: TX },
   "swept": { type: "swept", txHash: TX },
-  "sweepSent": { type: "sweepSent", txHash: TX },
   "refunded": { type: "refunded", txHash: TX, amount: "10", entry },
   "broadcastSent": { type: "broadcastSent" },
   "predecessorBroadcast": { type: "predecessorBroadcast", sipaAddress: OLD_SIPA },
@@ -73,10 +72,9 @@ const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
 /** Every event on an open record before custody. */
 const OPEN: Record<string, string> = {
   "started": "awaiting_deposit terms",
-  "replaced": "failed_terminal endTime",
-  "funded": "funded fundedAt,fundingTxHash",
-  "swept": "funded fundedAt,sweepTxHash,sweptAt",
-  "sweepSent": "awaiting_deposit sweepTxHash",
+  "replaced": "replaced endTime",
+  "funded": "funded firstFundedAt,fundedAt,fundingTxHash",
+  "swept": "funded firstFundedAt,fundedAt,sweepTxHash,sweptAt",
   "refunded": "awaiting_deposit refundedEntry,refunds",
   "broadcastSent": "awaiting_deposit broadcast",
   "predecessorBroadcast": "awaiting_deposit replaced",
@@ -99,7 +97,6 @@ const FUNDED: Record<string, string> = {
   started: "funded terms",
   funded: "-",
   swept: "funded sweepTxHash,sweptAt",
-  sweepSent: "funded sweepTxHash",
   refunded: "awaiting_deposit fundedAt,fundingTxHash,refundedEntry,refunds",
   broadcastSent: "funded broadcast",
   predecessorBroadcast: "funded replaced",
@@ -128,7 +125,6 @@ const table: Record<string, Record<string, string>> = {
   swept: {
     ...FUNDED,
     swept: "-",
-    sweepSent: "-",
     refunded: "funded refunds",
   },
   confirmed: closed("confirmed", "-"),
@@ -138,7 +134,7 @@ const table: Record<string, Record<string, string>> = {
 }
 
 const recordOf = (state: string) =>
-  states[state] === null ? undefined : ({ ...base, ...states[state] } as RegistrationRecord)
+  states[state] === null ? undefined : ({ ...base, ...states[state] } as PendingRegistrationRecord)
 
 function outcome(state: string, event: string): string {
   const before = recordOf(state)
@@ -178,7 +174,7 @@ describe("registrationTransition", () => {
   })
 
   it("reopens a closed address with the refunds and confirmation it had, and nothing else", () => {
-    const record: RegistrationRecord = {
+    const record: PendingRegistrationRecord = {
       ...base,
       phase: "failed_terminal",
       endTime: 300,
@@ -232,7 +228,7 @@ describe("registrationTransition", () => {
   })
 
   it("stamps the close time once: a later broadcast keeps it", () => {
-    const record = { ...base, phase: "confirmed", endTime: 300 } as RegistrationRecord
+    const record = { ...base, phase: "confirmed", endTime: 300 } as PendingRegistrationRecord
     expect(registrationTransition(record, events.broadcastSent, NOW)?.record.endTime).toBe(300)
   })
 

@@ -77,7 +77,7 @@ import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
+beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
 describe("DepositScreen — funding click held across the wallet picker", () => {

@@ -77,8 +77,7 @@ import {
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
-  PendingRegistrationStore,
-  recordRegistrationBroadcastSent,
+  currentRegistration,
   goldenTicketCoverage,
   withRefundInFlight,
   allowanceCovers,
@@ -87,7 +86,6 @@ import {
 } from "@obsidion/front-core"
 import {
   committedProverTip,
-  loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
   registrationOffer,
@@ -145,7 +143,7 @@ import {
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
 } from "../registration/webRegistrationBroadcast"
-import { getPendingStore } from "../registration/webRegistration"
+import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -1060,16 +1058,14 @@ export async function registrationSlice(
   nowMs: number = Date.now(),
 ): Promise<RegistrationSlice | undefined> {
   if (!required) return undefined
-  const record = PendingRegistrationStore.get(webStorage).current(
-    deps.account.getAddress().toString(),
-  )
+  const record = currentRegistration(loadedRegistrations(), deps.account.getAddress().toString())
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
     throw new RegistrationFundingError(
       "no_registration",
       "this account has no registration waiting for the link's deposit",
     )
   }
-  const terms = loadRegistrationTerms(record.account, record.tag)
+  const terms = record.terms ?? null
   const offer = registrationOffer(terms)
   if (offer.funding !== "paylink") {
     throw new RegistrationFundingError(
@@ -1162,7 +1158,7 @@ async function registrationPublish(
   }
   const landed = async (): Promise<void> => {
     freshPayloads.delete(address)
-    await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
+    await session().registrations.broadcastSent(address)
     if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
   if (job()?.state === "landed") {

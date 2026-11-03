@@ -8,7 +8,7 @@ import {
   WalletError,
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
-  recordRegistrationBroadcastSent,
+  registrationAt,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type PendingRegistrationRecord,
@@ -19,7 +19,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
-import { buildWebDetectionDeps, getPendingStore } from "../registration/webRegistration"
+import { buildWebDetectionDeps, knownRegistrations } from "../registration/webRegistration"
 import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
 import { session } from "../../session/session"
 
@@ -119,26 +119,19 @@ export function registrationExecutor(
   config: WebWalletConfig,
 ): BroadcastExecutor<BroadcastJobOf<"registration">> {
   const recordOf = (job: BroadcastJobOf<"registration">) =>
-    getPendingStore().get(job.source.account)
+    registrationAt(knownRegistrations(), job.address)
 
   return {
     landed: async (job) => {
       const record = recordOf(job)
       if (!record) return false
-      return registrationBroadcastSeen(
-        { ...record, sipaAddress: job.address },
-        config,
-        wallet,
-        job.republishSince,
-      )
+      return registrationBroadcastSeen(record, config, wallet, job.republishSince)
     },
     send: async (job, attempt) => {
       const record = recordOf(job)
+      // An address the registration moved off (a refund at the earned price) closed as replaced:
+      // it is recovered, not swept.
       if (!record) throw new WalletError("deposit.addressRetired", "registration ended")
-      // An address the registration moved off (a refund at the earned price) is recovered, not
-      // swept, and a predecessor that spent the rail left nothing to publish.
-      if (record.sipaAddress.toLowerCase() !== job.address)
-        throw new WalletError("deposit.addressRetired", "registration moved")
       const { payload, account } = await registrationBroadcastPayload(wallet, config, record)
       const broadcast = createWebRegistrationBroadcaster({
         wallet,
@@ -149,15 +142,14 @@ export function registrationExecutor(
       })
       const txHash = await broadcast(payload, attempt)
       freshPayloads.delete(job.address)
-      await recordRegistrationBroadcastSent(getPendingStore(), record.account, job.address)
+      await session().registrations.broadcastSent(job.address)
       return txHash
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
       freshPayloads.delete(job.address)
-      const record = recordOf(job)
-      if (record && !record.broadcast)
-        await recordRegistrationBroadcastSent(getPendingStore(), record.account, job.address)
+      if (recordOf(job)?.broadcast === false)
+        await session().registrations.broadcastSent(job.address)
     },
   }
 }

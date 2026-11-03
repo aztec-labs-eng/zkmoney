@@ -13,17 +13,15 @@ import {
 import { formatUnits, parseUnits, type Hex } from "viem"
 import { session, useSession } from "../../session/session"
 import { askedTotal, signedSchedule } from "./registrationAsk"
-import { registrationRouteFor } from "./registrationFunnel"
-import { loadRegistrationTerms } from "./registrationTerms"
 
 /**
  * What a deposit must reach to buy entry to the wallet: the lower of this registration's own
  * signed floor and what an earned tag is asked to deposit. A deposit the sweep would take admits,
  * and so does one at the figure the campaign asked for, whatever the signed schedule prices.
  */
-export function admissionFloor(record: Pick<PendingRegistrationRecord, "account" | "tag">): bigint {
+export function admissionFloor(record: Pick<PendingRegistrationRecord, "terms">): bigint {
   const ask = askedTotal("earned_tag")
-  const signed = signedSchedule(loadRegistrationTerms(record.account, record.tag))
+  const signed = signedSchedule(record.terms)
   // Without a usable signed schedule the ask stands.
   if (signed === undefined) return ask
   const floor = registrationFloor(signed)
@@ -54,15 +52,14 @@ function shown(deposit: SipaDeposit): bigint {
 }
 
 /** The registration is at the earned price: its quote expects it, or its tag was not bought. */
-function expectsEarned(record: Pick<PendingRegistrationRecord, "account" | "tag">): boolean {
-  if (loadRegistrationTerms(record.account, record.tag)?.earnedExpected === true) return true
-  const route = registrationRouteFor(record.tag)
-  return route !== undefined && route !== "paid"
+function expectsEarned(record: Pick<PendingRegistrationRecord, "terms" | "route">): boolean {
+  if (record.terms?.earnedExpected === true) return true
+  return record.route !== undefined && record.route !== "paid"
 }
 
 /** Only a registration at the earned price is admitted at the earned ask. */
 export function depositAdmitted(
-  record: Pick<PendingRegistrationRecord, "account" | "tag">,
+  record: Pick<PendingRegistrationRecord, "terms" | "route">,
   deposit: SipaDeposit | undefined,
 ): boolean {
   return deposit !== undefined && expectsEarned(record) && shown(deposit) >= admissionFloor(record)
@@ -93,7 +90,7 @@ export const hasDepositAdmission = (record: PendingRegistrationRecord): boolean 
  * short of the admission floor restarts the registration but buys no entry.
  */
 export function refundedEntry(
-  record: Pick<PendingRegistrationRecord, "account" | "tag" | "sipaAddress">,
+  record: Pick<PendingRegistrationRecord, "terms" | "sipaAddress">,
   refund: { amount: bigint; txHash: Hex },
 ): PendingRegistrationRecord["refundedEntry"] {
   if (refund.amount < admissionFloor(record)) return undefined

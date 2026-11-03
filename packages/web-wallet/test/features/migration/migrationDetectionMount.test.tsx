@@ -98,6 +98,13 @@ vi.mock("../../../src/session/session", async () => {
     progress: () => {},
   }
   const { balancesOf } = await import("../../support/balances")
+  // Stable, like the session's.
+  const registrations = {
+    view: {
+      get: () => ({ records: h.registrations, loaded: true, failed: false }),
+      subscribe: () => () => {},
+    },
+  }
   // The page's wallet, the account, the token and the balances, read at each render.
   return {
     useSession: () => ({
@@ -107,6 +114,7 @@ vi.mock("../../../src/session/session", async () => {
       account: core.fixed("account", h.account.obsidionAccount),
       token: core.fixed("token", h.asset.current.tokenService),
       balances: balancesOf(h.balance),
+      registrations,
     }),
   }
 })
@@ -217,10 +225,6 @@ vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
-vi.mock("../../../src/features/registration/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/webRegistration")>()),
-  getPendingStore: () => ({ load: async () => {}, list: () => h.registrations }),
-}))
 vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/dev/demoFlag")>()),
   isDemoMode: () => h.demo,
@@ -242,7 +246,7 @@ const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 const { getOperationStore } = await import("../../../src/features/operations/operations")
-await import("../../../src/features/notifications/notifications")
+await import("../../../src/session/session")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")

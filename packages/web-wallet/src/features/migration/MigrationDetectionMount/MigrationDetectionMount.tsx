@@ -26,6 +26,7 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
+  loadRecords,
   useContractServiceContext,
   useSavingsPosition,
   useStore,
@@ -141,7 +142,6 @@ import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
-import { getPendingStore } from "../../registration/webRegistration"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -204,7 +204,7 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { balances, sipaDeposits } = useSession()
+  const { balances, sipaDeposits, registrations } = useSession()
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -1017,18 +1017,16 @@ export function MigrationDetectionMount() {
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    const store = getPendingStore()
-    void store
-      .load()
-      .then(() => {
+    void loadRecords(registrations.view)
+      .then((records) => {
         if (cancelled) return
-        setRegisteredHere(store.list().some((r) => r.l2Address.toLowerCase() === address))
+        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
       })
       .catch((error) => console.warn("[migration] registration record read failed:", error))
     return () => {
       cancelled = true
     }
-  }, [obsidionAccount, askRegisteredHere])
+  }, [obsidionAccount, askRegisteredHere, registrations])
   // Home waits until a check reads every old version, unless the deployment counts none. With the
   // wallet locked nothing can be read in this page.
   useEffect(() => {

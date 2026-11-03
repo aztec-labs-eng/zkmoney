@@ -46,7 +46,9 @@ const l1 = vi.hoisted(() => ({
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
-const { default: depositCopy } = await import("../../../src/features/deposit/DepositScreen/DepositScreen.copy")
+const { default: depositCopy } = await import(
+  "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
+)
 const { saveWalletIdentity } = await import("../../../src/session/account")
 const { tokenFigure } = await import("../../../src/ui/format")
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -60,7 +62,7 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
+beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
 describe("DepositScreen — deposit quote", () => {

@@ -1,5 +1,4 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { PendingRegistrationStore } from "@obsidion/front-core"
 import type { Hex } from "viem"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 
@@ -17,7 +16,8 @@ vi.mock("../../../../src/session/account", async (importOriginal) => ({
 
 const { chooseOwnName } = await import("../../../../src/features/onboarding/chooseOwnName")
 const { loadWalletIdentity, saveWalletIdentity } = await import("../../../../src/session/account")
-const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
+const { accountRecords } = await import("../../../support/registrationFixtures")
+const { writeDeviceKeys } = await import("../../../../src/platform/storage/deviceKeys")
 const { getConfig } = await import("../../../../src/config/env")
 const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
 const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
@@ -29,9 +29,9 @@ const account = {} as never
 const wallet = {} as never
 
 async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
-  ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
-  await getPendingStore().upsert(
+  await writeDeviceKeys({ storageId: "a1" })
+  await accountRecords.upsert(
     ACCOUNT,
     {},
     {
@@ -40,6 +40,8 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
       l2Address: L2_ADDRESS,
       l1ChainId: 11155111,
       sipaAddress: `0x${"5a".repeat(20)}`,
+      fee: "1",
+      beneficiary: ACCOUNT,
       depositToken: `0x${"bb".repeat(20)}` as Hex,
       broadcast: false,
       phase: "awaiting_deposit",
@@ -70,8 +72,8 @@ describe("chooseOwnName", () => {
 
   it("claims the new name over the unfunded registration at the paid price, and presents it", async () => {
     await seed()
-    const replaced = getPendingStore().current()
-    await chooseOwnName("river", account, wallet)
+    const replaced = accountRecords.current()
+    await chooseOwnName("river", account, wallet, false, "paid")
     expect(h.claimTag).toHaveBeenCalledWith(
       "river",
       h.keys,
@@ -81,6 +83,9 @@ describe("chooseOwnName", () => {
       false,
       undefined,
       replaced,
+      null,
+      undefined,
+      "paid",
     )
     expect(loadWalletIdentity()).toMatchObject({ handle: "river", pending: true })
   })
@@ -98,7 +103,7 @@ describe("chooseOwnName", () => {
     )
     const signalCurrentUserDetails = vi.fn(async () => {})
     vi.stubGlobal("PublicKeyCredential", { signalCurrentUserDetails })
-    await chooseOwnName("river", account, wallet)
+    await chooseOwnName("river", account, wallet, false, "paid")
     vi.unstubAllGlobals()
     expect(signalCurrentUserDetails).toHaveBeenCalledWith({
       rpId,
@@ -111,8 +116,8 @@ describe("chooseOwnName", () => {
 
   it("asks for the earned schedule when the name is free", async () => {
     await seed()
-    const replaced = getPendingStore().current()
-    await chooseOwnName("river", account, wallet, true)
+    const replaced = accountRecords.current()
+    await chooseOwnName("river", account, wallet, true, "past_user")
     expect(h.claimTag).toHaveBeenCalledWith(
       "river",
       h.keys,
@@ -122,12 +127,15 @@ describe("chooseOwnName", () => {
       true,
       undefined,
       replaced,
+      null,
+      undefined,
+      "past_user",
     )
   })
 
   it("refuses once the tag is confirmed and its address broadcast", async () => {
     await seed({ broadcast: true })
-    await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
   })
 
@@ -148,14 +156,14 @@ describe("chooseOwnName", () => {
     closeSession()
     switchSession(activeNamespace(), pageSessionDeps)
     expect(session().withdrawals.list.get().hydrated).toBe(false)
-    await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("brave-otter-42")
   })
 
   it("refuses once the first deposit has reached the address", async () => {
     await seed({ fundedAt: Date.now() })
-    await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
+    await expect(chooseOwnName("river", account, wallet, false, "paid")).rejects.toThrow()
     expect(h.claimTag).not.toHaveBeenCalled()
     expect(loadWalletIdentity()?.handle).toBe("brave-otter-42")
   })

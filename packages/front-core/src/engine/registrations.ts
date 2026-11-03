@@ -1,29 +1,30 @@
-import {
-  depositOwed,
-  isTerminalRegistrationPhase,
-  PENDING_REGISTRATION_STORAGE_KEY,
-  registrationStage,
-  type PendingRegistrationPhase,
-} from "../core/services/registration"
+import { depositOwed, registrationStage } from "../core/services/registration"
 import type { Database, Reads, Write } from "./database"
 import { WalletError } from "./errors"
 import {
   encodeRecord,
+  loadRecords,
   persistentStore,
   type PersistentStore,
   type RecordSet,
 } from "./persistentStore"
 import {
+  isTerminalRegistrationPhase,
   isTicketSignup,
+  PENDING_REGISTRATION_STORAGE_KEY,
   REGISTRATION_ROUTES,
-  registrationTransition,
   routeConfirmsTag,
-  type RegistrationChange,
-  type RegistrationEvent,
-  type RegistrationRecord,
+  type PendingRegistrationPhase,
+  type PendingRegistrationRecord,
   type RegistrationRefunds,
   type RegistrationRoute,
   type RegistrationTerms,
+} from "./registrationRecord"
+import {
+  LINK_BINDING,
+  registrationTransition,
+  type RegistrationChange,
+  type RegistrationEvent,
 } from "./registrationTransition"
 import type { SipaDeposits } from "./sipaDeposits"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
@@ -56,6 +57,7 @@ const PHASES = new Set<PendingRegistrationPhase>([
   "confirmed",
   "failed_taken",
   "failed_terminal",
+  "replaced",
 ])
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -64,7 +66,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const unreadable = (detail: string) => new WalletError("unknown", `registrations: ${detail}`)
 
 /** A saved record as this store keeps it. Anything else fails the open. */
-function carried(value: unknown): RegistrationRecord {
+function carried(value: unknown): PendingRegistrationRecord {
   if (!isObject(value)) throw unreadable("a saved record is not one")
   const strings = ["account", "tag", "nameHash", "l2Address", "sipaAddress", "depositToken"]
   const numbers = ["l1ChainId", "retries", "startTime"]
@@ -79,7 +81,10 @@ function carried(value: unknown): RegistrationRecord {
     throw unreadable(`the saved record at ${String(value.sipaAddress)} is not one`)
   const { nextAttemptAt, ...record } = value
   void nextAttemptAt
-  return record as unknown as RegistrationRecord
+  // A record an older build saw funded keeps that as its first funding.
+  if (typeof record.fundedAt === "number" && record.firstFundedAt === undefined)
+    record.firstFundedAt = record.fundedAt
+  return record as unknown as PendingRegistrationRecord
 }
 
 /** The L2 address of the namespace's saved account. Unlock rewrites any older layout to v5. */
@@ -107,18 +112,67 @@ function sideValue(raw: string | undefined): unknown {
   }
 }
 
-const newestFirst = (records: Iterable<RegistrationRecord>) =>
+const newestFirst = (records: Iterable<PendingRegistrationRecord>) =>
   [...records].sort((a, b) => b.startTime - a.startTime)
+
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const ofWallet = (record: PendingRegistrationRecord, l2Address?: string) =>
+  l2Address === undefined || sameAddress(record.l2Address, l2Address)
+const isFailed = (record: PendingRegistrationRecord) =>
+  record.phase === "failed_taken" || record.phase === "failed_terminal"
+
+/** The L1 account's newest record: the one its sessions and ticks act on. */
+export function latestRegistration(
+  records: readonly PendingRegistrationRecord[],
+  account: string,
+): PendingRegistrationRecord | null {
+  return newestFirst(records).find((r) => sameAddress(r.account, account)) ?? null
+}
+
+/** The newest open record, of one wallet when `l2Address` names it. */
+export function currentRegistration(
+  records: readonly PendingRegistrationRecord[],
+  l2Address?: string,
+): PendingRegistrationRecord | null {
+  return (
+    newestFirst(records).find(
+      (r) => !isTerminalRegistrationPhase(r.phase) && ofWallet(r, l2Address),
+    ) ?? null
+  )
+}
+
+/** The newest failed record, of one wallet when `l2Address` names it. */
+export function latestFailedRegistration(
+  records: readonly PendingRegistrationRecord[],
+  l2Address?: string,
+): PendingRegistrationRecord | null {
+  return newestFirst(records).find((r) => isFailed(r) && ofWallet(r, l2Address)) ?? null
+}
+
+/** The record at `sipaAddress`, if the loaded set holds one. */
+export function registrationAt(
+  records: readonly PendingRegistrationRecord[],
+  sipaAddress: string,
+): PendingRegistrationRecord | null {
+  return records.find((r) => sameAddress(r.sipaAddress, sipaAddress)) ?? null
+}
+
+/** Whether a write that confirms the tag owes the address's broadcast. */
+function owesBroadcast(record: PendingRegistrationRecord): boolean {
+  return (
+    !isTerminalRegistrationPhase(record.phase) &&
+    !record.broadcast &&
+    !record.replaced?.broadcastSpent &&
+    !isTicketSignup(record.terms)
+  )
+}
 
 /** Whether an older build confirmed the tag and never owed the address's broadcast. */
 function confirmedUnpublished(
-  record: RegistrationRecord,
+  record: PendingRegistrationRecord,
   deposit: Awaited<ReturnType<SipaDeposits["get"]>>,
 ): boolean {
-  if (isTerminalRegistrationPhase(record.phase)) return false
-  if (record.broadcast || record.replaced?.broadcastSpent || isTicketSignup(record.terms))
-    return false
-  if (deposit?.broadcast) return false
+  if (!owesBroadcast(record) || deposit?.broadcast) return false
   return (
     record.tagConfirmed === true ||
     routeConfirmsTag(record.route) ||
@@ -135,6 +189,8 @@ export interface RegistrationsDeps {
   deposits: Pick<SipaDeposits, "ready" | "get" | "apply">
   /** Whether the namespace is an account's: a page with no account files no registration. */
   account: boolean
+  /** Hears each change this store committed itself, after its commit: the funnel's source. */
+  committed?(changes: readonly RegistrationChange[]): void
 }
 
 /**
@@ -143,9 +199,10 @@ export interface RegistrationsDeps {
  * loads. A failed open reports `failed` and every write rejects.
  */
 export interface RegistrationStore {
-  readonly view: ReadonlyStore<RecordSet<RegistrationRecord>>
+  readonly view: ReadonlyStore<RecordSet<PendingRegistrationRecord>>
+  /** Settles once `view` has loaded, with every write committed before it settles. */
   readonly ready: Promise<void>
-  get(sipaAddress: string, w?: Write): Promise<RegistrationRecord | undefined>
+  get(sipaAddress: string, w?: Write): Promise<PendingRegistrationRecord | undefined>
   /** The change when `event` changed the record. */
   apply(
     sipaAddress: string,
@@ -157,6 +214,23 @@ export interface RegistrationStore {
     events: readonly (readonly [string, RegistrationEvent])[],
     w?: Write,
   ): Promise<RegistrationChange[]>
+  /**
+   * A session's record, in one write: the account's other open records close as replaced, and a
+   * route that confirms the tag owes the address's broadcast.
+   */
+  start(event: Extract<RegistrationEvent, { type: "started" }>): Promise<PendingRegistrationRecord>
+  /** The user settled on the tag, and the address's broadcast is owed, in one write. */
+  confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
+  /**
+   * The link that was to pay the deposit closed unclaimed. Its binding goes, and a settled tag owes
+   * the address's broadcast, in one write: the user is asked for the deposit again.
+   */
+  releaseLink(sipaAddress: string): Promise<RegistrationChange | undefined>
+  /**
+   * A broadcast of `sipaAddress` landed. When the account opened another record since, it spent
+   * that record's rail too, in the same write.
+   */
+  broadcastSent(sipaAddress: string): Promise<void>
 }
 
 export function createRegistrations(deps: RegistrationsDeps): RegistrationStore {
@@ -170,7 +244,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
   const migrate = async (from: number | undefined, w: Write): Promise<void> => {
     if (from !== undefined)
       throw new WalletError("invariant", `registrations: unknown version ${from}`)
-    const records = new Map<string, RegistrationRecord>()
+    const records = new Map<string, PendingRegistrationRecord>()
     const blob = await w.get(PENDING_REGISTRATION_STORAGE_KEY)
     if (blob !== undefined) {
       const saved = parsed(blob, "the saved records")
@@ -184,7 +258,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     // or when it registers the namespace's own address.
     const accounts = new Set([...records.values()].map((r) => r.account.toLowerCase()))
     const address = await ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
-    const ours = (r: RegistrationRecord) =>
+    const ours = (r: PendingRegistrationRecord) =>
       accounts.has(r.account.toLowerCase()) || r.l2Address.toLowerCase() === address
 
     const keys = Object.values(SIDE)
@@ -192,6 +266,7 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       (await legacy.getMany(keys)).map((raw, i) => [keys[i], raw]),
     ) as Record<(typeof keys)[number], string | undefined>
 
+    const archived = new Set<string>()
     const replaced = side[SIDE.replaced]
     if (replaced !== undefined) {
       const list = parsed(replaced, "the replaced records")
@@ -199,21 +274,24 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
       for (const value of list) {
         const record = carried(value)
         const id = registrationId(record.sipaAddress)
-        if (ours(record) && !records.has(id)) records.set(id, record)
+        if (ours(record) && !records.has(id)) {
+          records.set(id, record)
+          archived.add(id)
+        }
       }
     }
     if (records.size === 0) return
 
-    const fold = (id: string, patch: Partial<RegistrationRecord>) => {
+    const fold = (id: string, patch: Partial<PendingRegistrationRecord>) => {
       const record = records.get(id)
       if (record) records.set(id, { ...record, ...patch })
     }
-    const notice = (id: string, patch: NonNullable<RegistrationRecord["notice"]>) =>
+    const notice = (id: string, patch: NonNullable<PendingRegistrationRecord["notice"]>) =>
       fold(id, { notice: { ...records.get(id)?.notice, ...patch } })
-    const newestOf = (match: (r: RegistrationRecord) => boolean) =>
+    const newestOf = (match: (r: PendingRegistrationRecord) => boolean) =>
       newestFirst(records.values()).find(match)
 
-    const pairs = new Map<string, RegistrationRecord>()
+    const pairs = new Map<string, PendingRegistrationRecord>()
     for (const record of newestFirst(records.values())) {
       const key = termsKey(record.account, record.tag)
       if (!pairs.has(key)) pairs.set(key, record)
@@ -259,6 +337,8 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         fold(registrationId(tagged.sipaAddress), { route: route.route as RegistrationRoute })
     }
 
+    for (const id of archived) fold(id, { phase: "replaced" })
+
     const at = Date.now()
     for (const [id, record] of records) {
       w.put(`${PREFIX}/${id}`, encodeRecord(record))
@@ -277,31 +357,33 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
   }
 
   // The migration owes broadcasts on the deposit records, so it opens once their store has.
-  const opening: Promise<PersistentStore<RegistrationRecord>> = deps.deposits.ready.then(() =>
-    persistentStore<RegistrationRecord>(db, {
-      prefix: PREFIX,
-      version: 1,
-      id: (record) => registrationId(record.sipaAddress),
-      migrate,
-      load: "all",
-    }),
+  const opening: Promise<PersistentStore<PendingRegistrationRecord>> = deps.deposits.ready.then(
+    () =>
+      persistentStore<PendingRegistrationRecord>(db, {
+        prefix: PREFIX,
+        version: 1,
+        id: (record) => registrationId(record.sipaAddress),
+        migrate,
+        load: "all",
+      }),
   )
-  const view = memoryStore<RecordSet<RegistrationRecord>>({
+  const view = memoryStore<RecordSet<PendingRegistrationRecord>>({
     records: [],
     loaded: false,
     failed: false,
   })
-  const ready = opening.then((store) => {
+  const ready = opening.then(async (store) => {
     const follow = () => view.set(store.view.get())
     store.view.subscribe(follow)
     follow()
-    return store.ready
+    await store.ready
+    await loadRecords(store.view)
   })
   void ready.then(undefined, () => view.set({ ...view.get(), failed: true }))
 
   const writing = async <T>(
     w: Write | undefined,
-    fn: (store: PersistentStore<RegistrationRecord>, w: Write) => Promise<T>,
+    fn: (store: PersistentStore<PendingRegistrationRecord>, w: Write) => Promise<T>,
   ): Promise<T> => {
     if (!deps.account)
       throw new WalletError("wallet.notReady", "registrations: no account to file one under")
@@ -310,24 +392,63 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     await store.ready
     return db.write((w) => fn(store, w))
   }
-  const applyAll: RegistrationStore["applyAll"] = (events, w) =>
-    writing(w, async (store, w) => {
-      const changes: RegistrationChange[] = []
-      const now = Date.now()
-      for (const [address, event] of events) {
-        // The store's own queue for `w`: concurrent changes to one record each read the last.
-        await store.apply(
-          registrationId(address),
-          (current) => {
-            const change = registrationTransition(current, event, now)
-            if (change) changes.push(change)
-            return change?.record
-          },
-          w,
-        )
-      }
-      return changes
-    })
+  /** `events` in order, in `w`; the caller hears the changes. */
+  const applied = async (
+    store: PersistentStore<PendingRegistrationRecord>,
+    events: readonly (readonly [string, RegistrationEvent])[],
+    w: Write,
+  ) => {
+    const changes: RegistrationChange[] = []
+    const now = Date.now()
+    for (const [address, event] of events) {
+      // The store's own queue for `w`: concurrent changes to one record each read the last.
+      await store.apply(
+        registrationId(address),
+        (current) => {
+          const change = registrationTransition(current, event, now)
+          if (change) changes.push(change)
+          return change?.record
+        },
+        w,
+      )
+    }
+    return changes
+  }
+  /** A write this store commits itself, heard once it lands. */
+  const own = async (
+    fn: (
+      store: PersistentStore<PendingRegistrationRecord>,
+      w: Write,
+    ) => Promise<RegistrationChange[]>,
+  ) => {
+    const changes = await writing(undefined, fn)
+    if (changes.length > 0) deps.committed?.(changes)
+    return changes
+  }
+  const owe = (record: PendingRegistrationRecord, w: Write) =>
+    deps.deposits.apply(
+      record.sipaAddress,
+      {
+        type: "broadcastOwed",
+        address: registrationId(record.sipaAddress),
+        owed: { kind: "registration", source: { type: "registration", account: record.account } },
+        at: Date.now(),
+      },
+      w,
+    )
+  const others = (
+    store: PersistentStore<PendingRegistrationRecord>,
+    account: string,
+    except: string,
+  ) =>
+    store.view
+      .get()
+      .records.filter(
+        (r) =>
+          sameAddress(r.account, account) &&
+          !sameAddress(r.sipaAddress, except) &&
+          !isTerminalRegistrationPhase(r.phase),
+      )
 
   return {
     view: view.readonly,
@@ -335,10 +456,65 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     async get(sipaAddress, w) {
       return (await opening).get(registrationId(sipaAddress), w)
     },
-    applyAll,
+    applyAll: (events, w) =>
+      w
+        ? writing(w, (store, w) => applied(store, events, w))
+        : own((store, w) => applied(store, events, w)),
     async apply(sipaAddress, event, w) {
-      const [change] = await applyAll([[sipaAddress, event]], w)
+      const [change] = w
+        ? await writing(w, (store, w) => applied(store, [[sipaAddress, event]], w))
+        : await own((store, w) => applied(store, [[sipaAddress, event]], w))
       return change
+    },
+    async start(event) {
+      const { account, sipaAddress } = event.record
+      let started: PendingRegistrationRecord | undefined
+      await own(async (store, w) => {
+        const replaced = others(store, account, sipaAddress).map(
+          (r) => [r.sipaAddress, { type: "replaced" }] as const,
+        )
+        const changes = await applied(store, [...replaced, [sipaAddress, event]], w)
+        started = await store.get(registrationId(sipaAddress), w)
+        if (started && routeConfirmsTag(started.route) && owesBroadcast(started))
+          await owe(started, w)
+        return changes
+      })
+      if (!started) throw new WalletError("invariant", "registrations: a start wrote no record")
+      return started
+    },
+    async confirmTag(sipaAddress) {
+      const [change] = await own(async (store, w) => {
+        const changes = await applied(store, [[sipaAddress, { type: "tagConfirmed" }]], w)
+        const record = await store.get(registrationId(sipaAddress), w)
+        if (record && owesBroadcast(record)) await owe(record, w)
+        return changes
+      })
+      return change
+    },
+    async releaseLink(sipaAddress) {
+      const unbound = Object.fromEntries(LINK_BINDING.map((key) => [key, undefined]))
+      const [change] = await own(async (store, w) => {
+        const changes = await applied(
+          store,
+          [[sipaAddress, { type: "termsUpdated", terms: unbound }]],
+          w,
+        )
+        const record = await store.get(registrationId(sipaAddress), w)
+        const settled = record?.tagConfirmed === true || routeConfirmsTag(record?.route)
+        if (record && settled && owesBroadcast(record)) await owe(record, w)
+        return changes
+      })
+      return change
+    },
+    async broadcastSent(sipaAddress) {
+      await own(async (store, w) => {
+        const record = await store.get(registrationId(sipaAddress), w)
+        if (!record) return []
+        const spent = others(store, record.account, sipaAddress).map(
+          (r) => [r.sipaAddress, { type: "predecessorBroadcast", sipaAddress }] as const,
+        )
+        return applied(store, [[sipaAddress, { type: "broadcastSent" }], ...spent], w)
+      })
     },
   }
 }

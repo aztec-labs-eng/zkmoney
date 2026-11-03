@@ -36,7 +36,6 @@ const h = vi.hoisted(() => ({
   boundNameGrantOwner: vi.fn(),
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(async () => ({})),
-  saveTerms: vi.fn(),
   bridge: null as unknown,
 }))
 
@@ -98,9 +97,6 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
 vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
   reservedNameHashes: h.reservedNameHashes,
   boundNameGrantOwner: h.boundNameGrantOwner,
-}))
-vi.mock("../../../src/features/registration/registrationTerms", () => ({
-  saveRegistrationTerms: h.saveTerms,
 }))
 // The lookup is the only stand-in: the diagnosis and the code table are the real ones.
 vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
@@ -512,7 +508,6 @@ beforeEach(() => {
     claim: { deadline: "4102444800" },
     startBroadcast: vi.fn(async () => true),
   })
-  h.saveTerms.mockClear()
   h.bridge = null
   h.getConfig.mockReturnValue({
     rpId: "localhost",
@@ -1428,11 +1423,10 @@ describe("the pinned sign-in", () => {
       namehash("bob.zk.money"),
     ])
     await click("sign-in-login")
-    // The claim server replays the claim; the record, its terms and the pending identity are
+    // The claim server replays the claim; the record with its terms and the pending identity are
     // written here, and the wallet opens on the deposit screen.
     expect(h.claimTag).toHaveBeenCalledTimes(1)
     expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
-    expect(h.saveTerms).toHaveBeenCalledWith(expect.objectContaining({ tag: "bob" }))
     expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
@@ -1462,7 +1456,6 @@ describe("the pinned sign-in", () => {
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
     await click("sign-in-show-passkeys")
     expect(h.claimTag).not.toHaveBeenCalled()
-    expect(h.saveTerms).not.toHaveBeenCalled()
     expect(loadWalletIdentity()).toBeNull()
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)
@@ -1486,7 +1479,6 @@ describe("the pinned sign-in", () => {
     })
     await click("sign-in-show-passkeys")
     expect(h.claimTag).toHaveBeenCalledTimes(1)
-    expect(h.saveTerms).not.toHaveBeenCalled()
     expect(loadWalletIdentity()).toBeNull()
     expect(refused()).toBeNull()
     expect(navigatedTo("/")).toBe(false)

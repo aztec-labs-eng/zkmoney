@@ -60,12 +60,12 @@ const { activeNamespace, closeSession, switchSession } = await import(
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
 /** A session with no wallet or account up. */
-const servicesDown = () => {
+const servicesDown = async () => {
   wallet = account = contractService = null
   closeSession()
-  openTestSession()
+  await openTestSession().registrations.ready
 }
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => switchSession(activeNamespace(), pageSessionDeps).registrations.ready)
 afterEach(closeSession)
 
 describe("gates on the wallet's flows", () => {
@@ -79,7 +79,7 @@ describe("gates on the wallet's flows", () => {
     wallet = { node: {} }
     account = {}
     contractService = {}
-    openTestSession({ wallet, account })
+    await openTestSession({ wallet, account }).registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
@@ -258,9 +258,9 @@ describe("gates on the wallet's flows", () => {
       expect(claimSponsorContext).toHaveBeenCalledTimes(1)
     })
 
-    it.each(["withdraw"])("opens the demo %s route without wallet services", (path) => {
+    it.each(["withdraw"])("opens the demo %s route without wallet services", async (path) => {
       window.history.replaceState({}, "", "/?demo=activity")
-      servicesDown()
+      await servicesDown()
       void setIdentity({ address: "0xabc", handle: "demo" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount(path, path as "send" | "withdraw")
@@ -269,8 +269,8 @@ describe("gates on the wallet's flows", () => {
       expect(claimSponsorContext).not.toHaveBeenCalled()
     })
 
-    it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", () => {
-      servicesDown()
+    it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", async () => {
+      await servicesDown()
       void setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
       mount("withdraw", "withdraw")

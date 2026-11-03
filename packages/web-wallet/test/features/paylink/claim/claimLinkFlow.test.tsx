@@ -205,11 +205,11 @@ vi.mock("../../../../src/features/broadcasts/useOweRegistrationBroadcast", () =>
 
 const navigate = vi.fn()
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }))
-const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint) => {})
+const commitTip = vi.fn((_account: string, _tag: string, _tip: bigint): Promise<void> | void => {})
 vi.mock("../../../../src/features/registration/registrationTerms", () => ({
   useDepositSkim: () => skim.value,
-  commitRegistrationProverTip: (account: string, tag: string, tip: bigint) =>
-    commitTip(account, tag, tip),
+  commitRegistrationProverTip: (record: { account: string; tag: string }, tip: bigint) =>
+    commitTip(record.account, record.tag, tip),
   useRegistrationTerms: () => null,
   committedProverTip: () => 0n,
 }))
@@ -226,12 +226,13 @@ vi.mock("../../../../src/features/paylink/registrationProverTip", () => ({
     onCommit,
   }: {
     active: boolean
-    onCommit: (tip: bigint, speed: string) => void
+    onCommit: (tip: bigint, speed: string) => Promise<void> | void
   }) => {
     const tip = active ? reviewTip.value : undefined
     if (active) speedActive.value = true
+    const saving = React.useRef(Promise.resolve())
     React.useEffect(() => {
-      if (tip !== undefined) onCommit(tip, "faster")
+      if (tip !== undefined) saving.current = Promise.resolve(onCommit(tip, "faster"))
     }, [tip])
     return {
       choice: {
@@ -244,6 +245,7 @@ vi.mock("../../../../src/features/paylink/registrationProverTip", () => ({
       outcome: { proverTip: 0n },
       proverTip: tip,
       settle: () => {},
+      saved: () => saving.current,
     }
   },
 }))
@@ -671,6 +673,8 @@ describe("useClaimLinkFlow", () => {
       expect(container.textContent).toContain(`paylink ${100n * ONE}`)
       expect(container.textContent).toContain(`proving ${ONE}`)
       expect(claimSponsoredLink).not.toHaveBeenCalled()
+      let bound = () => {}
+      bindLinkDeposit.mockReturnValueOnce(new Promise<void>((r) => (bound = r)))
       await act(async () => button("Claim")!.click())
       expect(bindLinkDeposit).toHaveBeenCalledWith(
         record,
@@ -678,6 +682,9 @@ describe("useClaimLinkFlow", () => {
         ONE,
         "faster",
       )
+      // The burn is priced off the binding, so the claim waits for its write.
+      expect(claimSponsoredLink).not.toHaveBeenCalled()
+      await act(async () => bound())
       expect(claimSponsoredLink).toHaveBeenCalledWith(
         paylinkDeps,
         "frag",
@@ -968,6 +975,18 @@ describe("useClaimLinkFlow", () => {
         undefined,
         { fundRegistration: true },
       )
+    })
+
+    it("claims nothing when the review's tip fails to save", async () => {
+      entered()
+      claimSponsoredLink.mockRejectedValueOnce(cancelled())
+      await render()
+      await settle()
+      commitTip.mockRejectedValueOnce(new Error("disk full"))
+      await remount()
+      await act(async () => button("Claim")!.click())
+      expect(claimSponsoredLink).toHaveBeenCalledOnce()
+      expect(errorModal).toHaveBeenCalled()
     })
 
     it("tries twice more after a voucher read that timed out, then hands the review back", async () => {

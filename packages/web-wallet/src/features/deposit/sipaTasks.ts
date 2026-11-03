@@ -128,8 +128,8 @@ export interface SipaPipelineDeps {
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
-  /** The L2 account whose registration holds funds in signup's custody, if any. */
-  custody: ReadonlyStore<string | null>
+  /** A registration holds funds in signup's custody. */
+  custody: ReadonlyStore<boolean>
   stamps: FundingStamps
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
@@ -161,7 +161,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** Ready, with the pace to read L1 at, while a screen watches or signup holds funds. */
   const shownAddresses: Resource<number> = {
     ...derived([watchers.readonly, deps.custody], (n, custody) =>
-      n > 0 ? WATCHING : custody !== null ? IN_CUSTODY : UNWATCHED,
+      n > 0 ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
     ),
     name: "sipaShownAddresses",
     demand() {},

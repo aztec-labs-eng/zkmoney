@@ -7,6 +7,7 @@
  */
 import {
   WalletError,
+  bestEffort,
   accountResource,
   createAccountRecord,
   type AccountRecord,
@@ -32,6 +33,8 @@ import {
   type ContactStorage,
   type Database,
   type OperationStore,
+  type PendingRegistrationRecord,
+  type RegistrationChange,
   type ReadonlyStore,
   type RecordSet,
   type SipaDeposit,
@@ -105,11 +108,14 @@ export interface SessionDeps {
   broadcasts: BroadcastDeps
   /** The unlocked master secret, or null while locked. */
   secretKey(): Promise<Fr | null | undefined>
-  /** The L2 account whose registration holds funds in signup's custody, if any, over its stores. */
+  /** Whether a registration holds funds in signup's custody, over its stores. */
   custody(
+    registrations: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
     deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
     withdrawals: Withdrawals["list"],
-  ): ReadonlyStore<string | null>
+  ): ReadonlyStore<boolean>
+  /** Hears the registration changes the store committed: the funnel's source. */
+  registrationCommitted?(changes: readonly RegistrationChange[]): void
   /** An account's session only. */
   signIn?: SignInDeps
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
@@ -166,6 +172,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     legacy: deps.database,
     deposits: sipaDeposits,
     account: namespace.id !== null,
+    committed: deps.registrationCommitted,
   })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
@@ -242,8 +249,8 @@ export function openSession(deps: SessionDeps) {
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
-    /** The account's registration records; a page with no account files none. */
-    registrationStore: core.registrations,
+    /** The account's registrations, live and replaced; a page with no account files none. */
+    registrations: core.registrations,
     ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
@@ -305,10 +312,6 @@ export function openSession(deps: SessionDeps) {
     get contactActivity() {
       return features.views().contactActivity
     },
-    /** This wallet's registrations, live and replaced. */
-    get registrations() {
-      return features.views().registrations
-    },
     get bell() {
       return features.views().bell
     },
@@ -340,30 +343,42 @@ export function servesAnotherAccount(): boolean {
   return id !== null && pageAccount !== undefined && id !== pageAccount
 }
 
+/** The session a switch makes current, and the open one it replaces when it opens one. */
+type Switch = { next: Session; replaces?: Session | null }
+
+function nextSession(
+  namespace: Namespace,
+  page: PageSessionDeps,
+  handoff?: ObsidionAccount,
+): Switch {
+  const open = current.get()
+  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
+    console.error("[session] another account signed in on this page; it serves the first one")
+    return open ? { next: open } : nextSession(namespaceOf(null), page)
+  }
+  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
+    if (handoff) open.account?.handOff(handoff)
+    return { next: open }
+  }
+  return { next: openSession(page(namespace, handoff)), replaces: open }
+}
+
 /**
- * Makes the namespace's session current: at boot, on sign-in and from the demo seed. The same
- * namespace keeps the open session, which takes `handoff` as its account; an open account's session
- * stays until it closes. Another account's never opens on this page: its sign-in reloads first, and
- * reaching here instead is a bug. `page` builds the deps of a session this opens.
+ * Makes the namespace's session current: at boot and from the demo seed. The same namespace keeps
+ * the open session, which takes `handoff` as its account; an open account's session stays until
+ * it closes. Another account's never opens on this page: its sign-in reloads first, and reaching
+ * here instead is a bug. `page` builds the deps of a session this opens.
  */
 export function switchSession(
   namespace: Namespace,
   page: PageSessionDeps,
   handoff?: ObsidionAccount,
 ): Session {
-  const open = current.get()
-  if (namespace.id !== null && (pageAccount ??= namespace.id) !== namespace.id) {
-    console.error("[session] another account signed in on this page; it serves the first one")
-    return open ?? switchSession(namespaceOf(null), page)
-  }
-  if (open && (open.namespace.id === namespace.id || open.namespace.id !== null)) {
-    if (handoff) open.account?.handOff(handoff)
-    return open
-  }
-  open?.close()
-  const session = openSession(page(namespace, handoff))
-  current.set(session)
-  return session
+  const { next, replaces } = nextSession(namespace, page, handoff)
+  if (replaces === undefined) return next
+  replaces?.close()
+  current.set(next)
+  return next
 }
 
 /** Gives the account a sign-in built to the committed account's session. */
@@ -381,11 +396,24 @@ export function closeSession(): void {
   current.set(null)
 }
 
-/** Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. */
-export function followSavedSession(page: PageSessionDeps): void {
+/**
+ * Follows each saved change of the session pointers: a sign-in, or a rejected key's removal. A
+ * session it opens becomes current once its registrations have loaded, so no reader sees them
+ * unloaded; the replaced session's work stops at once.
+ */
+export async function followSavedSession(page: PageSessionDeps): Promise<void> {
   const namespace = activeNamespace()
-  if (namespace.id === null) closeSession()
-  switchSession(namespace, page)
+  const open = current.get()
+  const { next, replaces } =
+    namespace.id === null && open && open.namespace.id !== null
+      ? { next: openSession(page(namespace)), replaces: open }
+      : nextSession(namespace, page)
+  replaces?.close()
+  await bestEffort("unknown", next.registrations.ready)
+  if (replaces === undefined) return
+  // A switch that landed while this one loaded stands.
+  if (current.get() !== replaces) return next.close()
+  current.set(next)
 }
 
 function opened(open: Session | null): Session {

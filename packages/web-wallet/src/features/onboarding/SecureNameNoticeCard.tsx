@@ -9,6 +9,7 @@ import {
   depositPhaseCopy,
   sipaReasonShown,
   depositDetailOffer,
+  currentRegistration,
   depositOwed,
   fundsIn,
   selectSipaDeposit,
@@ -36,7 +37,7 @@ import { ticketActivation } from "../paylink/ticketContinuation"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
 import { useDepositAdmission } from "../registration/admission"
 import {
-  getPendingStore,
+  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../registration/webRegistration"
@@ -53,8 +54,10 @@ import {
 } from "../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { registrationRecoveryNeeded, useRegistrationRefunded } from "../registration/registrationQuoteRecovery"
-import { reportRegistrationLapsed } from "../registration/registrationFunnel"
+import {
+  registrationRecoveryNeeded,
+  useRegistrationRefunded,
+} from "../registration/registrationQuoteRecovery"
 import { session, useSession } from "../../session/session"
 
 const CLOCK_MS = 60_000
@@ -106,7 +109,7 @@ function railStuckAt(): number | null {
 const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
 
 function railReason() {
-  const open = getPendingStore().current()
+  const open = currentRegistration(loadedRegistrations())
   const deposit = open ? depositOf(open.sipaAddress) : undefined
   if (!deposit) return { deposit: null, shown: undefined }
   const processing = session().sipaProcessingObserver?.stateFor(deposit.sipaAddress)
@@ -124,9 +127,10 @@ function subscribeRailStage(onChange: () => void): () => void {
 
 /** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
-  const deposit = useStore(useSession().sipaDeposits.view, (set) =>
-    selectSipaDeposit(set, props.sipaAddress),
-  )
+  const { sipaDeposits, registrations } = useSession()
+  const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, props.sipaAddress))
+  // Records that cannot be read offer no exit: which sweep the address takes is unknown.
+  const unread = useStore(registrations.view, (view) => view.failed)
   const { state: processing } = useSipaProcessing(props.sipaAddress)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
@@ -141,11 +145,13 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
       />
     )
   }
-  const offer = depositDetailOffer(deposit, {
-    processing,
-    registration: registrationRecordForSipa(deposit.sipaAddress) ?? undefined,
-    now: Date.now(),
-  })
+  const offer = unread
+    ? undefined
+    : depositDetailOffer(deposit, {
+        processing,
+        registration: registrationRecordForSipa(deposit.sipaAddress) ?? undefined,
+        now: Date.now(),
+      })
   return (
     <DepositDetailModal
       record={deposit}
@@ -220,15 +226,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearInterval(timer)
   }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
-  const lapsed =
-    open?.stage !== undefined &&
-    depositOwed(open.stage) &&
-    !depositAdmitted &&
-    quoteExpired(terms, nowMs)
   const burns = useStore(session().withdrawals.list)
-  useEffect(() => {
-    if (lapsed && record) reportRegistrationLapsed(record.account, record.phase)
-  }, [lapsed, record])
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null

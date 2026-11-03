@@ -7,35 +7,15 @@ import { CHAIN_POLL, mineBlocks } from "./chain"
 import {
   chooseSignUpOption,
   continuePastPhoneSteps,
+  readAccountRecords,
   readAccountStorage,
   readWalletKey,
-  walletEntries,
 } from "./browser"
 import { fundRegistrationDeposit } from "./l1"
 
-// registrationTerms.ts: one key per `account:tag`, all under this prefix (the legacy single key
-// is the prefix itself).
-const TERMS_KEY = "webwallet.registration.terms"
-
-/** The stored quote, whichever registration on this device holds one. */
-const termsSnapshot = async (page: Page) =>
-  Object.values(await walletEntries(page, TERMS_KEY))[0] ?? null
-
-/** The signed schedule the wallet stored at claim time, once it is there. */
-export async function storedRegistrationTerms(
-  page: Page,
-  timeoutMs = 30_000,
-): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
-  await expect.poll(() => termsSnapshot(page), { timeout: timeoutMs }).not.toBeNull()
-  return JSON.parse((await termsSnapshot(page))!) as never
-}
-
-// PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
-const RECORDS_KEY = "@obsidion/pending-registration/records"
-
 /** The durable registration record's fields the e2e asserts on. */
 export interface StoredRegistrationRecord {
-  /** The predicted L1 OxideAccount the record is keyed by. */
+  /** The predicted L1 OxideAccount. */
   account: string
   tag: string
   l2Address: string
@@ -46,17 +26,34 @@ export interface StoredRegistrationRecord {
   fundedAt?: number
   sweptAt?: number
   retries: number
+  terms?: Record<string, unknown>
+  notice?: { recovery?: true; acknowledged?: true }
 }
 
-/** The open (or latest) durable registration record. */
+/** The active account's registration records, newest first. */
+async function registrationRecords(page: Page): Promise<StoredRegistrationRecord[]> {
+  const records = await readAccountRecords<StoredRegistrationRecord>(page, "registrations")
+  return records.sort((a, b) => b.startTime - a.startTime)
+}
+
+/** The stored quote of the newest registration holding one. */
+const termsSnapshot = async (page: Page) =>
+  (await registrationRecords(page)).find((r) => r.terms)?.terms ?? null
+
+/** The signed schedule the wallet stored at claim time, once it is there. */
+export async function storedRegistrationTerms(
+  page: Page,
+  timeoutMs = 30_000,
+): Promise<{ fee: string; minDeposit: string; feeWaived: boolean }> {
+  await expect.poll(() => termsSnapshot(page), { timeout: timeoutMs }).not.toBeNull()
+  return (await termsSnapshot(page)) as never
+}
+
+/** The account's newest durable registration record. */
 export async function pendingRegistrationRecord(
   page: Page,
 ): Promise<StoredRegistrationRecord | null> {
-  const records = await readAccountStorage<Record<string, StoredRegistrationRecord>>(
-    page,
-    RECORDS_KEY,
-  )
-  return records ? Object.values(records)[0] ?? null : null
+  return (await registrationRecords(page))[0] ?? null
 }
 
 /**
@@ -189,21 +186,15 @@ export async function isIdentitySettled(page: Page): Promise<boolean> {
   const raw = await readWalletKey(page, "webwallet.identity")
   if (!raw) return false
   // The wallet derives it as `isTagPresentationPending` does: the tag's newest record is confirmed,
-  // and the recovery marker does not name it.
+  // and owes no recovery notice.
   const identity = JSON.parse(raw) as { handle?: string; address: string }
-  const records = await readAccountStorage<Record<string, StoredRegistrationRecord>>(
-    page,
-    RECORDS_KEY,
+  const record = (await registrationRecords(page)).find(
+    (r) =>
+      r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
   )
-  const record = Object.values(records ?? {})
-    .sort((a, b) => b.startTime - a.startTime)
-    .find(
-      (r) =>
-        r.tag === identity.handle && r.l2Address.toLowerCase() === identity.address.toLowerCase(),
-    )
   if (!record) return true
-  const marker = await readWalletKey(page, "webwallet.registration.recovery")
-  return record.phase === "confirmed" && marker !== record.tag
+  const recoveryOwed = record.notice?.recovery === true && record.notice.acknowledged !== true
+  return record.phase === "confirmed" && !recoveryOwed
 }
 
 /** {@link isIdentitySettled}, polled — for callers that mine their own blocks. */

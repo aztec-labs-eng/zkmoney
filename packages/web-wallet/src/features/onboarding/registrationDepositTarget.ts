@@ -3,7 +3,6 @@ import type { Address } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import type { DepositTarget, ShownAddress } from "../sipa/depositTarget"
 import type { RegistrationAsk } from "./RegistrationAskLine"
-import { reportRegistrationDepositShown } from "../registration/registrationFunnel"
 import { registrationAddressPublished } from "../registration/webRegistration"
 
 /**
@@ -32,9 +31,10 @@ export function useRegistrationDepositTarget(
         floor,
         ask: total,
         held: seen,
-        // The deposit rail's own cadence picks this up from here; nothing to push by hand.
+        // The deposit rail's own cadence picks this up from here; nothing to push by hand. The
+        // funnel reports the address from the write that created its record.
         onFunded: () => {},
-        onShown: reportRegistrationDepositShown,
+        onShown: () => {},
       },
     [address, spent, floor, total, seen],
   )

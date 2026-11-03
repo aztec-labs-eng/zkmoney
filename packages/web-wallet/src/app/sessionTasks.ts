@@ -77,7 +77,6 @@ import {
   feedSources,
   mergedRows,
   oldVersionWithdrawalRecords,
-  registrationRecords,
 } from "../ui/activity/feedSources"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
@@ -102,7 +101,7 @@ function views(core: SessionCore) {
   const identity = walletIdentity()
   const base = feedBase(requests, withdrawals, sipaDeposits, processing)
   const rows = bellRows(activity, notifications, reads.open)
-  const sources = notificationSources(base, rows, identity, milestones)
+  const sources = notificationSources(base, rows, identity, milestones, core.registrations.view)
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
   return {
@@ -113,7 +112,6 @@ function views(core: SessionCore) {
     homeRows,
     feed: feedSources(base, homeRows),
     contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
-    registrations: registrationRecords(),
     bell: bell(sources, notifications),
     sources,
   }
@@ -240,7 +238,7 @@ export function sessionTasks(core: SessionCore) {
           milestones,
           visible: deps.visible,
           catchUp: deps.catchUp,
-          custody: deps.custody(sipaDeposits.view, withdrawals.list),
+          custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {

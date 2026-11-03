@@ -28,6 +28,8 @@ import { registrationExecutor } from "../features/broadcasts/registrationExecuto
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
+import { registrationFunnel } from "../features/registration/registrationFunnel"
+import { fireOnboardingEvent } from "../lib/analytics"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -194,6 +196,7 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
     broadcasts: pageBroadcasts,
     secretKey: () => getAuthService().getSecretKey(),
     custody: registrationCustody,
+    registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
     features: sessionTasks,
     page: pageSessionDeps,
     ...(namespace.id
