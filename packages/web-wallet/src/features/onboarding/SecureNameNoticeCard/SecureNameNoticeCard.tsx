@@ -28,7 +28,8 @@ import { getConfig } from "../../../config/env"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
-import { decodeLink } from "../../paylink/sponsoredPaylink"
+import { linkOf, ticketClaimGate, ticketClaimView } from "../../paylink/ticketClaim"
+import { useActionVerdict } from "../../actionGate"
 import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
@@ -55,13 +56,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
-function directLink(fragment: string): boolean {
-  try {
-    return decodeLink(fragment).flavor === "direct"
-  } catch {
-    return false
-  }
-}
 
 /** What the hero says while Home's own claim of the link waits to start. */
 function holdBody(countdown: string | undefined): string {
@@ -160,14 +154,14 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash()
+  const stashedLink = stashed === null ? null : linkOf(stashed)
   const claims = useStore(own.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
-  const autoGaveUp = stashed !== null && claims.gaveUp.has(stashed)
-  const autoHold = stashed === null ? undefined : claims.holds.get(stashed)
-  const opensAt = typeof autoHold === "object" ? autoHold.claimableFrom : undefined
   const node = useResource(own.wallet)?.node
-  const chainNow = usePolledChainSeconds(opensAt === undefined ? undefined : node)
+  const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
+  const opensAt = stashedLink?.claimableFrom ?? undefined
   const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
+  const claimOpen = useActionVerdict("claim") === "open"
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
@@ -193,11 +187,25 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving and the send. Home claims a ready direct link
     // by itself, so the tap is asked for only once that try is over without a claim.
+    const auto =
+      ticket.state === "ready"
+        ? ticketClaimView(
+            ticketClaimGate({
+              activation: ticket.state,
+              link: linkOf(ticket.stash.fragment),
+              chainNow,
+              open: claimOpen,
+            }),
+            claims,
+            ticket.stash.fragment,
+          )
+        : undefined
     const claimingLink =
-      (claimRunning && (ticket.state === "ready" || ticket.state === "submitted")) ||
-      (ticket.state === "ready" && !autoGaveUp && directLink(ticket.stash.fragment))
+      (claimRunning && ticket.state === "submitted") ||
+      auto?.kind === "claiming" ||
+      auto?.kind === "hold"
     // Home's own claim has not started: what it waits for, since the bell has nothing yet.
-    const held = claimingLink && !claimRunning ? autoHold : undefined
+    const held = auto?.kind === "hold" ? auto.hold : undefined
     const submitted = claimingLink || ticket.state === "submitted"
     const tag = record.tag
     const title = held
@@ -212,7 +220,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       ? copy.ticket.title.renew
       : copy.ticket.title.open
     const body = held
-      ? holdBody(countdown)
+      ? holdBody(typeof held === "object" ? countdown : undefined)
       : claimingLink
       ? copy.ticket.body.claiming
       : ticket.state === "submitted"

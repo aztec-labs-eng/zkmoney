@@ -97,7 +97,7 @@ export function ClaimLinkSheet({
       ? unfundedRegistration(accountAddress, burns)
       : null
   const running = claimState.running.has(fragment)
-  const failure = claimState.failures.get(fragment)
+  const failure = claimState.failed.get(fragment)
   const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
 
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
@@ -113,13 +113,10 @@ export function ClaimLinkSheet({
   // The automatic claim cannot get past this on its own, so the review is where the tap is.
   const tapOnly =
     link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed")
-  const autoTried = claimState.autoTried.has(fragment)
-  // Home's own claim of this link is still to come on this page.
+  // A claim of this link ran or failed on this page: Home's own is not still to come.
+  const tried = running || claimState.failed.has(fragment)
   const autoDue =
-    continuation?.activation.state === "ready" &&
-    link?.flavor === "direct" &&
-    !tapOnly &&
-    !autoTried
+    continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
   const hold = continuation
     ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
@@ -132,7 +129,7 @@ export function ClaimLinkSheet({
       : link?.amount !== undefined
       ? parseUnits(link.amount, decimals)
       : undefined
-  const reviewing = continuation !== null && (requested || tapOnly || autoTried)
+  const reviewing = continuation !== null && (requested || tapOnly || tried)
   // Only a ready signup has a fundable quote; the split it was offered stands in.
   const reviewSchedule = !continuation
     ? undefined

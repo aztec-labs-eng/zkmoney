@@ -43,7 +43,24 @@ import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import copy from "./ClaimLinkSheet.copy"
-import { CLAIM_START, claimTransition, type ClaimEvent, type ClaimState } from "./claimTransition"
+
+/** Home's claim sheet for one stashed link. */
+export interface ClaimState {
+  /** This tab's earlier read until a read here answers; null until seeded. */
+  link: PaymentLink | null
+  /** `link` is only this tab's earlier read: its status may be stale, so nothing is offered off it. */
+  seedOnly: boolean
+  /** The reads stopped: they answered, failed, or ran out of time. */
+  readSettled: boolean
+  /** They stopped without reading the note, which only a read here supplies. */
+  noteMissed: boolean
+  /** A claim this sheet started is at work. */
+  claiming: boolean
+  beat?: ClaimBeat
+  l1Open: boolean
+  /** The sheet gave up deciding whether the link funds the registration: the plain prompt shows. */
+  detectExpired: boolean
+}
 
 /** How long the sheet waits to learn whether the link funds a registration before the prompt. */
 const DETECT_BUDGET_MS = 15_000
@@ -188,8 +205,16 @@ export function openClaimFlow(
   live: () => ClaimInputs,
   io = CLAIM_IO,
 ) {
-  const state = memoryStore<ClaimState>(CLAIM_START)
-  const send = (e: ClaimEvent) => state.set(claimTransition(state.get(), e))
+  const state = memoryStore<ClaimState>({
+    link: null,
+    seedOnly: false,
+    readSettled: false,
+    noteMissed: false,
+    claiming: false,
+    l1Open: false,
+    detectExpired: false,
+  })
+  const set = (patch: Partial<ClaimState>) => state.set({ ...state.get(), ...patch })
   let shown = false
   let handedOff = false
   /** A claim this sheet started is at work. */
@@ -215,7 +240,7 @@ export function openClaimFlow(
     if (state.get().readSettled) return
     stall = setTimeout(() => {
       if (running()) return armStall()
-      send({ type: "settled", noteRead: false })
+      set({ readSettled: true, noteMissed: true })
       react()
     }, LINK_READ_BUDGET_MS)
   }
@@ -236,7 +261,7 @@ export function openClaimFlow(
       watched,
       fragment,
       (fresh) => {
-        send({ type: "read", link: fresh })
+        set({ link: fresh, seedOnly: false })
         armStall()
         react()
       },
@@ -246,13 +271,13 @@ export function openClaimFlow(
         }),
       (noteRead) => {
         clearTimeout(stall)
-        send({ type: "settled", noteRead })
+        set({ readSettled: true, noteMissed: !noteRead })
         react()
       },
     )
   }
   const reread = () => {
-    send({ type: "reread" })
+    set({ readSettled: false, noteMissed: false })
     watch()
   }
   const depsChanged = () => {
@@ -280,10 +305,6 @@ export function openClaimFlow(
       released.add(record.sipaAddress)
       io.release(record)
     }
-    const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
-    // What the automatic claim cannot get past on its own: the hero asks for the tap.
-    if (activation.state === "ready" && (link?.flavor === "email" || unreadable || closed))
-      own.claims.gaveUp(fragment)
   }
 
   const handOff = () => {
@@ -294,8 +315,7 @@ export function openClaimFlow(
   const onScreen = () => shown && !handedOff
   // Home's own claim of the link started: the bell carries it from here, as a send's does.
   const followAuto = () => {
-    const { running, autoTried } = own.claims.state.get()
-    if (running.has(fragment) && autoTried.has(fragment) && !mine && !live().requested) handOff()
+    if (running() && !mine && !live().requested) handOff()
   }
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
@@ -330,9 +350,9 @@ export function openClaimFlow(
       // Already claiming: the notification row owns it, unless the review was asked for.
       if (running() && !live().requested) return live().onDone()
       shown = true
-      send({ type: "seeded", link, seedOnly: readBefore(fragment) })
+      set({ link, seedOnly: readBefore(fragment) })
       const detect = setTimeout(
-        () => live().detecting && send({ type: "detectExpired" }),
+        () => live().detecting && set({ detectExpired: true }),
         DETECT_BUDGET_MS,
       )
       const stops = [
@@ -376,14 +396,14 @@ export function openClaimFlow(
         return false
       }
       begin()
-      send({ type: "started" })
+      set({ claiming: true, beat: undefined })
       // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
       const abort = new AbortController()
       signIn = abort
       const stage = (s: ClaimStage) => {
         // Proving and submitting start before the passkey prompt; the sheet keeps its last beat.
-        if (onScreen() && s !== "proving" && s !== "submitting")
-          send({ type: "beat", beat: s as ClaimBeat })
+        if (onScreen() && state.get().claiming && s !== "proving" && s !== "submitting")
+          set({ beat: s as ClaimBeat })
       }
       void io
         .claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
@@ -398,7 +418,7 @@ export function openClaimFlow(
             if (reason !== undefined) own.claims.failed(fragment, reason)
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
-            send({ type: "ended" })
+            set({ claiming: false })
             if (reason !== undefined) showClaimFailure(e, reason)
           },
         )
@@ -436,7 +456,7 @@ export function openClaimFlow(
       live().onDone()
     },
     retryRead: reread,
-    openL1: (open: boolean) => send({ type: "l1", open }),
+    openL1: (open: boolean) => set({ l1Open: open }),
     cancelSignIn: () => signIn?.abort(),
   }
 }

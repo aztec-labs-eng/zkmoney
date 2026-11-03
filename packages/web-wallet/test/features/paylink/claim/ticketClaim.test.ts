@@ -19,6 +19,7 @@ import {
   TICKET_CLAIM_IO,
   ticketClaim,
   ticketClaimGate,
+  ticketClaimView,
 } from "../../../../src/features/paylink/ticketClaim"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
@@ -69,6 +70,26 @@ describe("the automatic claim's gate", () => {
     ["an open window", {}, { kind: "claim" }],
   ])("%s", (_, over, gate) => {
     expect(ticketClaimGate({ ...ready, ...over })).toEqual(gate)
+  })
+})
+
+describe("the automatic claim's view", () => {
+  const hold = { kind: "hold", hold: "preparing" } as const
+  const none = { running: new Set<string>(), failed: new Map<string, string | undefined>() }
+  it.each([
+    ["a claim of the link at work", hold, { ...none, running: new Set(["f"]) }, "claiming"],
+    [
+      "a claim of the link that failed here",
+      hold,
+      { ...none, failed: new Map([["f", "x"]]) },
+      "tap",
+    ],
+    ["a gate that asks for the tap", { kind: "tap" } as const, none, "tap"],
+    ["a gate that holds", hold, none, "hold"],
+    ["a gate that claims", { kind: "claim" } as const, none, "claiming"],
+    ["no automatic claim", { kind: "idle" } as const, none, "idle"],
+  ])("%s", (_, gate, claims, kind) => {
+    expect(ticketClaimView(gate, claims, "f").kind).toBe(kind)
   })
 })
 
@@ -187,14 +208,11 @@ it("holds while the window is shut, then claims once it opens and the link stays
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.claims.state.get().holds.get(PAYLINK_FRAGMENT)).toEqual({ claimableFrom: OPENS })
   expect(h.calls.claims).toBe(0)
   chainNow = OPEN_AT
   await vi.advanceTimersByTimeAsync(5_000)
   const state = h.claims.state.get()
   expect(h.calls.claims).toBe(1)
-  expect(state.holds.has(PAYLINK_FRAGMENT)).toBe(false)
-  expect(state.autoTried.has(PAYLINK_FRAGMENT)).toBe(true)
   expect(state.running.has(PAYLINK_FRAGMENT)).toBe(false)
 })
 
@@ -291,7 +309,6 @@ it("hands a link whose window closed to the review's tap", async () => {
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.claims.state.get().gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
   expect(h.calls.claims).toBe(0)
 })
 
@@ -304,7 +321,7 @@ it("backs off after a failure a later try may get past, kept across a restart, a
   await vi.advanceTimersByTimeAsync(0)
   expect(h.calls.claims).toBe(1)
   const state = h.claims.state.get()
-  expect(state.gaveUp.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+  expect(state.failed.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
   h.stop()
   h.start()
   await vi.advanceTimersByTimeAsync(4_000)
@@ -325,9 +342,9 @@ describe("an automatic claim that ends without a claim", () => {
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
+    expect(state.failed.has(PAYLINK_FRAGMENT)).toBe(true)
     expect(state.requested).toBe(PAYLINK_FRAGMENT)
-    expect(state.failures.has(PAYLINK_FRAGMENT)).toBe(shown.length > 0)
+    expect(state.failed.get(PAYLINK_FRAGMENT) !== undefined).toBe(shown.length > 0)
     expect(h.calls.shown.length).toBe(shown.length)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.calls.claims).toBe(1)
@@ -341,7 +358,7 @@ describe("an automatic claim that ends without a claim", () => {
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.gaveUp.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+    expect(state.failed.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
     expect(state.running.has(PAYLINK_FRAGMENT)).toBe(false)
   })
 })

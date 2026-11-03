@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
 /**
- * Home's claim sheet for one stashed link: its one state change, the review's split, and the flow
- * over the session's records with the link's reads and the claim standing in.
+ * Home's claim sheet for one stashed link: the review's split, and the flow over the session's
+ * records with the link's reads and the claim standing in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadRecords, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
@@ -12,11 +12,6 @@ import {
   reviewQuote,
   type ClaimInputs,
 } from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
-import {
-  CLAIM_START,
-  claimTransition,
-  type ClaimEvent,
-} from "../../../../src/features/paylink/ClaimLinkSheet/claimTransition"
 import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
@@ -41,30 +36,6 @@ const fresh = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   amount: "20",
   claimableFrom: 100,
   ...over,
-})
-
-describe("the claim sheet's state change", () => {
-  const link = fresh()
-  it.each<[string, ClaimEvent, Partial<typeof CLAIM_START>]>([
-    ["a seed", { type: "seeded", link, seedOnly: true }, { link, seedOnly: true }],
-    ["a read", { type: "read", link }, { link, seedOnly: false }],
-    ["reads that missed the note", { type: "settled", noteRead: false }, { noteMissed: true }],
-    ["a re-read", { type: "reread" }, { readSettled: false, noteMissed: false }],
-    ["a claim", { type: "started" }, { claiming: true }],
-    ["a claim's end", { type: "ended" }, { claiming: false }],
-    ["the Ethereum sheet", { type: "l1", open: true }, { l1Open: true }],
-    ["a decision past its time", { type: "detectExpired" }, { detectExpired: true }],
-  ])("%s", (_, event, patch) => {
-    const before = { ...CLAIM_START, readSettled: true, noteMissed: true, claiming: true }
-    expect(claimTransition(before, event)).toEqual({ ...before, ...patch })
-  })
-
-  it("keeps a beat only while a claim runs", () => {
-    const beat = { type: "beat", beat: "building" } as const
-    expect(claimTransition(CLAIM_START, beat).beat).toBeUndefined()
-    const running = claimTransition(CLAIM_START, { type: "started" })
-    expect(claimTransition(running, beat).beat).toBe("building")
-  })
 })
 
 describe("a signup review's split", () => {
@@ -231,7 +202,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new Error("refused"))
     await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
-    expect(h.claims().failures.has(PAYLINK_FRAGMENT)).toBe(true)
+    expect(h.claims().failed.has(PAYLINK_FRAGMENT)).toBe(true)
     expect(shown).toHaveLength(1)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
     off()
@@ -243,7 +214,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new TxInFlightError("0xclaim", new Error("lost")))
     await vi.waitFor(() => expect(h.inputs.onDone).toHaveBeenCalledOnce())
-    expect(h.claims().failures.size).toBe(0)
+    expect(h.claims().failed.size).toBe(0)
   })
 
   it("reports a failure after the hand-off only on the review", async () => {
@@ -252,7 +223,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.flow.handOff()
     h.claim.end(new Error("refused"))
-    await vi.waitFor(() => expect(h.claims().failures.has(PAYLINK_FRAGMENT)).toBe(true))
+    await vi.waitFor(() => expect(h.claims().failed.has(PAYLINK_FRAGMENT)).toBe(true))
     expect(h.flow.state.get().claiming).toBe(true)
   })
 
@@ -303,13 +274,6 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(h.flow.claim(true, Promise.resolve())).toBe(false)
   })
 
-  it("asks for the tap once the reads stop without the claim window", async () => {
-    const h = await sheet({}, ticket())
-    h.reads.answer(fresh({ claimableFrom: undefined }))
-    h.reads.settle(false)
-    expect(h.claims().gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
-  })
-
   it("hands back the deposit the link was to pay once a fresh read finds it closed, once", async () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
@@ -317,7 +281,6 @@ describe("the claim sheet of a ticket signup's link", () => {
     h.reads.answer(fresh({ status: "claimed" }))
     h.reads.answer(fresh({ status: "claimed" }))
     expect(h.released).toEqual([SIPA])
-    expect(h.claims().gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
   })
 
   it("hands back the deposit of a link read closed while a claim ran, once that claim fails", async () => {
@@ -342,13 +305,13 @@ describe("the claim sheet of a ticket signup's link", () => {
   it("hands off as Home's own claim of the link starts, unless its review was asked for", async () => {
     const shown = await sheet({ requested: true }, ticket())
     const own = await sheet({}, ticket())
-    session().claims.startAuto(PAYLINK_FRAGMENT)
+    session().claims.start(PAYLINK_FRAGMENT)
     expect(own.inputs.onDone).toHaveBeenCalledOnce()
     expect(shown.inputs.onDone).not.toHaveBeenCalled()
   })
 
   it("keeps the review of a tapped retry after Home's own claim ended", async () => {
-    session().claims.startAuto(PAYLINK_FRAGMENT)
+    session().claims.start(PAYLINK_FRAGMENT)
     session().claims.end(PAYLINK_FRAGMENT)
     const h = await sheet({}, ticket())
     h.reads.answer(fresh())
