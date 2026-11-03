@@ -1,8 +1,9 @@
 /**
  * This browser's device keys: the session tuple, the passkey identity map, the local settings, the
  * ticket signups and spent tickets, the request payments held, and the e2e build's create request
- * and parked deposits. They sit beside the accounts' namespaces in the rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
- * `Database`, so a failed write rejects and changes nothing.
+ * and parked deposits. They sit beside the accounts' namespaces in the rollup's wallet database and
+ * keep the keys older builds wrote. Writes commit through the page's `Database`, so a failed write
+ * rejects and changes nothing.
  */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
@@ -11,6 +12,7 @@ import {
 } from "@obsidion/core/constants"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
 import { deviceStorage } from "./rollupStorage"
+import { walletStoreIsPersistent } from "./walletStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
@@ -121,7 +123,8 @@ export interface Device extends ReadonlyStore<DeviceState> {
   load(): Promise<void>
 }
 
-export function deviceState(db: Database): Device {
+/** `durable`: whether `db` outlives the page; only then does `load` drop what it carried. */
+export function deviceState(db: Database, durable = walletStoreIsPersistent): Device {
   let saved = NOTHING_SAVED
   let signups: ReadonlyMap<string, string> = new Map()
   let loaded = false
@@ -162,7 +165,8 @@ export function deviceState(db: Database): Device {
       })
       // Published once the read, and any carry, committed.
       state.set(stateOf(saved, signups, loaded))
-      if (carried) dropOlderPayments()
+      // An in-memory database forgets what it carried, so the older key stays for the next load.
+      if (carried && durable()) dropOlderPayments()
     },
   }
 }

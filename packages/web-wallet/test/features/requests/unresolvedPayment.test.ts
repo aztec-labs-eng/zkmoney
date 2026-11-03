@@ -10,9 +10,10 @@ import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKe
 const A = "0x00000000000000000000000000000000000000aA"
 const B = "0x00000000000000000000000000000000000000bB"
 
-async function page(entries = new Map<string, string>()) {
+/** A page over `entries`; `durable` says whether its database outlives the page. */
+async function page(entries = new Map<string, string>(), durable = true) {
   const db = openDatabase(memoryBackend(entries))
-  const device = deviceState(db)
+  const device = deviceState(db, () => durable)
   await device.load()
   return { db, device, entries }
 }
@@ -57,6 +58,14 @@ describe("unresolved request payments", () => {
     expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
     expect(entries.get(DEVICE_KEYS.unresolvedPayments)).toBe(older)
     expect(localStorage.getItem(DEVICE_KEYS.unresolvedPayments)).toBeNull()
+  })
+
+  it("keeps an older build's hold in localStorage while the database lasts only for the page", async () => {
+    const older = JSON.stringify({ [`mainnet:${A.toLowerCase()}`]: { at: 1, submission: "s1" } })
+    localStorage.setItem(DEVICE_KEYS.unresolvedPayments, older)
+    const { device } = await page(new Map(), false)
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
+    expect(localStorage.getItem(DEVICE_KEYS.unresolvedPayments)).toBe(older)
   })
 
   it("adds older builds' holds to ones this database already keeps", async () => {
