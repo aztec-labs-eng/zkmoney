@@ -1,6 +1,7 @@
 // The light node's L1. An l1-sim chain in this process, loaded from a snapshot of Aztec's L1 contracts as the
 // local network deploys them (fixtures/aztec-l1.json, written by `aztec-l1-fixture.ts`), and served on a local port
-// in this process (fetchRoutes.ts) for code that dials an L1 URL.
+// in this process (fetchRoutes.ts) for code that dials an L1 URL. The fixture holds two rollups; each light node
+// follows one through its own view of the chain (`LightL1.rollup`).
 import { readFileSync } from "node:fs"
 import { InboxContract, OutboxContract, RollupContract } from "@aztec-labs/ethereum/contracts"
 import { createPublicClient, custom, encodeAbiParameters, hexToBigInt, keccak256 } from "viem"
@@ -9,9 +10,14 @@ import { span } from "./spans.js"
 import { route, unroute } from "./fetchRoutes.js"
 import { L1Chain, type L1Snapshot, createL1Provider } from "@obsidion/l1-sim"
 
-export interface AztecL1Fixture {
-  addresses: Record<string, string>
+/** One Aztec deployment on the L1: its own registry, rollup, Inbox and Outbox. */
+export interface RollupFixture {
+  addresses: Record<string, `0x${string}`>
   rollupVersion: number
+}
+
+export interface AztecL1Fixture {
+  rollups: RollupFixture[]
   snapshot: L1Snapshot
 }
 
@@ -33,7 +39,8 @@ export interface LightL1 {
   /** The chain now; {@link LightL1.restore} replaces it behind the same URL. */
   readonly chain: L1Chain
   url: string
-  fixture: Omit<AztecL1Fixture, "snapshot">
+  /** The rollup this view follows. */
+  fixture: RollupFixture
   /** MessageSent events mined since the last call, in Inbox order. */
   newInboxMessages(): Promise<InboxMessage[]>
   /** Whether L1 has mined blocks the light node has not scanned its Inbox in. */
@@ -57,22 +64,32 @@ export interface LightL1 {
   restore(snapshot: LightL1Snapshot): Promise<void>
   /** Answers one JSON-RPC request body (single or batch), as the URL's handler does. */
   handle(body: string): Promise<string>
+  /**
+   * The same chain, behind the same URL, seen for the fixture's rollup `index`: its own Inbox scan and checkpoints.
+   * The first rollup's view is this one. A snapshot records the view's own scan, and a restore sets every view's.
+   */
+  rollup(index: number): LightL1
   close(): Promise<void>
 }
 
 let fixtureCache: AztecL1Fixture | undefined
-const loadFixture = () =>
+const loadFixture = (): AztecL1Fixture =>
   (fixtureCache ??= JSON.parse(
     readFileSync(new URL("./fixtures/aztec-l1.json", import.meta.url), "utf8"),
   ))
 
 export async function startLightL1(): Promise<LightL1> {
-  const { snapshot, ...fixture } = loadFixture()
+  const { snapshot, rollups } = loadFixture()
   let chain!: L1Chain
   let provider!: ReturnType<typeof createL1Provider>
-  let inbox!: InboxContract
-  let outbox!: OutboxContract
-  let scanned = 0n
+  let client!: ReturnType<typeof createPublicClient>
+  /** What each rollup's view reads: its Inbox and Outbox on the current chain, and how far it has scanned. */
+  const views = rollups.map((fixture) => ({
+    fixture,
+    inbox: undefined as unknown as InboxContract,
+    outbox: undefined as unknown as OutboxContract,
+    scanned: 0n,
+  }))
   const use = (next: L1Chain, scannedTo: bigint) => {
     chain = next
     if (process.env.L1SIM_SLOTS_IN_AN_EPOCH)
@@ -83,20 +100,25 @@ export async function startLightL1(): Promise<LightL1> {
       request: (args: { method: string; params?: unknown }) =>
         span(`l1.${args.method}`, () => raw.request(args as never)),
     } as typeof raw
-    const client = createPublicClient({
+    client = createPublicClient({
       chain: foundry,
       transport: custom(provider),
       pollingInterval: 50,
     })
-    inbox = new InboxContract(client as never, fixture.addresses.inboxAddress!)
-    outbox = new OutboxContract(client as never, fixture.addresses.outboxAddress!)
-    scanned = scannedTo
+    for (const view of views) {
+      view.inbox = new InboxContract(client as never, view.fixture.addresses.inboxAddress!)
+      view.outbox = new OutboxContract(client as never, view.fixture.addresses.outboxAddress!)
+      view.scanned = scannedTo
+    }
   }
   // A block with no transactions sends no Inbox message, so one mined right after a scan needs no scan of its own.
+  // Only inside `provider.exclusive`, as every direct write here is: a JSON-RPC send (a relayer's) mined between the
+  // read and the mine would otherwise be skipped by every view, and its Inbox message lost.
   const mineEmpty = async () => {
     const before = BigInt(chain.head.header.number)
     await chain.mineEmpty()
-    if (scanned === before) scanned = BigInt(chain.head.header.number)
+    for (const view of views)
+      if (view.scanned === before) view.scanned = BigInt(chain.head.header.number)
   }
   const loaded = await L1Chain.load(snapshot)
   use(loaded, BigInt(loaded.head.header.number))
@@ -121,62 +143,75 @@ export async function startLightL1(): Promise<LightL1> {
   }
   const url = await route("l1", async (body) => ({ status: 200, body: await handle(body) }))
 
-  return {
-    get chain() {
-      return chain
-    },
-    url,
-    fixture,
-    async newInboxMessages() {
-      const head = BigInt(chain.head.header.number)
-      if (head <= scanned) return []
-      const logs = await inbox.getMessageSentEvents(scanned + 1n, head)
-      scanned = head
-      return logs.map((log) => ({
-        index: log.args.index,
-        leaf: log.args.leaf,
-        l1BlockNumber: log.l1BlockNumber,
-        inboxRollingHash: log.args.inboxRollingHash,
-      }))
-    },
-    hasUnscannedBlocks: () => BigInt(chain.head.header.number) > scanned,
-    get outbox() {
-      return outbox
-    },
-    async settleCheckpoint(checkpoint, archiveRoot, outHash, timestamp) {
-      const word = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}` as const
-      const rollup = fixture.addresses.rollupAddress! as `0x${string}`
-      const stf = hexToBigInt(RollupContract.stfStorageSlot as `0x${string}`)
-      const archiveSlot = hexToBigInt(
-        keccak256(
-          encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [checkpoint, stf + 1n]),
-        ),
-      )
-      await chain.setStorageAt(rollup, archiveSlot, word(archiveRoot))
-      await chain.setStorageAt(
-        rollup,
-        stf,
-        word(RollupContract.packChainTips(checkpoint, checkpoint)),
-      )
-      if (outHash !== 0n)
-        await chain.setStorageAt(
-          fixture.addresses.outboxAddress! as `0x${string}`,
-          OutboxContract.getEpochRootStorageSlot(checkpoint as never, 1),
-          word(outHash),
-        )
-      if (timestamp > Number(chain.head.header.timestamp)) chain.setNextBlockTimestamp(timestamp)
-      await mineEmpty()
-    },
-    async warpTo(timestamp: number) {
-      if (Number(chain.head.header.timestamp) >= timestamp) return
-      chain.setNextBlockTimestamp(timestamp)
-      await mineEmpty()
-    },
-    snapshot: () => ({ chain: chain.dump(), scanned: scanned.toString() }),
-    async restore(next) {
-      use(await L1Chain.load(next.chain), BigInt(next.scanned))
-    },
-    handle,
-    close: async () => void unroute(url),
+  const viewOf = (index: number): LightL1 => {
+    const view = views[index]
+    if (!view) throw new Error(`The L1 fixture has no rollup ${index}`)
+    const { fixture } = view
+    return {
+      get chain() {
+        return chain
+      },
+      url,
+      fixture,
+      async newInboxMessages() {
+        const head = BigInt(chain.head.header.number)
+        if (head <= view.scanned) return []
+        const logs = await view.inbox.getMessageSentEvents(view.scanned + 1n, head)
+        view.scanned = head
+        return logs.map((log) => ({
+          index: log.args.index,
+          leaf: log.args.leaf,
+          l1BlockNumber: log.l1BlockNumber,
+          inboxRollingHash: log.args.inboxRollingHash,
+        }))
+      },
+      hasUnscannedBlocks: () => BigInt(chain.head.header.number) > view.scanned,
+      get outbox() {
+        return view.outbox
+      },
+      settleCheckpoint: (checkpoint, archiveRoot, outHash, timestamp) =>
+        provider.exclusive(async () => {
+          const word = (v: bigint) => `0x${v.toString(16).padStart(64, "0")}` as const
+          const rollup = fixture.addresses.rollupAddress! as `0x${string}`
+          const stf = hexToBigInt(RollupContract.stfStorageSlot as `0x${string}`)
+          const archiveSlot = hexToBigInt(
+            keccak256(
+              encodeAbiParameters(
+                [{ type: "uint256" }, { type: "uint256" }],
+                [checkpoint, stf + 1n],
+              ),
+            ),
+          )
+          await chain.setStorageAt(rollup, archiveSlot, word(archiveRoot))
+          await chain.setStorageAt(
+            rollup,
+            stf,
+            word(RollupContract.packChainTips(checkpoint, checkpoint)),
+          )
+          if (outHash !== 0n)
+            await chain.setStorageAt(
+              fixture.addresses.outboxAddress! as `0x${string}`,
+              OutboxContract.getEpochRootStorageSlot(checkpoint as never, 1),
+              word(outHash),
+            )
+          if (timestamp > Number(chain.head.header.timestamp))
+            chain.setNextBlockTimestamp(timestamp)
+          await mineEmpty()
+        }),
+      warpTo: (timestamp: number) =>
+        provider.exclusive(async () => {
+          if (Number(chain.head.header.timestamp) >= timestamp) return
+          chain.setNextBlockTimestamp(timestamp)
+          await mineEmpty()
+        }),
+      snapshot: () => ({ chain: chain.dump(), scanned: view.scanned.toString() }),
+      async restore(next) {
+        use(await L1Chain.load(next.chain), BigInt(next.scanned))
+      },
+      handle,
+      rollup: viewOf,
+      close: async () => void unroute(url),
+    }
   }
+  return viewOf(0)
 }

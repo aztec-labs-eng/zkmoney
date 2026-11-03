@@ -1,4 +1,5 @@
-// A world is one light node and its L1, in this process. Code in this process reaches them through routed
+// A world is one light node and its L1, in this process, and on request a second light node on the L1's other
+// rollup (`otherRollup`). Code in this process reaches them through routed
 // URLs (fetchRoutes.ts, no port); a browser reaches the same handlers through its context's routes (`dispatch`).
 // A snapshot restores into the same world, behind the same URLs.
 import { mkdir, readFile, writeFile } from "node:fs/promises"
@@ -22,6 +23,12 @@ export interface World extends LightWorld {
   timings: Record<string, number>
   /** Also routes the node and L1 at these fixed origins (an E2E world's placeholders); returns the unroute. */
   routeAt(origins: { node: string; l1: string }): () => void
+  /**
+   * A light node on the L1 fixture's second rollup, started on first call and kept until the world stops: another
+   * Aztec deployment on the same L1, with its own registry, for a migration between rollups. A restore stops it,
+   * as its rollup's L1 state goes back with the snapshot, and the next call starts a fresh one.
+   */
+  otherRollup(): Promise<{ node: LightAztecNode; nodeUrl: string }>
   /** Called once state may have changed: after an L1 block or an L2 block, a burst coalesced into one call. */
   onChange(listener: () => void): () => void
   stop(): Promise<void>
@@ -55,32 +62,18 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
     has: (_target, key) => key in light.node,
   })
   const node = spanMethods(current, "node")
-  const rpc = createNamespacedSafeJsonRpcServer(
-    {
-      aztec: [node, AztecNodeApiSchema],
-      node: [node, AztecNodeApiSchema],
-      aztecDebug: [node, AztecNodeDebugApiSchema],
-      nodeDebug: [node, AztecNodeDebugApiSchema],
-    } as never,
-    { http200OnError: false },
-  )
-  // The server's own request handlers, without the HTTP app around them: nothing listens.
-  const handlers = rpc as unknown as {
-    processBatch(requests: unknown[]): Promise<unknown[]>
-    processRequest(request: unknown): Promise<object>
-  }
-  const answerNode = async (body: string) => {
-    const request = JSON.parse(body)
-    const reply = Array.isArray(request)
-      ? await handlers.processBatch(request)
-      : await handlers.processRequest(request)
-    return {
-      status: !Array.isArray(reply) && "error" in reply ? 400 : 200,
-      body: jsonStringify(reply),
-    }
-  }
+  const answerNode = answerer(node)
   const nodeUrl = await route("node", answerNode)
   const routed: (() => void)[] = []
+  let other: Promise<{ light: LightNode; nodeUrl: string }> | undefined
+  const stopOther = async () => {
+    const running = other
+    other = undefined
+    if (!running) return
+    const { light: stopping, nodeUrl: url } = await running
+    unroute(url)
+    await stopping.stop()
+  }
 
   return {
     l1,
@@ -104,6 +97,7 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
       const state = JSON.parse(await readFile(join(dir, "node.json"), "utf8"))
       light = configured(await createLightNode(l1, { dir: join(dir, "node"), state }))
       await previous.stop()
+      await stopOther()
       // A snapshot's chains stop at its last blocks, and a tx anchors to the latest one: resumed with a block at the
       // wall clock on each, as chains that kept running would be, a restored world works however old the snapshot is.
       await light.node.warpL2TimeAtLeastTo(Math.floor(Date.now() / 1000))
@@ -120,6 +114,16 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
         unrouteL1()
       }
     },
+    otherRollup() {
+      other ??= (async () => {
+        const started = configured(await createLightNode(l1.rollup(1)))
+        return { light: started, nodeUrl: await route("node", answerer(started.node)) }
+      })()
+      return other.then(({ light: started, nodeUrl: url }) => ({
+        node: started.node,
+        nodeUrl: url,
+      }))
+    },
     onChange(listener) {
       changeListeners.add(listener)
       return () => changeListeners.delete(listener)
@@ -129,8 +133,36 @@ export async function startWorld(opts: { inclusionDelayMs?: number } = {}): Prom
       offL1()
       for (const unrouteOne of routed) unrouteOne()
       unroute(nodeUrl)
+      await stopOther()
       await light.stop()
       await l1.close()
     },
+  }
+}
+
+/** A node's JSON-RPC handlers, without the HTTP app around them: nothing listens. */
+function answerer(node: LightAztecNode) {
+  const rpc = createNamespacedSafeJsonRpcServer(
+    {
+      aztec: [node, AztecNodeApiSchema],
+      node: [node, AztecNodeApiSchema],
+      aztecDebug: [node, AztecNodeDebugApiSchema],
+      nodeDebug: [node, AztecNodeDebugApiSchema],
+    } as never,
+    { http200OnError: false },
+  )
+  const handlers = rpc as unknown as {
+    processBatch(requests: unknown[]): Promise<unknown[]>
+    processRequest(request: unknown): Promise<object>
+  }
+  return async (body: string) => {
+    const request = JSON.parse(body)
+    const reply = Array.isArray(request)
+      ? await handlers.processBatch(request)
+      : await handlers.processRequest(request)
+    return {
+      status: !Array.isArray(reply) && "error" in reply ? 400 : 200,
+      body: jsonStringify(reply),
+    }
   }
 }

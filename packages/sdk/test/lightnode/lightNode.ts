@@ -22,6 +22,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { DateProvider } from "@aztec-labs/foundation/timer"
 import { cloneEphemeralStoreFrom, openEphemeralStore } from "@aztec-labs/kv-store/lmdb-v2"
+import { readFileSync } from "node:fs"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -73,8 +74,15 @@ import { UnseenBlockHoldOff } from "../../node_modules/@aztec-labs/aztec-node/de
 import { OutboxTreesResolver } from "../../node_modules/@aztec-labs/archiver/dest/modules/outbox_trees_resolver.js"
 
 const CHAIN_ID = 31337
-/** The rollup version: the L1 fixture's when there is an L1, else 1. */
-let VERSION = 1
+/** The Aztec release the node runs, as a real node reports it: callers check its major version. */
+const NODE_VERSION: string = JSON.parse(
+  readFileSync(
+    new URL("../../node_modules/@aztec-labs/stdlib/package.json", import.meta.url),
+    "utf8",
+  ),
+).version
+/** The rollup version: its L1 rollup's when there is an L1, else 1. */
+const versionOf = (l1?: LightL1) => l1?.fixture.rollupVersion ?? 1
 /** The sandbox's L2 gas price, so fee paths see a non-zero fee. */
 const GAS_FEES = new GasFees(0, 1_145_010_100_000n)
 /** The sandbox's slot timing; the TXE's empty constants give a nonsensical per-checkpoint gas budget. */
@@ -345,6 +353,9 @@ export class LightAztecNode {
     return () => this.blockListeners.delete(listener)
   }
   private readonly pending = new Map<string, Tx>()
+  private get version() {
+    return versionOf(this.l1)
+  }
 
   constructor(
     readonly archiver: LightArchiver,
@@ -382,9 +393,9 @@ export class LightAztecNode {
   async getNodeInfo() {
     const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never)
     return {
-      nodeVersion: "light",
+      nodeVersion: NODE_VERSION,
       l1ChainId: CHAIN_ID,
-      rollupVersion: VERSION,
+      rollupVersion: this.version,
       enr: undefined,
       l1ContractAddresses: await this.getL1ContractAddresses(),
       protocolContractAddresses: await this.getProtocolContractAddresses(),
@@ -426,10 +437,10 @@ export class LightAztecNode {
     })
   }
   getNodeVersion() {
-    return Promise.resolve("light")
+    return Promise.resolve(NODE_VERSION)
   }
   getVersion() {
-    return Promise.resolve(VERSION)
+    return Promise.resolve(this.version)
   }
   getChainId() {
     return Promise.resolve(CHAIN_ID)
@@ -592,7 +603,7 @@ export class LightAztecNode {
         timestamp: globals.timestamp,
         blockNumber: globals.blockNumber,
         l1ChainId: CHAIN_ID,
-        rollupVersion: VERSION,
+        rollupVersion: this.version,
         setupAllowList: await getDefaultAllowedSetupFunctions(),
         gasFees: skipFeeEnforcement ? GasFees.empty() : GAS_FEES,
         skipFeeEnforcement,
@@ -733,7 +744,6 @@ export async function createLightNode(
   l1?: LightL1,
   restore?: { dir: string; state: LightNodeState },
 ): Promise<LightNode> {
-  if (l1) VERSION = l1.fixture.rollupVersion
   const timings: Record<string, number> = {}
   let t = performance.now()
   const lap = (k: string) => {
@@ -805,7 +815,7 @@ export async function createLightNode(
     )
   const checkpointGlobals = (slotNumber: SlotNumber, timestamp: bigint) => ({
     chainId: new Fr(CHAIN_ID),
-    version: new Fr(VERSION),
+    version: new Fr(versionOf(l1)),
     slotNumber,
     timestamp,
     coinbase: EthAddress.ZERO,
