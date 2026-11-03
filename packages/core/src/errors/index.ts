@@ -38,6 +38,8 @@ export type ErrorCode =
   | "deposit.registrationMoved"
   | "migration.noResolverRegistry"
   | "deposit.broadcastDropped"
+  | "deposit.sendHeld"
+  | "deposit.holdUnsaved"
   | "deposit.broadcastFailed"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"

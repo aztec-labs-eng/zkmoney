@@ -1,7 +1,7 @@
 /**
  * This browser's device keys: the session tuple, the passkey identity map, the local settings, the
- * ticket signups and spent tickets, and the e2e build's create request and parked deposits. They sit beside the accounts' namespaces in the
- * rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
+ * ticket signups and spent tickets, the request payments held, and the e2e build's create request
+ * and parked deposits. They sit beside the accounts' namespaces in the rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
  * `Database`, so a failed write rejects and changes nothing.
  */
 import {
@@ -10,6 +10,7 @@ import {
   type LocalConfig,
 } from "@obsidion/core/constants"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import { deviceStorage } from "./rollupStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
@@ -24,7 +25,11 @@ export const DEVICE_KEYS = {
   lastCreateRequest: "webwallet.e2e.lastCreateRequest",
   ticketSpent: "obsidion.ticket-spent",
   pendingDeposits: "webwallet.pendingDeposits",
+  unresolvedPayments: "webwallet.unresolved-payments",
 } as const
+
+/** Request payments held, by `<network>:<payee>`: each may still be on its way. */
+export type UnresolvedPayments = ReadonlyMap<string, { at: number; submission: string }>
 
 /** A ticket signup's key: one per relying party and link. */
 export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
@@ -58,13 +63,14 @@ const HELD_BY_KEY: ReadonlyMap<string, DeviceKey> = new Map(HELD.map((k) => [DEV
 const NOTHING_SAVED = Object.fromEntries(HELD.map((k) => [k, null])) as Saved
 
 /** The device keys as saved, with the settings decoded. */
-export type DeviceState = Omit<Saved, keyof LocalConfig> & {
+export type DeviceState = Omit<Saved, keyof LocalConfig | "unresolvedPayments"> & {
   analyticsConsent: boolean
   /** The consent question was answered: a decline saves `false`. */
   consentAsked: boolean
   allowNonContactRequests: boolean
   /** The saved ticket signups, by key. */
   ticketSignups: ReadonlyMap<string, string>
+  unresolvedPayments: UnresolvedPayments
   /** Set once `load` read the saved keys: before then nothing here is known. */
   loaded: boolean
 }
@@ -82,6 +88,16 @@ function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalC
   }
 }
 
+/** Saved holds that do not parse hold nothing, as older builds read them. */
+function payments(raw: string | null): UnresolvedPayments {
+  try {
+    const parsed: unknown = raw === null ? {} : JSON.parse(raw)
+    return new Map(parsed && typeof parsed === "object" ? Object.entries(parsed) : [])
+  } catch {
+    return new Map()
+  }
+}
+
 const stateOf = (
   saved: Saved,
   ticketSignups: ReadonlyMap<string, string>,
@@ -92,6 +108,7 @@ const stateOf = (
   consentAsked: saved.analyticsConsent !== null,
   allowNonContactRequests: decode("allowNonContactRequests", saved.allowNonContactRequests),
   ticketSignups,
+  unresolvedPayments: payments(saved.unresolvedPayments),
   loaded,
 })
 
@@ -126,13 +143,37 @@ export function deviceState(db: Database): Device {
   })
   return {
     ...state.readonly,
-    load: () =>
-      db.write(async (w) => {
+    async load() {
+      const carried = olderPayments()
+      await db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
         saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
+        if (saved.unresolvedPayments === null && carried !== null) {
+          w.put(DEVICE_KEYS.unresolvedPayments, carried)
+          saved = { ...saved, unresolvedPayments: carried }
+        }
         signups = new Map(await db.range(TICKET_SIGNUP_PREFIX))
         loaded = true
         state.set(stateOf(saved, signups, loaded))
-      }),
+      })
+      if (carried !== null) dropOlderPayments()
+    },
+  }
+}
+
+/** The holds older builds kept in `localStorage`, carried into the database once. */
+function olderPayments(): string | null {
+  try {
+    return deviceStorage.getItem(DEVICE_KEYS.unresolvedPayments)
+  } catch {
+    return null
+  }
+}
+
+function dropOlderPayments(): void {
+  try {
+    deviceStorage.removeItem(DEVICE_KEYS.unresolvedPayments)
+  } catch (err) {
+    console.warn("[device] the older payment holds stay until the next load", err)
   }
 }

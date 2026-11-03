@@ -37,6 +37,8 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
+  "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
+  "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
   "deposit.overCap": "This amount is over the network's maximum per deposit",
   "deposit.fundingReverted": "Funding transfer {hash} reverted",

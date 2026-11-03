@@ -1,26 +1,57 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { clearPayment, holdPayment, paymentHeld } from "../../../src/features/requests/unresolvedPayment"
+import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import {
+  clearPayment,
+  holdPayment,
+  paymentHeld,
+} from "../../../src/features/requests/unresolvedPayment"
+import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKeys"
 
 const A = "0x00000000000000000000000000000000000000aA"
 const B = "0x00000000000000000000000000000000000000bB"
 
+async function page(entries = new Map<string, string>()) {
+  const db = openDatabase(memoryBackend(entries))
+  const device = deviceState(db)
+  await device.load()
+  return { db, device, entries }
+}
+
 describe("unresolved request payments", () => {
   beforeEach(() => localStorage.clear())
 
-  it("holds a payee's address until the payer clears it", () => {
-    holdPayment("mainnet", A, "s1")
-    expect(paymentHeld("mainnet", A.toLowerCase() as typeof A)).toBe(true)
-    expect(paymentHeld("mainnet", B)).toBe(false)
-    expect(paymentHeld("testnet", A)).toBe(false)
-    clearPayment("mainnet", A)
-    expect(paymentHeld("mainnet", A)).toBe(false)
+  it("holds a payee's address in the page's device state until the payer clears it", async () => {
+    const { db, device } = await page()
+    await holdPayment(db, "mainnet", A, "s1")
+    expect(paymentHeld(device.get(), "mainnet", A.toLowerCase() as typeof A)).toBe(true)
+    expect(paymentHeld(device.get(), "mainnet", B)).toBe(false)
+    expect(paymentHeld(device.get(), "testnet", A)).toBe(false)
+    await clearPayment(db, "mainnet", A)
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(false)
   })
 
-  it("lets a refused approval drop only its own marker", () => {
-    holdPayment("mainnet", A, "s1")
-    clearPayment("mainnet", A, "s2")
-    expect(paymentHeld("mainnet", A)).toBe(true)
-    clearPayment("mainnet", A, "s1")
-    expect(paymentHeld("mainnet", A)).toBe(false)
+  it("lets a refused approval drop only its own hold", async () => {
+    const { db, device } = await page()
+    await holdPayment(db, "mainnet", A, "s1")
+    await clearPayment(db, "mainnet", A, "s2")
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
+    await clearPayment(db, "mainnet", A, "s1")
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(false)
+  })
+
+  it("carries a hold an older build kept in localStorage into the database once", async () => {
+    const older = JSON.stringify({ [`mainnet:${A.toLowerCase()}`]: { at: 1, submission: "s1" } })
+    localStorage.setItem(DEVICE_KEYS.unresolvedPayments, older)
+    const { device, entries } = await page()
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
+    expect(entries.get(DEVICE_KEYS.unresolvedPayments)).toBe(older)
+    expect(localStorage.getItem(DEVICE_KEYS.unresolvedPayments)).toBeNull()
+  })
+
+  it("refuses the approval when the database cannot save the hold", async () => {
+    const { db } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, "{"]]))
+    await expect(holdPayment(db, "mainnet", A, "s1")).rejects.toMatchObject({
+      code: "deposit.holdUnsaved",
+    })
   })
 })

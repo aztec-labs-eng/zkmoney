@@ -2,7 +2,13 @@ import { Modal } from "../../ui/Modal"
 import { useEffect, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
-import { depositLimits, floorToTypeable, type UsdValuation } from "@obsidion/front-core"
+import { errorMessage } from "../../errors/catalog"
+import {
+  depositLimits,
+  floorToTypeable,
+  WalletError,
+  type UsdValuation,
+} from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -39,7 +45,6 @@ import { FundingCapacityPanel } from "./FundingCapacityPanel"
 import type { UnknownCapacityPolicy } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
-import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
 import {
   useWalletPrompt,
   useWalletPromptStall,
@@ -76,6 +81,10 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
     return undefined
   }
 }
+
+/** The approval's hold could not be saved, or another send's hold refused it. */
+const isHoldRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
 
 /**
  * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop
@@ -357,11 +366,10 @@ export function DepositFromWalletModal({
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
         e instanceof DesktopSendOpenError ||
-        e instanceof UnresolvedSendStorageError ||
-        e instanceof UnresolvedSendHeldError
+        isHoldRefusal(e)
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
-        setPreflightNote(e.message)
+        setPreflightNote(e instanceof WalletError ? errorMessage(e) : e.message)
         setPhase("form")
         return
       }
