@@ -62,7 +62,7 @@ import { openSavings, savingsRescanToken } from "../features/savings/savingsGate
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { withdrawalRescan } from "../features/withdraw/withdrawGateway"
+import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/requests"
@@ -196,11 +196,20 @@ export function sessionTasks(core: SessionCore) {
           refreshBalance: () => scan.refreshBalance(),
         }),
     )
+    const rescan = rescanWithdrawals({
+      store: withdrawals,
+      deployment: () => getOxideTuple(getConfig()),
+      l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
+      wake: () => void wake(core.withdrawalTracker),
+    })
     const tasks = [
       scan.task,
-      withdrawalRescan({ wallet, token }),
+      withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
-      savingsMovesReplay({ wallet, account, token, savings }, milestones),
+      savingsMovesReplay({ wallet, account, token, savings }, milestones, {
+        rescan,
+        savingsToken: savingsRescanToken,
+      }),
       oldVersionWithdrawalTask({
         wallet,
         records: oldVersionWithdrawalRecords(),

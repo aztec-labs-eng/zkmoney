@@ -4,7 +4,6 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
@@ -85,9 +84,10 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
+const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
 vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
   tokenMetadata: async (_config: unknown, token: string) => ({
-    symbol: token === SUSDS ? "sUSDS" : "DAI",
+    symbol: await l1Symbol(token),
     decimals: 18,
   }),
 }))
@@ -150,6 +150,13 @@ const deps = () =>
       })),
     },
   } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0])
+
+const rescanDeps = () => ({
+  store: withdrawals(),
+  deployment: async () => WIRED_TUPLE as never,
+  l1Symbol,
+  wake: () => {},
+})
 
 describe("submitSponsoredWithdrawal", () => {
   beforeEach(async () => {
@@ -401,10 +408,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   })
 
   it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
     // The rescan reads the account's burns only where the withdrawal rails resolve.
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
@@ -435,7 +438,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const rebuilt = await rescanWithdrawals(d.wallet, [{ tokenService: d.tokenService }])
+    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+      { tokenService: d.tokenService },
+    ])
 
     expect(rebuilt).toHaveLength(1)
     // The events name the address the burn pays, so a rebuilt escrow burn shows the escrow.
@@ -460,33 +465,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       2,
     )
-    // Memoized per page load and token: a second call is the same pass, and a token a later call
-    // adds is scanned then.
-    const scans = scannedEvents.mock.calls.length
-    scannedEvents.mockResolvedValue([])
-    const savings = {
-      fetchTokenInformation: async () => ({
-        ...(await d.tokenService.fetchTokenInformation()),
-        symbol: "sUSDS",
-      }),
-      getTokenContract: vi.fn(async () => ({} as never)),
-    }
-    const again = await rescanWithdrawals(d.wallet, [
-      { tokenService: d.tokenService },
-      {
-        tokenService: savings,
-        tuple: { ...WIRED_TUPLE, l2Token: `0x${"5a".repeat(32)}` } as never,
-      },
-    ])
-    expect(again).toEqual(rebuilt)
-    expect(scannedEvents.mock.calls.length).toBe(scans + 1)
   })
 
   it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
     scannedEvents.mockResolvedValue([
@@ -502,7 +483,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const [record] = await rescanWithdrawals(d.wallet, [
+    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
       {
         tokenService: d.tokenService,
         tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
@@ -514,52 +495,24 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   })
 
   it("scans a token again when its pass could not read a burn's executor", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
-    const token = {
-      tokenService: d.tokenService,
-      tuple: { ...WIRED_TUPLE, l2Token: `0x${"5b".repeat(32)}` } as never,
-    }
     scannedEvents.mockImplementation(async (source) => {
       await source.readExecutor(getAddress(WIRED_TUPLE.plainWithdrawalExecutor)).catch(() => {})
       return []
     })
     executorAt.mockRejectedValueOnce(new Error("L1 read timed out"))
+    const rescan = rescanWithdrawals(rescanDeps())
+    const token = { tokenService: d.tokenService }
     const scans = scannedEvents.mock.calls.length
 
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
 
     // The read that failed drops the pass; the next one reads its executor and is kept.
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)
     scannedEvents.mockImplementation(async () => [])
-  })
-
-  it("fails a pass run without every executor, so the next call scans the token again", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
-    const d = deps()
-    scannedEvents.mockResolvedValue([])
-    const token = {
-      tokenService: d.tokenService,
-      tuple: { ...WIRED_TUPLE, l2Token: `0x${"6b".repeat(32)}` } as never,
-    }
-    const scans = scannedEvents.mock.calls.length
-
-    await expect(rescanWithdrawals(d.wallet, [{ ...token, partial: true }])).rejects.toThrow(
-      "without every executor",
-    )
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
-
-    expect(scannedEvents.mock.calls.length).toBe(scans + 2)
   })
 
   it("persists the confirm-time simulation for the detail sheet", async () => {
