@@ -531,12 +531,13 @@ describe("activity scenario", () => {
 
     const { session } = await import("../../src/session/session")
     const { linkedActivity } = await import("@obsidion/front-core")
-    const rows = (await linkedActivity(session().activity, session().paylinks)).filter(
+    const { activity, paylinks, operations } = session()
+    const rows = (await linkedActivity(activity, paylinks, operations)).filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)
     const offered = rows.map((row) =>
-      creatorLinkAction(row, {
+      creatorLinkAction(row, row.status, {
         nowSec,
         liveStatus: paylinkStatusFor(row, nowSec),
         account: DEMO_L2_ADDRESS,

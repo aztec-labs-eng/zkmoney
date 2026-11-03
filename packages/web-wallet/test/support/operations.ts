@@ -27,6 +27,7 @@ export function operationEntry(record: OperationRecord) {
   const [entry] = selectNotifications(
     {
       rows: [],
+      links: [],
       oldVersionWithdrawals: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: none,

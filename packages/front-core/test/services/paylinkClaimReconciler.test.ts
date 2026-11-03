@@ -1,13 +1,14 @@
-import { describe, it, expect, afterEach, vi } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 import {
   demotePaylinkClaim,
   markPaylinkMigrated,
   sweepLinks,
   type CheckSpent,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
+import { withRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
 import type { Activity } from "../../src/engine/activity"
+import { createOperations } from "../../src/engine/operations"
 import { seededActivity } from "../utils/activityFixture"
-import { markRefundInFlight, clearRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NET = "0xnet"
@@ -27,7 +28,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
-  }) as PaylinkTransaction
+  } as PaylinkTransaction)
 
 /** The ids each store was seeded with, in order. */
 const seeded = new WeakMap<Activity, string[]>()
@@ -44,12 +45,21 @@ const at = async (storage: Activity, i: number) =>
 
 // Resolves spent=true for any row whose txHash is in `spent`.
 const spentCheck = (spent: string[]) =>
-  vi.fn(async (rows: PaylinkTransaction[]) => new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])))
-
-afterEach(() => clearRefundInFlight("0xsecret"))
+  vi.fn(
+    async (rows: PaylinkTransaction[]) =>
+      new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])),
+  )
 
 const sweep = (storage: ReturnType<typeof makeStorage>, checkSpent: CheckSpent) =>
-  sweepLinks({ checkSpent, links: storage.paylinks, activity: storage }, NET)
+  sweepLinks(
+    {
+      checkSpent,
+      links: storage.paylinks,
+      operations: createOperations({ db: storage.db }),
+      activity: storage,
+    },
+    NET,
+  )
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {
@@ -77,9 +87,8 @@ describe("PaylinkClaimReconciler", () => {
   })
 
   it("P0: a mid-flight self-refund (spent, isRefunded false, in-flight) is not a claim", async () => {
-    markRefundInFlight("0xsecret")
     const storage = makeStorage([row()])
-    await sweep(storage, spentCheck(["0xrow"]))
+    await withRefundInFlight("0xsecret", () => sweep(storage, spentCheck(["0xrow"])))
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
   })
 
@@ -116,10 +125,11 @@ describe("PaylinkClaimReconciler", () => {
 
   it("fails the pass and leaves every link unchanged when the batched read fails", async () => {
     const storage = makeStorage([row()])
+    const down = new Error("rpc down")
     const checkSpent = vi.fn(async () => {
-      throw new Error("rpc down")
+      throw down
     })
-    await expect(sweep(storage, checkSpent)).rejects.toThrow("rpc down")
+    await expect(sweep(storage, checkSpent)).rejects.toBe(down)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
   })
 
@@ -168,7 +178,7 @@ describe("demotePaylinkClaim (reorg)", () => {
   it("flips isClaimed back to false and bumps the row's reorgEpoch", async () => {
     const storage = makeStorage([row({ isClaimed: true })])
     expect(await demotePaylinkClaim("0xrow", storage.paylinks)).toBe(true)
-    const demotedRow = (await at(storage, 0))
+    const demotedRow = await at(storage, 0)
     expect(demotedRow.isClaimed).toBe(false)
     expect(demotedRow.reorgEpoch).toBe(1)
   })
@@ -208,7 +218,7 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
   it("demotes a claimed row whose note reads UNSPENT", async () => {
     const storage = makeStorage([row({ isClaimed: true })])
     await sweep(storage, spentCheck([]))
-    const r = (await at(storage, 0))
+    const r = await at(storage, 0)
     expect(r.isClaimed).toBe(false)
     expect(r.reorgEpoch).toBe(1)
   })
@@ -217,7 +227,12 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
     const storage = makeStorage([
       row({ txHash: "0xmixed", payToEmailSecret: "0x1", isClaimed: true, networkId: "0xNET" }),
       row({ txHash: "0xother", payToEmailSecret: "0x2", isClaimed: true, networkId: "0xother" }),
-      row({ txHash: "0xunstamped", payToEmailSecret: "0x3", isClaimed: true, networkId: undefined }),
+      row({
+        txHash: "0xunstamped",
+        payToEmailSecret: "0x3",
+        isClaimed: true,
+        networkId: undefined,
+      }),
     ])
     await sweep(storage, spentCheck([]))
     const rows = await Promise.all([0, 1, 2].map((i) => at(storage, i)))
@@ -260,7 +275,7 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
 // A refund whose tab closed after submit leaves only its hash on the creator row.
 describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
   const refundRow = (status: Transaction["status"]) =>
-    ({ timestamp: Date.now(), status, txHash: "0xrefund" }) as Transaction
+    ({ timestamp: Date.now(), status, txHash: "0xrefund" } as Transaction)
 
   it("never reads the spent note as a recipient's claim", async () => {
     const storage = makeStorage([row({ refundTxHash: "0xrefund" }), refundRow("pending")])
@@ -271,7 +286,7 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
   it("marks the link refunded once the refund lands", async () => {
     const storage = makeStorage([row({ refundTxHash: "0xrefund" }), refundRow("success")])
     await sweep(storage, spentCheck(["0xrow"]))
-    const creator = (await at(storage, 0))
+    const creator = await at(storage, 0)
     expect(creator.isRefunded).toBe(true)
     expect(creator.paylink).toBeUndefined()
     expect(creator.isClaimed).toBeUndefined()
@@ -280,10 +295,29 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
   it("waits, and never reads a claim, while the refund's own row is missing", async () => {
     const storage = makeStorage([row({ refundTxHash: "0xrefund" })])
     await sweep(storage, spentCheck(["0xrow"]))
-    const creator = (await at(storage, 0))
+    const creator = await at(storage, 0)
     expect(creator.refundTxHash).toBe("0xrefund")
     expect(creator.isRefunded).toBeUndefined()
     expect(creator.isClaimed).toBeUndefined()
+  })
+
+  it.each([
+    ["settled", true, "0xrefund"],
+    ["failed", undefined, undefined],
+    ["sent", undefined, "0xrefund"],
+  ] as const)("settles the link off its refund's %s operation", async (state, refunded, hash) => {
+    const storage = makeStorage([row({ refundTxHash: "0xrefund", refundKind: "cancel" })])
+    const ops = createOperations({ db: storage.db })
+    await ops.begin({ operationId: "op-r", flow: "paylink-reclaim", summary: "" })
+    await ops.apply("op-r", { type: "sent", txHash: "0xrefund" })
+    if (state !== "sent") await ops.apply("op-r", { type: state, at: 1 })
+    await sweep(storage, spentCheck(["0xrow"]))
+    const creator = await at(storage, 0)
+    expect([creator.isRefunded, creator.refundTxHash, creator.isClaimed]).toEqual([
+      refunded,
+      hash,
+      undefined,
+    ])
   })
 
   it("makes the link refundable again when the refund failed", async () => {
@@ -292,7 +326,7 @@ describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
       refundRow("failed"),
     ])
     await sweep(storage, spentCheck([]))
-    const creator = (await at(storage, 0))
+    const creator = await at(storage, 0)
     expect(creator.refundTxHash).toBeUndefined()
     expect(creator.refundKind).toBeUndefined()
     expect(creator.isRefunded).toBeUndefined()

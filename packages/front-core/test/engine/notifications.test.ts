@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
+import { openActivity } from "../utils/activityFixture"
 import { demotePaylinkClaim } from "../../src/core/services/paylink/PaylinkClaimReconciler"
-import { createActivity } from "../../src/engine/activity"
-import { createPaylinks, linkRow } from "../../src/engine/paylinks"
+import { createPaylinks } from "../../src/engine/paylinks"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord } from "../../src/engine/persistentStore"
@@ -368,6 +369,7 @@ describe("saving", () => {
     const n = await open(backend)
     const sources = memoryStore<NotificationSources>({
       rows: [],
+      links: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
@@ -540,6 +542,7 @@ describe("watchNotifications", () => {
     const none = { records: [], hydrated: true }
     const sources = memoryStore<NotificationSources>({
       rows: [receive("0xa")],
+      links: [],
       deposits: none,
       withdrawals: none,
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
@@ -563,8 +566,12 @@ describe("watchNotifications", () => {
     expect(n.state.get().has("transfer:receive:0xc")).toBe(false)
   })
 
-  const quiet = (rows: readonly Transaction[]): NotificationSources => ({
+  const quiet = (
+    rows: readonly Transaction[],
+    links: readonly PaylinkRecord[] = [],
+  ): NotificationSources => ({
     rows,
+    links,
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
@@ -586,7 +593,7 @@ describe("watchNotifications", () => {
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend) })
+    const activity = openActivity(openDatabase(backend))
     await activity.ready
     const n = await open()
     const sources = derived([activity.view], (rows) => quiet(rows.records))
@@ -635,7 +642,7 @@ describe("watchNotifications", () => {
     })
     const n = await open()
     const stop = watchNotifications(
-      derived([paylinks.view], (links) => quiet(links.records.map((link) => linkRow(link)))),
+      derived([paylinks.view], (links) => quiet([], links.records)),
       memoryStore(Date.now()).readonly,
       n,
     )

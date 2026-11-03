@@ -468,7 +468,7 @@ describe("a link's submit boundary", () => {
   const flows = [
     {
       name: "a create",
-      key: "activity",
+      key: "operations",
       sdk: sends.createSponsoredPaylink,
       at: 2,
       prepared,

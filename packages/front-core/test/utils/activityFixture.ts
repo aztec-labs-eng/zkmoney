@@ -1,10 +1,14 @@
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { openDatabase, type Database, type Write } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { createPaylinks, linkRow, type Paylinks } from "../../src/engine/paylinks"
-import type { PaylinkEvent } from "../../src/engine/paylinkTransition"
+import { operationIndex } from "../../src/engine/operations"
+import { createPaylinks, legacyLinkRows, type Paylinks } from "../../src/engine/paylinks"
+import type { PaylinkEvent, PaylinkRecord } from "../../src/engine/paylinkTransition"
 import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
+
+/** An activity store over `db`. */
+export const openActivity = (db: Database) => createActivity({ db })
 
 const LINK_EVENTS = new Set<string>([
   "funded",
@@ -34,7 +38,7 @@ export function seededActivity(
     backend.entries.set(`acct/activity/${id}`, encodeRecord({ amountAtomic: 0n, ...row, id }))
   })
   const db = openDatabase(backend)
-  const activity = createActivity({ db })
+  const activity = openActivity(db)
   const paylinks = createPaylinks({ db })
   const linkOf = async (row: Transaction, w?: Write) => {
     const [byOperation] = row.operationId
@@ -42,6 +46,9 @@ export function seededActivity(
       : []
     return byOperation ?? (row.txHash ? await paylinks.byHash(row.txHash, w) : undefined)
   }
+  /** The row as an older build kept it, its link's fields on it. */
+  const linkRow = (link: PaylinkRecord, row: Transaction) =>
+    legacyLinkRows([row], [link], operationIndex([]))[0]
   const get = async (id: string, w?: Write) => {
     const row = await activity.get(id, w)
     const link = row && (await linkOf(row, w))

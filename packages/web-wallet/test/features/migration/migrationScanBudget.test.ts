@@ -184,6 +184,7 @@ vi.mock("../../../src/session/session", () => ({
     device: { get: () => ({ storageId: "acct" }) },
     activity: { all: async () => [] },
     paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+    operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
     auth: { getSecretKey: async () => "0x01" },

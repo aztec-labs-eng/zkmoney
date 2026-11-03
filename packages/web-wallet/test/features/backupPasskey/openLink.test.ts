@@ -4,7 +4,7 @@
  * rebuilds them from chain, so the fact waits for a complete pass and follows the rows after it.
  */
 import { describe, expect, it } from "vitest"
-import type { PaylinkTransaction, RecordSet, Transaction } from "@obsidion/front-core"
+import type { PaylinkRecord, RecordSet } from "@obsidion/front-core"
 import { selectBackupLinks } from "../../../src/features/backupPasskey/backupPasskeyFacts"
 
 const ACCOUNT = `0x${"11".repeat(32)}`
@@ -13,10 +13,9 @@ const NOW = 1_800_000_000
 
 /** A link the account made on another device, as the rescan rebuilds it. */
 const rebuilt = {
-  action: "Pay To Email",
-  emailPaymentAction: "Pay To Email",
+  id: "link",
+  amountAtomic: 1n,
   flavor: "direct",
-  status: "success",
   timestamp: (NOW - 600) * 1000,
   txHash: `0x${"ab".repeat(32)}`,
   paylink: "https://wallet.example/link#frag",
@@ -26,9 +25,11 @@ const rebuilt = {
   fromClaimable: 0,
   untilClaimable: NOW + 86_400,
   refundableUntil: NOW + 86_400,
-} as PaylinkTransaction
+} as PaylinkRecord
 
-const rows = (records: Transaction[], over: Partial<RecordSet<Transaction>> = {}) => ({
+const NO_OPS = { records: [], loaded: true, failed: false }
+
+const rows = (records: PaylinkRecord[], over: Partial<RecordSet<PaylinkRecord>> = {}) => ({
   records,
   loaded: true,
   failed: false,
@@ -48,16 +49,16 @@ describe("selectBackupLinks", () => {
     ["after a complete pass, with the rebuilt link", true, rows([rebuilt]), 1],
     ["after a complete pass, with no link", true, rows([]), 0],
   ] as const)("%s", (_, rescanned, open, expected) => {
-    expect(count(selectBackupLinks(rescanned, open, opts()))).toBe(expected)
+    expect(count(selectBackupLinks(rescanned, open, NO_OPS, opts()))).toBe(expected)
   })
 
   it("does not count another account's link", () => {
-    expect(count(selectBackupLinks(true, rows([rebuilt]), opts(`0x${"22".repeat(32)}`)))).toBe(0)
+    const other = opts(`0x${"22".repeat(32)}`)
+    expect(count(selectBackupLinks(true, rows([rebuilt]), NO_OPS, other))).toBe(0)
   })
 
   it("waits for the moved token before it reads the links", () => {
-    expect(selectBackupLinks(true, rows([rebuilt]), { ...opts(), token: undefined })).toBe(
-      undefined,
-    )
+    const noToken = { ...opts(), token: undefined }
+    expect(selectBackupLinks(true, rows([rebuilt]), NO_OPS, noToken)).toBe(undefined)
   })
 })

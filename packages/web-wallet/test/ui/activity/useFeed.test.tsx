@@ -57,7 +57,7 @@ describe("useFeed", () => {
     const stop = feed.subscribe(() => {})
     const ids = () => feed.get().rows.records.map((row) => row.txHash)
     await vi.waitFor(() => expect(ids()).toContain("0xold"))
-    expect(ids()).toContain("0xescrowed")
+    expect(feed.get().links.records.map((link) => link.txHash)).toContain("0xescrowed")
     stop()
   })
 })

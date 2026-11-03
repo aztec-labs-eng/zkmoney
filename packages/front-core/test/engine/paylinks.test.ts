@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { encodePaylinkInline } from "@obsidion/sdk"
 import { paylinkIdentity } from "../../src/core/services/paylink/paylinkIdentity"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
@@ -17,11 +17,13 @@ import {
   OPEN,
   createPaylinks,
   linkIdentity,
-  linkRows,
+  legacyLinkRows,
   moveLinksOut,
 } from "../../src/engine/paylinks"
 import { decodeRecord, encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+import { operationIndex } from "../../src/engine/operations"
 import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
+import type { OperationRecord } from "../../src/engine/operationTransition"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 
 const NS = "obsidion.ns."
@@ -408,58 +410,56 @@ describe("createPaylinks: records", () => {
   })
 })
 
-describe("linkRows", () => {
-  const set = <R>(records: R[]) => ({ records, loaded: true, failed: false })
+describe("legacyLinkRows", () => {
   const link = (over: Partial<PaylinkRecord>): PaylinkRecord => ({
-    id: "link",
+    id: "l",
     timestamp: 1,
     amountAtomic: 5n,
     flavor: "direct",
     payToEmailSecret: SECRET,
     ...over,
   })
-  const funding = (over: Partial<Transaction>) =>
+  const row = (over: Partial<Transaction>) =>
     ({
-      id: "op-1",
+      id: "r",
       timestamp: 1,
       amountAtomic: 5n,
       txHash: "",
       action: "send",
       ...over,
     } as Transaction)
+  const op = (state: OperationRecord["state"], txHash: string) =>
+    ({
+      operationId: "op-1",
+      flow: "paylink-create",
+      summary: "",
+      state,
+      txHash,
+      startedAt: 1,
+    } as OperationRecord)
 
-  it("shows each link on its funding row, by operation or by hash, with that row's status", () => {
-    const rows = set([
-      funding({ operationId: "op-1", status: "pending" }),
-      funding({ id: "0xfund", txHash: "0xFUND", status: "failed", failure: { code: "tx.failed" } }),
-      funding({ id: "0xother", txHash: "0xother", status: "success" }),
+  it("shows each link as its funding row: its operation's state, else its row's, else its hash", () => {
+    const rows = [
+      row({ id: "0xfund", txHash: "0xFUND", status: "failed" }),
+      row({ id: "0xother", txHash: "0xother", status: "success" }),
+    ]
+    const links = [
+      link({ id: "a", operationId: "op-1", txHash: "0xA" }),
+      link({ id: "b", txHash: "0xfund" }),
+      link({ id: "c", txHash: "0xC" }),
+      link({ id: "d" }),
+    ]
+    const out = legacyLinkRows(
+      rows,
+      links,
+      operationIndex([op("sent", "0xA")]),
+    ) as PaylinkTransaction[]
+    expect(out.map((r) => [r.id, r.status, r.emailPaymentAction ?? null])).toEqual([
+      ["0xfund", "failed", PaylinkActionEnum.PAY],
+      ["0xother", "success", null],
+      ["0xa", "pending", PaylinkActionEnum.PAY],
+      ["0xc", "success", PaylinkActionEnum.PAY],
+      ["d", "failed", PaylinkActionEnum.PAY],
     ])
-    const links = set([
-      link({ id: "a", operationId: "op-1" }),
-      link({ id: "b", txHash: "0xfund", memo: "dinner" }),
-    ])
-    const out = linkRows(rows, links).records as PaylinkTransaction[]
-    expect(out.map((r) => [r.id, r.status, r.payToEmailSecret])).toEqual([
-      ["op-1", "pending", SECRET],
-      ["0xfund", "failed", SECRET],
-      ["0xother", "success", undefined],
-    ])
-    expect(out[1]).toMatchObject({ memo: "dinner", failure: { code: "tx.failed" } })
-    expect(linkRows(set(out), links).records).toEqual(out)
-  })
-
-  it("adds a listed link with no row here: sent once it has a hash, else never sent", () => {
-    const listed = set([link({ id: "a", txHash: "0xA" }), link({ id: "b" })])
-    const out = linkRows(set([]), set([]), listed).records
-    expect(out.map((r) => [r.id, r.status])).toEqual([
-      ["0xa", "success"],
-      ["b", "failed"],
-    ])
-  })
-
-  it("is loaded once every read is, and failed if any failed", () => {
-    const unread = { records: [], loaded: false, failed: true }
-    expect(linkRows(set([]), unread)).toMatchObject({ loaded: false, failed: true })
-    expect(linkRows(set([]), set([]), unread)).toMatchObject({ loaded: false, failed: true })
   })
 })

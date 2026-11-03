@@ -8,7 +8,9 @@ import { scannedRow } from "../../src/core/services/transactions/TransferEventSc
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { deriveNotifications } from "../../src/engine/notificationFeed"
 import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
+import { createOperations } from "../../src/engine/operations"
 import { linkedActivity } from "../../src/engine/paylinks"
+import { loadRecords } from "../../src/engine/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { seededActivity } from "../utils/activityFixture"
 
@@ -115,7 +117,8 @@ const payouts = (store: { record: unknown }): Transaction[] =>
     .map(([row]) => row)
 
 /** Every row, each link on its funding row. */
-const rowsOf = (store: Storage) => linkedActivity(store, store.paylinks)
+const rowsOf = (store: Storage) =>
+  linkedActivity(store, store.paylinks, createOperations({ db: store.db }))
 
 /** The links the rescan filed, on their funding rows, oldest first. */
 const filed = async (store: Storage) =>
@@ -526,7 +529,8 @@ describe("a rebuilt claim in the bell", () => {
       await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
     }
     const sources = {
-      rows: [...(await rowsOf(storage))],
+      rows: await storage.all(),
+      links: await loadRecords(storage.paylinks.view),
       oldVersionWithdrawals: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },

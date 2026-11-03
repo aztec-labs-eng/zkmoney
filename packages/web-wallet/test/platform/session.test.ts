@@ -223,7 +223,7 @@ describe("switchSession", () => {
       expect(await bellRows(db)).toEqual(["0xold"])
     })
   })
-  it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
+  it("holds for Home its window and pending rows, and every link apart from its funding row", async () => {
     const { db } = page()
     const now = Date.now()
     const activity = createActivity({ db: db.scoped("a.") })
@@ -266,9 +266,11 @@ describe("switchSession", () => {
     const stop = open.feed.subscribe(() => {})
     await vi.waitFor(() => expect(open.feed.get().rows.loaded).toBe(true))
     const ids = open.feed.get().rows.records.map((row) => row.id)
-    expect(ids).toHaveLength(11)
-    expect(ids).toContain("0xescrowed")
-    expect(ids).not.toContain("0xclaimed")
+    expect(ids).toHaveLength(10)
+    expect(ids).not.toContain("0xescrowed")
+    await vi.waitFor(() => expect(open.feed.get().links.loaded).toBe(true))
+    const links = open.feed.get().links.records.map((l) => l.txHash)
+    expect(links.sort()).toEqual(["0xclaimed", "0xescrowed"])
     stop()
   })
 })
