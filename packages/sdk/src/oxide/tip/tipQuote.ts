@@ -4,8 +4,8 @@
  * gas maths stays oxide's.
  *
  * The source must value the token as the relayer does on that path, or the tip misses its floor. Oxide's relayer
- * values every L1 operation's payout at one USD per 18-dec unit (`L1OperationSubmitter`), so L1 operation tips are
- * priced at `PAR_TIP_TOKEN` only. A prover claim is valued at the relayer's price oracle's rate.
+ * values a USD token at one USD per whole token, and an ERC-4626 share of one at the vault's rate
+ * (`UsdPeggedPriceOracle`). A prover claim is valued at the relayer's price oracle's rate.
  */
 import {
   ETH_USD_FEED_DECIMALS,
@@ -23,7 +23,7 @@ import {
   type PortalTokenPrice,
 } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
+import { erc20Abi, erc4626Abi, type Address, type FeeValuesEIP1559, type PublicClient } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 
 /** How a tip token is valued in USD. */
@@ -35,8 +35,10 @@ export type TipTokenPrice =
    * refuses an older answer.
    */
   | { kind: "feed"; feed: Address; decimals: number }
+  /** An ERC-4626 share whose asset is a USD token: the assets one share converts to, at one USD each. */
+  | { kind: "vaultShare"; vault: Address }
 
-/** An 18-dec dollar token such as DAI; what the relayer assumes for every L1 operation payout. */
+/** An 18-dec dollar token such as DAI. */
 export const PAR_TIP_TOKEN: TipTokenPrice = { kind: "fixed", price: PAR_TOKEN_PRICE }
 
 /** Where the ETH/USD price comes from: the chain's canonical feed, or one a contract names. */
@@ -86,6 +88,31 @@ export async function readTokenPrice(
         )
       return { usdPerToken: answer * FEED_TO_USD, decimals: token.decimals }
     }
+    case "vaultShare":
+      return readVaultSharePrice(client, token.vault)
+  }
+}
+
+async function readVaultSharePrice(
+  client: Pick<PublicClient, "readContract">,
+  vault: Address,
+): Promise<PortalTokenPrice> {
+  const [decimals, asset] = await Promise.all([
+    client.readContract({ address: vault, abi: erc20Abi, functionName: "decimals" }),
+    client.readContract({ address: vault, abi: erc4626Abi, functionName: "asset" }),
+  ])
+  const [assetDecimals, assetsPerShare] = await Promise.all([
+    client.readContract({ address: asset, abi: erc20Abi, functionName: "decimals" }),
+    client.readContract({
+      address: vault,
+      abi: erc4626Abi,
+      functionName: "convertToAssets",
+      args: [10n ** BigInt(decimals)],
+    }),
+  ])
+  return {
+    usdPerToken: (assetsPerShare * PAR_TOKEN_PRICE.usdPerToken) / 10n ** BigInt(assetDecimals),
+    decimals,
   }
 }
 

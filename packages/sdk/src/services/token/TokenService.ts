@@ -802,6 +802,7 @@ export class TokenService extends ServiceContractBase {
         // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
         silent: options?.silent,
+        onTxHash: options?.onTxHash,
       },
     )
   }

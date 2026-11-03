@@ -159,24 +159,45 @@ test("a vault needs the executor feature; a token position reads without it", ()
   ])
 })
 
-test("the executor feature reads its executor and adapters", () => {
-  assert.deepEqual(multiStepFeature(deployment({ "fea-multistep-v6": multiStep() })), {
-    executor: { id: "fea-multistep-v6", ...EXECUTOR },
+test("the executor feature reads its executor and every <kind>Adapter contract by kind", () => {
+  const contracts = { ...EXECUTOR, wethAdapter: "0x00000000000000000000000000000000000000e5" }
+  assert.deepEqual(multiStepFeature(deployment({ "fea-multistep-v6": multiStep(contracts) })), {
+    executor: {
+      id: "fea-multistep-v6",
+      multiStepExecutor: EXECUTOR.multiStepExecutor,
+      adapters: {
+        erc4626: EXECUTOR.erc4626Adapter,
+        portalDeposit: EXECUTOR.portalDepositAdapter,
+        skyConverter: EXECUTOR.skyConverterAdapter,
+        weth: contracts.wethAdapter,
+      },
+    },
     rejected: [],
   })
+  const required = { ...EXECUTOR }
+  delete required.skyConverterAdapter
+  assert.equal(
+    multiStepFeature(deployment({ "fea-multistep-v6": multiStep(required) })).executor?.adapters
+      .skyConverter,
+    undefined,
+  )
 })
 
-test("an executor feature missing a contract is rejected, and so are the vaults it serves", () => {
+test("an executor feature missing a required contract, or with an unusable adapter, is rejected, and so are the vaults it serves", () => {
+  const without = (name) => Object.fromEntries(Object.entries(EXECUTOR).filter(([n]) => n !== name))
+  for (const [contracts, detail] of [
+    [without("erc4626Adapter"), "erc4626Adapter"],
+    [without("multiStepExecutor"), "multiStepExecutor"],
+    [{ ...EXECUTOR, skyConverterAdapter: "0x12" }, "skyConverterAdapter"],
+  ]) {
+    assert.deepEqual(multiStepFeature(deployment({ "fea-multistep-v6": multiStep(contracts) })), {
+      executor: undefined,
+      rejected: [{ id: "fea-multistep-v6", problem: "unusable-address", detail }],
+    })
+  }
   const partial = { ...EXECUTOR }
-  delete partial.skyConverterAdapter
+  delete partial.portalDepositAdapter
   const features = { "fea-multistep-v6": multiStep(partial), "fea-vault-a-v6": vaultFeature() }
-
-  assert.deepEqual(multiStepFeature(deployment(features)), {
-    executor: undefined,
-    rejected: [
-      { id: "fea-multistep-v6", problem: "unusable-address", detail: "skyConverterAdapter" },
-    ],
-  })
   assert.deepEqual(positionFeatures(deployment(features)).rejected, [
     { id: "fea-vault-a-v6", problem: "missing-executor", detail: "multi_step" },
   ])
