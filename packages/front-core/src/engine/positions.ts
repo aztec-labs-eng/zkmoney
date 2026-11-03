@@ -3,7 +3,9 @@
 
 import {
   featureBridge,
+  multiStepFeature,
   positionFeatures,
+  type MultiStepFeature,
   type OxideBridge,
   type OxideDeployment,
   type OxideFeature,
@@ -41,18 +43,24 @@ interface PositionBase {
   /** Main's bridge, the pinned one. */
   main: OxideBridge
   position: OxideBridge
-  /** The escrow factory a move between the two burns into. */
-  factory: string
   /** Absent on a held position the profile does not list. */
   display?: PositionDisplay
   /** Users can only move out. */
   exitOnly: boolean
 }
 
-/** `sky` is Sky Savings, on its own feature; the others are `position` features. */
+/**
+ * `sky` is Sky Savings, on its own feature: a move burns into one of `factory`'s escrows. The others
+ * are `position` features, whose moves route through the deployment's `multi_step` executor.
+ */
 export type Position =
-  | (PositionBase & { kind: "sky"; sky: SkySavings })
-  | (PositionBase & { kind: PositionKind; conversion: PositionConversion })
+  | (PositionBase & { kind: "sky"; sky: SkySavings; factory: string })
+  | (PositionBase & {
+      kind: PositionKind
+      conversion: PositionConversion
+      /** Set on every vault: core rejects a vault position without one. */
+      executor: MultiStepFeature | undefined
+    })
 
 export interface PositionConfigError extends Failure {
   featureId: string
@@ -93,12 +101,10 @@ function skyPosition(deployment: OxideDeployment, feature: OxideFeature): Positi
   }
 }
 
-const featurePosition = ({ id, positionEscrowFactory, ...feature }: PositionFeature): Position => ({
-  ...feature,
-  featureId: id,
-  factory: positionEscrowFactory,
-  exitOnly: false,
-})
+const featurePosition = (
+  { id, ...feature }: PositionFeature,
+  executor: MultiStepFeature | undefined,
+): Position => ({ ...feature, featureId: id, executor, exitOnly: false })
 
 /**
  * The positions of `deployment` whose Main is `pinned`, in manifest order. A malformed feature is
@@ -109,12 +115,13 @@ export function deploymentPositions(
   pinned: Pick<OxideBridge, "portal">,
 ): Position[] {
   const read = new Map(positionFeatures(deployment).positions.map((p) => [p.id, p]))
+  const { executor } = multiStepFeature(deployment)
   return (deployment.features ?? []).flatMap((feature) => {
     const listed = read.get(feature.id)
     const position =
       feature.project === SKY_PROJECT
         ? skyPosition(deployment, feature)
-        : listed && featurePosition(listed)
+        : listed && featurePosition(listed, executor)
     return position && sameAddress(position.main.portal, pinned.portal) ? [position] : []
   })
 }

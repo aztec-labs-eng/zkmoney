@@ -114,9 +114,10 @@ export async function deployVaultPositions(params: {
       positions.push({ tag: vault.tag, feature: feature(vault.share.bridge) })
       continue
     }
-    const token = await shareToken(params, vault)
+    const { share } = vault
+    const token = await shareToken(params, { ...vault, share })
     if (!token) {
-      console.log(`Skipping vault ${vault.tag}: ${vault.share.address} has no code on this L1`)
+      console.log(`Skipping vault ${vault.tag}: ${Object.values(share)[0]} has no code on this L1`)
       continue
     }
     if (vault.conversion === "None") {

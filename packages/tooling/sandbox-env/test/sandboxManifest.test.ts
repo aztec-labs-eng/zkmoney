@@ -528,7 +528,11 @@ describe("a deployment with two bridges", () => {
     })
     const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
     expect(multiStepFeature(deployment)).toEqual({
-      executor: { id: "fea-multistep-sandbox", ...contracts },
+      executor: {
+        id: "fea-multistep-sandbox",
+        multiStepExecutor: A("81"),
+        adapters: { erc4626: A("82"), portalDeposit: A("83"), skyConverter: A("84") },
+      },
       rejected: [],
     })
     const { positions, rejected } = positionFeatures(deployment)

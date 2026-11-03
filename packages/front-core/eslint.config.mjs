@@ -15,6 +15,8 @@ export default migrated({
     "src/oxide/sipaScan.ts",
     "src/oxide/sipaRows.ts",
     "src/oxide/registrationRefunds.ts",
+    "src/core/services/positions/*.ts",
+    "src/core/services/bridge/runWithdrawalBurn.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -41,5 +43,7 @@ export default migrated({
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
+    "test/services/positions/*.ts",
+    "test/services/bridge/runWithdrawalBurn.test.ts",
   ],
 })

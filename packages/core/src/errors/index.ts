@@ -118,6 +118,14 @@ export type ErrorCode =
   | "position.unlisted"
   /** The profile binds a position to another vault or portal than its feature does. */
   | "position.mismatch"
+  /** The profile lists no position with this feature id. */
+  | "position.unknown"
+  /** A listed position no vault move reaches: not a vault, or its conversion is unimplemented. */
+  | "position.noRoute"
+  /** The position has no move with this id. */
+  | "position.moveUnknown"
+  /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
+  | "position.recoveryUnavailable"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

@@ -35,18 +35,14 @@ import {
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
-  conflictingPendingTx,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
   findBlockAtTime,
-  newWithdrawalLocalId,
   PendingTxConflictError,
   rebuildWithdrawals,
   resolveWithdrawalWiring,
-  revivePendingWithdrawal,
-  trackWithdrawalSubmission,
+  runWithdrawalBurn,
   withdrawalRecipients,
-  bestEffort,
   task,
   within,
   WalletError,
@@ -57,6 +53,8 @@ import {
   type AddressScreener,
   type FieldLike,
   type TrackerRails,
+  type WithdrawalBurnInput,
+  type WithdrawalBurnResult,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -309,114 +307,48 @@ export function submitSponsoredWithdrawal(
 }
 
 /** A mined burn: what `markMined` stores. */
-export interface BurnResult {
-  txHash: string
-  blockNumber: number
-}
+export type BurnResult = WithdrawalBurnResult
 
-export interface BurnInput<R extends BurnResult> {
+export interface BurnInput<R extends BurnResult>
+  extends Pick<
+    WithdrawalBurnInput<R>,
+    "record" | "localId" | "onSeeded" | "burn" | "minedFigures"
+  > {
   op: OperationHandle
   wallet: ObsidionWallet
-  /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
-  record: Omit<WithdrawalRecord, "localId" | "operationId">
-  /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
-  localId?: string
-  /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
-  onSeeded?: (record: WithdrawalRecord) => Promise<void>
-  /**
-   * Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. Hands
-   * `onTxHash` to the sdk, which awaits it before the node takes the burn.
-   */
-  burn: (record: WithdrawalRecord, onTxHash: (txHash: string) => Promise<void>) => Promise<R>
-  /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
-  minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
   /** The context the failure copy is worded for; "withdraw:submit" when absent. */
   reportContext?: string
 }
 
-/**
- * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record and runs the burn,
- * which saves its hash on the record before the node takes it. A burn that may still land is
- * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
- * a burn it holds spends the same notes drops its seed and puts that earlier withdrawal back to
- * pending. One that never went out drops its seed on a cancel and is marked `failed` otherwise,
- * then rethrows. A mined burn is marked mined and wakes the tracker; nothing after the mine
- * fails the record, so callers keep their own bookkeeping off it too.
- */
+/** {@link runWithdrawalBurn} as one of the page's operations, worded for its surfaces. */
 export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
   const { op, wallet } = input
-  const store = session().withdrawals
-  await store.ready
-  const localId = input.localId ?? newWithdrawalLocalId()
-  const record = await store.create({
-    ...input.record,
-    localId,
-    operationId: op.operationId,
+  const outcome = await runWithdrawalBurn({
+    ...input,
+    store: session().withdrawals,
+    node: wallet.node,
     networkId: wallet.networkId,
-  })
-  const submission = trackWithdrawalSubmission(store, localId, op.operationId)
-  let result: R
-  try {
-    await input.onSeeded?.(record)
-    result = await input.burn(record, submission.stamp)
-  } catch (err) {
-    // The node refused this burn because one it holds spends the same notes, so this one never
-    // went out. When that one is an earlier withdrawal, it is pending again, whatever it read.
-    const conflict = conflictingPendingTx(err)
-    if (conflict) {
-      await bestEffort("unknown", store.remove(localId))
-      const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
-      if (earlier) wakeWithdrawalTracker()
-      throw new PendingTxConflictError(
-        conflict,
+    operationId: op.operationId,
+    isCancelled: isFlowCancelled,
+    failure: (err) =>
+      withdrawalFailure(
+        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
+          (err instanceof Error ? err.message : "Withdrawal failed"),
+      ),
+    conflict: (txHash, earlier, err) =>
+      new PendingTxConflictError(
+        txHash,
         earlier
           ? "An earlier withdrawal of these funds is still pending. It is back in your activity."
           : "These funds are held by a transaction that is still pending. Try again once it finishes.",
         err,
-      )
-    }
-    const pending = await submission.recover(wallet.node)
-    if (pending) {
-      op.leaveToChain(pending.l2TxHash ?? submission.txHash)
-      wakeWithdrawalTracker()
-      return { record: pending }
-    }
-    // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
-    if (isFlowCancelled(err)) {
-      await bestEffort("unknown", store.remove(localId))
-    } else {
-      const message =
-        sponsorshipErrorCopy(err, input.reportContext ?? "withdraw:submit")?.message ??
-        (err instanceof Error ? err.message : "Withdrawal failed")
-      const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
-      await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
-    }
-    throw err
-  } finally {
-    submission.stop()
-  }
-  const figures = await input.minedFigures?.(result).catch(() => undefined)
-  let mined: WithdrawalRecord
-  try {
-    const marked = await store.apply(localId, {
-      type: "mined",
-      l2TxHash: result.txHash,
-      blockNumber: result.blockNumber,
-      rawAmount: figures?.amount ?? record.rawAmount ?? "0",
-      relayerTip: figures?.relayerTip ?? record.relayerTip,
-    })
-    if (!marked) throw new Error(`no withdrawal record ${localId}`)
-    mined = marked
-  } catch (err) {
-    // Mined but not recorded as such: the tracker picks it up from the stamped hash.
-    console.warn("[withdrawGateway] burn mined; its record could not be updated:", err)
-    op.leaveToChain(result.txHash)
-    return { record: (await store.get(localId)) ?? record }
-  }
-  wakeWithdrawalTracker()
-  return { record: mined, result }
+      ),
+    wake: wakeWithdrawalTracker,
+  })
+  if (!outcome.result) op.leaveToChain(outcome.txHash)
+  return outcome
 }
 
 /** The swap leg, fully built during planning: the plan the record persists and the burn pays. */

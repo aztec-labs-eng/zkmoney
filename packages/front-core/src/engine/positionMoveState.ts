@@ -1,87 +1,59 @@
 /**
- * Where a position move stands, from its record and what the wallet last read on L1. A move that
- * waits on an L1 condition is delayed or needs recovery, never failed.
+ * Where a position move stands, from its record and its burn's withdrawal record. A move that waits
+ * on an L1 condition is delayed, never failed.
  */
-import type { Address } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { SavingsMove } from "../oxide/savingsMoves"
+import type { Failure } from "./errors"
+import type { PositionMoveRecord } from "./positionMoveTransition"
 
-/** The relayer operations a move's burn broadcasts. */
-export type PositionMoveOperation = "release" | "escrowRun"
+/** The relayer retries a reverting release this long by default, then drops it. */
+export const RELAYER_MAX_PENDING_AGE_MS = 14 * 24 * 60 * 60 * 1000
 
 /**
  * What a delayed move waits on. `illiquidVault`: the vault cannot redeem the shares until its
- * markets have liquidity. `vaultFull`: the vault takes no more deposits. `wrapperPaused`: the
- * position token's wrapper reverts share transfers. `relayerDropped`: no known condition, and the
- * relayer dropped the operation after its max pending age.
+ * markets have liquidity. `vaultFull`: the vault takes no more deposits. `relayerDropped`: no known
+ * condition, and the relayer dropped the release after its max pending age.
  */
-export type PositionMoveDelay = "illiquidVault" | "vaultFull" | "wrapperPaused" | "relayerDropped"
+export type PositionMoveDelay = "illiquidVault" | "vaultFull" | "relayerDropped"
 
 export type PositionMoveState =
+  | { kind: "proving" }
+  | { kind: "submitting" }
   | { kind: "pending" }
-  | {
-      kind: "delayed"
-      reason: PositionMoveDelay
-      /** The relayer dropped this operation; it runs only when broadcast again. */
-      rebroadcast?: PositionMoveOperation
-    }
-  /** The escrow's run reverts, so `recoverERC20` is the only exit for what it holds. */
-  | { kind: "needsRecovery"; reason: "escrowReverts"; fundsAt: Address }
+  /** `dropped`: the relayer gave up on the release; it runs only when broadcast again. */
+  | { kind: "delayed"; reason: PositionMoveDelay; dropped: boolean }
   | { kind: "done" }
-  | { kind: "recovered"; to: Address }
-  /** The burn never landed: nothing left the source. */
-  | { kind: "failed" }
+  | { kind: "failed"; failure?: Failure }
 
-export type PositionMove = Pick<SavingsMove, "direction" | "escrow" | "deposit" | "recovered">
-
-export interface PositionMoveObservations {
-  /** Wall time, ms: the relayer ages an operation on its own clock. */
-  now: number
-  /** The burn's withdrawal record. `done` means the release ran. */
-  burn: Pick<WithdrawalRecord, "phase" | "startTime" | "minedAt">
-  /** The relayer's max pending age, ms. */
-  maxPendingAgeMs: number
-  /**
-   * The escrow, read once the release ran: what it holds in the vault's units (shares moving out,
-   * assets moving in), and whether its run simulates.
-   */
-  escrow?: { balance: bigint; runSimulates: boolean }
-  /** The position's ERC-4626 vault, read for the escrow. */
-  vault?: { maxRedeem: bigint; maxDeposit: bigint }
-  /** The position token's wrapper is paused. */
-  wrapperPaused?: boolean
-}
+export type PositionMoveStateKind = PositionMoveState["kind"]
 
 const PENDING: PositionMoveState = { kind: "pending" }
 
+/** `withdrawal` is the burn's record, once the withdrawals store loaded. */
 export function selectPositionMoveState(
-  move: PositionMove,
-  seen: PositionMoveObservations,
+  move: Pick<PositionMoveRecord, "phase" | "direction" | "quote" | "observed" | "failure">,
+  withdrawal: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">,
+  now: number,
 ): PositionMoveState {
-  if (move.recovered) return { kind: "recovered", to: move.recovered.to }
-  if (move.deposit?.claimed) return { kind: "done" }
-  const { burn, escrow, vault } = seen
-  if (burn.phase === "failed") return { kind: "failed" }
-  // The relayer records both operations when it sees the burn, moments after `minedAt`.
-  const dropped = seen.now - (burn.minedAt ?? burn.startTime) >= seen.maxPendingAgeMs
-  const delayed = (reason: PositionMoveDelay, operation: PositionMoveOperation) => ({
-    kind: "delayed" as const,
-    reason,
-    ...(dropped ? { rebroadcast: operation } : {}),
-  })
-  if (burn.phase === "finalizing_l1") {
-    // Moving out, the release transfers the position's shares out of the portal.
-    if (move.direction === "out" && seen.wrapperPaused) return delayed("wrapperPaused", "release")
-    return dropped ? delayed("relayerDropped", "release") : PENDING
+  if (move.phase === "claimed") return { kind: "done" }
+  if (move.phase === "failed") return { kind: "failed", failure: move.failure }
+  // Released: the destination deposit's claim follows.
+  if (move.phase !== "burning" && move.phase !== "burned") return PENDING
+  if (withdrawal.phase === "failed") return { kind: "failed", failure: withdrawal.failure }
+  if (withdrawal.phase === "submitting") {
+    return withdrawal.l2TxHash ? { kind: "submitting" } : { kind: "proving" }
   }
-  // Not released yet, or the escrow already ran and the claim follows.
-  if (burn.phase !== "done" || !escrow || escrow.balance === 0n) return PENDING
-  if (seen.wrapperPaused) return delayed("wrapperPaused", "escrowRun")
-  if (vault && move.direction === "out" && vault.maxRedeem < escrow.balance)
-    return delayed("illiquidVault", "escrowRun")
-  if (vault && move.direction === "in" && vault.maxDeposit < escrow.balance)
-    return delayed("vaultFull", "escrowRun")
-  if (!escrow.runSimulates)
-    return { kind: "needsRecovery", reason: "escrowReverts", fundsAt: move.escrow }
-  return dropped ? delayed("relayerDropped", "escrowRun") : PENDING
+  if (withdrawal.phase !== "finalizing_l1") return PENDING
+  const dropped = now - (withdrawal.minedAt ?? withdrawal.startTime) >= RELAYER_MAX_PENDING_AGE_MS
+  const vault = move.observed?.vault
+  const { routed } = move.quote
+  const reason: PositionMoveDelay | undefined =
+    vault && move.direction === "out" && vault.maxRedeem < routed
+      ? "illiquidVault"
+      : vault && move.direction === "in" && vault.maxDeposit < routed
+      ? "vaultFull"
+      : dropped
+      ? "relayerDropped"
+      : undefined
+  return reason ? { kind: "delayed", reason, dropped } : PENDING
 }

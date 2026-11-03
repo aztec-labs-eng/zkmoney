@@ -25,6 +25,7 @@ import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OXIDE_L1_BOOTSTRAP_KEY_LABEL, OXIDE_SELF_SIPA_KEY_LABEL } from "@obsidion/core/constants"
 import type { SipaSelfResolverKeys } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
@@ -135,6 +136,29 @@ export function deriveSkyEscrowSalts(
       deriveScalar(
         masterSecret,
         `oxide:sky-escrow-${purpose}-salt:${nonce.toLowerCase()}`,
+        Fr.MODULUS,
+      ),
+    )
+  return { recipient: salt("recipient"), recovery: salt("recovery") }
+}
+
+/**
+ * The two salts a vault position move commits to: the secret of the deposit its route makes into the
+ * destination portal, and the salt hiding the recovery account. Both come from the master secret and
+ * the move's nonce, so its record holds no secret.
+ */
+export function derivePositionMoveSalts(
+  masterSecret: FieldLike,
+  nonce: Hex,
+): { recipient: Fr; recovery: Fr } {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new WalletError("invariant", "derivePositionMoveSalts: nonce must be 32-byte hex")
+  }
+  const salt = (purpose: string) =>
+    new Fr(
+      deriveScalar(
+        masterSecret,
+        `oxide:position-move-${purpose}-salt:${nonce.toLowerCase()}`,
         Fr.MODULUS,
       ),
     )

@@ -4,20 +4,98 @@
     "name": "Sandbox Vault",
     "riskText": "Funds in the Sandbox Vault carry the risk of a mock vault on a local chain.",
     "conversion": "None",
-    "share": { "mock": "svDAI" }
+    "share": {
+      "mock": "svDAI"
+    }
   },
   {
     "tag": "sky",
     "name": "Sky Savings (route)",
     "riskText": "Funds in Sky Savings carry the risk of the Sky protocol's contracts.",
     "conversion": "DaiUsds",
-    "share": { "bridge": "susds" }
+    "share": {
+      "bridge": "susds"
+    }
   },
   {
     "tag": "spark-dai",
     "name": "Spark DAI",
     "riskText": "Funds in Spark DAI carry the risk of Spark's vault and the markets it lends to.",
     "conversion": "None",
-    "share": { "address": "0x73e65DBD630f90604062f6E02fAb9138e713edD9" }
+    "share": {
+      "address": "0x73e65DBD630f90604062f6E02fAb9138e713edD9"
+    }
+  },
+  {
+    "tag": "gauntlet-dai-core",
+    "name": "Gauntlet DAI Core",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Gauntlet's market choices.",
+    "conversion": "None",
+    "share": {
+      "address": "0x500331c9fF24D9d11aee6B07734Aa72343EA74a5"
+    }
+  },
+  {
+    "tag": "steakhouse-usdc",
+    "name": "Steakhouse USDC",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Steakhouse's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"
+    }
+  },
+  {
+    "tag": "gauntlet-usdc-prime",
+    "name": "Gauntlet USDC Prime",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Gauntlet's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0xdd0f28e19C1780eb6396170735D45153D261490d"
+    }
+  },
+  {
+    "tag": "spark-bluechip-usdc",
+    "name": "Spark Blue Chip USDC",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Spark's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0x56A76b428244a50513ec81e225a293d128fd581D"
+    }
+  },
+  {
+    "tag": "rockawayx-uspc",
+    "name": "RockawayX USPC",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of RockawayX's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0x195B3a57dd0480534c84A5607a52a92304fA81f2"
+    }
+  },
+  {
+    "tag": "gauntlet-usdc-rwa",
+    "name": "Gauntlet USDC RWA",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Gauntlet's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0x18E862E34938Db06C9244966A93939E7892F5119"
+    }
+  },
+  {
+    "tag": "aave-dai",
+    "name": "Aave v3 DAI",
+    "riskText": "Funds in this vault carry the risk of Aave v3's contracts and the markets it lends to.",
+    "conversion": "None",
+    "share": {
+      "address": "0x5caF5a86f39073637Ac7c8A7b5290871de80cb9b"
+    }
+  },
+  {
+    "tag": "aave-usdc",
+    "name": "Aave v3 USDC",
+    "riskText": "Funds in this vault carry the risk of Aave v3's contracts and the markets it lends to.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E"
+    }
   }
 ]

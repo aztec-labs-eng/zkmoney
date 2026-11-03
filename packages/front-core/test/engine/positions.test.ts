@@ -17,7 +17,12 @@ const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
 const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458"
 const SKY_FACTORY = "0x00000000000000000000000000000000000000fa"
-const VAULT_FACTORY = "0x00000000000000000000000000000000000000fb"
+const MULTI_STEP = {
+  multiStepExecutor: "0x00000000000000000000000000000000000000e1",
+  erc4626Adapter: "0x00000000000000000000000000000000000000e2",
+  portalDepositAdapter: "0x00000000000000000000000000000000000000e3",
+  skyConverterAdapter: "0x00000000000000000000000000000000000000e4",
+}
 const l2 = (byte: string) => `0x${byte.repeat(32)}`
 const SUSDS_L2 = l2("b2")
 const VAULT_L2 = l2("c3")
@@ -68,9 +73,10 @@ const deployment = (sky: Record<string, string> = { dai: "brg-dai-v6", sUsds: "b
             "fea-vault-morpho-v6": {
               project: "position",
               bridges: { main: "brg-dai-v6", position: "brg-vault-v6" },
-              contracts: { positionEscrowFactory: VAULT_FACTORY },
+              contracts: {},
               variables: { conversion: "DaiUsds" },
             },
+            "fea-multistep-v6": { project: "multi_step", bridges: {}, contracts: MULTI_STEP },
           },
         },
       ],
@@ -100,21 +106,31 @@ const catalogOf = (listings: PositionListing[], d = deployment()) =>
 const nothingHeld = () => false
 
 describe("positionCatalog", () => {
-  it("shows the listed positions in profile order, each with its kind, bridges, factory and words", () => {
+  it("shows the listed positions in profile order, each with its kind, bridges, route and words", () => {
     const { positions, errors } = selectPositions(catalogOf([MORPHO, SKY]), nothingHeld)
 
     expect(errors).toEqual([])
-    expect(positions.map((p) => [p.featureId, p.kind, p.factory, p.exitOnly])).toEqual([
-      ["fea-vault-morpho-v6", "vault", VAULT_FACTORY, false],
-      ["fea-sky-v6", "sky", SKY_FACTORY, false],
+    expect(positions.map((p) => [p.featureId, p.kind, p.exitOnly])).toEqual([
+      ["fea-vault-morpho-v6", "vault", false],
+      ["fea-sky-v6", "sky", false],
     ])
     expect(positions[0]).toMatchObject({
+      executor: {
+        id: "fea-multistep-v6",
+        multiStepExecutor: MULTI_STEP.multiStepExecutor,
+        adapters: {
+          erc4626: MULTI_STEP.erc4626Adapter,
+          portalDeposit: MULTI_STEP.portalDepositAdapter,
+          skyConverter: MULTI_STEP.skyConverterAdapter,
+        },
+      },
       main: { portal: DAI_PORTAL },
       position: { portal: VAULT_PORTAL, underlying: VAULT.toLowerCase() },
       conversion: "DaiUsds",
       display: { name: MORPHO.name, curator: MORPHO.curator, riskText: MORPHO.riskText },
     })
     expect(positions[1]).toMatchObject({
+      factory: SKY_FACTORY,
       position: { portal: SUSDS_PORTAL },
       sky: {
         factory: { address: SKY_FACTORY },
