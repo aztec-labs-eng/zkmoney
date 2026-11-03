@@ -62,10 +62,12 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/platform/session", async () => {
+const fakeAuth = () => h.auth
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/session/session")>()
   const { fixed } = await import("@obsidion/front-core")
   return {
+    ...actual,
     // The page's wallet, as the history scan's address read finds it, its claims passes and the
     // Savings that prices shares.
     openedSession: {
@@ -88,8 +90,8 @@ vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal
   ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
   webStorage: h.storage,
 }))
-vi.mock("../../../src/features/onboarding/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationResume")>()),
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationResume")>()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -112,13 +114,13 @@ vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   txAmountCap: async (_client: unknown, portal: string) => h.caps[portal] ?? 10n ** 19n,
   teeSignerOfToken: async () => ({ signer: true }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/claimSponsorship")>()),
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: h.refuel }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideGenerations")>()),
+vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: async () => ({
     rollupVersion: "7",
     admissibleRollupVersions: new Set(["6", "7"]),
@@ -136,6 +138,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { getPreviousAccountWatcher, resetPreviousAccountWatcherForTests } = await import(
   "../../../src/features/backupPasskey/previousAccountWatcher"
 )
+const { openTestSession } = await import("../../support/session")
 
 const ROOT = "aa".repeat(64)
 const BACKUP = "bb".repeat(64)
@@ -286,6 +289,7 @@ beforeEach(() => {
   h.unlocked = undefined
   h.pipeline.passFor.mockReset().mockResolvedValue({ completed: true })
   h.pipeline.historyFor.mockReset().mockResolvedValue({ completed: true })
+  openTestSession({ auth: fakeAuth() })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),

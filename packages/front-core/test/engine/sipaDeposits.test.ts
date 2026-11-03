@@ -17,6 +17,7 @@ const RECIPIENT = `0x${"2a".repeat(32)}`
 const OTHER = `0x${"3b".repeat(32)}`
 const A = "0x00000000000000000000000000000000000000A1" as Address
 const B = "0x00000000000000000000000000000000000000b2" as Address
+const OTHER_SIPA = "0x00000000000000000000000000000000000000c3" as Address
 /** A failure text older builds saved, and a blob that does not parse. */
 const LEGACY_ERROR = "sweep reverted"
 const CORRUPT = "{not json"
@@ -317,6 +318,38 @@ describe("createSipaDeposits slot migration", () => {
 })
 
 describe("createSipaDeposits", () => {
+  it("hears a registration address's first funds once, whichever write saved them", async () => {
+    const db = openDatabase(memoryBackend())
+    let funded = 0
+    const store = createSipaDeposits({ db, account: true, funded: () => void funded++ })
+    const held = (sipaAddress: Address, heldBalance: string) =>
+      [sipaAddress, { type: "observed", fields: { heldBalance } }] as const
+    const seed = { type: "seeded" as const, fields: fields({ intent: "registration" }) }
+    await store.apply(A, seed)
+    await store.apply(B, { ...seed, fields: { ...seed.fields, sipaAddress: B } })
+    await store.apply(OTHER_SIPA, {
+      type: "discovered",
+      fields: fields({ sipaAddress: OTHER_SIPA }),
+    })
+    // A pass saves inside its own write; a check commits its own.
+    await expect(
+      db.write(async (w) => {
+        await store.applyAll([held(B, "5")], w)
+        throw new Error("the pass did not save")
+      }),
+    ).rejects.toThrow()
+    // The write that failed showed nothing: B's next change, still with no funds, says none.
+    await store.apply(B, { type: "observed", fields: { observedFrom: "1" } })
+    expect(funded).toBe(0)
+    await db.write((w) => store.applyAll([held(A, "5")], w))
+    expect(funded).toBe(1)
+    await store.apply(...held(B, "5"))
+    expect(funded).toBe(2)
+    await store.apply(...held(A, "6"))
+    await store.apply(...held(OTHER_SIPA, "5"))
+    expect(funded).toBe(2)
+  })
+
   it("takes a registration seed only in an account's namespace", async () => {
     const { store } = open(memoryBackend(), false)
 

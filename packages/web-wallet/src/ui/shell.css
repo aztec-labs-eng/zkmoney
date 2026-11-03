@@ -770,15 +770,6 @@
   transform: translateY(-50%);
   z-index: 1;
 }
-/* The deposit panel is narrower than Home: a smaller coin lane. */
-.ww-shell .ww-banner--activate.ww-deposit__claiming {
-  padding-right: 200px;
-}
-.ww-shell .ww-deposit__claiming img {
-  right: 40px;
-  top: -24px;
-  width: 170px;
-}
 /* The art is decoration: below 640 the copy gets the width, up to the pinned chevron's lane. */
 @media (max-width: 640px) {
   .ww-shell .ww-banner--activate {
@@ -2823,12 +2814,6 @@
   flex-direction: column;
   gap: 4px;
 }
-.ww-deposit-feedback {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
-}
 .ww-deposit-actions {
   display: flex;
   flex-direction: column;
@@ -3509,10 +3494,6 @@
   padding: 24px;
   border-radius: 12px;
 }
-/* A list that reads top-down, however short. */
-.ww-deposit__stealth--top {
-  justify-content: flex-start;
-}
 .ww-deposit__fields {
   width: 100%;
   display: flex;
@@ -3892,13 +3873,6 @@
 }
 
 /* Deposit screen: the coin list, the network row and the information points. */
-.ww-deposit__label {
-  align-self: flex-start;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
 .ww-deposit__ask {
   align-self: flex-start;
   margin: 0;
@@ -3912,16 +3886,6 @@
 .ww-deposit-sheet__head .ww-deposit__ask {
   align-self: center;
   text-align: center;
-}
-.ww-deposit__coins {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .zkm-btn-reset.ww-deposit__coin {
   display: flex;
@@ -3952,26 +3916,6 @@
   font-weight: 400;
   color: var(--text-secondary);
 }
-.ww-deposit__tag {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px var(--accent-gold);
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.ww-deposit__tag b {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-deposit__tag .ww-deposit__link {
-  margin-left: auto;
-}
 .ww-choose-name__name {
   display: flex;
   flex-direction: column;
@@ -3999,19 +3943,6 @@
   color: var(--accent-green);
 }
 .ww-choose-name__label {
-  color: var(--text-secondary);
-}
-.ww-deposit__confirm {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  width: 100%;
-}
-.ww-deposit__confirm p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  text-align: center;
   color: var(--text-secondary);
 }
 .ww-choose-name__routes {
@@ -4053,28 +3984,6 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 5px var(--purple-500);
   transition: box-shadow 0.15s;
-}
-.ww-deposit__network {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.ww-deposit__network > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.ww-deposit__network b {
-  font-weight: 600;
-  color: var(--text-primary);
 }
 .ww-deposit__info {
   display: flex;
@@ -5747,21 +5656,6 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-choice__chevron {
     transition: none;
   }
-}
-
-/* Sign-in has no modal behind it, so its passkey states take their own sheet instead of sitting
-   as loose text on the gradient. */
-.ww-passkey-sheet {
-  box-sizing: border-box;
-  width: min(400px, calc(100vw - 32px));
-  padding: var(--space-24);
-  border-radius: var(--radius-32);
-  background: var(--surface-sheet);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-.ww-passkey-sheet .ww-invite-spinner {
-  padding: 0;
-  gap: 14px;
 }
 
 .ww-passkey-refusal__title {

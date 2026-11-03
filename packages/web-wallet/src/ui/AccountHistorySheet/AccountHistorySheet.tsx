@@ -16,7 +16,7 @@ import {
 } from "../../features/backupPasskey/accountHistory"
 import { useBackupRotations } from "../../features/backupPasskey/backupRotationStore"
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 import { shortAddr, usdAtomicFloor } from "../format"
 import { Modal } from "../Modal"
 import { useHideBalances } from "../prefs"

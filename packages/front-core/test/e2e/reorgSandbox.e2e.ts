@@ -11,7 +11,6 @@ import {
 import { setupTest } from "../../../sdk/test/utils/helper.js"
 // @ts-expect-error zero-dep .mjs script, no types
 import { healNonceGaps, makeRpc } from "./reorg-l1.mjs"
-import { AccountStorage } from "../../src/core/storages/AccountStorage"
 import { createActivity, type Activity } from "../../src/engine/activity"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
@@ -22,7 +21,6 @@ import {
 } from "../../src/core/services/coordination/ReorgMonitor"
 import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTypes"
 import type { TokenInTxService } from "../../src/types/tokens"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { PausableSerialTask } from "./PausableSerialTask"
 import { withPausedReorgWriters } from "./ReorgRollbackGuard"
 
@@ -294,8 +292,6 @@ describe("reorg e2e (sandbox)", () => {
     const info = await node.getNodeInfo()
     rollupAddress = String(info.l1ContractAddresses.rollupAddress)
 
-    const adapter = new InMemoryStorageAdapter()
-    AccountStorage.get(adapter)
     storage = createActivity({ db: openDatabase(memoryBackend()) })
 
     // A rollback rewinds the sequencer publisher's L1 account nonce while its cached nonce
