@@ -488,27 +488,18 @@ The tables hide groups under 5 devices, except `unknown`, and the entries, depos
 
 ### 9. Upgrade (v5 to v6)
 
-The wallet reports the upgrade only from consenting browsers (`packages/web-wallet/src/features/migration/migrationFunnel.ts`), so its rates describe consenting users. The value left in each v5 portal, read from L1, is the total. No event carries an amount, address, tag, transaction hash or nullifier. `source` is the old deployments' labels joined with `+` (`v6`, `v6-sky`, `v6+v6-sky`); another label stays in Postgres and does not reach PostHog.
-
-The start, the last stage and the last activity are kept in this browser's wallet store, per account, so an upgrade that ends in a later page load reports its full duration and the page loads it took. An upgrade started in another browser reports nothing here.
+Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
 
 | Event | Props | Fires |
 | --- | --- | --- |
-| `migration_prompted` | `source`, `action` (`shown` / `upgrade` / `withdraw` / `closed`), `trigger`, `legs` | The offer on screen (once per tab), and each answer to it |
-| `migration_started` | `source`, `batches`, `legs` | The user's first start |
-| `migration_stage` | `stage`, `since_start_ms` | The first entry into each run stage |
-| `migration_step_failed` | `source`, `step`, `kind`, `code` | A run that stopped (once per stop), an error the run shows, or a failed check (once per tab). `step` is the last stage reached; `code` is the stop's reason or the wallet error code |
-| `migration_resumed` | `stage`, `gap_ms` | A start after an earlier one |
-| `migration_completed` | `duration_ms`, `legs`, `sessions` | The upgrade ends |
+| `migration_prompted` | `source`, `action`, `trigger`, `legs` | The offer shown (once per tab), then `upgrade`, `withdraw` or `closed` |
+| `migration_started` | `source`, `batches`, `legs` | The first start |
+| `migration_stage` | `stage`, `since_start_ms` | The first entry into each stage |
+| `migration_step_failed` | `source`, `step`, `kind`, `code` | A stop, a shown error, or a failed check (`step: check`, once per tab) |
+| `migration_resumed` | `stage`, `gap_ms` | A later start |
+| `migration_completed` | `duration_ms`, `legs`, `sessions` | The end |
 
-| Panel | Insight | Events |
-| --- | --- | --- |
-| Upgrade funnel | Funnel by `source`: prompt shown → started → completed, within 14 days | `migration_prompted` → `migration_started` → `migration_completed` |
-| Upgrade prompt answers | Trends by `action`, `shown` excluded | `migration_prompted` |
-| Time to upgrade | Trends, median and p90 of `duration_ms`, across page loads | `migration_completed` |
-| Time to each upgrade stage | Trends, median of `since_start_ms` by `stage` | `migration_stage` |
-| Upgrade failures | Trends by `step`, `kind` and `code` | `migration_step_failed` |
-| Upgrade restarts | Trends by `stage`, with the median `gap_ms` | `migration_resumed` |
+Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
 ### Health (pinned to every dashboard)
 

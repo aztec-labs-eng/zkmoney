@@ -3079,7 +3079,7 @@ from (
       {
         name: "Upgrade failures",
         description:
-          "Upgrades that stopped, or showed an error, by the last stage reached, kind and code. check is the check that offers the upgrade failing, once per tab.",
+          "Stops and shown errors by the last stage reached, kind and code; check is a failed check.",
         query: trends([ev("migration_step_failed", { label: "Failures" })], {
           breakdown: ["step", "kind", "code"],
         }),

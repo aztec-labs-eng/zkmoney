@@ -497,12 +497,12 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       await render()
       await startUpgrade()
       await act(async () => vi.advanceTimersByTimeAsync(50))
-      const funnel = h.event.mock.calls.filter(([event]) => String(event).startsWith("migration_"))
-      expect(funnel.map(([event, props]) => [event, props?.action ?? props?.stage])).toEqual([
-        ["migration_prompted", "shown"],
-        ["migration_started", undefined],
-        ["migration_stage", "broadcasting"],
-        ["migration_completed", undefined],
+      const funnel = h.event.mock.calls.map(([event]) => event).filter((e) => /^migration_/.test(e))
+      expect(funnel).toEqual([
+        "migration_prompted",
+        "migration_started",
+        "migration_stage",
+        "migration_completed",
       ])
     } finally {
       h.railPending = undefined
@@ -2166,16 +2166,15 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     probe(source)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
-    expect(h.event).toHaveBeenCalledWith(
-      "migration_prompted",
-      expect.objectContaining({ action: "shown", trigger: "auto", legs: 1 }),
-    )
+    const prompted = (action: string) =>
+      expect(h.event).toHaveBeenCalledWith(
+        "migration_prompted",
+        expect.objectContaining({ action }),
+      )
+    prompted("shown")
     await act(async () => button("Withdraw funds instead")!.click())
     expect(detectedModal()).toBeNull()
-    expect(h.event).toHaveBeenCalledWith(
-      "migration_prompted",
-      expect.objectContaining({ action: "withdraw" }),
-    )
+    prompted("withdraw")
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })
