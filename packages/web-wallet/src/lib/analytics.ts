@@ -95,6 +95,13 @@ export type AnalyticsEvent =
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"
   | "backup_passkey_sign_in"
+  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
+  | "migration_prompted"
+  | "migration_started"
+  | "migration_stage"
+  | "migration_step_failed"
+  | "migration_resumed"
+  | "migration_completed"
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform

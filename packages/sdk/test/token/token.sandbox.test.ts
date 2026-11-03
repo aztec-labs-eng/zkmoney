@@ -411,7 +411,7 @@ describe("TokenService (OxideToken)", () => {
       // Two acceptable local failure modes, both pre-submission:
       //   - the private kernel tail asserts gasUsed <= gasLimits in-circuit,
       //     so proveTx throws "Circuit execution failed: The gas used
-      //     exceeds the gas limits" (what 4.3.0 does today);
+      //     exceeds the gas limits";
       //   - the wallet's own pre-submission guard throws the typed
       //     ProvenGasExceedsLimitsError (defense-in-depth backstop, fires if
       //     a proven tx ever materializes over-limit).

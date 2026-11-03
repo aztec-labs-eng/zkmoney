@@ -4,7 +4,6 @@ export {
   paylinkWindows,
   isPaylinkInRefundWindow,
   paylinkRefundEligibility,
-  eligibleEscrowRows,
 } from "./refundParamsFromRow"
 export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./refundParamsFromRow"
 export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
