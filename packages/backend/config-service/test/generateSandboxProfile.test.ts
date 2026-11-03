@@ -496,6 +496,50 @@ describe("assets", () => {
     ])
   })
 
+  it("lists a position feature's share bridge as a vault position", async () => {
+    const VAULT = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    const VAULT_PORTAL = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    const adapter = (n: string) => "0x" + n.repeat(40)
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      sky!,
+      { portal: VAULT_PORTAL, token: VAULT, l2Token: L2("c"), bridgeId: "brg-svdai-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features = {
+      ...deployment!.features,
+      "fea-multistep-v4": {
+        project: "multi_step",
+        bridges: {},
+        contracts: {
+          multiStepExecutor: adapter("1"),
+          erc4626Adapter: adapter("2"),
+          portalDepositAdapter: adapter("3"),
+          skyConverterAdapter: adapter("4"),
+        },
+      },
+      "fea-vault-v4": {
+        project: "position",
+        bridges: { main: "brg-dai-v4", position: "brg-svdai-v4" },
+        contracts: {},
+        variables: { conversion: "None" },
+      },
+    } as typeof deployment.features
+    const version = liveVersion(
+      await build({ manifest, readSymbol: async (t) => (t === VAULT ? "svDAI" : readSymbol(t)) }),
+    )
+    expect(version.positions).toEqual([
+      expect.objectContaining({
+        featureId: "fea-vault-v4",
+        vault: VAULT,
+        portal: VAULT_PORTAL,
+        name: "Sandbox Vault",
+      }),
+    ])
+  })
+
   it("leaves out the bridges of another deployment", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments

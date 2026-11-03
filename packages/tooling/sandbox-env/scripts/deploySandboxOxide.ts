@@ -57,6 +57,7 @@ import {
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
+import { deployVaultBridge } from "./lib/sandboxVault.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -289,9 +290,10 @@ const REQUIRED: RequiredSpec[] = [
 
 export type { OxideSandboxOutputs }
 
-/** The forwarding-table row keys. DAI is the fee token's row. */
+/** The bridge keys. DAI is the fee token's row; the vault's share bridge has no table row. */
 const DAI_ROW = "dai"
 const SKY_ROW = "susds"
+const VAULT_ROW = "svdai"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
@@ -1348,6 +1350,10 @@ export async function deployLocalOxideSandbox(params: {
 
     const priceFeed = await deployMockPriceFeed(extendedClient)
     await etchRelayerPriceFeed(publicClient, priceFeed)
+    const deployBridgePortal = async (underlying: Address) => {
+      const deployed = await deployPortal(underlying)
+      return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
+    }
     const sky: SkyBridge | undefined = params.sky
       ? await deploySkyBridge({
           client: extendedClient,
@@ -1355,14 +1361,20 @@ export async function deployLocalOxideSandbox(params: {
           dai: token as Address,
           daiPortal: portalContract.address.toString() as Address,
           priceFeed,
-          deployPortal: async (underlying) => {
-            const deployed = await deployPortal(underlying)
-            return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
-          },
+          deployPortal: deployBridgePortal,
         })
       : undefined
     const multiStep =
       sky && (await deployMultiStep({ client: extendedClient, daiUsds: sky.daiUsds }))
+    // A vault position's moves route through the multi_step executor.
+    const vault =
+      multiStep &&
+      (await deployVaultBridge({
+        client: extendedClient,
+        owner,
+        asset: token as Address,
+        deployPortal: deployBridgePortal,
+      }))
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
     // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
@@ -1468,19 +1480,25 @@ export async function deployLocalOxideSandbox(params: {
       fee: { paymentMethod },
     })
 
-    // Every bridge deploys its own plain executor. The Sky executor serves the sUSDS Portal beside it, as a feature.
-    const sUsdsPlain =
-      sky &&
-      (await deployPlainWithdrawalExecutor(
+    // Every bridge deploys its own plain executor and subsidies. The Sky executor serves the sUSDS
+    // Portal beside it, as a feature.
+    const peripheryOf = async (portal: string) => {
+      const plain = await deployPlainWithdrawalExecutor(
         extendedClient,
-        EthAddress.fromString(sky.portal),
+        EthAddress.fromString(portal),
         withdrawalFee,
         withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
         owner,
         priceFeed,
-      ))
-    const skyOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
-      sky && sUsdsPlain
+      )
+      return {
+        depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(portal))).toString(),
+        withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
+        plainWithdrawalExecutor: plain.executor.toString(),
+      }
+    }
+    const positionOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
+      sky && multiStep && vault
         ? {
             bridges: [
               {
@@ -1489,12 +1507,23 @@ export async function deployLocalOxideSandbox(params: {
                 portal: sky.portal,
                 l2Token: sky.l2Token,
                 deployedAtBlock: sky.deployedAtBlock,
-                depositSubsidy: (
-                  await depositSubsidyOf(EthAddress.fromString(sky.portal))
-                ).toString(),
-                withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
                 proverSubsidy: sky.proverSubsidy,
-                plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
+                ...(await peripheryOf(sky.portal)),
+              },
+              {
+                key: VAULT_ROW,
+                token: vault.vault,
+                portal: vault.portal,
+                l2Token: vault.l2Token,
+                deployedAtBlock: vault.deployedAtBlock,
+                proverSubsidy: (
+                  await deployProverSubsidy(
+                    extendedClient,
+                    owner,
+                    EthAddress.fromString(vault.portal),
+                  )
+                ).toString(),
+                ...(await peripheryOf(vault.portal)),
               },
             ],
             features: {
@@ -1506,21 +1535,25 @@ export async function deployLocalOxideSandbox(params: {
                   skyEscrowFactory: sky.skyEscrowFactory,
                 },
               },
-              ...(multiStep && {
-                multistep: {
-                  project: "multi_step",
-                  bridges: {},
-                  contracts: { ...multiStep },
-                  variables: {},
-                },
-              }),
+              multistep: {
+                project: "multi_step",
+                bridges: {},
+                contracts: { ...multiStep },
+                variables: {},
+              },
+              vault: {
+                project: "position",
+                bridges: { main: DAI_ROW, position: VAULT_ROW },
+                contracts: {},
+                variables: { conversion: "None" },
+              },
             },
           }
         : {}
 
     return {
       bridgeKey: DAI_ROW,
-      ...skyOutputs,
+      ...positionOutputs,
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,

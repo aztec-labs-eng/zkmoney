@@ -7,7 +7,7 @@
 ```bash
 cd packages/tooling/sandbox-env
 
-# Deploy/configure the local oxide stack (DAI and Sky savings), the sandbox manifest and the generated env files
+# Deploy/configure the local oxide stack (DAI, Sky savings and a vault position), the sandbox manifest and the generated env files
 pnpm oxide:sandbox:deploy
 
 # Deploy the whole Obsidion contract graph on top of it (funding included)
@@ -25,11 +25,11 @@ pnpm oxide:sandbox:roll-portal
 
 `pnpm oxide:sandbox:deploy` deploys and configures the Oxide-owned contracts. It writes the sandbox manifest to `packages/backend/config-service/generated/oxide/sandbox.json` (which config-service serves), a `.env.sandbox` beside each service that reads one, and the local Oxide `Registry` resolver record mobile uses before account-service registration. If every `OXIDE_SANDBOX_*` output env var is already supplied, it skips deployment and only writes config for the DAI bridge from those addresses.
 
-The manifest has one schema 5 deployment, label `sandbox`, with two bridges: DAI, the fee token that names register in, and Sky savings' sUSDS. Both Portals come from the deployment's one `PortalFactory` and share its `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, its L2 Broadcaster, its operation executor and its one mock enclave. Each L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. The fee token's bridge is listed last. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the `TeeRegistry`, which covers every bridge.
+The manifest has one schema 5 deployment, label `sandbox`, with three bridges: DAI, the fee token that names register in, Sky savings' sUSDS, and the Sandbox Vault's share. Every Portal comes from the deployment's one `PortalFactory` and share its `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, its L2 Broadcaster, its operation executor and its one mock enclave. Each L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. The fee token's bridge is listed last. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the `TeeRegistry`, which covers every bridge.
 
 One `ForwardingTable` has a row for each bridge, and every SIPA commits to it. DAI's row lists the deposit, registration and metadata-update intents with no beneficiary fee. sUSDS's row lists the deposit intent with a beneficiary fee of 0.01 sUSDS (`OXIDE_SANDBOX_SKY_BENEFICIARY_FEE`). The table's beneficiary is the stand-in FPC funder, anvil account 1 (`OXIDE_SANDBOX_FEE_BENEFICIARY`), which is also registration fee beneficiary 1. Each row has its own `DepositSubsidy`, and resolver-service watches both tokens.
 
-`OXIDE_SANDBOX_SKY=0` deploys the DAI bridge alone. A deploy that adopts shared contracts (`OXIDE_SANDBOX_ADOPT_SHARED_FROM`) does too, unless `OXIDE_SANDBOX_SKY=1`: Sky makes the DAI mint for its converter, which only the DAI's owner can allow.
+`OXIDE_SANDBOX_SKY=0` deploys the DAI bridge alone; the vault position comes with Sky, whose converter its route executor needs. A deploy that adopts shared contracts (`OXIDE_SANDBOX_ADOPT_SHARED_FROM`) does too, unless `OXIDE_SANDBOX_SKY=1`: Sky makes the DAI mint for its converter, which only the DAI's owner can allow.
 
 ## Local migration setup
 
@@ -52,6 +52,23 @@ Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full hist
 ## Sky savings
 
 The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
+
+## Vault position
+
+The Sandbox Vault stands in for a MetaMorpho vault: `contracts/src/MockVault.sol`, OpenZeppelin's ERC-4626 over the sandbox DAI, with a liquidity knob (`maxRedeem` and `maxWithdraw` report what can leave now, and a redeem past it reverts with MetaMorpho's `NotEnoughLiquidity()`), a deposit cap (`maxDeposit` is 0 once the vault holds it) and a share price that rises when DAI is sent to it. The package's `build` compiles it with Foundry into `contracts/out`, which the deploy reads, and fails when `forge` is not on `PATH`; `test:native` runs its forge tests. Its asset is DAI, so its conversion is `None`.
+
+Its share bridge is a Portal from the deployment's factory whose token is the vault share, with its own plain executor and subsidies but no forwarding-table row. The manifest lists it in `fea-vault-<label>` (`project` `position`, bridges `main` and `position`, `variables.conversion` `None`). The moves route through `fea-multistep-<label>`: the `MultiStepExecutor` and its ERC-4626, portal-deposit and Sky converter adapters. The profile lists the vault as the position "Sandbox Vault".
+
+Turn the knobs on the running sandbox with:
+
+```shell
+pnpm sandbox:vault status            # liquidity, cap, assets and share price
+pnpm sandbox:vault liquidity 0       # every exit reverts until released
+pnpm sandbox:vault liquidity max     # release
+pnpm sandbox:vault cap 0             # a full vault: maxDeposit is 0
+pnpm sandbox:vault cap max
+pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the share price
+```
 
 ## The Obsidion contracts
 

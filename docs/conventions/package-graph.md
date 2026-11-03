@@ -60,7 +60,7 @@ The guard parses TypeScript and JavaScript imports and fails when a workspace ed
 
 Core's runtime-isolation assertion is collected by its canonical `node --test` suite in `packages/core/test/isolation.test.mjs`; it checks every declared runtime export after the package build. The reorg driver lives beside its front-core E2E consumer in `packages/front-core/test/e2e/reorg-l1.mjs`, so it needs no unowned-import exception or cross-package edge.
 
-The sandbox bring-up scripts, fixtures and resolver-circuit builder live in `packages/tooling/sandbox-env`. Its canonical `test` collects the sandbox-free shell regressions from `test/dev-env/`; Foundry-backed publisher checks live under `test/native/` and run through `test:native` in the existing sandbox workflow.
+The sandbox bring-up scripts, fixtures and resolver-circuit builder live in `packages/tooling/sandbox-env`. Its canonical `test` collects the sandbox-free shell regressions from `test/dev-env/`; Foundry-backed publisher checks live under `test/native/` and the mock vault's forge tests under `contracts/test/`; both run through `test:native` in the existing sandbox workflow. Its `build` compiles that vault with Foundry, which the package's CI task installs because its closure reaches the Oxide build adapter.
 
 ## Environment capability owners
 

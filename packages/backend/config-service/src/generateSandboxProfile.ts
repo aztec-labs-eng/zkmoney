@@ -13,6 +13,7 @@ import {
   feeTokenBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
+  positionFeatures,
 } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
@@ -233,20 +234,29 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  // Sky Savings is the sandbox's one position: its feature binds the sUSDS bridge as `sUsds`.
-  const positions = (deployment.features ?? []).flatMap((feature) => {
-    const savings = feature.project === "sky" && featureBridge(deployment, feature, "sUsds")
-    if (!savings) return []
+  // Sky Savings binds its sUSDS bridge as `sUsds` in its own feature; the vaults are `position`
+  // features.
+  const savings = (deployment.features ?? []).flatMap((feature) => {
+    const bridge = feature.project === "sky" && featureBridge(deployment, feature, "sUsds")
+    if (!bridge) return []
     return [
       {
         featureId: feature.id,
-        vault: savings.underlying,
-        portal: savings.portal,
+        vault: bridge.underlying,
+        portal: bridge.portal,
         name: "Sky Savings",
         riskText: "Funds in Sky Savings carry the risk of the Sky protocol's contracts.",
       },
     ]
   })
+  const vaults = positionFeatures(deployment).positions.map((position) => ({
+    featureId: position.id,
+    vault: position.position.underlying,
+    portal: position.position.portal,
+    name: "Sandbox Vault",
+    riskText: "Funds in the Sandbox Vault carry the risk of a mock vault on a local chain.",
+  }))
+  const positions = [...savings, ...vaults]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
