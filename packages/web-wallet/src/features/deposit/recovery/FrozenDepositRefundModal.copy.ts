@@ -1,5 +1,6 @@
 export default {
   title: "Refund a v5 deposit",
+  doneTitle: "Deposit refunded",
   intro:
     "This deposit reached v5 after it closed. Refund it to an Ethereum address, or move it to v6.",
   sendTo: "Send to",
@@ -16,19 +17,12 @@ export default {
   depositAddress: "Deposit address",
   to: "To",
   network: "Network",
-  stage: {
-    "proving": "Making the refund proof…",
-    "signing": "Approve in your wallet…",
-    "awaiting-browser": "Approve in your browser…",
-    "confirming": "Waiting for Ethereum…",
-  },
+  proving: "Making the refund proof…",
   refund: "Refund",
   moveInstead: "Move it to v6 instead",
   operationSummary: "Refund v5 deposit",
   helperTitle: "Refund your v5 deposit",
   stopped: "Refund stopped",
   upgradeBusy: "An upgrade of your v5 funds is running. Try again when it finishes.",
-  doneTitle: "Deposit refunded",
-  transaction: "Transaction",
-  done: "Done",
+  done: "{amount} refunded to {to}.",
 } as const

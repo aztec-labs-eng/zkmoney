@@ -387,9 +387,7 @@ test("frozen portal A on rollup 1 → B on rollup 2", async ({ baseURL, browser,
     await refundSheet.getByLabel("Send to").fill(PASTED_RECIPIENT)
     await connectInjectedWallet(strandedPage, refundSheet)
     await refundSheet.getByRole("button", { name: "Refund", exact: true }).click()
-    await expect(strandedPage.getByRole("dialog", { name: "Deposit refunded" })).toBeVisible({
-      timeout: 1_200_000,
-    })
+    await expect(refundSheet.getByText("Deposit refunded")).toBeVisible({ timeout: 1_200_000 })
     expect((await depositRefunds(refundFrom)).map((log) => log.args.executionAmount)).toEqual([
       strandedAmount,
     ])
