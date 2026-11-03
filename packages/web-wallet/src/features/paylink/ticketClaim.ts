@@ -149,7 +149,9 @@ export function ticketClaim(
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
       // Read again after the waits: the run may have ended, or another surface claimed the link.
-      if (signal.aborted || claims.state.get().running.has(fragment) || signup() !== "ready") return
+      const after = claims.state.get()
+      if (signal.aborted || after.running.has(fragment) || after.failed.has(fragment)) return
+      if (signup() !== "ready") return
       claims.start(fragment)
       const rollupAddress = wallet.networkId
       const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }

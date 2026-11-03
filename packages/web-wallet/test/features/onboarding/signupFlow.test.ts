@@ -334,6 +334,19 @@ describe("the pending step's exits", () => {
     expect(flow.state.get().claimLeft).toBe(true)
   })
 
+  it("claims nothing once Home's own claim sent the burn while the tap waited", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord())
+    const { flow, io, rerender, own } = await open()
+    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    const tap = flow.settlePendingPaylink()
+    io.ticketActivation.mockReturnValue({ state: "submitted" } as never)
+    await tap
+    expect(io.claimLink).not.toHaveBeenCalled()
+    expect(flow.state.get().claimLeft).toBe(true)
+  })
+
   it("claims on the next tap once the followed claim ends without sending", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord())

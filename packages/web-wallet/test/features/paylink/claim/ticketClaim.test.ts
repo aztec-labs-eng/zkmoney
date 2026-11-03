@@ -240,6 +240,21 @@ it("starts no claim of a link another surface started while the pass waited", as
   expect(h.calls.claims).toBe(0)
 })
 
+it("starts no claim of a link whose tapped claim failed while the pass waited", async () => {
+  vi.useFakeTimers()
+  const h = await harness({
+    open: async () => {
+      h.claims.failed(PAYLINK_FRAGMENT, "refused")
+      return true
+    },
+  })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+  expect(h.claims.state.get().failed.get(PAYLINK_FRAGMENT)).toBe("refused")
+})
+
 it("starts no claim of a link another surface sent while the pass waited", async () => {
   vi.useFakeTimers()
   const h = await harness({

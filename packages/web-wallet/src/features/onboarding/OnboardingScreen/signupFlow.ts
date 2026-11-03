@@ -1270,7 +1270,15 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
               paylinkSettling = false
               return
             }
-          } else await consumeStashedPaylink(fragment, s().keys?.account)
+          } else {
+            // Read again after the waits: Home's own claim may have sent the burn meanwhile.
+            const now = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)?.state
+            if (now === "ready") await consumeStashedPaylink(fragment, s().keys?.account)
+            else if (now !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          }
           await enterPastClaim(rec.tag)
         } catch (err) {
           paylinkSettling = false
