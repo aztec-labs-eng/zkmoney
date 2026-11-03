@@ -56,6 +56,7 @@ export default migrated({
     "src/features/cutover/ChooseTransactions/ChooseTransactions.tsx",
     "src/features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx",
     "src/features/deposit/DepositExitModal/DepositExitModal.tsx",
+    "src/features/deposit/StrandedRecoveryModal.tsx",
     "src/features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx",
     "src/features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx",
     "src/features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.tsx",

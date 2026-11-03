@@ -14,6 +14,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { sourceChain } from "../migration/historicTokenContext"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
+import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
 export async function findPreviousVersionDeposit(
@@ -34,7 +35,7 @@ async function fromSourceGeneration(
 ): Promise<SipaDepositFields | null> {
   const config = getConfig()
   const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!masterSecret) throw new Error(copy.unlockPasskey)
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
     getOxideTuple(config),

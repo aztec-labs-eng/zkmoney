@@ -63,6 +63,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { registrationRecordForSipa } from "../onboarding/webRegistration"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
+import { fmt } from "../../lib/fmt"
 import { session } from "../../platform/session"
 import { getL1Clients } from "./l1Wallet"
 import { EmptyDepositError } from "./depositReadErrors"
@@ -70,6 +71,7 @@ import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sip
 import { predictSipaCandidate } from "./sipaPredict"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { recoveryProbeTokens } from "./loadDepositFacts"
+import copy from "./sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
@@ -117,9 +119,7 @@ export interface RecoveryDeps {
  */
 export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) {
-    throw new Error(
-      "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
-    )
+    throw new Error(copy.lookingUp)
   }
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   // A record naming a token off the list (a historic deployment's) is read too.
@@ -147,16 +147,12 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
   )
   const held = listed.filter((_, i) => balances[i]! > 0n)
   if (stranded && !held.some((t) => same(t.address, stranded.address))) {
-    throw new Error(`This deposit address no longer holds any ${stranded.symbol}.`)
+    throw new Error(fmt(copy.noLongerHolds, { symbol: stranded.symbol }))
   }
   const token = held.find((t) => named && same(t.address, named)) ?? held[0]
   if (!token) {
     if (isNativeEth(named)) {
-      throw new Error(
-        account
-          ? "This deposit address holds no ETH. It may already have been recovered."
-          : "This deposit address cannot recover ETH. Contact support to move it.",
-      )
+      throw new Error(account ? copy.noEth : copy.cannotRecoverEth)
     }
     throw named ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
   }
@@ -242,7 +238,7 @@ export async function injectedWalletChannel(
       // Propagate estimation errors before signing; never let a wallet substitute a fallback.
       const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
       if (estimate > limit) {
-        throw new Error("This transaction exceeds the network's gas limit and cannot be submitted.")
+        throw new Error(copy.gasLimit)
       }
       const buffered = (estimate * 120n + 99n) / 100n
       const gas = buffered < limit ? buffered : limit
@@ -285,7 +281,7 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
         tx: { from: params.from, to, data, chainId: params.chainId },
         display: {
           title: params.display.title,
-          lines: [...params.display.lines, ["Network", l1ChainFor(params.chainId).name]],
+          lines: [...params.display.lines, [copy.helper.network, l1ChainFor(params.chainId).name]],
         },
       })
     },
@@ -300,7 +296,7 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
 /** The user's stealth keypair; unavailable while the session is locked. */
 async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
   const msk = await getAuthService().getSecretKey()
-  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!msk) throw new Error(copy.unlockPasskey)
   return deriveStealthKey(msk)
 }
 
@@ -320,8 +316,7 @@ export async function recoverDeposit(
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
-  if (record.l1ChainId !== config.l1ChainId)
-    throw new Error("Switch to the deposit's original chain before recovery")
+  if (record.l1ChainId !== config.l1ChainId) throw new Error(copy.wrongChain)
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -330,25 +325,26 @@ export async function recoverDeposit(
   if (isDesktopL1SubmitActive()) {
     const destination = opts.destination
     if (!destination || !isAddress(destination)) {
-      throw new Error("Enter the Ethereum address that should receive the recovered funds.")
+      throw new Error(copy.enterDestination)
     }
     channel = desktopBridgeChannel({
       destination,
       chainId: config.l1ChainId,
       publicClient,
       display: {
-        title: "Recover your zk.money deposit",
+        title: copy.helper.title,
         lines: [
           [
-            "Amount",
+            copy.helper.amount,
             opts.stranded
-              ? `All ${opts.stranded.symbol}, and any deposit tokens at the address`
-              : `${depositAmounts(record).grossDisplay} ${
-                  record.tokenSymbol
-                }, and any other tokens at the address`,
+              ? fmt(copy.helper.strandedAmount, { symbol: opts.stranded.symbol })
+              : fmt(copy.helper.depositAmount, {
+                  amount: depositAmounts(record).grossDisplay,
+                  symbol: record.tokenSymbol,
+                }),
           ],
-          ["Deposit address", record.sipaAddress],
-          ["Recovered to", destination],
+          [copy.helper.depositAddress, record.sipaAddress],
+          [copy.helper.recoveredTo, destination],
         ],
       },
       onHelperOpened: opts.onHelperOpened,
@@ -359,7 +355,7 @@ export async function recoverDeposit(
   }
 
   const keys = await getAuthService().sessionKeys()
-  if (!keys) throw new Error("Unlock the wallet before recovery")
+  if (!keys) throw new Error(copy.unlockWallet)
   const bootstrap = deriveBootstrapKey(keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(publicClient)
@@ -371,7 +367,7 @@ export async function recoverDeposit(
       bootstrap.address,
     )
     if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
-      throw new Error("Wallet keys do not match this deposit's recovery account")
+      throw new Error(copy.keysMismatch)
     const code = await reader.getCode(predicted)
     if (!code || code === "0x")
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
@@ -463,7 +459,7 @@ async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCa
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await getAuthService().getSecretKey()
-  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!msk) throw new Error(copy.unlockPasskey)
   const config = getConfig()
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   const derive = createRegistrationSipaDeriver({
@@ -514,46 +510,44 @@ export async function readStrandedToken(
   if (!(await stored()) && opts.previousVersion) {
     await findPreviousVersionDeposit(sipa, opts.previousVersion).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
-      throw new Error(
-        "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
-      )
+      throw new Error(copy.stranded.unreadableV5)
     })
   }
   const record = await stored()
   if (!record) {
     throw new Error(
       !(healed && rederived)
-        ? "Couldn't check this wallet's registration addresses. Check your connection and try again."
+        ? copy.stranded.uncheckedRegistrations
         : opts.previousVersion
-        ? "This wallet has no deposit at that address on v6 or v5."
-        : "This wallet has no deposit at that address. Open the wallet that made the address and try there.",
+        ? copy.stranded.noDepositAnyVersion
+        : copy.stranded.noDeposit,
     )
   }
   if (record.l1ChainId !== config.l1ChainId) {
-    throw new Error("This deposit address is on another network. Switch networks and try again.")
+    throw new Error(copy.stranded.otherNetwork)
   }
   if (!record.messageSecret) {
-    throw new Error(
-      "This wallet is still looking up this deposit's details. Try again once it has them.",
-    )
+    throw new Error(copy.stranded.lookingUp)
   }
   const client = l1PublicClient(config)
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
     .catch(() => {
-      throw new Error("That address is not an ERC-20 token on this network.")
+      throw new Error(copy.stranded.notErc20)
     })
   if (balance === 0n) throw new EmptyDepositError()
   const [symbol, decimals] = await Promise.all([
-    client.readContract({ ...erc20, functionName: "symbol" }).catch(() => "tokens"),
+    client
+      .readContract({ ...erc20, functionName: "symbol" })
+      .catch(() => copy.stranded.unknownSymbol),
     client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
   ])
   // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,
     token: { address: token, symbol, decimals: decimals ?? 18 },
-    balance: decimals === undefined ? "All" : formatUnits(balance, decimals),
+    balance: decimals === undefined ? copy.stranded.unknownBalance : formatUnits(balance, decimals),
   }
 }
 

@@ -6,6 +6,7 @@ import { useSession } from "../../platform/session"
 import { Modal } from "../../ui/Modal"
 import { DepositExitModal } from "./DepositExitModal/DepositExitModal"
 import { readStrandedToken } from "./sipaRecovery"
+import copy from "./StrandedRecoveryModal.copy"
 
 /**
  * Settings entry to recover a token left at one of this wallet's deposit addresses, for a case the
@@ -55,39 +56,31 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
       setChecking(false)
     }
   }
-  const invalid = (v: string) =>
-    v && !isAddress(v) ? "That isn't a valid Ethereum address" : undefined
+  const invalid = (v: string) => (v && !isAddress(v) ? copy.invalidAddress : undefined)
 
   return (
-    <Modal
-      variant="create"
-      label="Recover a deposit token"
-      onClose={onClose}
-      className="ww-feedback"
-    >
+    <Modal variant="create" label={copy.title} onClose={onClose} className="ww-feedback">
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Recover a deposit token
+        {copy.title}
       </GradientText>
-      <p className="ww-endpoints__intro">
-        Send a token stuck at one of your deposit addresses out to an Ethereum address.
-      </p>
+      <p className="ww-endpoints__intro">{copy.intro}</p>
       <div className="ww-feedback__body">
         <TextField
-          label="Deposit address"
-          placeholder="0x…"
+          label={copy.depositAddress}
+          placeholder={copy.placeholder}
           value={sipa}
           onChange={setSipa}
           error={invalid(sipa)}
         />
         <TextField
-          label="Token address"
-          placeholder="0x…"
+          label={copy.tokenAddress}
+          placeholder={copy.placeholder}
           value={token}
           onChange={setToken}
           error={invalid(token)}
         />
         <label className="ww-pay__protect">
-          <span>This address is from before v6, the current version</span>
+          <span>{copy.previousVersion}</span>
           <GradientToggle isOn={previousVersion} onChange={setPreviousVersion} />
         </label>
         {error && (
@@ -97,12 +90,12 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <PrimaryGradientButton
-        title="Continue"
+        title={copy.next}
         isLoading={checking}
         isDisabled={!valid || checking}
         onClick={() => void check()}
       />
-      <PrimaryGradientButton title="Cancel" buttonStyle="dark" onClick={onClose} />
+      <PrimaryGradientButton title={copy.cancel} buttonStyle="dark" onClick={onClose} />
     </Modal>
   )
 }
