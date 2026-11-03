@@ -1,15 +1,20 @@
 import {
   bestEffort,
+  linkIdFor,
   loadRecords,
   task,
   TxInFlightError,
   within,
+  type OperationRecord,
+  type Operations,
   type RegistrationStore,
   type Resource,
   type Task,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
+import { retryableFailure } from "../operations/operations"
 import {
   CLAIM_IO,
   claimFailureReason,
@@ -22,7 +27,7 @@ import type { Claims, ClaimsState } from "./claims"
 import { peekClaimStash } from "./claimStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
-import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import { linkClaimed, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
 import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 
@@ -38,7 +43,10 @@ export type AutoClaimHold = { claimableFrom: number } | "preparing"
 /** What Home's own claim of a ticket signup's link does on a pass. */
 export type TicketClaimGate =
   | { kind: "idle" }
-  /** Only the review's tap claims it: an email link's sign-in, or a link that closed. */
+  /**
+   * Only the review's tap claims it: an email link's sign-in, a link that closed, or one whose
+   * window cannot be read, which the claim itself decides.
+   */
   | { kind: "tap" }
   | { kind: "hold"; hold: AutoClaimHold }
   | { kind: "claim" }
@@ -52,9 +60,10 @@ export function ticketClaimGate(i: {
 }): TicketClaimGate {
   if (i.activation !== "ready" || !i.link) return { kind: "idle" }
   const link = withExpiry(i.link, i.chainNow)
-  if (link.flavor !== "direct" || link.status !== "unclaimed") return { kind: "tap" }
+  if (link.flavor !== "direct" || link.status !== "unclaimed" || link.claimableFrom == null)
+    return { kind: "tap" }
   const wait = claimWaitSeconds(link.claimableFrom, i.chainNow)
-  if (wait === undefined || link.claimableFrom == null) return { kind: "hold", hold: "preparing" }
+  if (wait === undefined) return { kind: "hold", hold: "preparing" }
   if (wait > 0) return { kind: "hold", hold: { claimableFrom: link.claimableFrom } }
   return i.open ? { kind: "claim" } : { kind: "hold", hold: "preparing" }
 }
@@ -65,17 +74,42 @@ export type TicketClaimView =
   | { kind: "hold"; hold: AutoClaimHold }
   /** A claim of the link runs, or Home's starts on its next pass. */
   | { kind: "claiming" }
-  /** Only the review's tap claims it: the gate asks for it, or a claim of it failed here. */
+  /** Only the review's tap claims it: the gate asks for it, or the automatic claim ended. */
   | { kind: "tap" }
 
-/** The one view of the automatic claim, off its gate and the page's claims of `fragment`. */
+/** The link's key in `paylinks` and on its claims' operations; null for one that does not decode. */
+export function claimLinkId(fragment: string): string | null {
+  try {
+    return linkIdFor(decodePaylinkInline(fragment))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The newest claim of the link failed, and no later try gets past that failure. It holds across
+ * reloads: the claim's operation keeps its failure.
+ */
+export function claimRefused(records: readonly OperationRecord[], linkId: string | null): boolean {
+  let last: OperationRecord | undefined
+  for (const r of records)
+    if (r.kind === "paylink-claim" && r.payload.linkId === linkId)
+      if (!last || r.startedAt > last.startedAt) last = r
+  return last?.state === "failed" && last.code !== undefined && !retryableFailure(last.code)
+}
+
+/**
+ * The one view of the automatic claim, off its gate, the page's claims of `fragment`, and whether
+ * a claim of the link failed for good.
+ */
 export function ticketClaimView(
   gate: TicketClaimGate,
-  claims: Pick<ClaimsState, "running" | "failed">,
+  claims: Pick<ClaimsState, "running" | "declined">,
   fragment: string,
+  refused: boolean,
 ): TicketClaimView {
   if (claims.running.has(fragment)) return { kind: "claiming" }
-  if (claims.failed.has(fragment) || gate.kind === "tap") return { kind: "tap" }
+  if (refused || claims.declined.has(fragment) || gate.kind === "tap") return { kind: "tap" }
   if (gate.kind === "hold") return gate
   return gate.kind === "claim" ? { kind: "claiming" } : { kind: "idle" }
 }
@@ -91,6 +125,8 @@ export const TICKET_CLAIM_IO = {
   open: async (address: string) => (await claimVerdictNow(address)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(own, deps, fragment, link, () => undefined, true, Promise.resolve()),
+  /** The link's note is spent, read now: this tab's earlier read never says so. */
+  claimed: ((...a) => linkClaimed(...a)) as typeof linkClaimed,
   showFailure: showClaimFailure,
 }
 
@@ -105,8 +141,9 @@ export function linkOf(fragment: string): PaymentLink | null {
 /**
  * Home's own claim of the link that pays for this account's signup: the signup entered the wallet
  * as soon as its name was reserved, so the claim starts once the link's window opens and the bell
- * carries it. A failure a later try may get past backs off; any other ends the automatic claim on
- * this page, and the review, with why and its Claim, is the retry.
+ * carries it. A failure a later try may get past backs off; any other, kept on the claim's
+ * operation, ends the automatic claim across reloads, and the review, with why and its Claim, is
+ * the retry. A link claimed elsewhere is read as such before any proof, and its review shows it.
  */
 export function ticketClaim(
   needs: TicketClaimNeeds,
@@ -114,6 +151,7 @@ export function ticketClaim(
     claims: Claims
     withdrawals: Withdrawals
     registrations: Pick<RegistrationStore, "view">
+    operations: Pick<Operations, "view">
   },
   io = TICKET_CLAIM_IO,
 ): Task {
@@ -127,10 +165,19 @@ export function ticketClaim(
     async run({ signal, wallet, account, tokenService, teeSigner, contractService }) {
       const fragment = peekClaimStash()
       if (!fragment) return
-      const { running, failed } = claims.state.get()
-      if (running.has(fragment) || failed.has(fragment)) return
-      const loaded = Promise.all([own.withdrawals.ready, loadRecords(own.registrations.view)])
+      const linkId = claimLinkId(fragment)
+      const ended = () => {
+        const { running, declined } = claims.state.get()
+        const refused = claimRefused(own.operations.view.get().records, linkId)
+        return running.has(fragment) || declined.has(fragment) || refused
+      }
+      const loaded = Promise.all([
+        own.withdrawals.ready,
+        loadRecords(own.registrations.view),
+        loadRecords(own.operations.view),
+      ])
       await within(loaded, "ticket claim records", { signal })
+      if (ended()) return
       // Until the burns load, a signup's own burn is missing and its claim reads as still owed.
       if (!own.withdrawals.list.get().hydrated) return
       const address = account.getAddress().toString()
@@ -148,13 +195,15 @@ export function ticketClaim(
       const open = ready && (await within(io.open(address), "claim verdict", { signal }))
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
-      // Read again after the waits: the run may have ended, or another surface claimed the link.
-      const after = claims.state.get()
-      if (signal.aborted || after.running.has(fragment) || after.failed.has(fragment)) return
-      if (signup() !== "ready") return
-      claims.start(fragment)
       const rollupAddress = wallet.networkId
       const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }
+      // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
+      // review it opens reads it too.
+      if (await within(io.claimed(deps, fragment), "link claimed", { signal }))
+        return claims.request(fragment)
+      // Read again after the waits: the run may have ended, or another surface claimed the link.
+      if (signal.aborted || ended() || signup() !== "ready") return
+      claims.start(fragment)
       const claiming = io
         .claim(own, deps, fragment, link)
         .catch((e: unknown) => {
@@ -162,9 +211,10 @@ export function ticketClaim(
           if (e instanceof TxInFlightError) return
           if (retryable(e)) throw e
           // The review, with its Claim, is the retry: Home is asked to show it, and the error sheet
-          // opens over it.
+          // opens over it. A failure stays on the claim's operation; a cancel leaves none.
           const reason = claimFailureReason(e)
-          claims.failed(fragment, reason)
+          if (reason === undefined) claims.decline(fragment)
+          else claims.failed(fragment, reason)
           claims.request(fragment)
           if (reason !== undefined) io.showFailure(e, reason)
           throw e

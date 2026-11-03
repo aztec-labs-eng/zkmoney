@@ -270,6 +270,7 @@ export function sessionTasks(
           claims: page.claims,
           withdrawals,
           registrations: core.registrations,
+          operations: core.operations,
         },
       ),
     ]

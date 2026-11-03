@@ -1,6 +1,6 @@
 import { memoryStore } from "@obsidion/front-core"
 
-/** Home's check of whether a stashed link pays the open registration, for the hero to show. */
+/** Home's claim sheet's check of whether a stashed link pays the open registration, for the hero. */
 export interface LinkFunding {
   fragment: string
   state: "checking" | "review"
@@ -11,11 +11,14 @@ export interface LinkFunding {
 export interface ClaimsState {
   /** Links with a claim in flight, from any surface: Home offers no prompt for one. */
   running: ReadonlySet<string>
+  /** Why a claim of the link failed on this page: its review says so. */
+  reasons: ReadonlyMap<string, string>
   /**
-   * Links whose claim failed on this page, with why when there is something to say. Home's own
-   * claim of such a link runs no more: its review, with its Claim, is the retry.
+   * Links whose automatic claim the user declined on this page by closing its passkey prompt. A
+   * cancel leaves no failed claim, so Home's own claim of the link stops here: the review is the
+   * retry.
    */
-  failed: ReadonlyMap<string, string | undefined>
+  declined: ReadonlySet<string>
   /**
    * A request to open Home's claim flow on one stashed link, raised by the activation surfaces for
    * a ticket-funded registration whose bound link is on this tab, so the review that claims it
@@ -32,7 +35,8 @@ export interface ClaimsState {
 export function createClaims() {
   const state = memoryStore<ClaimsState>({
     running: new Set(),
-    failed: new Map(),
+    reasons: new Map(),
+    declined: new Set(),
     requested: null,
     funding: null,
   })
@@ -40,17 +44,22 @@ export function createClaims() {
   return {
     state: state.readonly,
     start(fragment: string) {
-      const failed = new Map(state.get().failed)
-      failed.delete(fragment)
-      set({ running: new Set(state.get().running).add(fragment), failed })
+      const reasons = new Map(state.get().reasons)
+      reasons.delete(fragment)
+      const declined = new Set(state.get().declined)
+      declined.delete(fragment)
+      set({ running: new Set(state.get().running).add(fragment), reasons, declined })
     },
     end(fragment: string) {
       const running = new Set(state.get().running)
       running.delete(fragment)
       set({ running })
     },
-    failed(fragment: string, reason: string | undefined) {
-      set({ failed: new Map(state.get().failed).set(fragment, reason) })
+    failed(fragment: string, reason: string) {
+      set({ reasons: new Map(state.get().reasons).set(fragment, reason) })
+    },
+    decline(fragment: string) {
+      set({ declined: new Set(state.get().declined).add(fragment) })
     },
     /** Opens Home's review of `fragment`; null once it closes. */
     request(fragment: string | null) {

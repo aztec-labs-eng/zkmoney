@@ -9,6 +9,9 @@ import {
   memoryStore,
   startRuntime,
   TxInFlightError,
+  WalletError,
+  type ErrorCode,
+  type OperationRecord,
   type RegistrationTerms,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -16,6 +19,8 @@ import { createClaims } from "../../../../src/features/paylink/claims"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import {
+  claimLinkId,
+  claimRefused,
   TICKET_CLAIM_IO,
   ticketClaim,
   ticketClaimGate,
@@ -56,9 +61,11 @@ describe("the automatic claim's gate", () => {
     ["a claimed link", { link: link({ status: "claimed" }) }, { kind: "tap" }],
     ["an expired window", { link: link({ claimableUntil: OPEN_AT - 1 }) }, { kind: "tap" }],
     [
-      "an unread window",
+      "an unread window: the claim itself decides",
       { link: link({ claimableFrom: undefined }) },
-      { kind: "hold", hold: "preparing" },
+      {
+        kind: "tap",
+      },
     ],
     ["unread chain time", { chainNow: undefined }, { kind: "hold", hold: "preparing" }],
     [
@@ -75,21 +82,50 @@ describe("the automatic claim's gate", () => {
 
 describe("the automatic claim's view", () => {
   const hold = { kind: "hold", hold: "preparing" } as const
-  const none = { running: new Set<string>(), failed: new Map<string, string | undefined>() }
+  const none = { running: new Set<string>(), declined: new Set<string>() }
   it.each([
-    ["a claim of the link at work", hold, { ...none, running: new Set(["f"]) }, "claiming"],
+    ["a claim of the link at work", hold, { ...none, running: new Set(["f"]) }, false, "claiming"],
+    ["a claim of the link that failed for good", hold, none, true, "tap"],
     [
-      "a claim of the link that failed here",
+      "a claim of the link declined here",
       hold,
-      { ...none, failed: new Map([["f", "x"]]) },
+      { ...none, declined: new Set(["f"]) },
+      false,
       "tap",
     ],
-    ["a gate that asks for the tap", { kind: "tap" } as const, none, "tap"],
-    ["a gate that holds", hold, none, "hold"],
-    ["a gate that claims", { kind: "claim" } as const, none, "claiming"],
-    ["no automatic claim", { kind: "idle" } as const, none, "idle"],
-  ])("%s", (_, gate, claims, kind) => {
-    expect(ticketClaimView(gate, claims, "f").kind).toBe(kind)
+    ["a gate that asks for the tap", { kind: "tap" } as const, none, false, "tap"],
+    ["a gate that holds", hold, none, false, "hold"],
+    ["a gate that claims", { kind: "claim" } as const, none, false, "claiming"],
+    ["no automatic claim", { kind: "idle" } as const, none, false, "idle"],
+  ])("%s", (_, gate, claims, refused, kind) => {
+    expect(ticketClaimView(gate, claims, "f", refused).kind).toBe(kind)
+  })
+})
+
+describe("a link's refused claim", () => {
+  const claim = (startedAt: number, over: Partial<OperationRecord>) =>
+    ({
+      operationId: `op-${startedAt}`,
+      flow: "paylink-claim",
+      summary: "Paylink",
+      state: "failed",
+      startedAt,
+      kind: "paylink-claim",
+      payload: { linkId: "L" },
+      ...over,
+    } as OperationRecord)
+  it.each([
+    ["a final failure", [claim(1, { code: "unknown" })], true],
+    ["a failure a retry may get past", [claim(1, { code: "timeout" })], false],
+    ["a failure the sweep wrote, with no code", [claim(1, { cause: "interrupted" })], false],
+    ["a later try that runs", [claim(1, { code: "unknown" }), claim(2, { state: "local" })], false],
+    [
+      "another link's failure",
+      [claim(1, { code: "unknown", payload: { linkId: "M" } } as never)],
+      false,
+    ],
+  ])("%s", (_, records, refused) => {
+    expect(claimRefused(records, "L")).toBe(refused)
   })
 })
 
@@ -126,6 +162,19 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
+
+/** A claim of the stashed link that failed with `code`, as its operation keeps it. */
+async function failedClaim(code: ErrorCode) {
+  const { operations } = session()
+  const operationId = `claim-${code}`
+  await operations.begin({ operationId, flow: "paylink-claim", summary: "Paylink" })
+  const payload = { linkId: claimLinkId(PAYLINK_FRAGMENT)! } as never
+  await operations.apply(operationId, {
+    type: "transfer",
+    transfer: { kind: "paylink-claim", payload },
+  })
+  await operations.apply(operationId, { type: "failed", code, at: 1, quiet: true })
+}
 
 /** The task over the test session, a stashed link this tab read, and a signup ready for it. */
 async function harness(
@@ -164,11 +213,13 @@ async function harness(
         claims,
         withdrawals: withdrawals as Withdrawals,
         registrations: own.registrations,
+        operations: own.operations,
       },
       {
         chainSeconds: async () => OPEN_AT,
         open: async () => true,
         claim: () => (calls.claims++, answer()),
+        claimed: async () => false,
         showFailure: (_, reason) => void calls.shown.push(reason),
         ...io,
       },
@@ -180,7 +231,12 @@ async function harness(
     for (const name of ["wallet", "tokenService", "teeSigner", "contractService"] as const)
       needs[name].ready({ node: {} } as never)
   }
-  const fail = (e: unknown) => (answer = () => Promise.reject(e))
+  /** The claim fails with `e`, its operation failed as the claim's flow leaves it. */
+  const fail = (e: unknown, code?: ErrorCode) =>
+    (answer = async () => {
+      if (code) await failedClaim(code)
+      throw e
+    })
   return { ...h, claims, calls, ready, fail, lose: () => needs.wallet.lose() }
 }
 
@@ -240,11 +296,11 @@ it("starts no claim of a link another surface started while the pass waited", as
   expect(h.calls.claims).toBe(0)
 })
 
-it("starts no claim of a link whose tapped claim failed while the pass waited", async () => {
+it("starts no claim of a link whose tapped claim failed for good while the pass waited", async () => {
   vi.useFakeTimers()
   const h = await harness({
     open: async () => {
-      h.claims.failed(PAYLINK_FRAGMENT, "refused")
+      await failedClaim("unknown")
       return true
     },
   })
@@ -252,7 +308,34 @@ it("starts no claim of a link whose tapped claim failed while the pass waited", 
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
   expect(h.calls.claims).toBe(0)
-  expect(h.claims.state.get().failed.get(PAYLINK_FRAGMENT)).toBe("refused")
+})
+
+it("stops on a final failure of the link's claim across a reload, and not on a retryable one", async () => {
+  vi.useFakeTimers()
+  await failedClaim("timeout")
+  const retried = await harness()
+  retried.start()
+  retried.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(retried.calls.claims).toBe(1)
+  retried.end()
+
+  await failedClaim("registration.ticketRefused")
+  const reloaded = await harness()
+  reloaded.start()
+  reloaded.ready()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(reloaded.calls.claims).toBe(0)
+})
+
+it("reads a link claimed elsewhere before any proof, and asks Home for its review", async () => {
+  vi.useFakeTimers()
+  const h = await harness({ claimed: async () => true })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+  expect(h.claims.state.get().requested).toBe(PAYLINK_FRAGMENT)
 })
 
 it("starts no claim of a link another surface sent while the pass waited", async () => {
@@ -336,7 +419,7 @@ it("backs off after a failure a later try may get past, kept across a restart, a
   await vi.advanceTimersByTimeAsync(0)
   expect(h.calls.claims).toBe(1)
   const state = h.claims.state.get()
-  expect(state.failed.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+  expect(state.reasons.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
   h.stop()
   h.start()
   await vi.advanceTimersByTimeAsync(4_000)
@@ -347,20 +430,20 @@ it("backs off after a failure a later try may get past, kept across a restart, a
 
 describe("an automatic claim that ends without a claim", () => {
   it.each([
-    ["a failure", new Error("refused"), ["refused"]],
-    ["a cancelled passkey", Object.assign(new Error("closed"), { name: "NotAllowedError" }), []],
+    ["a failure", new WalletError("registration.ticketRefused"), 1],
+    ["a cancelled passkey", Object.assign(new Error("closed"), { name: "NotAllowedError" }), 0],
   ])("on %s, asks Home for the review and runs no more", async (_, error, shown) => {
     vi.useFakeTimers()
     const h = await harness()
-    h.fail(error)
+    h.fail(error, error instanceof WalletError ? error.code : undefined)
     h.start()
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.failed.has(PAYLINK_FRAGMENT)).toBe(true)
     expect(state.requested).toBe(PAYLINK_FRAGMENT)
-    expect(state.failed.get(PAYLINK_FRAGMENT) !== undefined).toBe(shown.length > 0)
-    expect(h.calls.shown.length).toBe(shown.length)
+    expect(state.reasons.has(PAYLINK_FRAGMENT)).toBe(shown > 0)
+    expect(state.declined.has(PAYLINK_FRAGMENT)).toBe(shown === 0)
+    expect(h.calls.shown.length).toBe(shown)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.calls.claims).toBe(1)
   })
@@ -373,7 +456,7 @@ describe("an automatic claim that ends without a claim", () => {
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.failed.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+    expect(state.reasons.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
     expect(state.running.has(PAYLINK_FRAGMENT)).toBe(false)
   })
 })

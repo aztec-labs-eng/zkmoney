@@ -160,6 +160,30 @@ describe("runOperation", () => {
     expect(operationRecord("op-cause")?.failure?.code).toBe("timeout")
   })
 
+  it("keeps a transfer that failed before its proof, unless a later try may get past it", async () => {
+    const payload = {
+      networkId: "0xnet",
+      token: {} as never,
+      amountAtomic: "1",
+      flavor: "direct",
+      linkId: "L",
+    } as const
+    const fail = (operationId: string, err: Error) =>
+      expect(
+        runOperation({ operationId, flow: "paylink-claim", summary: "$1" }, async (op) => {
+          await op.transfer({ kind: "paylink-claim", payload })
+          throw err
+        }),
+      ).rejects.toBe(err)
+    await fail("op-final", new WalletError("registration.ticketRefused"))
+    await fail("op-retry", new WalletError("paylink.voucherUnread"))
+    expect(operationRecord("op-final")).toMatchObject({
+      state: "failed",
+      readAt: expect.any(Number),
+    })
+    expect(operationRecord("op-retry")).toBeUndefined()
+  })
+
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {
     const store = testOperations()
     const lost = runOperation({ operationId: "op-l", flow: "send", summary: "$1" }, async () => {

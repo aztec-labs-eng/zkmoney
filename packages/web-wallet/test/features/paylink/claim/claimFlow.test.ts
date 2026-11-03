@@ -132,6 +132,7 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
     claimDeps: {} as never,
     chainNow: 1_000,
     detecting: false,
+    funding: null,
     ...over,
   }
   const flow = openClaimFlow(session(), PAYLINK_FRAGMENT, () => inputs, {
@@ -154,7 +155,7 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
   ends.push(ended)
   flow.start(ended.signal)
   const claims = () => session().claims.state.get()
-  return { flow, reads, claim, released, inputs, claims }
+  return { flow, reads, claim, released, inputs, claims, end: () => ended.abort() }
 }
 
 describe("Home's claim sheet", () => {
@@ -202,7 +203,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new Error("refused"))
     await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
-    expect(h.claims().failed.has(PAYLINK_FRAGMENT)).toBe(true)
+    expect(h.claims().reasons.has(PAYLINK_FRAGMENT)).toBe(true)
     expect(shown).toHaveLength(1)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
     off()
@@ -214,7 +215,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new TxInFlightError("0xclaim", new Error("lost")))
     await vi.waitFor(() => expect(h.inputs.onDone).toHaveBeenCalledOnce())
-    expect(h.claims().failed.size).toBe(0)
+    expect(h.claims().reasons.size).toBe(0)
   })
 
   it("reports a failure after the hand-off only on the review", async () => {
@@ -223,7 +224,7 @@ describe("Home's claim sheet", () => {
     h.flow.claim(false, Promise.resolve())
     h.flow.handOff()
     h.claim.end(new Error("refused"))
-    await vi.waitFor(() => expect(h.claims().failed.has(PAYLINK_FRAGMENT)).toBe(true))
+    await vi.waitFor(() => expect(h.claims().reasons.has(PAYLINK_FRAGMENT)).toBe(true))
     expect(h.flow.state.get().claiming).toBe(true)
   })
 
@@ -248,10 +249,20 @@ describe("Home's claim sheet", () => {
       onDone,
       claimDeps: undefined,
       chainNow: 0,
+      funding: null,
       detecting: false,
     })).start(new AbortController().signal)
     expect(onDone).toHaveBeenCalledOnce()
     expect(peekClaimStash()).toBeNull()
+  })
+
+  it("publishes what the sheet decided of the link's funding as it reacts and as it ends", async () => {
+    const checking = { fragment: PAYLINK_FRAGMENT, state: "checking" } as const
+    const h = await sheet({ funding: checking })
+    expect(h.claims().funding).toEqual(checking)
+    h.inputs.funding = { fragment: PAYLINK_FRAGMENT, state: "review", amount: 5n }
+    h.end()
+    expect(h.claims().funding).toEqual(h.inputs.funding)
   })
 
   it("gives up deciding whether the link funds a registration only while it still decides", async () => {

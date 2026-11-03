@@ -28,7 +28,13 @@ import { getConfig } from "../../../config/env"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
-import { linkOf, ticketClaimGate, ticketClaimView } from "../../paylink/ticketClaim"
+import {
+  claimLinkId,
+  claimRefused,
+  linkOf,
+  ticketClaimGate,
+  ticketClaimView,
+} from "../../paylink/ticketClaim"
 import { useActionVerdict } from "../../actionGate"
 import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
@@ -157,6 +163,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const stashedLink = stashed === null ? null : linkOf(stashed)
   const claims = useStore(own.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
+  const operations = useStore(own.operations.view, (view) => view.records)
   const node = useResource(own.wallet)?.node
   const chainNow = usePolledChainSeconds(stashedLink === null ? undefined : node)
   const opensAt = stashedLink?.claimableFrom ?? undefined
@@ -198,6 +205,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
             }),
             claims,
             ticket.stash.fragment,
+            claimRefused(operations, claimLinkId(ticket.stash.fragment)),
           )
         : undefined
     const claimingLink =

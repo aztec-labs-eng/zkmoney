@@ -113,6 +113,7 @@ export type ErrorCode =
   | "refund.notRecovered"
   | "refund.incomplete"
   | "refund.receiptUnread"
+  | "paylink.voucherUnread"
   | "config.invalid"
   | "timeout"
   | "aborted"

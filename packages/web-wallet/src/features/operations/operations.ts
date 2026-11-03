@@ -46,6 +46,11 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
+/** A failure a later try may get past: a read that timed out or could not answer. */
+export function retryableFailure(code: ErrorCode | undefined): boolean {
+  return code === "timeout" || code === "paylink.voucherUnread"
+}
+
 export type OperationInput = {
   operationId: string
   flow: OperationFlow
@@ -173,10 +178,12 @@ async function operate<T>(
       await apply(failed)
     } else if (record?.state === "local") {
       // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
-      // flow's screen reports it, and the record goes, or a transfer's stays as its history. Once
-      // the screen has handed off, the record is the only report left.
+      // flow's screen reports it, and the record goes, or a transfer's stays as its history unless
+      // its next try may get past the failure. Once the screen has handed off, the record is the
+      // only report left.
       const lost = record.provingStartedAt !== undefined || record.handedOffAt !== undefined
-      if (isFlowCancelled(err) || (!lost && !record.kind)) {
+      const passing = !record.kind || retryableFailure(failed.code)
+      if (isFlowCancelled(err) || (!lost && passing)) {
         await operations.remove(operationId).catch(console.warn)
       } else {
         await apply({ ...failed, quiet: !lost })

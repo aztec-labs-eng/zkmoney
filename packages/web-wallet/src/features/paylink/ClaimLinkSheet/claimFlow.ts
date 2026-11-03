@@ -15,7 +15,6 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
-import { TimeoutError } from "../../../lib/withTimeout"
 import type { Session } from "../../../session/session"
 import type { WithdrawStage } from "../../withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
@@ -29,7 +28,6 @@ import {
   claimLinkToL1,
   claimSponsoredLink,
   emitLinkOpened,
-  VoucherReadError,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "../sponsoredPaylink"
@@ -42,6 +40,8 @@ import {
 import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
+import type { LinkFunding } from "../claims"
+import { failureCodeOf, retryableFailure } from "../../operations/operations"
 import copy from "./ClaimLinkSheet.copy"
 
 /** Home's claim sheet for one stashed link. */
@@ -73,6 +73,8 @@ export interface ClaimInputs {
   chainNow: number | undefined
   /** The sheet is still deciding whether the link funds the account's registration. */
   detecting: boolean
+  /** What the sheet decided of that, for the hero: the flow publishes it as it reacts and ends. */
+  funding: LinkFunding | null
 }
 
 /** What the flow calls out to, bound late for the suites that mock these modules. */
@@ -114,11 +116,7 @@ export function reviewQuote(i: {
 
 /** A failure a later try may get past: a read that timed out behind other work. */
 export function retryable(e: unknown): boolean {
-  return (
-    e instanceof VoucherReadError ||
-    e instanceof TimeoutError ||
-    (e instanceof Error && e.cause instanceof TimeoutError)
-  )
+  return retryableFailure(failureCodeOf(e))
 }
 
 const cancelled = (e: unknown) => isPasskeyCancelled(e) || e instanceof GoogleSignInCancelled
@@ -288,6 +286,7 @@ export function openClaimFlow(
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
+    if (shown) own.claims.fund(live().funding)
     const burns = own.withdrawals.list.get()
     const address = account()?.getAddress().toString()
     if (!shown || !burns.hydrated || address === undefined) return
@@ -367,6 +366,7 @@ export function openClaimFlow(
       watch()
       react()
       signal.addEventListener("abort", () => {
+        own.claims.fund(live().funding)
         shown = false
         stopWatch?.()
         clearTimeout(stall)

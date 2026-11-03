@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { useResource, useStore } from "@obsidion/front-core"
@@ -38,6 +38,7 @@ import {
   ticketSignupContinuation,
   unfundedRegistration,
 } from "../ticketContinuation"
+import { claimLinkId, claimRefused } from "../ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "./ClaimLinkSheet.copy"
 import { openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
@@ -75,7 +76,14 @@ export function ClaimLinkSheet({
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const inputs: ClaimInputs = { requested, onDone, claimDeps, chainNow, detecting: false }
+  const inputs: ClaimInputs = {
+    requested,
+    onDone,
+    claimDeps,
+    chainNow,
+    detecting: false,
+    funding: null,
+  }
   const flow = useScreenFlow(inputs, (live) => openClaimFlow(own, fragment, live))
   const s = useStore(flow.state)
   const link = s.link && withExpiry(s.link, chainNow)
@@ -97,7 +105,10 @@ export function ClaimLinkSheet({
       ? unfundedRegistration(accountAddress, burns)
       : null
   const running = claimState.running.has(fragment)
-  const failure = claimState.failed.get(fragment)
+  const failure = claimState.reasons.get(fragment)
+  const refused = useStore(own.operations.view, ({ records }) =>
+    claimRefused(records, claimLinkId(fragment)),
+  )
   const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
 
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
@@ -113,8 +124,8 @@ export function ClaimLinkSheet({
   // The automatic claim cannot get past this on its own, so the review is where the tap is.
   const tapOnly =
     link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed")
-  // A claim of this link ran or failed on this page: Home's own is not still to come.
-  const tried = running || claimState.failed.has(fragment)
+  // A claim of this link runs, failed for good, or was declined here: Home's own is not to come.
+  const tried = running || refused || claimState.declined.has(fragment)
   const autoDue =
     continuation?.activation.state === "ready" && link?.flavor === "direct" && !tapOnly && !tried
 
@@ -214,9 +225,7 @@ export function ClaimLinkSheet({
       : !fundRefused && fundQuote !== undefined
       ? "review"
       : null
-  useEffect(() => {
-    own.claims.fund(linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null)
-  }, [own.claims, fragment, linkFunding, paylinkAmount])
+  inputs.funding = linkFunding ? { fragment, state: linkFunding, amount: paylinkAmount } : null
   const fundAndClaim = () => {
     if (!unfunded || fundQuote?.covers !== true || !voucher.uses) return
     fundSpeed.settle()
