@@ -300,6 +300,22 @@ describe("the pending step's exits", () => {
     expect(io.viewLink).toHaveBeenCalledWith(expect.objectContaining({ kit: true }), "frag")
   })
 
+  it("holds the stashed link's claim from its first read, so Home's own claim waits", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord())
+    const { flow, io, rerender, own } = await open()
+    Object.defineProperty(own, "account", { value: fixed("account", { getAddress: () => "0xa" }) })
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    let held = false
+    io.viewLink.mockImplementationOnce(async () => {
+      held = own.claims.state.get().running.has("frag")
+      return { flavor: "direct" }
+    })
+    await flow.settlePendingPaylink()
+    expect(held).toBe(true)
+    expect(own.claims.state.get().running.has("frag")).toBe(false)
+  })
+
   it("steers a failed record back to the invitation", async () => {
     const record = await account()
     const { flow, navigate } = await open()

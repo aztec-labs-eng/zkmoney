@@ -1188,18 +1188,19 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const signer = account ?? (own.account && valueOf(own.account))
     if (!kit || !signer) throw new WalletError("wallet.notReady")
     const paying: SponsoredPaylinkDeps = { ...kit, account: signer }
-    const link = await io.viewLink(paying, fragment)
-    const zkProof =
-      link.flavor === "email"
-        ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
-            paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-            commitment: link.commitment,
-            email: link.email,
-          })
-        : undefined
-    // Home offers no prompt for a link this claim is spending, even once the wizard has gone.
+    // Home offers no prompt for a link this claim is spending, and starts no claim of its own, even
+    // once the wizard has gone.
     claims.start(fragment)
     try {
+      const link = await io.viewLink(paying, fragment)
+      const zkProof =
+        link.flavor === "email"
+          ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
+              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+              commitment: link.commitment,
+              email: link.email,
+            })
+          : undefined
       await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
