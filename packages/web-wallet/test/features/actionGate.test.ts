@@ -141,13 +141,15 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, { ...ready, railPending: true })).toBe("open")
   })
 
-  it("holds a new link, and nothing else, while a backup passkey add has yet to switch the account", () => {
+  it("holds a new link and a Savings move, and nothing else, while a backup passkey add has yet to switch the account", () => {
     const adding = { ...ready, rerootPending: true }
-    expect(actionVerdict("link", adding)).toBe("backup")
-    for (const action of ACTIONS.filter((a) => a !== "link"))
+    for (const action of ["link", "savings"] as const) {
+      expect(actionVerdict(action, adding)).toBe("backup")
+      expect(actionVerdict(action, { ...adding, upgrade: "offered" })).toBe("upgrade")
+      expect(actionVerdict(action, { ...adding, demo: true })).toBe("open")
+    }
+    for (const action of ACTIONS.filter((a) => a !== "link" && a !== "savings"))
       expect(actionVerdict(action, adding)).toBe("open")
-    expect(actionVerdict("link", { ...adding, upgrade: "offered" })).toBe("upgrade")
-    expect(actionVerdict("link", { ...adding, demo: true })).toBe("open")
   })
 
   it("pauses only the actions that spend through the sponsor while a balance moves", () => {

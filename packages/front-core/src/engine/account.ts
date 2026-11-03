@@ -8,11 +8,9 @@ import type {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import type { AccountState } from "../types"
-import { completeAddressWireFormat } from "../utils/completeAddressWireFormat"
 import type { Database, Write } from "./database"
 import type { Sourced } from "./legacyStore"
 import { encodeRecord, persistentStore } from "./persistentStore"
-import { logger } from "../utils/logger"
 import { WalletError } from "./errors"
 import { resource, type Resource, type ResourceState } from "./resource"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
@@ -21,7 +19,7 @@ export interface AccountDeps {
   wallet: Resource<ObsidionWallet>
   /** The unlock derives the account's address through it. */
   contractService: Resource<ContractService>
-  accounts: Pick<AccountRecord, "get" | "save">
+  accounts: Pick<AccountRecord, "get">
   auth(wallet: ObsidionWallet): AlphaAuthService
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
@@ -67,27 +65,10 @@ async function unlock(wallet: ObsidionWallet, deps: AccountDeps) {
   const secretKey = await service.getSecretKey()
   if (!secretKey) throw new WalletError("account.unlockFailed")
 
-  // The v5 parser reads a 288-byte address; any other layout is re-derived and rewritten.
-  const format = stored.completeAddress
-    ? completeAddressWireFormat(stored.completeAddress)
-    : "unknown"
-  if (stored.completeAddress && format !== "v5") {
-    const bytes = stored.completeAddress.replace(/^0x/i, "").length / 2
-    logger.log(`[account] stored completeAddress is ${format} (${bytes}B): re-deriving it`)
-  }
-  const account = await wallet.getObsidionAccountWallet(secretKey, authProvider, {
-    completeAddress:
-      format === "v5" ? await CompleteAddress.fromString(stored.completeAddress) : undefined,
+  return wallet.getObsidionAccountWallet(secretKey, authProvider, {
+    completeAddress: await CompleteAddress.fromString(stored.completeAddress),
     register: true,
   })
-  if (format !== "v5") {
-    const derivedAddress = account.getCompleteAddress().toString()
-    if (derivedAddress !== stored.completeAddress) {
-      await deps.accounts.save({ ...stored, completeAddress: derivedAddress })
-      logger.log("[account] rewrote the stored completeAddress in its v5 form")
-    }
-  }
-  return account
 }
 
 /** The account this namespace signed in to, at `acct/account/current`. */

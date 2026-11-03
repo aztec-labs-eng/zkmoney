@@ -111,6 +111,11 @@ vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
 vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
 vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
+  bridgeOfToken: async (token: string) => {
+    const bridge = [h.feeTuple, h.savingsTuple].find((tuple) => tuple?.l2Token === token)
+    if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
+    return bridge
+  },
   txAmountCap: async (_client: unknown, portal: string) => h.caps[portal] ?? 10n ** 19n,
   teeSignerOfToken: async () => ({ signer: true }),
 }))

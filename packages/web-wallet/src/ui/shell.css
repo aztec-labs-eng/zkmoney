@@ -377,10 +377,12 @@
 .ww-home__balance .ww-home__earned small {
   font-size: 0.85em;
 }
-/* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
-   is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
-   pulses the same way, over its own color: its disabled row already dims it. */
+/* The loading shimmer clipped to the glyphs: the figure may still rise as replayed deposits land
+   (beside the "Syncing deposits" pill), or is cached and not yet read this session. A spend
+   sheet's "Available" figure shimmers the same way until that read. A pay method's line waiting on
+   its answer pulses the same way, over its own color: its disabled row already dims it. */
 .ww-home__balance-value--syncing,
+.ww-available[aria-busy="true"],
 .ww-deposit__connect-text > [aria-busy="true"] {
   --glyph-shimmer-base: rgba(253, 253, 253, 0.55);
   width: fit-content;
@@ -403,6 +405,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ww-home__balance-value--syncing,
+  .ww-available[aria-busy="true"],
   .ww-deposit__connect-text > [aria-busy="true"] {
     animation: none;
   }
@@ -5044,6 +5047,10 @@
   line-height: 1;
   white-space: nowrap;
 }
+.zkm-btn-reset.ww-withdraw__paste:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 .zkm-btn-reset.ww-withdraw__clear {
   display: inline-flex;
   align-items: center;
@@ -5897,6 +5904,10 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text-primary);
+}
+.ww-pay__max:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .ww-pay__summary {
   display: flex;
