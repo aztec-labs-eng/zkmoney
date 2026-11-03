@@ -14,6 +14,57 @@ scripts/test-all.sh               # build (./bootstrap.sh, make build), then eve
 scripts/test-all.sh sdk e2e       # only the commands containing one of these words
 ```
 
+## Goals
+
+What every change to the build or the tests holds to. A change that breaks one says so, and why.
+
+- **CI3 runs CI.** The `Makefile` alone describes the build: each output has one target, cached by a hash
+  of its inputs, and no later step rebuilds or deletes it. CI3's test engine runs each test as soon as
+  what it needs is built. GitHub Actions only starts CI3, deploys and releases.
+- **A pull request runs `ci-fast`, with no infrastructure.** No docker, no sandbox, no anvil, no shared
+  database and no network: every test runs in its own process, against environments in that process,
+  so any number run at once and none can disturb another.
+- **In-process stand-ins replace the infrastructure.** The light node stands in for the Aztec local
+  network and the L1 sim for anvil, each built from Aztec's and ethereumjs's own code where it can be,
+  so a test exercises the real stores, receipts and contracts.
+- **Tests never sleep.** Every wait on outside state goes through `@obsidion/core/cadence`, which a
+  test world wakes when its chains change (see Polls). A fixed sleep in a test is a bug.
+- **Tests start from a snapshot.** Building a world once and restoring it before each test is what
+  makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
+  every test's state.
+- **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
+  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`.
+- **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
+- **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
+  a tracked file, a build output or another test's input. Fixtures are part of the build (a target
+  that owns and caches them) or made on the fly in that test's own space.
+- **Every test runs, in CI.** A test in the repository runs in CI, or it goes: nothing hides behind a
+  flag or an unlisted script. The deliberate exceptions name themselves (manual QA in `*.qa.ts`, the
+  testnet suites, which belong to a nightly). A command that cannot list its tests fails the run; it
+  never queues nothing in silence.
+- **Timeouts are alarms.** A short timeout a test hits means something is slow or stuck: find out why
+  before raising it. A test's time is its own, so shared setup (a module graph, a world) loads in
+  `beforeAll`, not inside the first test.
+- **Passing logs are clean.** A panic, a swallowed error or a recurring warning in a passing run is a
+  bug in the test or the code, fixed where it starts, not filtered.
+- **Test seams are inert in production.** Code that tests reach into (cadence's test world, the PXE's
+  simulated kernels, env-named state directories) behaves exactly as before unless a test sets it, and
+  a change to test infrastructure changes no production behaviour.
+- **The same commands everywhere.** `scripts/test-all.sh` here and `./ci.sh fast|full` on an instance
+  run the commands CI3 runs, so a CI failure reproduces on a developer's machine.
+- **The light model is checked against the real thing.** Under `ci-full`, light suites also run
+  unchanged against a real local network, so the light node and L1 sim cannot drift from Aztec's
+  behaviour unnoticed (planned).
+- **Under 5 minutes.** A pull request's build and tests should finish in under 5 minutes, a little
+  more under `ci-full`. Any test over a minute is questioned: CI3 lists those over 3 minutes
+  (`SLOW_TEST_SECONDS`), but a minute is the line to look into.
+
+Where the suite falls short today: the Postgres suites (`account-service`'s `test:pg`, the web wallet's
+`test:reports`) each start a throwaway Postgres container, and the metadata settlement suite opens
+loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
+the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
+per run.
+
 ## In CI
 
 The `CI3` workflow (`.github/workflows/ci3.yml`) runs the same commands through
