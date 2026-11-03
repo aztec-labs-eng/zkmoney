@@ -8,7 +8,7 @@ import {
   type TransactionReceipt,
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
-import { WalletError } from "../engine/errors"
+import { WalletError, bestEffort } from "../engine/errors"
 import { loadRecords } from "../engine/persistentStore"
 import type { PendingRegistrationRecord, RegistrationTerms } from "../engine/registrationRecord"
 import { latestRegistration, registrationAt, type RegistrationStore } from "../engine/registrations"
@@ -159,7 +159,7 @@ function assertCurrent(c: Recovery, record: PendingRegistrationRecord): void {
     current.sweepTxHash ||
     (current.phase !== "awaiting_deposit" && current.phase !== "funded")
   ) {
-    throw new Error("This registration changed. Reopen its status before continuing.")
+    throw new WalletError("refund.registrationChanged")
   }
 }
 
@@ -302,9 +302,7 @@ function assertDeposit(
   deposit: SipaDeposit | null,
 ): asserts deposit is SipaDeposit {
   if (!deposit || !depositMatches(record, deposit)) {
-    throw new Error(
-      "The original deposit details are not available yet. Unlock this wallet and try again.",
-    )
+    throw new WalletError("refund.depositUnavailable")
   }
 }
 
@@ -350,7 +348,7 @@ async function registrationRefundConfirmed(
   const record = registrationAt(knownRegistrations(c), sipa)
   if (!record || !acceptedToken(record, token)) return
   await rememberRefund(c, record, txHash)
-  const receipt = await readReceipt(txHash).catch(() => undefined)
+  const receipt = await bestEffort("refund.unchecked", readReceipt(txHash))
   if (!receipt) return
   const amount = await refundedAmount(c, receipt, record)
   if (amount > 0n) await settleRefundedRegistration(c, record, txHash, amount)
@@ -391,7 +389,10 @@ function reconcileRegistrationRefund(
     const client = c.l1()
     inflight = (async () => {
       for (const owed of unsized) {
-        const receipt = await client.getTransactionReceipt({ hash: owed }).catch(() => undefined)
+        const receipt = await bestEffort(
+          "refund.unchecked",
+          client.getTransactionReceipt({ hash: owed }),
+        )
         if (!receipt) continue
         const amount = await refundedAmount(c, receipt, record)
         if (amount > 0n) await settleRefundedRegistration(c, record, owed, amount)
@@ -422,9 +423,7 @@ function reconcileRegistrationRefund(
           txHash: hash,
           confirmed: true,
         })
-    })()
-      .catch(() => undefined)
-      .finally(() => c.reconciling.delete(key))
+    })().finally(() => c.reconciling.delete(key))
     c.reconciling.set(key, inflight)
   }
   return inflight
@@ -449,14 +448,14 @@ async function assertRegistrationUnfunded(
   record: PendingRegistrationRecord,
 ): Promise<void> {
   assertCurrent(c, record)
-  const reached = "A deposit reached this address. Recover it before requesting a new address."
-  if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) throw new Error(reached)
+  if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined)
+    throw new WalletError("refund.depositReached")
   const balance = await readSipaBalance(
     c.l1(),
     record.sipaAddress as Address,
     await c.fundingTokens(registrationToken(record)),
   )
-  if (balance !== 0n) throw new Error(reached)
+  if (balance !== 0n) throw new WalletError("refund.depositReached")
   assertCurrent(c, record)
 }
 
@@ -475,8 +474,7 @@ async function prepareRegistrationRefund(
     record.sipaAddress as Address,
     await c.fundingTokens(registrationToken(record)),
   )
-  if (status.balance === 0n)
-    throw new Error("No funds remain at this address. Check its recovery or registration status.")
+  if (status.balance === 0n) throw new WalletError("refund.nothingHeld")
   assertCurrent(c, record)
   // The rail's record names whatever token reached the address last; the refund moves the token
   // that holds the funds.
@@ -500,7 +498,8 @@ async function assertRegistrationRefunded(
 ): Promise<RegistrationRefund> {
   assertCurrent(c, record)
   await loadRecords(c.sipaDeposits.view)
-  await reconcileRegistrationRefund(c, record)
+  // The receipts are read again below.
+  await bestEffort("refund.unchecked", reconcileRegistrationRefund(c, record))
   const refunded = registrationRefunded(c, record)
   // The refund the rail's record shows is part of the evidence before it is read.
   const shown = railRecord(c, record)
@@ -509,7 +508,7 @@ async function assertRegistrationRefunded(
   const hashes = refunded ? refundEvidence(c, record) : []
   if (hashes.length === 0) {
     assertDeposit(record, depositOf(c, record.sipaAddress))
-    throw new Error("Recover the original deposit before requesting a new address.")
+    throw new WalletError("refund.notRecovered")
   }
   const client = c.l1()
   // A receipt the chain no longer serves (a refund reorganized away) counts for nothing; the
@@ -550,13 +549,11 @@ async function assertRegistrationRefunded(
       largest = { amount, txHash: pooled.recoveryTxHash as Hash }
   }
   if (balance !== 0n || (largest === undefined && !unread))
-    throw new Error(
-      "The original refund is not complete. Check it before requesting a new address.",
-    )
+    throw new WalletError("refund.incomplete")
   // An unread receipt may be the refund that bought entry; a restart on the rest alone would
   // drop it, so only evidence that qualifies by itself goes ahead without it.
   if (largest === undefined || (unread && largest.amount < c.admissionFloor(record)))
-    throw new Error("A refund receipt could not be read. Try again.")
+    throw new WalletError("refund.receiptUnread")
   assertCurrent(c, record)
   return largest
 }

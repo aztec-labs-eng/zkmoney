@@ -13,7 +13,6 @@ import {
   passThroughScreener,
   setNodeApiKey,
   useContractServiceContext,
-  useResource,
   useStore,
   type ReadonlyStore,
 } from "@obsidion/front-core"
@@ -37,13 +36,6 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import {
-  buildWebDetectionDeps,
-  runBootDetection,
-  startDetectionLoop,
-} from "./features/registration/webRegistration"
-import { walletResumeExtras } from "./features/registration/registrationResume"
-import { SponsoredRailReadinessMount } from "./features/registration/sponsoredRailReadiness"
 import { useActionVerdict, type WalletAction } from "./features/actionGate"
 import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
@@ -167,41 +159,6 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
   }
 }
 
-/**
- * Non-deferrable lost-race/completion detection on app load — credential-free (a read-only
- * account-service client + public RPC), so it runs before and independent of unlock. A pending
- * identity is retracted if the name was lost and settled once the Registry confirms; the tag
- * presentation gate stays in claiming-in-progress until this first tick settles. The detection
- * loop then keeps polling while a record is open, so an in-session claim settles without a reload.
- * Once the wallet is up, the loop also carries the unlocked session's sign deps, so a broadcast
- * that never mined is re-sent in the background instead of waiting on a user gesture.
- */
-function RegistrationDetectionMount() {
-  const { wallet, registrations, sipaDeposits, accountRecord } = useSession()
-  const obsidionWallet = useResource(wallet)
-  useEffect(() => {
-    void runBootDetection(registrations, getConfig()).catch(() => {})
-  }, [registrations])
-  // The loop runs over the session it is mounted in; a signup's session starts it again.
-  useEffect(() => {
-    const config = getConfig()
-    return startDetectionLoop(
-      config,
-      registrations,
-      obsidionWallet
-        ? {
-            buildDeps: () =>
-              buildWebDetectionDeps(
-                config,
-                walletResumeExtras(config, obsidionWallet, sipaDeposits, accountRecord),
-              ),
-          }
-        : {},
-    )
-  }, [obsidionWallet, registrations, sipaDeposits, accountRecord])
-  return null
-}
-
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
   const { bootStatus } = usePxeBoot()
@@ -300,7 +257,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      {!isDemoMode() && <SponsoredRailReadinessMount />}
       {!isDemoMode() && <PaylinkClaimMount />}
       <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
@@ -406,7 +362,6 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <RainbowKitModalLayer>
             <ObsidionCoreProvider contractService={contractService}>
-              <RegistrationDetectionMount />
               <LeaveGuardMount />
               {ProfilePanel && (
                 <Suspense fallback={null}>

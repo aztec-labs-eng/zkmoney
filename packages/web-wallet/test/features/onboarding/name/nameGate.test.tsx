@@ -9,7 +9,6 @@ const useSponsoredRailPending = vi.fn()
 vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending,
 }))
-const claimSponsorContext = vi.fn()
 vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
@@ -20,22 +19,6 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
 }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorContext }))
-let wallet: { node: object } | null
-let account: object | null
-let contractService: object | null
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useContractServiceContext: () => ({ contractService }),
-}))
-
-const registrationRail = await vi.importActual<
-  typeof import("../../../../src/features/registration/registrationRail")
->("../../../../src/features/registration/registrationRail")
-const sponsoredRailReadiness = await vi.importActual<
-  typeof import("../../../../src/features/registration/sponsoredRailReadiness")
->("../../../../src/features/registration/sponsoredRailReadiness")
-
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
 const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
   "../../../../src/features/migration/migrationDialog"
@@ -43,9 +26,6 @@ const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = a
 const { checkUpgradeLock, markCreatedHere } = await import(
   "../../../../src/features/migration/upgradeLock"
 )
-// The one owner of the readiness poll, which WalletGate mounts beside the routes.
-const Readiness = sponsoredRailReadiness.SponsoredRailReadinessMount
-
 /**
  * One gate fronts the wallet's action routes. A nameless account is sent to register one. The flows
  * whose only rail is ClaimFPC-sponsored wait for it: the open rail admits an account the L1 registry
@@ -60,12 +40,6 @@ const { activeNamespace, closeSession, switchSession } = await import(
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore } = await import("../../../support/page")
-/** A session with no wallet or account up. */
-const servicesDown = async () => {
-  wallet = account = contractService = null
-  closeSession()
-  await openTestSession().registrations.ready
-}
 beforeEach(
   () =>
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).registrations
@@ -81,15 +55,11 @@ describe("gates on the wallet's flows", () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
     await checkUpgradeLock("0xabc")
     await checkUpgradeLock("0xdef")
-    wallet = { node: {} }
-    account = {}
-    contractService = {}
-    await openTestSession({ wallet, account }).registrations.ready
+    await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
     await setIdentity(null)
-    claimSponsorContext.mockReset()
     useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
     setUpgradeStatus({ state: "none", registration: false })
@@ -110,11 +80,10 @@ describe("gates on the wallet's flows", () => {
     act(() => {
       root.render(
         <MemoryRouter initialEntries={[`/${path}`]}>
-          <Readiness />
           <Routes>
             <Route path="/" element={<div>home screen</div>} />
             <Route element={<ActionGate action={action} />}>
-              <Route path={path} element={<div>{path} screen</div>} />
+              <Route path={path} element={<div data-testid={path}>{path} screen</div>} />
             </Route>
           </Routes>
         </MemoryRouter>,
@@ -146,145 +115,14 @@ describe("gates on the wallet's flows", () => {
     })
   })
 
-  describe("sponsored rail gate", () => {
-    it("never mounts a sponsored flow while checking registration or waiting for its sweep", async () => {
-      vi.useFakeTimers()
-      await setIdentity({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-      let rejectCheck!: (reason: unknown) => void
-      claimSponsorContext.mockReturnValueOnce(
-        new Promise((_, reject) => {
-          rejectCheck = reject
-        }),
-      )
-      const withdrawMounted = vi.fn()
-      function WithdrawIntroduction() {
-        withdrawMounted()
-        return <div>Withdraw to L1</div>
-      }
-      act(() => {
-        root.render(
-          <MemoryRouter initialEntries={["/withdraw"]}>
-            <Readiness />
-            <Routes>
-              <Route element={<ActionGate action="withdraw" />}>
-                <Route path="withdraw" element={<WithdrawIntroduction />} />
-              </Route>
-            </Routes>
-          </MemoryRouter>,
-        )
-      })
-      expect(withdrawMounted).not.toHaveBeenCalled()
-      expect(host.textContent).toContain("Loading zk.money")
-      expect(host.textContent).not.toContain("Finishing your registration")
-
-      await act(async () => {
-        rejectCheck(new registrationRail.RegistrationPendingError({ pending: "message" }))
-      })
-      expect(withdrawMounted).not.toHaveBeenCalled()
-      expect(host.textContent).toContain("Finishing your registration")
-
-      claimSponsorContext.mockResolvedValueOnce({})
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000)
-      })
-      expect(withdrawMounted).toHaveBeenCalled()
-      expect(host.textContent).toContain("Withdraw to L1")
-    })
-
-    it("tells a failed read from a registration still on its way, until a read answers", async () => {
-      vi.useFakeTimers()
-      claimSponsorContext.mockRejectedValueOnce(new Error("L1 unreachable"))
-      claimSponsorContext.mockResolvedValueOnce({})
-      const seen: [boolean | undefined, boolean][] = []
-      function Probe() {
-        seen.push([
-          sponsoredRailReadiness.useSponsoredRailPending(),
-          sponsoredRailReadiness.useSponsoredRailReadFailed(),
-        ])
-        return null
-      }
-      await act(async () => {
-        root.render(
-          <>
-            <Readiness />
-            <Probe />
-          </>,
-        )
-      })
-      expect(seen.at(-1)).toEqual([true, true])
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(12_000)
-      })
-      expect(seen.at(-1)).toEqual([false, false])
-    })
-
-    it("opens a registered account's flow after the initial check succeeds", async () => {
-      await setIdentity({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-      let resolveCheck!: (value: unknown) => void
-      claimSponsorContext.mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveCheck = resolve
-        }),
-      )
-      mount()
-      expect(host.textContent).not.toContain("send screen")
-      await act(async () => {
-        resolveCheck({})
-      })
-      expect(host.textContent).toContain("send screen")
-    })
-
-    it("asks once for every gate that reads the answer", async () => {
-      await setIdentity({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-      claimSponsorContext.mockResolvedValue({})
-      const gate = (path: string) => (
-        <MemoryRouter initialEntries={[`/${path}`]}>
-          <Routes>
-            <Route element={<ActionGate action="send" />}>
-              <Route path={path} element={<div>{path} screen</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      )
-      await act(async () => {
-        root.render(
-          <>
-            <Readiness />
-            {gate("send")}
-            {gate("withdraw")}
-          </>,
-        )
-      })
-      expect(host.textContent).toContain("send screen")
-      expect(host.textContent).toContain("withdraw screen")
-      expect(claimSponsorContext).toHaveBeenCalledTimes(1)
-    })
-
-    it.each(["withdraw"])("opens the demo %s route without wallet services", async (path) => {
-      window.history.replaceState({}, "", "/?demo=activity")
-      await servicesDown()
-      await setIdentity({ address: "0xabc", handle: "demo" })
-      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-      mount(path, path as "send" | "withdraw")
-      expect(host.textContent).toContain(`${path} screen`)
-      expect(host.querySelector('[data-testid="registration-pending"]')).toBeNull()
-      expect(claimSponsorContext).not.toHaveBeenCalled()
-    })
-
-    it("holds a real wallet's sponsored route behind the loading screen until wallet services are available", async () => {
-      await servicesDown()
-      await setIdentity({ address: "0xabc", handle: "taga" })
-      useSponsoredRailPending.mockImplementation(sponsoredRailReadiness.useSponsoredRailPending)
-      mount("withdraw", "withdraw")
-      expect(host.textContent).toContain("Loading zk.money")
-      expect(host.textContent).not.toContain("Finishing your registration")
-      expect(host.textContent).not.toContain("withdraw screen")
-      expect(claimSponsorContext).not.toHaveBeenCalled()
-    })
+  it.each([undefined, true])("holds a sponsored flow while the rail reads %s", async (pending) => {
+    await setIdentity({ address: "0xabc", handle: "taga" })
+    useSponsoredRailPending.mockReturnValue(pending)
+    mount("withdraw", "withdraw")
+    expect(host.querySelector('[data-testid="withdraw"]')).toBeNull()
+    expect(!!host.querySelector('[data-testid="registration-pending"]')).toBe(pending === true)
   })
+
   describe("the upgrade", () => {
     let requests = 0
     function Requests() {

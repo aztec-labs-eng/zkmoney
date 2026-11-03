@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { formatUnits, type Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -27,11 +27,9 @@ import {
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
   useRegistrationTerms,
 } from "../registration/registrationTerms"
+import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { loadedRegistrations } from "../registration/webRegistration"
@@ -131,16 +129,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const stage = useRegistrationStage(record)
   const depositAdmitted = useDepositAdmission(record)
   const terms = useRegistrationTerms(record?.account, record?.tag)
-  const [readAttempt, setReadAttempt] = useState(0)
-  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
   const unsignedFallback = signedWithoutSchedule(terms)
   // The detail this row opens is priced off the same reads, so they are held here and handed down.
-  const sweepFee = useDepositSkim(config, record !== null, readAttempt)
-  const chainAmounts = useRegistrationSchedule(
-    config,
-    record !== null && unsignedFallback,
-    readAttempt,
-    sweepFee,
+  const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
+    record !== null,
+    unsignedFallback,
   )
   // Before the sweep the address still holds the deposit; after it, the stamped terms or the
   // funding transfer do.
@@ -153,14 +146,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     if (!record || live <= 0n) return
     recordRegistrationDeposit(own.registrations, record, live)
   }, [own, record, live])
-  const funding = useFundingTransfer(record, readAttempt)
-  useChainReadRetry(
-    record !== null &&
-      ((unsignedFallback && chainAmounts === undefined) ||
-        funding === undefined ||
-        sweepFee === undefined),
-    retryReads,
-  )
+  const funding = useFundingTransfer(record)
   const [open, setOpen] = useState(false)
   // Unknown while the withdrawals load: the row waits.
   if (!record || stage == null) return null

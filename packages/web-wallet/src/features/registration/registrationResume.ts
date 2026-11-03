@@ -1,22 +1,13 @@
-/**
- * The wallet-bound half of a detection tick, and what tells whether a registration's broadcast
- * mined. Detection itself stays credential-free; these arm only once the wallet is unlocked.
- */
+/** The unlocked session's keys, and what tells whether a registration's broadcast mined. */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
-import {
-  type OxideResumeDeps,
-  type PendingRegistrationRecord,
-  type AccountRecord,
-  type SipaDeposits,
-} from "@obsidion/front-core"
+import type { PendingRegistrationRecord, SipaDeposits } from "@obsidion/front-core"
 
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { session } from "../../session/session"
 import type { OnboardingKeys } from "../../session/account"
-import { buildRetrySignDeps } from "./registrationDeps"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(
@@ -57,24 +48,4 @@ export async function registrationBroadcastSeen(
   )
   const wanted = salt.toLowerCase()
   return events.some((event) => event.sharedSecretSalt.toString().toLowerCase() === wanted)
-}
-
-/** Resume deps that renew a spent-rail record's claim, for a record this session's wallet owns. */
-export function walletResumeExtras(
-  config: WebWalletConfig,
-  wallet: ObsidionWallet,
-  deposits: SipaDeposits,
-  account: Pick<AccountRecord, "get"> | null,
-): Pick<OxideResumeDeps, "getSignDeps"> {
-  return {
-    getSignDeps: async (record) => {
-      const keys = await unlockedSessionKeys(wallet)
-      if (!keys) return null
-      const owned =
-        keys.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-      return owned
-        ? buildRetrySignDeps(record.tag, keys, config, wallet.networkId, deposits, account)
-        : null
-    },
-  }
 }

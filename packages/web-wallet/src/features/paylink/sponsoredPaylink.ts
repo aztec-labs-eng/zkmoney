@@ -1171,13 +1171,7 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, {
-      payloads: registrationPayloads,
-      sipaDeposits: store,
-      nameClaims,
-      registrations: own.registrations,
-      accountRecord: own.accountRecord,
-    })
+    built = await registrationBroadcastPayload(deps.wallet, config, record, own)
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",

@@ -253,7 +253,9 @@ describe("assertRefunded", () => {
     await rail({ phase: "recoverable" })
     expect(stores.recovery.refunded(RECORD)).toBe(false)
     balance.mockResolvedValue(DAI / 5n)
-    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toThrow()
+    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toMatchObject({
+      code: "refund.notRecovered",
+    })
     await markRefunded(LATER)
     balance.mockResolvedValue(0n)
     await expect(stores.recovery.assertRefunded(RECORD)).resolves.toEqual({
@@ -286,6 +288,20 @@ describe("assertRefunded", () => {
     })
   })
 
+  it("goes past a reconcile that could not read a receipt, on the receipts it reads itself", async () => {
+    await markRefunded()
+    await stores.recovery.reconcile(RECORD)
+    await rail({ phase: "recovered", recoveryTxHash: LATER, tokenAddress: TARGET })
+    receipt.mockImplementation(async ({ hash }) => {
+      if (hash === LATER) throw new Error("rpc down")
+      return moved(transfer(5n * DAI))
+    })
+    await expect(stores.recovery.assertRefunded(RECORD)).resolves.toEqual({
+      amount: 5n * DAI,
+      txHash: HASH,
+    })
+  })
+
   it("holds the restart on an unread receipt that may be the one that bought entry", async () => {
     await markRefunded()
     await stores.recovery.reconcile(RECORD)
@@ -300,7 +316,9 @@ describe("assertRefunded", () => {
       }
       return moved(transfer(15n * DAI))
     })
-    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toThrow()
+    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toMatchObject({
+      code: "refund.receiptUnread",
+    })
     await expect(stores.recovery.assertRefunded(RECORD)).resolves.toEqual({
       amount: 15n * DAI,
       txHash: HASH,
@@ -323,7 +341,9 @@ describe("assertRefunded", () => {
   ])("refuses the restart when the refund %s", async (_, read) => {
     await markRefunded()
     receipt.mockResolvedValue(read)
-    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toThrow()
+    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toMatchObject({
+      code: "refund.incomplete",
+    })
     expect(live()?.sipaAddress).toBe(SIPA)
   })
 
@@ -343,26 +363,38 @@ describe("assertRefunded", () => {
       await registration({ fee: "1" })
       return moved(transfer(5n * DAI))
     })
-    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toThrow()
+    await expect(stores.recovery.assertRefunded(RECORD)).rejects.toMatchObject({
+      code: "refund.registrationChanged",
+    })
   })
 
   it("refuses to replace an address once a deposit reached it", async () => {
     balance.mockResolvedValue(1n)
-    await expect(stores.recovery.assertUnfunded(RECORD)).rejects.toThrow()
+    await expect(stores.recovery.assertUnfunded(RECORD)).rejects.toMatchObject({
+      code: "refund.depositReached",
+    })
     balance.mockResolvedValue(0n)
     await expect(stores.recovery.assertUnfunded(RECORD)).resolves.toBeUndefined()
     await registration({ fundedAt: 1 })
-    await expect(stores.recovery.assertUnfunded({ ...RECORD, fundedAt: 1 })).rejects.toThrow()
+    await expect(stores.recovery.assertUnfunded({ ...RECORD, fundedAt: 1 })).rejects.toMatchObject({
+      code: "refund.depositReached",
+    })
   })
 })
 
 describe("a refund submitted in an earlier session", () => {
   const stamped = () => rail({ phase: "recoverable", recoveryTxHash: HASH })
 
+  it("is not looked for on a record with nothing to reconcile", async () => {
+    await stores.recovery.reconcile(RECORD)
+    expect(receipt).not.toHaveBeenCalled()
+    expect(balance).not.toHaveBeenCalled()
+  })
+
   it("settles on a later pass when the balance read failed after the receipt was remembered", async () => {
     await stamped()
     balance.mockRejectedValueOnce(new Error("rpc down"))
-    await stores.recovery.reconcile(RECORD)
+    await expect(stores.recovery.reconcile(RECORD)).rejects.toThrow()
     expect(railNow().phase).toBe("recoverable")
     expect(stores.recovery.refunded(RECORD)).toBe(false)
     await stores.recovery.reconcile(RECORD)
@@ -445,7 +477,9 @@ describe("a mainnet address funded in a swapped stable", () => {
       if (hash === LATER) return moved(usdcPart)
       throw new Error("not served")
     })
-    await expect(stores.recovery.assertRefunded(record)).rejects.toThrow()
+    await expect(stores.recovery.assertRefunded(record)).rejects.toMatchObject({
+      code: "refund.receiptUnread",
+    })
   })
 
   it("sizes a refund remembered without an amount, so it pools with the next", async () => {

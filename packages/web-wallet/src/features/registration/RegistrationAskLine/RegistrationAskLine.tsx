@@ -1,4 +1,3 @@
-import { useCallback, useState } from "react"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { isTicketSignup } from "@obsidion/front-core"
@@ -11,11 +10,9 @@ import {
   scheduleForRecord,
   signedWithoutSchedule,
   termsUnpriced,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
   useRegistrationTerms,
 } from "../registrationTerms"
+import { useRegistrationPricing } from "../registrationPricing"
 import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useRegistrationPublishStalled } from "../webRegistration"
@@ -40,17 +37,12 @@ export interface RegistrationAsk {
  * already holds. Null where the deposit surfaces send the user elsewhere.
  */
 export function useRegistrationAsk(): RegistrationAsk | null {
-  const config = getConfig()
   const record = useOpenRegistration()?.record ?? null
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  const [readAttempt, setReadAttempt] = useState(0)
-  const retryReads = useCallback(() => setReadAttempt((n) => n + 1), [])
   const readSchedule = record !== null && unsignedFallback
-  const sweepFee = useDepositSkim(config, readSchedule, readAttempt)
-  const chainAmounts = useRegistrationSchedule(config, readSchedule, readAttempt, sweepFee)
-  useChainReadRetry(readSchedule && chainAmounts === undefined, retryReads)
+  const chainAmounts = useRegistrationPricing(readSchedule, readSchedule).schedule
   const watch = useDepositWatch(record ? (record.sipaAddress as Address) : null)
   const stalled = useRegistrationPublishStalled(record)
   if (!record || stalled) return null

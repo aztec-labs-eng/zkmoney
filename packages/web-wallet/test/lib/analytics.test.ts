@@ -208,6 +208,11 @@ describe("failureCode", () => {
     expect(failureCode(new WalletError("account.locked", "no session keys"))).toBe("wallet_locked")
   })
 
+  it("names a tag the passkey did not claim by its code", () => {
+    const err = new WalletError("onboarding.tagMismatch", undefined, { data: { handle: "bob" } })
+    expect(failureCode(err)).toBe("tag_mismatch")
+  })
+
   it("maps a backup passkey whose envelope did not open by the error's name", () => {
     const err = new Error("passkey envelope: decrypt")
     err.name = "PasskeyEnvelopeError"

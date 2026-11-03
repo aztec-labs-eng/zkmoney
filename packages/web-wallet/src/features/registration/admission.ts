@@ -53,7 +53,7 @@ function shown(deposit: SipaDeposit): bigint {
 }
 
 /** The registration is at the earned price: its quote expects it, or its tag was not bought. */
-function expectsEarned(record: Pick<PendingRegistrationRecord, "terms" | "route">): boolean {
+export function expectsEarned(record: Pick<PendingRegistrationRecord, "terms" | "route">): boolean {
   if (record.terms?.earnedExpected === true) return true
   return record.route !== undefined && record.route !== "paid"
 }

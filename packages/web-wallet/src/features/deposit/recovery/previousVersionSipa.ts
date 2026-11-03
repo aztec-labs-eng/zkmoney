@@ -3,6 +3,7 @@
  * generation's bundle is loaded only when this browser's own retired databases lack the address.
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
 import {
@@ -47,7 +48,7 @@ async function fromSourceGeneration(
 ): Promise<SipaDepositFields | null> {
   const config = getConfig()
   const masterSecret = await auth.getSecretKey()
-  if (!masterSecret) throw new Error(copy.unlockPasskey)
+  if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
   const publicClient = l1PublicClient(config)
   const [current, sources, scanHead] = await Promise.all([
     getOxideTuple(config),

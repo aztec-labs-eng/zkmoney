@@ -21,6 +21,7 @@ import {
   passkeyTelemetryHarness,
 } from "../../support/passkeyTelemetryHarness"
 import * as copy from "../../../src/features/limits/limitsCopy"
+import errorWords from "../../../src/errors/catalog.copy"
 
 const EXPLORER = "https://sepolia.etherscan.io"
 const SWEEP_HASH = `0x${"5e".repeat(32)}` as Hex
@@ -427,13 +428,11 @@ describe("DepositExitModal — network capacity", () => {
   })
 
   it("shows a refused sweep beside the action instead of reporting a fault", async () => {
-    h.selfSweep.mockRejectedValueOnce(
-      new SweepRefusedError("Network capacity is currently insufficient for this deposit."),
-    )
+    h.selfSweep.mockRejectedValueOnce(new SweepRefusedError("sweep.capacity"))
     await render({ reason: "stuck", canSweep: true })
     await act(async () => button("Sweep now")!.click())
     expect(container.querySelector('[data-testid="deposit-sweep-refused"]')?.textContent).toBe(
-      "Network capacity is currently insufficient for this deposit.",
+      errorWords["sweep.capacity"],
     )
     expect(h.showReportableError).not.toHaveBeenCalled()
     expect(button("Recover to an Ethereum address")!.disabled).toBe(false)

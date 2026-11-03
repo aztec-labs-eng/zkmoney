@@ -6,7 +6,7 @@
 import { act, createElement } from "react"
 import { testCore, testPage } from "../../support/page"
 import { createRoot } from "react-dom/client"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
@@ -34,7 +34,6 @@ import {
   registrationCustody,
 } from "../../../src/features/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
-import { useRegistrationRefunded } from "../../../src/features/registration/registrationRecovery"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
@@ -139,25 +138,14 @@ describe("a view over the registrations", () => {
   })
 })
 
-describe("a view of a registration's refund", () => {
-  it("remembers the refund the rail's record shows once the view is mounted", async () => {
+describe("the refunds task", () => {
+  it("remembers the refund the rail's record shows", async () => {
     await open()
     await seed()
-    await seedRegistrationRail(record, { phase: "broadcast" })
-    const root = createRoot(document.createElement("div"))
-    const Probe = () => {
-      useRegistrationRefunded(record)
-      return null
-    }
-    await act(async () => root.render(createElement(Probe)))
     const hash = `0x${"66".repeat(32)}` as const
-    await act(async () =>
-      seedRegistrationRail(record, { phase: "recovered", recoveryTxHash: hash }),
-    )
-    await vi.waitFor(async () =>
-      expect((await storedRegistration())?.refunds?.txHashes).toEqual([hash]),
-    )
-    await act(async () => root.unmount())
+    await seedRegistrationRail(record, { phase: "recovered", recoveryTxHash: hash })
+    await session().wake(session().tasks.registrationRefunds)
+    expect((await storedRegistration())?.refunds?.txHashes).toEqual([hash])
   })
 })
 

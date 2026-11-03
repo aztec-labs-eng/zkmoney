@@ -11,17 +11,11 @@ export const buildWebDetectionDeps: typeof actual.buildWebDetectionDeps = async 
 }
 export const runDetectionTick: typeof actual.runDetectionTick = async (...args) => {
   if (!fixtureState()) return actual.runDetectionTick(...args)
+  // The background task's ticks leave the seeded records as they are.
+  if (!args[1]?.force) return { outcome: "pending", nextMs: 0 }
   await operation("registration-check")
   const record = currentRegistration(actual.loadedRegistrations(session().registrations))
   if (record)
     await putRegistration({ ...record, broadcast: true, retries: 0, startTime: Date.now() })
   return { outcome: "pending", nextMs: 0 }
-}
-export const runBootDetection: typeof actual.runBootDetection = async (...args) => {
-  if (!fixtureState()) return actual.runBootDetection(...args)
-  return { outcome: "pending", nextMs: 0 }
-}
-export const startDetectionLoop: typeof actual.startDetectionLoop = (...args) => {
-  if (!fixtureState()) return actual.startDetectionLoop(...args)
-  return () => {}
 }

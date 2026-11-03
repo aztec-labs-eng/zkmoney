@@ -18,7 +18,7 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim } from "../registration/registrationTerms"
+import { useRegistrationPricing } from "../registration/registrationPricing"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -281,7 +281,7 @@ export function useClaimLinkFlow(
   }, [fragment, claimDeps, burnsLoaded, continuation === null])
   const navigate = useNavigate()
   const config = getConfig()
-  const sweepFee = useDepositSkim(config, continuation !== null || !!unfunded)
+  const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
   const [beat, setBeat] = useState<ClaimBeat>()
   const [l1Open, setL1Open] = useState(false)
   const signInAbort = useRef<AbortController | null>(null)

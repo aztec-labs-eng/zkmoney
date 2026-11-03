@@ -46,6 +46,7 @@ import {
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../../config/env"
 import {
   getOxideTuple,
@@ -57,13 +58,16 @@ import {
   healRegistrationDeposits,
   type RegistrationSeedStores,
 } from "../../registration/registrationDepositSeed"
-import { seedRederivedRegistrations } from "../../registration/registrationRederive"
+import {
+  registrationCandidates,
+  seedRegistrationCandidates,
+} from "../../registration/registrationRederive"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { session } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
-import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "../../sipa/sipaSweep"
+import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
@@ -112,9 +116,7 @@ export interface RecoveryDeps {
  * left out, because its recovery call reverts on the empty balance.
  */
 export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
-  if (!record.messageSecret) {
-    throw new Error(copy.lookingUp)
-  }
+  if (!record.messageSecret) throw new WalletError("recovery.detailsPending")
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   // A record naming a token off the list (a historic deployment's) is read too.
   const named = record.tokenAddress
@@ -141,14 +143,15 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
   )
   const held = listed.filter((_, i) => balances[i]! > 0n)
   if (stranded && !held.some((t) => same(t.address, stranded.address))) {
-    throw new Error(fmt(copy.noLongerHolds, { symbol: stranded.symbol }))
+    throw new WalletError("recovery.strandedEmpty", undefined, {
+      data: { symbol: stranded.symbol },
+    })
   }
   const token = held.find((t) => named && same(t.address, named)) ?? held[0]
   if (!token) {
-    if (isNativeEth(named)) {
-      throw new Error(account ? copy.noEth : copy.cannotRecoverEth)
-    }
-    throw named ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
+    if (isNativeEth(named))
+      throw new WalletError(account ? "recovery.noEth" : "recovery.ethUnsupported")
+    throw emptiedError(!!named)
   }
   const moved =
     named && same(token.address, named)
@@ -205,7 +208,7 @@ async function runRecovery(
 /** The user's stealth keypair; unavailable while the session is locked. */
 async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
   const msk = await session().auth.getSecretKey()
-  if (!msk) throw new Error(copy.unlockPasskey)
+  if (!msk) throw new WalletError("account.unlockWithPasskey")
   return deriveStealthKey(msk)
 }
 
@@ -225,7 +228,7 @@ export async function recoverDeposit(
   opts: RecoverDepositOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
-  if (record.l1ChainId !== config.l1ChainId) throw new Error(copy.wrongChain)
+  if (record.l1ChainId !== config.l1ChainId) throw new WalletError("recovery.wrongChain")
   const publicClient = l1PublicClient(config)
   const tuple = await getOxideTuple(config)
   const token = requireTupleField(tuple, "token") as Address
@@ -234,7 +237,7 @@ export async function recoverDeposit(
   if (isDesktopL1SubmitActive()) {
     const destination = opts.destination
     if (!destination || !isAddress(destination)) {
-      throw new Error(copy.enterDestination)
+      throw new WalletError("recovery.destinationMissing")
     }
     channel = desktopBridgeChannel({
       destination,
@@ -264,7 +267,7 @@ export async function recoverDeposit(
   }
 
   const keys = await session().auth.sessionKeys()
-  if (!keys) throw new Error(copy.unlockWallet)
+  if (!keys) throw new WalletError("recovery.locked")
   const bootstrap = deriveBootstrapKey(keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
   const reader = createOxideL1Reader(publicClient)
@@ -276,7 +279,7 @@ export async function recoverDeposit(
       bootstrap.address,
     )
     if (predicted.toLowerCase() !== record.origin.recoveryAccount.toLowerCase())
-      throw new Error(copy.keysMismatch)
+      throw new WalletError("recovery.keysMismatch")
     const code = await reader.getCode(predicted)
     if (!code || code === "0x")
       accountInitCode = encodeAccountInitCode(record.origin.accountFactory, bootstrap.address)
@@ -387,7 +390,7 @@ async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCa
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session().auth.getSecretKey()
-  if (!msk) throw new Error(copy.unlockPasskey)
+  if (!msk) throw new WalletError("account.unlockWithPasskey")
   const config = getConfig()
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   const derive = createRegistrationSipaDeriver({
@@ -456,31 +459,31 @@ export async function readStrandedToken(
   if (!record && previousVersion) {
     await findPreviousVersionDeposit(sipa).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
-      throw new Error(copy.stranded.unreadableV5)
+      throw new WalletError("recovery.previousVersionUnreadable")
     })
     record = await stored()
   }
   if (!record) {
-    throw new Error(
+    throw new WalletError(
       !(healed && rederived)
-        ? copy.stranded.uncheckedRegistrations
+        ? "recovery.addressesUnchecked"
         : previousVersion
-        ? copy.stranded.noDepositAnyVersion
-        : copy.stranded.noDeposit,
+        ? "recovery.noDepositAnyVersion"
+        : "recovery.noDeposit",
     )
   }
   if (record.l1ChainId !== config.l1ChainId) {
-    throw new Error(copy.stranded.otherNetwork)
+    throw new WalletError("recovery.otherNetwork")
   }
   if (!record.messageSecret) {
-    throw new Error(copy.stranded.lookingUp)
+    throw new WalletError("recovery.detailsPendingRetry")
   }
   const client = l1PublicClient(config)
   const erc20 = { address: token, abi: erc20Abi } as const
   const balance = await client
     .readContract({ ...erc20, functionName: "balanceOf", args: [sipa] })
     .catch(() => {
-      throw new Error(copy.stranded.notErc20)
+      throw new WalletError("recovery.notErc20")
     })
   if (balance === 0n) {
     const frozen = previousVersion ? await findFrozenDeposit(record) : null
@@ -502,8 +505,8 @@ export async function readStrandedToken(
 }
 
 /**
- * Seeds this wallet's registration address when it is `sipa`, as on a device with no registration
- * record. A claim's fee is the last try; a refused claim means this name's address is not found.
+ * Seeds this wallet's registration addresses, as on a device with no registration record. A claim's
+ * fee is the last try for `sipa`; a refused claim means this name's address is not found.
  */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
@@ -514,21 +517,24 @@ async function rederiveRegistrationDeposit(
   const identity = own.identity.get().value
   const secret = await own.auth.getSecretKey()
   if (!identity?.handle || !secret) return
-  const target = sipa.toLowerCase()
   const l2Address = identity.address as Hex
-  await seedRederivedRegistrations(config, networkId, secret, identity.handle, l2Address, {
-    deposits: own.sipaDeposits,
-    keep: async (found) =>
-      found.filter((f) => f.derivation.sipaAddress.toLowerCase() === target).slice(0, 1),
-    quotedFee: async (deps, owner, nameHash) => {
-      const claim = await deps.accountService
-        .signDomain({ nameHash, userAddress: owner })
-        .catch((err: unknown) => {
-          if (isNameReserved(err) || isNameBlocked(err)) return undefined
-          if (claimRefusalReason(err) === "name_registered") return undefined
-          throw err
-        })
-      return claim?.terms ? BigInt(claim.terms.fee) : undefined
-    },
-  })
+  const c = await registrationCandidates(
+    config,
+    networkId,
+    secret,
+    identity.handle,
+    l2Address,
+    own.sipaDeposits,
+  )
+  const seeded = await seedRegistrationCandidates(c)
+  if (seeded.some((a) => a.toLowerCase() === sipa.toLowerCase())) return
+  const claim = await c.deps.accountService
+    .signDomain({ nameHash: c.nameHash, userAddress: c.owner })
+    .catch((err: unknown) => {
+      if (isNameReserved(err) || isNameBlocked(err)) return undefined
+      if (claimRefusalReason(err) === "name_registered") return undefined
+      throw err
+    })
+  const fee = claim?.terms ? BigInt(claim.terms.fee) : undefined
+  if (fee !== undefined && !c.fees.includes(fee)) await seedRegistrationCandidates(c, [fee])
 }

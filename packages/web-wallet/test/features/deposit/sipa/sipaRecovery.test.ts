@@ -99,7 +99,7 @@ describe("recoverSipaDeposit", () => {
     const readBalance = balances({ [TUPLE_TOKEN]: 5n })
     await expect(
       recoverSipaDeposit(record({ messageSecret: "" }), deps(readBalance)),
-    ).rejects.toThrow(/still looking up this deposit's details/)
+    ).rejects.toMatchObject({ code: "recovery.detailsPending" })
     expect(readBalance).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
   })
@@ -107,14 +107,16 @@ describe("recoverSipaDeposit", () => {
   it("aborts on an empty SIPA rather than settling a deposit it never moved", async () => {
     await expect(
       recoverSipaDeposit(record({ tokenAddress: RECORD_TOKEN }), deps()),
-    ).rejects.toThrow(/already been swept/)
+    ).rejects.toMatchObject({ code: "deposit.alreadySwept" })
     expect(run).not.toHaveBeenCalled()
   })
 
   it("flags the current-token fallback as inconclusive on a zero balance", async () => {
     // Without its own tokenAddress the read hit the CURRENT deployment's token — wrong contract
     // for a historic-generation SIPA, so zero must not read as "swept".
-    await expect(recoverSipaDeposit(record(), deps())).rejects.toThrow(/predates token tracking/)
+    await expect(recoverSipaDeposit(record(), deps())).rejects.toMatchObject({
+      code: "deposit.untrackedEmpty",
+    })
     expect(run).not.toHaveBeenCalled()
   })
 
@@ -152,7 +154,7 @@ describe("recoverSipaDeposit", () => {
 
   it("refuses an ETH deposit whose address holds no ETH", async () => {
     const rec = record({ ...ETH_RECORD, ...ACCOUNT })
-    await expect(recoverSipaDeposit(rec, deps())).rejects.toThrow(/holds no ETH/)
+    await expect(recoverSipaDeposit(rec, deps())).rejects.toMatchObject({ code: "recovery.noEth" })
     expect(run).not.toHaveBeenCalled()
   })
 
@@ -161,9 +163,9 @@ describe("recoverSipaDeposit", () => {
     await expect(recoverSipaDeposit(record(ETH_RECORD), d)).resolves.toBe(HASH)
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TUPLE_TOKEN] }))
     expect(d.readEthBalance).not.toHaveBeenCalled()
-    await expect(recoverSipaDeposit(record(ETH_RECORD), deps())).rejects.toThrow(
-      /cannot recover ETH/,
-    )
+    await expect(recoverSipaDeposit(record(ETH_RECORD), deps())).rejects.toMatchObject({
+      code: "recovery.ethUnsupported",
+    })
   })
 
   it("moves the accepted token that holds the funds, not the one the record names", async () => {
@@ -242,7 +244,10 @@ describe("recoverSipaDeposit", () => {
     it("refuses when the address no longer holds it", async () => {
       const store = liveStore("claimed")
       const d = { ...deps(balances({ [TUPLE_TOKEN]: 5n })), store, stranded }
-      await expect(recoverSipaDeposit(store.live, d)).rejects.toThrow(/no longer holds any WETH/)
+      await expect(recoverSipaDeposit(store.live, d)).rejects.toMatchObject({
+        code: "recovery.strandedEmpty",
+        data: { symbol: "WETH" },
+      })
     })
   })
 })

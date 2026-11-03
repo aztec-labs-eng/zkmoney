@@ -59,6 +59,7 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
+import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
@@ -557,7 +558,7 @@ export async function buildBackupFlowDeps(input: {
       const { sipaAddress } = await seedRotationDeposit(await depositInput(record))
       return readStrandedToken(sipaAddress, tuple.token, wallet.networkId).catch((err: unknown) => {
         if (err instanceof EmptyDepositError) throw err
-        throw new DepositReadError(err instanceof Error ? err.message : String(err))
+        throw new DepositReadError(errorMessage(err))
       })
     },
     republish: async (record) => {

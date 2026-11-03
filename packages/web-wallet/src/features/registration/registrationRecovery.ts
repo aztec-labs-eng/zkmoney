@@ -1,10 +1,7 @@
 /** The session's refund recovery over the browser's L1 reads, and the view's refund read. */
-import { useEffect, useSyncExternalStore } from "react"
 import {
   bestEffort,
   createRegistrationRecovery,
-  loadRecords,
-  selectSipaDeposit,
   useStore,
   type PendingRegistrationRecord,
   type RegistrationRecovery,
@@ -39,28 +36,10 @@ export function registrationRecovery(
   })
 }
 
+/** Whether the record's refund settled; the `registrationRefunds` task reconciles it. */
 export function useRegistrationRefunded(record: PendingRegistrationRecord | null): boolean {
   const { sipaDeposits, registrations, registrationRecovery: recovery } = useSession()
-  const { view } = sipaDeposits
-  // Each change to the rail's record is reconciled, so the refund it shows is remembered.
-  const deposit = useStore(view, (state) =>
-    record === null ? null : selectSipaDeposit(state, record.sipaAddress) ?? null,
-  )
-  useEffect(() => {
-    if (record === null) return
-    void loadRecords(view)
-      .then(() => recovery.reconcile(record))
-      .catch((err) => console.warn("registration refund reconcile failed", err))
-  }, [view, record, deposit, recovery])
-  return useSyncExternalStore(
-    (notify) => {
-      const offDeposits = view.subscribe(notify)
-      const offRecords = registrations.view.subscribe(notify)
-      return () => {
-        offDeposits()
-        offRecords()
-      }
-    },
-    () => record !== null && recovery.refunded(record),
-  )
+  useStore(sipaDeposits.view)
+  useStore(registrations.view)
+  return record !== null && recovery.refunded(record)
 }

@@ -11,42 +11,31 @@ import {
   deriveBootstrapKey,
   deriveRegistrationAddress,
   legacyRegistrationSalt,
-  type After,
-  type Milestones,
   type SipaDeposits,
-  type WalletIdentity,
 } from "@obsidion/front-core"
-import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { WebWalletConfig } from "../../config/env"
 import { l1MulticallClient, oxideEnvFor } from "../../config/oxideTuple"
-import { walletStorage } from "../../platform/storage/walletStorage"
-import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import { registrationAddressDeps } from "./registrationDeps"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
-export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAddress>>
-
-type Deps = Awaited<ReturnType<typeof registrationAddressDeps>>
-
-export interface RederiveOptions {
-  /** The account's deposits, where kept candidates are seeded. */
-  deposits: Pick<SipaDeposits, "apply">
-  /** The candidates to seed out of every fee and salt derived at once. */
-  keep: (candidates: RegistrationAddress[]) => Promise<RegistrationAddress[]>
-  /** A fee to try, both salts, when `keep` picks none of the known ones. */
-  quotedFee?: (deps: Deps, owner: Address, nameHash: Hex) => Promise<bigint | undefined>
+/** What every registration address of one wallet and name derives from. */
+export interface RegistrationCandidates {
+  deps: Awaited<ReturnType<typeof registrationAddressDeps>>
+  owner: Address
+  nameHash: Hex
+  /** The schedule's fee and every fee the account service has signed. */
+  fees: readonly bigint[]
+  salts: readonly (Hex | undefined)[]
 }
 
-/** Seeds the registration addresses `keep` picks for `handle`; returns how many. */
-export async function seedRederivedRegistrations(
+export async function registrationCandidates(
   config: WebWalletConfig,
   networkId: string,
   secret: Fr,
   handle: string,
   l2Address: Hex,
-  opts: RederiveOptions,
-): Promise<number> {
+  deposits: Pick<SipaDeposits, "apply">,
+): Promise<RegistrationCandidates> {
   // Every candidate's address is one predictSIPA read; the multicall client sends them as one.
   const deps = await registrationAddressDeps(
     handle,
@@ -54,7 +43,7 @@ export async function seedRederivedRegistrations(
     l2Address,
     config,
     networkId,
-    opts.deposits,
+    deposits,
     l1MulticallClient(config),
   )
   const [owner, scheduleFee, { resolver }] = await Promise.all([
@@ -63,106 +52,29 @@ export async function seedRederivedRegistrations(
     oxideEnvFor(config),
   ])
   const nameHash = composeWireNameHash(handle, deps.env.ensDomain)
-  const salts = [undefined, legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)]
-  const seedKept = async (fees: readonly bigint[]) => {
-    const derived = await Promise.all(
-      salts.flatMap((salt) =>
-        fees.map((fee) => deriveRegistrationAddress(deps, owner, nameHash, fee, salt)),
-      ),
-    )
-    const kept = await opts.keep(derived)
-    for (const found of kept) await deps.seedSipaDeposit(found.seed)
-    return kept.length
+  return {
+    deps,
+    owner,
+    nameHash,
+    fees: [...new Set([scheduleFee, ...REGISTRATION_SIGNED_FEES])],
+    salts: [undefined, legacyRegistrationSalt(secret, resolver.resolverPublicKey, nameHash)],
   }
-  const fees = [...new Set([scheduleFee, ...REGISTRATION_SIGNED_FEES])]
-  const seeded = await seedKept(fees)
-  if (seeded > 0 || !opts.quotedFee) return seeded
-  const quoted = await opts.quotedFee(deps, owner, nameHash)
-  return quoted === undefined || fees.includes(quoted) ? 0 : seedKept([quoted])
 }
-
-const DISCOVERED_KEY = "webwallet.registration.rederived"
-/** A fresh device's search for registration addresses it has no record of waits for the settled balance. */
-const DISCOVERY_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
-
-/** This page load's run per wallet and name: Home remounts share it, and a failed one waits for a reload. */
-const runs = new Map<string, Promise<number>>()
 
 /**
- * Seeds every registration address of this wallet and name that holds funds or was swept, so the
- * deposit sync and recovery track it. A broadcast note covers an address that was published; this
- * covers one that never was. No claim is asked for: that would reserve the name. Runs after the
- * boot's deposit replay, once per page load until it finds an address: one handed out but not yet
- * paid is found when the payment lands.
+ * Seeds every address at `fees` under both salts, so the deposit sync watches it, and returns them.
+ * The seeder leaves an address already tracked as it is. No claim is asked for: that would reserve
+ * the name.
  */
-export async function discoverRegistrationDeposits(
-  config: WebWalletConfig,
-  networkId: string,
-  milestones: Pick<Milestones, "after">,
-  auth: Pick<WebAlphaAuthService, "getSecretKey">,
-  deposits: Pick<SipaDeposits, "apply">,
-  identity: WalletIdentity | null,
-): Promise<number> {
-  const secret = await auth.getSecretKey()
-  if (!identity?.handle || !secret) return 0
-  const key = `${DISCOVERED_KEY}.${identity.address.toLowerCase()}.${identity.handle}`
-  if (walletStorage.getItem(key)) return 0
-  let run = runs.get(key)
-  if (!run) {
-    run = discover(
-      config,
-      networkId,
-      milestones,
-      deposits,
-      secret,
-      identity.handle,
-      identity.address as Hex,
-      key,
-    )
-    runs.set(key, run)
-  }
-  return run
-}
-
-async function discover(
-  config: WebWalletConfig,
-  networkId: string,
-  milestones: Pick<Milestones, "after">,
-  deposits: Pick<SipaDeposits, "apply">,
-  secret: Fr,
-  handle: string,
-  l2Address: Hex,
-  key: string,
-): Promise<number> {
-  if (!(await milestones.after(DISCOVERY_AFTER))) return 0
-  const { env, publicClient } = await oxideEnvFor(config)
-  const tokens = (await sipaFundingTokens(config, env.feeToken as Address, "registration")).map(
-    (t) => t.address,
+export async function seedRegistrationCandidates(
+  c: RegistrationCandidates,
+  fees = c.fees,
+): Promise<Address[]> {
+  const derived = await Promise.all(
+    c.salts.flatMap((salt) =>
+      fees.map((fee) => deriveRegistrationAddress(c.deps, c.owner, c.nameHash, fee, salt)),
+    ),
   )
-  // The seeder leaves an address already tracked as it is, so every candidate is checked.
-  const seeded = await seedRederivedRegistrations(config, networkId, secret, handle, l2Address, {
-    deposits,
-    keep: async (found) => {
-      const sipas = found.map((f) => f.derivation.sipaAddress)
-      const [balances, deployed] = await Promise.all([
-        readSipaBalancesMany(publicClient, sipas, tokens),
-        readSipaDeployedMany(publicClient, sipas),
-      ])
-      return found.filter((f) => {
-        const sipa = f.derivation.sipaAddress.toLowerCase()
-        const held = balances.get(sipa)
-        // A failed read is missing from the map; it must not pass for an empty address.
-        if (tokens.some((t) => held?.get(t.toLowerCase()) === undefined)) {
-          throw new Error(`couldn't read the balance of ${f.derivation.sipaAddress}`)
-        }
-        // A swept address holds nothing, but its bridged funds wait for a claim only its seed can make.
-        return deployed.has(sipa) || tokens.some((t) => held!.get(t.toLowerCase())! > 0n)
-      })
-    },
-  })
-  if (seeded > 0) {
-    console.info(`[registrationRederive] found ${seeded} registration deposit(s)`)
-    walletStorage.setItem(key, "1")
-  }
-  return seeded
+  for (const { seed } of derived) await c.deps.seedSipaDeposit(seed)
+  return derived.map((d) => d.derivation.sipaAddress)
 }

@@ -12,20 +12,20 @@ import {
   type AccountRecord,
   type BroadcastExecutor,
   type BroadcastJobOf,
-  type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
-  type RegistrationStore,
-  type SipaDeposits,
 } from "@obsidion/front-core"
 import { ContractService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
-import { buildWebDetectionDeps, knownRegistrations } from "../registration/webRegistration"
+import {
+  buildWebDetectionDeps,
+  knownRegistrations,
+  type DetectionStores,
+} from "../registration/webRegistration"
 import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
-import { session } from "../../session/session"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
@@ -38,11 +38,8 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
-export interface RegistrationBroadcastStores {
-  payloads: RegistrationPayloads
-  sipaDeposits: SipaDeposits
-  nameClaims: Pick<NameClaims, "put">
-  registrations: Pick<RegistrationStore, "view" | "apply">
+export interface RegistrationBroadcastStores extends DetectionStores {
+  registrationPayloads: RegistrationPayloads
   accountRecord: Pick<AccountRecord, "get"> | null
 }
 
@@ -51,19 +48,19 @@ export interface RegistrationBroadcastStores {
  * `now` drops a backoff, for the user's own retry.
  */
 export async function oweRegistrationBroadcast(
-  payloads: RegistrationPayloads,
+  own: Pick<RegistrationBroadcastStores, "registrationPayloads" | "sipaDeposits">,
+  wakeBroadcasts: () => void,
   record: Pick<PendingRegistrationRecord, "account" | "sipaAddress">,
   opts: { payload?: RegistrationBroadcastPayload; now?: boolean } = {},
 ): Promise<void> {
   const address = record.sipaAddress.toLowerCase()
-  if (opts.payload) payloads.set(address, opts.payload)
-  const { sipaDeposits, tasks, wake } = session()
-  await sipaDeposits.oweBroadcast(address, {
+  if (opts.payload) own.registrationPayloads.set(address, opts.payload)
+  await own.sipaDeposits.oweBroadcast(address, {
     kind: "registration",
     source: { type: "registration", account: record.account },
   })
-  if (opts.now) await sipaDeposits.apply(address, { type: "broadcastRetry" })
-  void wake(tasks.sipaBroadcasts)
+  if (opts.now) await own.sipaDeposits.apply(address, { type: "broadcastRetry" })
+  wakeBroadcasts()
 }
 
 /** The broadcast for a record whose session payload is gone: re-derived and re-signed. */
@@ -83,7 +80,8 @@ async function rebuild(
     own.accountRecord,
   )
   const { accountService } = signDeps
-  const result = await rebuildRegistrationBroadcast(await buildWebDetectionDeps(config), record, {
+  const deps = await buildWebDetectionDeps(config, own)
+  const result = await rebuildRegistrationBroadcast(deps, record, {
     ...signDeps,
     accountService: {
       // A re-issued claim carries a new hold, and the stored terms follow it.
@@ -120,7 +118,7 @@ export async function registrationBroadcastPayload(
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
   if (!keys || !owned) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
-  const cached = own.payloads.get(record.sipaAddress.toLowerCase())
+  const cached = own.registrationPayloads.get(record.sipaAddress.toLowerCase())
   const fresh =
     cached && payloadDeadlineMs(cached) > Date.now() + BROADCAST_WAIT_MS ? cached : undefined
   return {
@@ -158,15 +156,14 @@ export function registrationExecutor(
         nameClaims: own.nameClaims,
       })
       const txHash = await broadcast(payload, attempt)
-      own.payloads.delete(job.address)
-      await session().registrations.broadcastSent(job.address)
+      own.registrationPayloads.delete(job.address)
+      await own.registrations.broadcastSent(job.address)
       return txHash
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
-      own.payloads.delete(job.address)
-      if (recordOf(job)?.broadcast === false)
-        await session().registrations.broadcastSent(job.address)
+      own.registrationPayloads.delete(job.address)
+      if (recordOf(job)?.broadcast === false) await own.registrations.broadcastSent(job.address)
     },
   }
 }

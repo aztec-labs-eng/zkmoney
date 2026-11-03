@@ -1,20 +1,35 @@
 // @vitest-environment node
-// The pending step's routing over a record's facts: where it stands, and whether its tag settles.
+// An open registration's facts: where it stands, and whether its tag settles.
 import { describe, expect, it } from "vitest"
-import type { RegistrationStage } from "@obsidion/front-core"
 import {
-  pendingAddressState,
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
+import type { RegistrationStage } from "../../src/core/services/registration"
+import {
   pendingRecordState,
-  type PendingAddressFacts,
-} from "../../../../src/features/onboarding/OnboardingScreen/pendingStep"
-import { pendingRecord, ticketBoundTerms } from "../../../support/registrationFixtures"
-import { PAID, RANDOM } from "../../../support/registrationPrices"
+  selectPendingEntry,
+  type PendingEntryFacts,
+} from "../../src/engine/pendingEntry"
+import type { RegistrationTerms } from "../../src/engine/registrationRecord"
+import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
 
+const PAID = REGISTRATION_SCHEDULE_DEFAULTS.standard
+const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
 const NOW = 1_000_000_000_000
-const record = pendingRecord({ route: "random" })
+const record = pendingRegistration({ route: "random", fee: String(RANDOM.fee) })
+const ticketBoundTerms = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
+  deadline: NOW / 1000 + 7200,
+  fee: "1",
+  minDeposit: "0",
+  feeWaived: true,
+  paylinkFunded: true,
+  paylinkId: "id:link",
+  ...over,
+})
 
 /** A reserved address at a live quote that nothing funds or refunds: its tag settles. */
-function facts(over: Partial<PendingAddressFacts> = {}): PendingAddressFacts {
+function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
   return {
     record,
     terms: null,
@@ -29,6 +44,7 @@ function facts(over: Partial<PendingAddressFacts> = {}): PendingAddressFacts {
     signedQuote: undefined,
     claimDeadline: NOW / 1000 + 60,
     registrationsPaused: false,
+    earnedAsk: REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag,
     nowMs: NOW,
     ...over,
   }
@@ -66,10 +82,10 @@ describe("where the open record stands", () => {
 
 describe("the tag settles", () => {
   it("on an address no link funds, at a live quote, while registrations take deposits", () => {
-    expect(pendingAddressState(facts()).settles).toBe(true)
+    expect(selectPendingEntry(facts()).settles).toBe(true)
   })
 
-  it.each<[string, Partial<PendingAddressFacts>]>([
+  it.each<[string, Partial<PendingEntryFacts>]>([
     ["no record", { record: null }],
     ["a stage still unknown", { stage: undefined }],
     ["a link on this tab that funds it", { paylinkStashed: true }],
@@ -91,39 +107,37 @@ describe("the tag settles", () => {
     ],
     ["an earned quote the signer priced at standard", { expectedEarned: true, signedQuote: PAID }],
   ])("never under %s", (_, over) => {
-    expect(pendingAddressState(facts(over)).settles).toBe(false)
+    expect(selectPendingEntry(facts(over)).settles).toBe(false)
   })
 })
 
 describe("the quote", () => {
   it("lapses only while the address waits on a deposit nothing reached", () => {
     const lapsed = { claimDeadline: NOW / 1000 - 1 }
-    expect(pendingAddressState(facts(lapsed)).quoteExpired).toBe(true)
-    expect(pendingAddressState(facts({ ...lapsed, depositSeen: 1n })).quoteExpired).toBe(false)
-    expect(pendingAddressState(facts({ ...lapsed, depositAdmitted: true })).quoteExpired).toBe(
-      false,
-    )
-    expect(pendingAddressState(facts({ ...lapsed, stage: "received" })).quoteExpired).toBe(false)
-    expect(pendingAddressState(facts({ claimDeadline: undefined })).quoteExpired).toBe(false)
+    expect(selectPendingEntry(facts(lapsed)).quoteExpired).toBe(true)
+    expect(selectPendingEntry(facts({ ...lapsed, depositSeen: 1n })).quoteExpired).toBe(false)
+    expect(selectPendingEntry(facts({ ...lapsed, depositAdmitted: true })).quoteExpired).toBe(false)
+    expect(selectPendingEntry(facts({ ...lapsed, stage: "received" })).quoteExpired).toBe(false)
+    expect(selectPendingEntry(facts({ claimDeadline: undefined })).quoteExpired).toBe(false)
   })
 
   it("an earned quote that waives the fee at the earned floor agrees with the promise", () => {
     const earned = { expectedEarned: true, signedQuote: RANDOM }
-    expect(pendingAddressState(facts({ ...earned, feeWaived: true })).quoteMismatch).toBe(false)
-    expect(pendingAddressState(facts(earned)).quoteMismatch).toBe(true)
+    expect(selectPendingEntry(facts({ ...earned, feeWaived: true })).quoteMismatch).toBe(false)
+    expect(selectPendingEntry(facts(earned)).quoteMismatch).toBe(true)
   })
 
   it("a disagreeing quote replaces an address nothing reached, and watches one something did", () => {
     const differs = { expectedEarned: true, signedQuote: PAID }
-    expect(pendingAddressState(facts(differs)).replaceUnfunded).toBe(true)
-    expect(pendingAddressState(facts({ ...differs, depositSeen: 1n })).replaceUnfunded).toBe(false)
+    expect(selectPendingEntry(facts(differs)).replaceUnfunded).toBe(true)
+    expect(selectPendingEntry(facts({ ...differs, depositSeen: 1n })).replaceUnfunded).toBe(false)
     const funded = facts({ ...differs, record: { ...record, fundedAt: 1 } })
-    expect(pendingAddressState(funded).replaceUnfunded).toBe(false)
+    expect(selectPendingEntry(funded).replaceUnfunded).toBe(false)
   })
 
   it("a lapsed disagreeing quote is a refresh, not a mismatch", () => {
     const lapsed = { expectedEarned: true, signedQuote: PAID, claimDeadline: NOW / 1000 - 1 }
-    expect(pendingAddressState(facts(lapsed))).toMatchObject({
+    expect(selectPendingEntry(facts(lapsed))).toMatchObject({
       quoteExpired: true,
       quoteMismatch: false,
     })
@@ -132,25 +146,25 @@ describe("the quote", () => {
 
 describe("a link on this tab", () => {
   it("claims the address while the quote is live, and steps aside once it lapses", () => {
-    expect(pendingAddressState(facts({ paylinkStashed: true })).paylinkPending).toBe(true)
+    expect(selectPendingEntry(facts({ paylinkStashed: true })).paylinkPending).toBe(true)
     const lapsed = facts({ paylinkStashed: true, claimDeadline: NOW / 1000 - 1 })
-    expect(pendingAddressState(lapsed).paylinkPending).toBe(false)
+    expect(selectPendingEntry(lapsed).paylinkPending).toBe(false)
   })
 })
 
 describe("a refund", () => {
   it("is owed only for an earned tag that something reached", () => {
     const short = { sweepFee: BigInt(RANDOM.fee) + 1n }
-    expect(pendingAddressState(facts({ ...short, expectedEarned: true })).needsRefund).toBe(false)
-    expect(pendingAddressState(facts({ ...short, depositSeen: 1n })).needsRefund).toBe(false)
+    expect(selectPendingEntry(facts({ ...short, expectedEarned: true })).needsRefund).toBe(false)
+    expect(selectPendingEntry(facts({ ...short, depositSeen: 1n })).needsRefund).toBe(false)
     expect(
-      pendingAddressState(facts({ ...short, expectedEarned: true, refunded: true })).needsRefund,
+      selectPendingEntry(facts({ ...short, expectedEarned: true, refunded: true })).needsRefund,
     ).toBe(true)
   })
 
   it("counts a deposit seen only while the address waits on one", () => {
-    expect(pendingAddressState(facts({ depositSeen: 1n })).depositSeenAny).toBe(true)
+    expect(selectPendingEntry(facts({ depositSeen: 1n })).depositSeenAny).toBe(true)
     const custody = facts({ depositSeen: 1n, stage: "received" })
-    expect(pendingAddressState(custody).depositSeenAny).toBe(false)
+    expect(selectPendingEntry(custody).depositSeenAny).toBe(false)
   })
 })

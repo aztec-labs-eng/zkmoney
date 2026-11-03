@@ -187,9 +187,10 @@ describe("requireNameClaim refusal handling", () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "name_reserved"))
     const onNotice = vi.fn()
 
-    await expect(requireNameClaim(session(), RECORD, KEYS, { onNotice })).rejects.toThrow(
-      "Couldn't refresh the reservation for this name: refused",
-    )
+    await expect(requireNameClaim(session(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
+      code: "registration.claimUnrefreshed",
+      data: { reason: "refused" },
+    })
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
     expect(onNotice).not.toHaveBeenCalled()
   })
@@ -201,13 +202,10 @@ describe("requireNameClaim refusal handling", () => {
       () => {
         throw new Error("expected the refusal to outlast the wait")
       },
-      (e: Error) => e,
+      (e: unknown) => e,
     )
     await vi.advanceTimersByTimeAsync(60_000)
-    const err = await pending
 
-    expect(err.message).toMatch(/reserved to another address on this device/)
-    expect(err.message).toMatch(/clears by itself/)
-    expect(err.message).not.toMatch(/taken|reserved by another user/)
+    expect(await pending).toMatchObject({ code: "registration.claimConflict" })
   })
 })

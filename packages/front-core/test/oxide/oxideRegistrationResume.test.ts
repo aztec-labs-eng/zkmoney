@@ -170,10 +170,10 @@ describe("resumeOxideRegistration", () => {
     expect((await at(SIPA))?.phase).toBe("funded")
   })
 
-  it("asks for the transient window when a tick fails", async () => {
+  it("rejects when a tick's read fails, so the caller backs off", async () => {
     const { deps, l1 } = resumeDeps({})
     l1.readUserAddress.mockRejectedValue(new Error("rpc"))
-    expect(await resumeOxideRegistration(deps)).toEqual({ outcome: "pending", nextMs: 30_000 })
+    await expect(resumeOxideRegistration(deps)).rejects.toThrow()
   })
 
   it("never owes a broadcast on its own: the sheet that shows the address does", async () => {

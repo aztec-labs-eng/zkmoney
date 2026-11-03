@@ -1,5 +1,5 @@
 import { ModalFrame } from "../../../ui/Modal"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -7,6 +7,8 @@ import {
   isRegistrationEscalated,
   latestRegistration,
   normalizeTag,
+  pendingRecordState,
+  selectPendingEntry,
   TxInFlightError,
   createAccount,
   useContractServiceContext,
@@ -25,6 +27,7 @@ import { getConfig } from "../../../config/env"
 import { oxideEnvFor } from "../../../config/oxideTuple"
 import { mockOnboarding } from "../../../dev/mockOnboarding"
 import { showReportableError } from "../../../errors/errorModal"
+import { errorMessage } from "../../../errors/catalog"
 import {
   failureCode,
   fireEvent,
@@ -37,7 +40,11 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
-import { hasDepositAdmission, useDepositAdmission } from "../../registration/admission"
+import {
+  expectsEarned,
+  hasDepositAdmission,
+  useDepositAdmission,
+} from "../../registration/admission"
 import {
   PHONE_CREATION,
   isGateCancelled,
@@ -111,6 +118,7 @@ import {
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
   boundTicketSignup,
+  claimPublishesAddress,
   ticketActivation,
   ticketSignupRegistration,
   ticketHoldNotice,
@@ -204,7 +212,6 @@ import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
-import { pendingAddressState, pendingRecordState } from "./pendingStep"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -223,11 +230,10 @@ import {
   signedSchedule,
   signedWithoutSchedule,
   termsUnpriced,
-  useChainReadRetry,
-  useDepositSkim,
-  useRegistrationSchedule,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { pendingEntry } from "../../registration/registrationTasks"
 import { bestEffort } from "@obsidion/core/errors"
 import { handOffAccount, useSession, signedInAccount, type Session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -867,7 +873,9 @@ export function OnboardingScreen({
         kind: "error",
         message: fmt(copy.handleUnverified, {
           detail:
-            err instanceof Error ? fmt(copy.handleUnverifiedDetail, { message: err.message }) : "",
+            err instanceof Error
+              ? fmt(copy.handleUnverifiedDetail, { message: errorMessage(err) })
+              : "",
         }),
       })
     } finally {
@@ -1790,7 +1798,7 @@ export function OnboardingScreen({
    */
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
-    const deps = await buildWebDetectionDeps(config, {
+    const deps = await buildWebDetectionDeps(config, rendered, {
       getSignDeps: async () => {
         if (!keysRef.current || !obsidionWallet) return null
         const signDeps = await buildRetrySignDeps(
@@ -1820,11 +1828,12 @@ export function OnboardingScreen({
         }
       },
     })
-    const { outcome } = await runDetectionTick(deps, {
+    // A failed chain read keeps the step pending; the next check retries.
+    const resume = await runDetectionTick(deps, {
       force: true,
       expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-    })
-    if (routeSettledOutcome(outcome, rec)) return
+    }).catch(warnQuietCheck)
+    if (routeSettledOutcome(resume?.outcome ?? "pending", rec)) return
     if (renewalRefusedRef.current) {
       renewalRefusedRef.current = false
       setInlineNotice(PAYLINK_TICKET_REFUSED_MESSAGE)
@@ -2006,26 +2015,21 @@ export function OnboardingScreen({
     pending.phase === "funded" &&
     (hasDepositAdmission(sipaDeposits, pending) || pending.replaced?.refunded === true)
 
-  // The Check status pill and the auto-tick are also the way back to a chain read that gave up.
-  // `chainReadPending` is a ref so each press reads the current value, not the one at build time.
-  const [readAttempt, setReadAttempt] = useState(0)
-  const chainReadPending = useRef(false)
-  const retryReads = useCallback(() => setReadAttempt((attempt) => attempt + 1), [])
-
   const checkPendingStatus = (quiet = false) => {
-    if (chainReadPending.current) setReadAttempt((attempt) => attempt + 1)
+    // The Check status pill and the auto-tick also read a failed price again.
+    pricing.retry()
     // The pin is captured at click time — deps construction awaits network work, and a record
     // that became current meanwhile must not be driven by this stale click.
     const rec = currentRegistration()
     if (!rec) return
     return run(
       async () => {
-        const tick = buildWebDetectionDeps(config).then(async (deps) => {
+        const tick = buildWebDetectionDeps(config, rendered).then(async (deps) => {
           const resume = await runDetectionTick(deps, {
             force: true,
             expectedRecord: { account: rec.account, nameHash: rec.nameHash },
-          })
-          return resume.outcome
+          }).catch(warnQuietCheck)
+          return resume?.outcome ?? "pending"
         })
         const outcome = await (quiet ? tick.catch(warnQuietCheck) : tick)
         if (!outcome || routeSettledOutcome(outcome, rec)) return
@@ -2047,7 +2051,7 @@ export function OnboardingScreen({
     )
   }
 
-  // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
+  // Background closes (the detection task or a concurrent tick) land here; our own tick routes
   // first, and the step change clears the settle timer. `confirmed` covers needs_recovery too, so
   // without wizard keys the branch discriminates on identity presence — never a fabricated one.
   // Instant access (E4, registration-fee.md Campaign): `funded` enters exactly like `confirmed` — a
@@ -2136,9 +2140,12 @@ export function OnboardingScreen({
     void bestEffort("unknown", oxideEnvFor(config))
   }, [fromPaylink, ticketFragment, obsidionWallet, mock, step, config])
   const readChain = (step === "terms" || step === "pending") && !mock
+  // The chain read is only worth making where the controller's immutables would price this
+  // registration; elsewhere the prompt quotes the ask alone.
+  const readChainSchedule = readChain && signedWithoutSchedule(terms)
   // A ticket's tag step prices the split, so its fee is read before the terms.
-  const readRelayerFee = useDepositSkim(config, readChain || paylinkStashed, readAttempt)
-  const relayerFee = mock ? mock.fee : readRelayerFee
+  const pricing = useRegistrationPricing(readChain || paylinkStashed, readChainSchedule)
+  const relayerFee = mock ? mock.fee : pricing.sweepFee
   const restartAfterRefund = async (keys: OnboardingKeys) => {
     if (!record) return
     if (!obsidionWallet) throw new WalletError("wallet.notReady")
@@ -2209,7 +2216,11 @@ export function OnboardingScreen({
       restartAfterLoss(current.tag)
     }
   }
-  const expectedEarned = terms?.earnedExpected === true || depositAdmitted || drawn
+  // The pending step prices the record's own route; the terms step and the claim, the draw.
+  const expectedEarned =
+    step === "pending" && record && !mock
+      ? expectsEarned(record)
+      : terms?.earnedExpected === true || depositAdmitted || drawn
   const signedTerms = freshClaim?.terms ?? terms
   // The signed quote is the waiver's authority: the live claim, else the copy stored at claim time.
   // A reload has neither, and "no quote" must never read as "you pay": the stored expectation stands.
@@ -2224,15 +2235,7 @@ export function OnboardingScreen({
   const feeWaived = !termsUnpriced(signedTerms) && (signedWaiver ?? expectedEarned)
   // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
   const claimDeadline = freshClaim ? claimTerms(freshClaim).deadline : terms?.deadline || undefined
-  // The chain read is only worth making where the controller's immutables would price this
-  // registration; elsewhere the prompt quotes the ask alone.
-  const readChainSchedule = readChain && signedWithoutSchedule(terms)
-  const chainAmounts = useRegistrationSchedule(
-    config,
-    readChainSchedule,
-    readAttempt,
-    readRelayerFee,
-  )
+  const chainAmounts = pricing.schedule
   const quoteLive = terms?.deadline === undefined || terms.deadline * 1000 > nowMs
   const claimQuote = freshClaim?.terms && signedSchedule(freshClaim.terms)
   const committedFee = record?.fee !== undefined ? BigInt(record.fee) : undefined
@@ -2249,14 +2252,6 @@ export function OnboardingScreen({
   const scheduleUnavailable =
     !mock && amounts === undefined && !(readChainSchedule && chainAmounts === undefined)
   const registrationsPaused = readChainSchedule && chainAmounts === null
-  // Only a genuinely unread figure is pending: a deployment that priced nothing has answered.
-  const chainReadPendingNow =
-    (readChainSchedule && chainAmounts === undefined) || relayerFee === undefined
-  useEffect(() => {
-    chainReadPending.current = chainReadPendingNow
-  }, [chainReadPendingNow])
-  // The terms step has no Check pill, so the cadence is its only way back to a read that gave up.
-  const chainReads = useChainReadRetry(chainReadPendingNow, retryReads)
   // The ticket signup's split: the signed schedule, else the one the service advertised before
   // the ticket was spent. `covers` is the real check once the witness read the note.
   const ticketSchedule = ticketStash
@@ -2327,7 +2322,7 @@ export function OnboardingScreen({
     replaceUnfunded,
     paylinkPending,
     settles,
-  } = pendingAddressState({
+  } = selectPendingEntry({
     record,
     terms,
     stage,
@@ -2341,6 +2336,7 @@ export function OnboardingScreen({
     signedQuote: claimQuote ?? signedSchedule(terms),
     claimDeadline,
     registrationsPaused,
+    earnedAsk: askedTotal("earned_tag"),
     nowMs,
   })
   // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
@@ -2715,17 +2711,13 @@ export function OnboardingScreen({
         {linkShort && !ticketUncovered && (
           <p className="ww-reg-sheet__note">{copy.ticket.nameUncovered}</p>
         )}
-        {ticketFeeUnread && chainReads.retrying && (
+        {ticketFeeUnread && !pricing.failed && (
           <p className="ww-invite__checking">{copy.ticket.feeChecking}</p>
         )}
-        {ticketFeeUnread && chainReads.exhausted && (
+        {ticketFeeUnread && pricing.failed && (
           <p className="ww-invite-modal-error" role="alert">
             {copy.ticket.feeUnread}{" "}
-            <button
-              type="button"
-              className="zkm-btn-reset ww-invite__link"
-              onClick={chainReads.retryNow}
-            >
+            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={pricing.retry}>
               {copy.ticket.tryAgain}
             </button>
           </p>
@@ -2856,14 +2848,12 @@ export function OnboardingScreen({
 
   // One "scan this code" at a time: the deposit address steps aside for the phone steps. A stashed
   // paylink funds the SIPA — never offer an L1 send beside it.
-  const pendingAddressShown = step === "pending" && settles && gateState.kind !== "awaiting-action"
-  // The pending step settles the tag, whatever its route: the confirming write owes the address's
-  // broadcast. A ticket signup's claim publishes its address itself, so the write owes it nothing.
-  const confirmShown =
-    !mock && step === "pending" && settles && !!record && record.tagConfirmed !== true
-  useEffect(() => {
-    if (confirmShown && record) void bestEffort("unknown", rendered.confirmTag(record))
-  }, [confirmShown, record, rendered])
+  // The address shows where the `registrationEntry` task owes its broadcast.
+  const entrySettles = mock
+    ? settles
+    : record !== null && pendingEntry(rendered, record, nowMs, claimPublishesAddress).settles
+  const pendingAddressShown =
+    step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =

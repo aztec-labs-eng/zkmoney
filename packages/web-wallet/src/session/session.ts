@@ -167,8 +167,11 @@ const NO_BALANCES: BalanceSource = {
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
-/** What a session builds before its features: its stores, resources and milestones. */
-function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
+/**
+ * What a session builds before its features: its stores, resources and milestones. `opened` hears
+ * a registration record opening.
+ */
+function openCore(deps: SessionDeps, wake: Runtime["wake"], opened: () => void) {
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
@@ -187,7 +190,10 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     legacy: deps.database,
     deposits: sipaDeposits,
     account: namespace.id !== null,
-    committed: deps.registrationCommitted,
+    committed(changes) {
+      deps.registrationCommitted?.(changes)
+      if (changes.some(({ first }) => first.includes("startTime"))) opened()
+    },
   })
   const nameClaims = createNameClaims({ db })
   const identity = createIdentity({
@@ -249,7 +255,11 @@ export type SessionCore = ReturnType<typeof openCore>
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
   const { namespace, wallet, contractService, signIn } = deps
-  const core = openCore(deps, (task) => runtime.wake(task))
+  const core = openCore(
+    deps,
+    (task) => runtime.wake(task),
+    () => void runtime.wake(tasks.registrationDetection),
+  )
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined

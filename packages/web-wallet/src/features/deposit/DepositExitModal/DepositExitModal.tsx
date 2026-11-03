@@ -31,6 +31,7 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../../config/env"
 import { showErrorModal, showReportableError } from "../../../errors/errorModal"
+import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
@@ -53,7 +54,7 @@ import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isWalletRejection, useL1Wallet } from "../../../session/l1Wallet"
 import { recoverDeposit } from "../recovery/sipaRecovery"
 import type { L1ExitStage } from "../../sipa/l1ExitChannels"
-import { AlreadySweptError, selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
+import { selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
 import { unsweepableCopy } from "../unsweepableCopy"
 import {
   useWalletPrompt,
@@ -310,15 +311,12 @@ export function DepositExitModal({
         return
       }
       if (e instanceof SweepRefusedError) {
-        setRefused(e.message)
+        setRefused(errorMessage(e))
         return
       }
-      if (e instanceof AlreadySweptError) {
+      if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
         onClose()
-        showErrorModal({
-          title: copy.errors.alreadySwept,
-          message: e.message, // slice-check-ignore: the error's own words, as before; only the title moved
-        })
+        showErrorModal({ title: copy.errors.alreadySwept, message: errorMessage(e) })
         return
       }
       showReportableError(

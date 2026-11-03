@@ -75,10 +75,7 @@ export function RegistrationRefundAction({
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: err.message })
-      else
-        setError(
-          errorCopy(err) ?? (err instanceof Error ? err.message : copy.failed), // slice-check-ignore: an uncoded error keeps its own words until its source throws a code
-        )
+      else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)
     }

@@ -6,9 +6,7 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import { useEffect, useSyncExternalStore } from "react"
-import { waitForRegistrationMessage } from "@obsidion/sdk"
-import { memoryStore, useContractServiceContext, useResource } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { claimSponsorContext } from "./claimSponsorship"
 import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
 import { RAIL_REGISTERED } from "./rails"
@@ -31,72 +29,23 @@ export async function sponsoredRailPending(
   }
 }
 
-/** How long the owner waits before re-asking L1 or the PXE; the sweep takes a few L1 blocks. */
-const RECHECK_INTERVAL_MS = 12_000
-
-const railPending = memoryStore<RegistrationPending | false | undefined>(undefined)
-
 /** Why the account last could not ride the sponsored rail; false when it can, undefined unread. */
-export const registrationPending = railPending.readonly
+export type RailPending = RegistrationPending | false | undefined
 
 /**
- * The one owner of {@link sponsoredRailPending} for the signed-in account: the route gate and the
- * upgrade read its answer, so the wallet asks once. `undefined` until the wallet services exist and
- * the reads answer (a registered account is not pending in that window, only unknown), then
- * re-asked while pending so a held screen opens on its own. A message the rollup has yet to import
- * is waited on through the node rather than re-scanned from L1.
- */
-export function SponsoredRailReadinessMount(): null {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const { contractService } = useContractServiceContext()
-  useEffect(() => {
-    if (!obsidionWallet || !obsidionAccount || !contractService) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let live = true
-    const check = async () => {
-      const waiting = await sponsoredRailPending({
-        wallet: obsidionWallet,
-        account: obsidionAccount,
-        contractService,
-      })
-      if (!live) return
-      railPending.set(waiting)
-      if (!waiting) return
-      if (waiting.pending === "import") {
-        await waitForRegistrationMessage(obsidionWallet.node, waiting.messageHash, {
-          timeoutSeconds: RECHECK_INTERVAL_MS / 1000,
-        }).catch(() => undefined)
-        if (live) void check()
-      } else {
-        timer = setTimeout(() => void check(), RECHECK_INTERVAL_MS)
-      }
-    }
-    void check()
-    return () => {
-      live = false
-      clearTimeout(timer)
-      railPending.set(undefined)
-    }
-  }, [obsidionWallet, obsidionAccount, contractService])
-  return null
-}
-
-/**
- * Whether the account still waits to ride the sponsored rail, from {@link SponsoredRailReadinessMount}.
+ * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.
  * A `false` means the account can ride the rail, not that any given batch is paid for.
  */
 export function useSponsoredRailPending(): boolean | undefined {
-  return useSyncExternalStore(railPending.subscribe, () => {
-    const waiting = railPending.get()
-    return waiting === undefined ? undefined : waiting !== false
-  })
+  return useStore(useSession().railPending, (waiting) =>
+    waiting === undefined ? undefined : waiting !== false,
+  )
 }
 
 /** The last read failed: pending above means unknown, not a registration on its way. */
 export function useSponsoredRailReadFailed(): boolean {
-  return useSyncExternalStore(railPending.subscribe, () => {
-    const waiting = railPending.get()
-    return !!waiting && waiting.pending === "read-error"
-  })
+  return useStore(
+    useSession().railPending,
+    (waiting) => !!waiting && waiting.pending === "read-error",
+  )
 }

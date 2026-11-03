@@ -55,6 +55,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -76,40 +77,31 @@ import {
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
  * shows it beside the action instead of reporting it as a fault.
  */
-export class SweepRefusedError extends Error {
-  constructor(message: string) {
-    super(message)
+export class SweepRefusedError extends WalletError {
+  constructor(code: ErrorCode, data?: Record<string, string>) {
+    super(code, undefined, { data })
     this.name = "SweepRefusedError"
   }
 }
 
-/** The address is already empty: the relayer won the race and the funds are on their way. Not a fault. */
-export class AlreadySweptError extends Error {
-  constructor() {
-    super("This deposit has already been swept. It will appear in your balance shortly.")
-    this.name = "AlreadySweptError"
-  }
+/**
+ * The address is already empty: the relayer won the race and the funds are on their way. Not a
+ * fault. A zero read on a record without its own token was against the current deployment's token,
+ * so it proves nothing.
+ */
+export const emptiedError = (tracked: boolean) =>
+  new WalletError(tracked ? "deposit.alreadySwept" : "deposit.untrackedEmpty")
+
+const BLOCKED: Record<SipaSweepBlocker["kind"], ErrorCode> = {
+  "capacity": "sweep.capacity",
+  "ceiling": "sweep.ceiling",
+  "operation-cap": "sweep.operationCap",
 }
 
-/** A zero read on a record without its own token was against the current deployment's token, so it proves nothing. */
-export const UNTRACKED_TOKEN_ZERO =
-  "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved."
-
-const RECOVER_INSTEAD = "Recover it to an Ethereum address instead."
-
-const BLOCKED: Record<SipaSweepBlocker["kind"], string> = {
-  "capacity":
-    "Network capacity is currently insufficient for this deposit, so the sweep was stopped before signing. Check again later, or recover the deposit.",
-  "ceiling": `This deposit is larger than the network's total deposit capacity, so it can't be swept. ${RECOVER_INSTEAD}`,
-  "operation-cap": `This deposit is larger than the network can process in one deposit, so it can't be swept. ${RECOVER_INSTEAD}`,
-}
-
-const REFUSED: Record<PortalCapErrorKind, string> = {
-  "global-limit":
-    "Network capacity is currently insufficient for this deposit, so the sweep did not go through. Check again later, or recover the deposit.",
-  "tx-limit": BLOCKED["operation-cap"],
-  "frozen":
-    "The network is not accepting deposits right now, so the sweep did not go through. You can recover the deposit.",
+const REFUSED: Record<PortalCapErrorKind, ErrorCode> = {
+  "global-limit": "sweep.globalLimit",
+  "tx-limit": "sweep.operationCap",
+  "frozen": "sweep.frozen",
 }
 
 /** Re-reads the deposit's portal before a manual sweep and stops it while a blocker is confirmed. */
@@ -137,16 +129,14 @@ export async function submitSweep(channel: L1ExitChannel, to: Address, data: Hex
  * A reverted receipt carries no reason. A capacity read taken now can show a current blocker, but not that it caused
  * this failure, so the copy says both.
  */
-export function revertedSweepMessage(
+export function revertedSweepError(
   hash: Hex,
   state: SipaProcessingState | undefined,
-  otherCause: string,
-): string {
-  const capacity =
-    state?.blocker?.kind === "capacity"
-      ? " Network capacity is currently insufficient for this deposit."
-      : ""
-  return `Sweep transaction ${hash} failed, and the wallet could not determine why. ${otherCause}${capacity}`
+  [plain, capacity]: [ErrorCode, ErrorCode],
+): WalletError {
+  return new WalletError(state?.blocker?.kind === "capacity" ? capacity : plain, undefined, {
+    data: { hash },
+  })
 }
 
 /** The manifest surface the derivation and the sweep bind to. */
@@ -235,22 +225,18 @@ export function sweepDeployArgs(
 export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Promise<Hex> {
   const { manifest } = deps
   if (!record.recipientHash || (!record.recoveryAddress && !record.origin)) {
-    throw new Error(
-      "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
-    )
+    throw new WalletError("sweep.detailsPending")
   }
   const token = record.tokenAddress ?? manifest.token
   const funding = await deps.readFunding(record.sipaAddress, token)
-  if (funding.balance === 0n) {
-    throw record.tokenAddress ? new AlreadySweptError() : new Error(UNTRACKED_TOKEN_ZERO)
-  }
+  if (funding.balance === 0n) throw emptiedError(!!record.tokenAddress)
   if (!funding.sweepable) {
     // The fee comes off first, and the ceiling measures what is forwarded after it. `scaledBalance`
     // is the balance in the fee's denomination.
     throw new SweepRefusedError(
       funding.scaledBalance - funding.fee > deps.txAmountCap
         ? BLOCKED["operation-cap"]
-        : `This deposit is at or below the network's deposit fee, so it can't be moved into your private balance. ${RECOVER_INSTEAD}`,
+        : "sweep.belowFee",
     )
   }
   // The rail may not have seen this funding yet.
@@ -276,9 +262,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
   if (!deployed) {
     const predicted = await deps.predict(deployArgs)
     if (predicted.toLowerCase() !== record.sipaAddress.toLowerCase()) {
-      throw new Error(
-        "These deposit details point to a different address, so the sweep was stopped before signing.",
-      )
+      throw new WalletError("sweep.addressMismatch")
     }
   }
 
@@ -298,13 +282,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
   const hash = await submitSweep(deps.channel, call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
     const state = await deps.checkCapacity?.(live).catch(() => undefined)
-    throw new Error(
-      revertedSweepMessage(
-        hash,
-        state,
-        "A relayer may have swept this deposit first, in which case it is already on its way into your balance.",
-      ),
-    )
+    throw revertedSweepError(hash, state, ["sweep.reverted", "sweep.revertedCapacity"])
   }
   // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on
   // the fast scan lane, and the next sync reads this very transaction's `Sweep` event and drives
@@ -317,7 +295,10 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
 export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
   const rollupVersion = requireTupleField(tuple, "rollupVersion")
   if (!/^\d+$/.test(rollupVersion)) {
-    throw new Error(`oxide manifest has a non-numeric rollupVersion ("${rollupVersion}")`)
+    throw new WalletError(
+      "invariant",
+      `oxide manifest has a non-numeric rollupVersion ("${rollupVersion}")`,
+    )
   }
   return {
     sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
@@ -355,7 +336,7 @@ export async function sweepChannel(params: {
   }
   const destination = opts.destination
   if (!destination || !isAddress(destination)) {
-    throw new Error("Enter the Ethereum address that should receive the network tip.")
+    throw new WalletError("sweep.tipDestinationMissing")
   }
   return desktopBridgeChannel({
     destination,
@@ -430,11 +411,9 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions = {}
       )
     : sweepRowOf(await loadDepositTokens(config, sipaIntentName(route.intent)), token)
   if (!row) {
-    throw new SweepRefusedError(
-      `The network has no route for ${
-        record.tokenSymbol || "this token"
-      }, so it can't be swept. ${RECOVER_INSTEAD}`,
-    )
+    throw record.tokenSymbol
+      ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
+      : new SweepRefusedError("sweep.noRouteUnnamed")
   }
   const [implementation, terms] = await Promise.all([
     record.origin

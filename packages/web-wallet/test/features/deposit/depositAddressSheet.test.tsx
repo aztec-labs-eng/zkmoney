@@ -480,6 +480,7 @@ describe("DepositScreen with the address sheet", () => {
           keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },
           discovery: open.sipaDiscovery,
           identity: open.identity,
+          railPending: open.railPending,
           wakeBroadcasts: () => {},
           wake: async () => {},
         }),

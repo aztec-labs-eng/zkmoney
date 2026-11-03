@@ -262,8 +262,8 @@ function retryDelayMs(err: unknown, floorMs: number): number {
     : floorMs
 }
 
-// Detection cadences. Confirmation (registry read) opens the in-app gate, so the loops sit at
-// seconds; a failing dependency gets the transient window.
+// Detection cadences. Confirmation (registry read) opens the in-app gate, so ticks run seconds
+// apart; a dependency that cannot answer yet gets the transient window.
 export const RESUME_TRANSIENT_RETRY_MS = 30_000
 const RESUME_DETECT_POLL_MS = 5_000
 
@@ -761,20 +761,15 @@ async function resumeTick(deps: OxideResumeDeps, opts: ResumeOptions): Promise<O
   if (!record) return settled(opts.expectedRecord ? "pending" : "idle")
   if (isTerminalRegistrationPhase(record.phase)) return settled("idle")
   const t0 = Date.now()
-  try {
-    const resume = await resumeTickBody(deps, opts, record)
-    logger.info(
-      "[oxideRegistration] resume tick:",
-      resume.outcome,
-      "for",
-      record.account,
-      `phase=${record.phase} ${Date.now() - t0}ms`,
-    )
-    return resume
-  } catch (err) {
-    logger.warn("[oxideRegistration] resume tick failed:", err)
-    return { outcome: "pending", nextMs: RESUME_TRANSIENT_RETRY_MS }
-  }
+  const resume = await resumeTickBody(deps, opts, record)
+  logger.info(
+    "[oxideRegistration] resume tick:",
+    resume.outcome,
+    "for",
+    record.account,
+    `phase=${record.phase} ${Date.now() - t0}ms`,
+  )
+  return resume
 }
 
 async function resumeTickBody(
