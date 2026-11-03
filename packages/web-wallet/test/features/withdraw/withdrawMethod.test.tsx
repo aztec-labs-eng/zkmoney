@@ -8,6 +8,7 @@ const env = vi.hoisted(() => ({
   network: "sandbox" as string,
   l1ChainId: 31337,
   tuple: undefined as (() => Promise<object>) | undefined,
+  deployment: undefined as object | undefined,
 }))
 /** Every contract a fresh-address quote or burn reads. */
 const STACK = {
@@ -25,6 +26,8 @@ vi.mock("../../../src/config/env", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
+  getOxideDeployment: () =>
+    env.deployment ? Promise.resolve(env.deployment) : Promise.reject(new Error("unread")),
 }))
 
 const { WithdrawMethodScreen } = await import("../../../src/features/withdraw/WithdrawMethodScreen")
@@ -130,6 +133,47 @@ describe("WithdrawMethodScreen", () => {
     ])
     await click(options()[3]!)
     expect(location()).toBe("/withdraw/peer")
+  })
+
+  it("cashes out in place when the deployment runs the multi-step route", async () => {
+    env.network = Network.MAINNET
+    env.l1ChainId = 1
+    const a = (byte: string) => `0x${byte.repeat(20)}`
+    env.deployment = {
+      pinned: { portal: a("0f") },
+      deployment: {
+        label: "dep",
+        rollupVersion: "1",
+        bridges: [{ id: "brg-dai", underlying: a("da"), token: a("da"), portal: a("0f") }],
+        features: [
+          {
+            id: "fea-multi-step",
+            project: "multi-step",
+            bridges: { dai: "brg-dai" },
+            contracts: {
+              multiStepExecutor: a("a1"),
+              makerPsmAdapter: a("a2"),
+              cctpAdapter: a("a3"),
+              lifiIntentAdapter: a("a4"),
+            },
+            variables: {
+              litePsm: a("b1"),
+              usdc: a("b2"),
+              lifiInputSettler: a("b3"),
+              lifiInputOracle: a("b4"),
+              baseLifiOutputSettler: a("b5"),
+              baseLifiOutputOracle: a("b6"),
+            },
+          },
+        ],
+      },
+    }
+    await render()
+    expect(titles().at(-1)).toBe("Cash out to your bank app")
+    expect(titles()).not.toContain("Cash out with Peer")
+    await click(options().at(-1)!)
+    expect(location()).toBe("/withdraw/cash-out")
+    env.deployment = undefined
   })
 
   it("leaves Peer out on mainnet when the swap outputs are not named", async () => {

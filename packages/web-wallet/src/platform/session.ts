@@ -58,6 +58,13 @@ import {
   type TokenStorage,
   type TrackerRails,
   type Withdrawals,
+  BASE_RPC_URL,
+  cashOutDeployment,
+  cashOutTask,
+  createCashOuts,
+  deriveCashOutAccount,
+  peerCashLive,
+  type CashOutPorts,
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -70,8 +77,9 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
+import type { Address } from "viem"
 import { getConfig } from "../config/env"
-import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
+import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   createFundingStamps,
@@ -89,7 +97,7 @@ import {
 } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { walletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity, walletIdentity } from "../features/identity/walletIdentity"
 import { historicImports } from "../features/migration/historicActivityImport"
 import {
   bell,
@@ -243,6 +251,7 @@ export function openSession(deps: SessionDeps) {
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   const activity = createActivity({ db })
   const withdrawals = createWithdrawals({ db })
+  const cashOuts = createCashOuts({ db })
   const sipaDeposits = createSipaDeposits({
     db,
     account: namespace.id !== null,
@@ -410,6 +419,31 @@ export function openSession(deps: SessionDeps) {
       wakeBroadcasts,
       wake: (task) => runtime.wake(task),
     })
+  /**
+   * The cash-out ports while the wallet is unlocked on a deployment with the route; their Base keys derive from its
+   * secret. Elsewhere nothing reads Base.
+   */
+  const cashOutPorts = async (): Promise<CashOutPorts | undefined> => {
+    const config = getConfig()
+    if (config.l1ChainId !== 1 || !sipaAddresses) return undefined
+    const { deployment } = await getOxideDeployment(config)
+    if (!cashOutDeployment(deployment)) return undefined
+    const secret = await deps.secretKey()
+    if (!secret) return undefined
+    const tuple = await getOxideTuple(config)
+    return peerCashLive({
+      baseRpcUrl: BASE_RPC_URL,
+      account: (index) => deriveCashOutAccount(secret, index),
+      async releaseTx(id) {
+        const withdrawal = await withdrawals.get(id)
+        if (withdrawal?.phase === "done") return withdrawal.l1TxHash ?? null
+        return withdrawal?.phase === "failed" ? null : undefined
+      },
+      depositAddress: async () =>
+        (await sipaAddresses.depositAddress(loadWalletIdentity()?.handle ?? "")).address,
+      l1Dai: tuple.token as Address,
+    })
+  }
   const { onIdle, ...broadcasting } = deps.broadcasts
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
@@ -438,7 +472,7 @@ export function openSession(deps: SessionDeps) {
       tasks.withdrawalTracker,
       tasks.sipaBroadcasts,
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
-      ...(sipaAddresses ? [sipaAddresses.pool] : []),
+      ...(sipaAddresses ? [sipaAddresses.pool, cashOutTask(cashOuts, cashOutPorts)] : []),
       reorg({
         wallet,
         activity,
@@ -471,6 +505,9 @@ export function openSession(deps: SessionDeps) {
     activity,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
+    /** The account's Peer cash-outs, and the chains they move through while unlocked. */
+    cashOuts,
+    cashOutPorts,
     /** The account's SIPA deposits; a page with no account files none. */
     sipaDeposits,
     /** This page sends the address's broadcast itself: the task leaves it until released. */

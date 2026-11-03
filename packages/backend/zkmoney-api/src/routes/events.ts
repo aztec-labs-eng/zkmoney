@@ -401,7 +401,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   l1_version: INT,
   l1_wait_ms: INT,
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
-  method: enumOf("picker", "existing", "fresh", "etherfi", "peer"),
+  method: enumOf("picker", "existing", "fresh", "etherfi", "peer", "peer_cash"),
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
   more_keys: BOOL,

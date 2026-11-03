@@ -63,6 +63,15 @@ export interface WithdrawalOptions {
     executor?: Address
     withdrawalFee: bigint
   }
+  /**
+   * A `MultiStepExecutor` route: the burn pays `executor`, which runs `userPayload`'s steps when a
+   * relayer releases it. Nothing rides the burn tx. `withdrawalFee` is what `executor` takes.
+   */
+  route?: {
+    executor: Address
+    userPayload: Buffer
+    withdrawalFee: bigint
+  }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -115,16 +124,30 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
-  const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
+  const executor = EthAddress.fromString(
+    options.route?.executor ?? options.escrow?.executor ?? tuple.plainWithdrawalExecutor,
+  )
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
     registerBroadcaster(wallet, service, tuple.l2Broadcaster),
-    options.escrow?.withdrawalFee ?? readPlainWithdrawalFee(options.l1, executor),
+    options.route?.withdrawalFee ??
+      options.escrow?.withdrawalFee ??
+      readPlainWithdrawalFee(options.l1, executor),
   ])
 
   const portal = EthAddress.fromString(tuple.portal)
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
   const plainWithdrawal = { executor, fee }
+
+  if (options.route) {
+    return {
+      plainWithdrawal,
+      userPayload: options.route.userPayload,
+      finalizationRequest,
+      memo: Buffer.alloc(0),
+      broadcasts: [],
+    }
+  }
 
   if (options.escrow) {
     const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow

@@ -7,6 +7,7 @@ import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
 import { usePeerSellAvailable } from "../peer/peer"
+import { useCashOutAvailable } from "../peer/peerCash"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -138,6 +139,7 @@ export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
   const peer = usePeerSellAvailable()
+  const cashOut = useCashOutAvailable()
   const navigate = useNavigate()
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
@@ -153,7 +155,7 @@ export function WithdrawMethodScreen() {
       <h2 className="ww-chat__head ww-invite-modal-title">
         <GradientText weight={700}>Select withdrawal method</GradientText>
       </h2>
-      {available !== undefined && etherfi !== undefined && peer !== undefined && (
+      {[available, etherfi, peer, cashOut].every((known) => known !== undefined) && (
         <div className="ww-panel__scroll">
           <div className="ww-paymethods" style={{ gap: 24 }}>
             {available && (
@@ -199,13 +201,22 @@ export function WithdrawMethodScreen() {
                 </span>
               </MethodOption>
             )}
-            {peer && (
+            {cashOut ? (
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
-                title="Cash out with Peer"
-                body="Sell USDC to buyers who pay you by Revolut, Wise, Cash App and more."
-                onOpen={() => navigate("/withdraw/peer")}
+                title="Cash out to your bank app"
+                body="Buyers on Peer pay you by Revolut, Cash App, Zelle or Chime. No address to copy."
+                onOpen={() => navigate("/withdraw/cash-out")}
               />
+            ) : (
+              peer && (
+                <MethodOption
+                  icon={<Icon name="bank" size={22} color="#fff" />}
+                  title="Cash out with Peer"
+                  body="Sell USDC to buyers who pay you by Revolut, Wise, Cash App and more."
+                  onOpen={() => navigate("/withdraw/peer")}
+                />
+              )
             )}
           </div>
         </div>
