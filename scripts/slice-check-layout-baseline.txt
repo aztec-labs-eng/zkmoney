@@ -3,6 +3,7 @@ cycle features/backupPasskey -> features/broadcasts
 cycle features/backupPasskey -> features/deposit
 cycle features/backupPasskey -> features/migration
 cycle features/backupPasskey -> features/operations
+cycle features/backupPasskey -> features/paylink
 cycle features/backupPasskey -> features/savings  # ZKM-1710
 cycle features/backupPasskey -> features/withdraw
 cycle features/broadcasts -> features/backupPasskey
