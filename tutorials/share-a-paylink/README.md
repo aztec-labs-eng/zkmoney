@@ -55,7 +55,7 @@ From the repository root, with built web deps, Playwright Chromium and ffmpeg:
 
 ```sh
 node tutorials/share-a-paylink/capture.mjs          # all three captures → .frames-{sender,recipient,visitor}/, shots-*/
-for v in sender recipient visitor; do mkdir -p tutorials/share-a-paylink/.frames-$v/small; for f in tutorials/share-a-paylink/.frames-$v/f*.jpg; do ffmpeg -loglevel error -y -i "$f" -vf scale=369:800 -q:v 3 tutorials/share-a-paylink/.frames-$v/small/$(basename "$f"); done; done
+for v in sender recipient visitor; do mkdir -p tutorials/share-a-paylink/.frames-$v/small; for f in tutorials/share-a-paylink/.frames-$v/f*.jpg; do ffmpeg -loglevel error -y -i "$f" -vf scale=780:-2 -q:v 2 tutorials/share-a-paylink/.frames-$v/small/$(basename "$f"); done; done
 node tutorials/share-a-paylink/film.mjs --stills 6,22,36   # layout review into review/
 node tutorials/share-a-paylink/film.mjs --fast      # 1080p30 review render (preview-fast.mp4)
 node tutorials/share-a-paylink/film.mjs             # 4K60 master, preview-1080p.mp4, poster.png, review/ frames, shots/build.json
