@@ -96,6 +96,8 @@ import {
 import { depositValuation } from "./depositValuation"
 import { useDepositArrivalMinutes } from "./depositArrival"
 import { useSession } from "../../platform/session"
+import { peerBuysToken, type PeerMethod } from "../peer/peer"
+import { BuyWithCashRow, PeerBuySheet } from "../peer/PeerBuySheet/PeerBuySheet"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2
@@ -662,13 +664,15 @@ function DepositScreenBody({
 
   // Terminal: overlapping slow reads can both settle funded in the same tick.
   const fundedSeen = useRef(false)
+  // The user opened Peer for the shown address, so funds that reach it most likely came from Peer.
+  const peerOpened = useRef(false)
   const markFunded = useCallback(
     (next: bigint) => {
       if (fundedSeen.current) return
       fundedSeen.current = true
       const funded = targetRef.current
       fireEvent("deposit_funded", {
-        funding: "external",
+        funding: peerOpened.current ? "peer" : "external",
         amount_bucket: amountBucket(next, token.decimals),
         ...(funded?.kind === "registration" && { registration: true }),
       })
@@ -780,8 +784,30 @@ function DepositScreenBody({
     if (shown) return
     void resolveAddress()
   }
+  /** Peer delivers any amount it sells, so a registration's set ask is left to the other paths. */
+  const peerToken = target ? undefined : coins.find((t) => peerBuysToken(l1ChainId, t.address))
+  // Where the Peer method picker returns on close: the coin picker or the address sheet.
+  const [cashFrom, setCashFrom] = useState<"coins" | "sheet">()
+  useEffect(() => {
+    if (!sheetOpen) setCashFrom(undefined)
+  }, [sheetOpen])
+  const buyWithCash = () => {
+    if (!peerToken) return
+    if (!sheetOpen) {
+      setCashFrom("coins")
+      openSheet(peerToken)
+    } else setCashFrom("sheet")
+  }
+  const openPeer = (method: PeerMethod) => {
+    peerOpened.current = true
+    fireEvent("deposit_peer_opened", { pay_with: method.id })
+    clearTimeout(waitTimer.current)
+    setStep("awaiting")
+    setCashFrom(undefined)
+  }
   /** The held address was spent or may be: the next sheet derives a fresh one. */
   const dropAddress = () => {
+    peerOpened.current = false
     setDeposit(undefined)
     setSheetOpen(false)
     showAddress()
@@ -947,7 +973,18 @@ function DepositScreenBody({
 
   const sheets = (
     <>
-      {sheetOpen && (
+      {sheetOpen && cashFrom && funded == null && (
+        <PeerBuySheet
+          recipient={ready ? shown.address : undefined}
+          chainName={chainName}
+          onOpen={openPeer}
+          onClose={() => {
+            if (cashFrom === "coins") setSheetOpen(false)
+            setCashFrom(undefined)
+          }}
+        />
+      )}
+      {sheetOpen && !(cashFrom && funded == null) && (
         <DepositAddressSheet
           token={token}
           chainName={chainName}
@@ -979,6 +1016,7 @@ function DepositScreenBody({
             beginFunding()
           }}
           walletLabel={walletLabel}
+          onBuyWithCash={ready && peerToken?.symbol === token.symbol ? buyWithCash : undefined}
           readError={readError}
           problem={spottedProblem}
           limitLabel={formatPublicLimit()}
@@ -1117,6 +1155,7 @@ function DepositScreenBody({
             status={claimingBlock || holdBlock || undefined}
             canContinue={shownCoin && !(busy && !shown)}
             onContinue={() => openSheet(token)}
+            onBuyWithCash={peerToken && buyWithCash}
             onClose={onClose}
           />
         )}
@@ -1193,6 +1232,7 @@ function DepositScreenBody({
                     </span>
                     <b>{chainName}</b>
                   </div>
+                  {peerToken && <BuyWithCashRow disabled={busy && !shown} onClick={buyWithCash} />}
                 </>
               )}
             </div>

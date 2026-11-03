@@ -63,6 +63,7 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "address_published",
   "address_publish_failed",
   "address_publish_deferred",
+  "deposit_peer_opened",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
@@ -381,8 +382,9 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   fresh: BOOL,
   fulfills_request: BOOL,
-  // Connected-wallet send vs an external transfer detected by the funding poll.
-  funding: enumOf("wallet", "external"),
+  // Connected-wallet send vs an external transfer detected by the funding poll; `peer` is an
+  // external transfer to an address the user opened Peer for.
+  funding: enumOf("wallet", "external", "peer"),
   // The core count; see cross_origin_isolated.
   hardware_concurrency: INT,
   // campaign_in_app_*, and campaign_landing_view / campaign_reserved with `via`: the platform and
@@ -399,7 +401,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   l1_version: INT,
   l1_wait_ms: INT,
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
-  method: enumOf("picker", "existing", "fresh", "etherfi"),
+  method: enumOf("picker", "existing", "fresh", "etherfi", "peer"),
   mode: enumOf("create", "enter"),
   // passkey_by_tag_lookup_resolved: the account holds more keys than the one pinned.
   more_keys: BOOL,
@@ -423,6 +425,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
   path: enumOf("/claim", "/request"),
+  // deposit_peer_opened: the payment app picked for the Peer purchase.
+  pay_with: enumOf("revolut", "wise", "cashapp", "zelle", "chime"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",

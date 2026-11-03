@@ -93,6 +93,7 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "address_resolve_failed",
   "address_published",
   "address_publish_failed",
+  "deposit_peer_opened",
   "deposit_funded",
   "deposit_swept",
   "deposit_self_swept",
@@ -192,6 +193,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "outcome",
   "page",
   "path",
+  "pay_with",
   "phase",
   "pooled",
   "address_source",
@@ -1403,9 +1405,28 @@ group by week order by week desc`,
       {
         name: "Address source — funding path",
         description:
-          "Funded deposits, by how the funds arrived: a send from a connected wallet, or an outside transfer found by polling.",
+          "Funded deposits, by how the funds arrived: a send from a connected wallet, an outside transfer found by polling, or an outside transfer to an address the user opened Peer for.",
         query: trends([ev("deposit_funded", { label: "Funded deposits" })], {
           breakdown: ["funding"],
+        }),
+      },
+      {
+        name: "Peer purchases",
+        description:
+          "Users who opened Peer to buy USDC into a deposit address, then the deposits funded at such an address while the deposit screen was open.",
+        query: funnel([
+          ev("deposit_peer_opened", { label: "Peer opened" }),
+          ev("deposit_funded", {
+            label: "Funded from Peer",
+            filters: [where("funding", "peer")],
+          }),
+        ]),
+      },
+      {
+        name: "Peer payment apps",
+        description: "Peer purchases opened, by the payment app the user picked.",
+        query: trends([ev("deposit_peer_opened", { label: "Peer opened" })], {
+          breakdown: ["pay_with"],
         }),
       },
       {

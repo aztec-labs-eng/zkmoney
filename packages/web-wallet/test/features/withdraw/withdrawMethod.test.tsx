@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const env = vi.hoisted(() => ({
   network: "sandbox" as string,
+  l1ChainId: 31337,
   tuple: undefined as (() => Promise<object>) | undefined,
 }))
 /** Every contract a fresh-address quote or burn reads. */
@@ -19,7 +20,9 @@ const STACK = {
 
 const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: env.network }) }))
+vi.mock("../../../src/config/env", () => ({
+  getConfig: () => ({ network: env.network, l1ChainId: env.l1ChainId }),
+}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: () => env.tuple?.() ?? new Promise(() => {}),
 }))
@@ -57,6 +60,7 @@ describe("WithdrawMethodScreen", () => {
 
   beforeEach(() => {
     env.network = Network.SANDBOX
+    env.l1ChainId = 31337
     env.tuple = () => Promise.resolve(STACK)
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -112,6 +116,28 @@ describe("WithdrawMethodScreen", () => {
     env.tuple = () => Promise.resolve({ swapEscrowFactoryV2: "0x11", operationExecutor: "0x12" })
     await render()
     expect(titles()).toEqual(["Withdraw to an existing address", "Withdraw to ether.fi"])
+  })
+
+  it("offers Peer last on mainnet", async () => {
+    env.network = Network.MAINNET
+    env.l1ChainId = 1
+    await render()
+    expect(titles()).toEqual([
+      "Withdraw to a fresh address",
+      "Withdraw to an existing address",
+      "Withdraw to ether.fi",
+      "Cash out with Peer",
+    ])
+    await click(options()[3]!)
+    expect(location()).toBe("/withdraw/peer")
+  })
+
+  it("leaves Peer out on mainnet when the swap outputs are not named", async () => {
+    env.network = Network.MAINNET
+    env.l1ChainId = 1
+    env.tuple = () => Promise.resolve({ ...STACK, operationExecutor: undefined })
+    await render()
+    expect(titles()).toEqual(["Withdraw to an existing address"])
   })
 
   it.each([

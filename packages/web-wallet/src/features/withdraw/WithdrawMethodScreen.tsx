@@ -6,6 +6,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
+import { usePeerSellAvailable } from "../peer/peer"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -129,12 +130,14 @@ function FreshAddressHowTo() {
 }
 
 /**
- * The method step of `/withdraw`, and the panel the existing-address and ether.fi sheets open over.
+ * The method step of `/withdraw`, and the panel the existing-address, ether.fi and Peer sheets open
+ * over.
  * Each card opens its branch. A deployment without the swap stack offers the existing address alone.
  */
 export function WithdrawMethodScreen() {
   const available = useFreshAddressAvailable()
   const etherfi = useEtherfiAvailable()
+  const peer = usePeerSellAvailable()
   const navigate = useNavigate()
   // The branches report their own open; the picker reports once it shows on its own.
   const atPicker = useMatch("/withdraw") !== null
@@ -150,7 +153,7 @@ export function WithdrawMethodScreen() {
       <h2 className="ww-chat__head ww-invite-modal-title">
         <GradientText weight={700}>Select withdrawal method</GradientText>
       </h2>
-      {available !== undefined && etherfi !== undefined && (
+      {available !== undefined && etherfi !== undefined && peer !== undefined && (
         <div className="ww-panel__scroll">
           <div className="ww-paymethods" style={{ gap: 24 }}>
             {available && (
@@ -195,6 +198,14 @@ export function WithdrawMethodScreen() {
                   </span>
                 </span>
               </MethodOption>
+            )}
+            {peer && (
+              <MethodOption
+                icon={<Icon name="bank" size={22} color="#fff" />}
+                title="Cash out with Peer"
+                body="Sell USDC to buyers who pay you by Revolut, Wise, Cash App and more."
+                onOpen={() => navigate("/withdraw/peer")}
+              />
             )}
           </div>
         </div>

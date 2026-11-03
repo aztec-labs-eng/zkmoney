@@ -23,6 +23,20 @@ const REQUIRED = [
 ] as const satisfies readonly (keyof OxideEnvTuple)[]
 
 /**
+ * Whether a withdrawal can pay out in a swapped output (USDC, USDT, ETH): the network must carry a
+ * swap stack and the manifest must name the factory and the executor that prices it. `undefined`
+ * until the manifest answers; one that cannot be read fails closed.
+ */
+export function useSwapOutputsAvailable(): boolean | undefined {
+  const swapStack = networkHasSwapStack(getConfig().network)
+  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
+  if (SWAP_ROUTE_SHOWCASE) return true
+  if (!swapStack) return false
+  if (tuple === undefined) return undefined
+  return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
+}
+
+/**
  * Whether this deployment can run a fresh-address withdrawal: the gas share rides a swap escrow, so
  * the network must carry a swap stack and the manifest must name every contract the quotes and
  * burns read. `undefined` until the manifest answers; one that cannot be read fails

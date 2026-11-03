@@ -6,9 +6,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { getConfig } from "../../config/env"
-import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
-import { useOxideTuple } from "./useOxideTuple"
+import { useSwapOutputsAvailable } from "./freshAddressAvailability"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */
@@ -52,18 +50,9 @@ export async function saveEtherfiAddress(address: Address, previous?: Address): 
   })
 }
 
-/**
- * Whether the ether.fi route can be offered: both of its outputs ride a swap escrow, so the network
- * must carry a swap stack and the manifest must name the factory and the executor that prices it.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
- */
+/** Whether the ether.fi route can be offered: both of its outputs ride a swap escrow. */
 export function useEtherfiAvailable(): boolean | undefined {
-  const swapStack = networkHasSwapStack(getConfig().network)
-  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
-  if (SWAP_ROUTE_SHOWCASE) return true
-  if (!swapStack) return false
-  if (tuple === undefined) return undefined
-  return !!tuple?.swapEscrowFactoryV2?.trim() && !!tuple?.operationExecutor?.trim()
+  return useSwapOutputsAvailable()
 }
 
 /** The most recently used saved ether.fi Cash address, `null` when none is kept; `undefined` while reading. */
