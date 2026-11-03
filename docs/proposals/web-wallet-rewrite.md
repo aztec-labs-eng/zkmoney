@@ -588,7 +588,7 @@ Domain stores and their selectors count in their feature rows. The overlap betwe
 - Cross-tab locks (`contactsLock.ts`, `withWebLock`) and `navigator.locks` leader election.
 - `IStorageAdapter.watch/subscribe`.
 - Legacy storage migrations, `NetworkStorage`'s persisted network list, and `rollupStorage`.
-- `GENERATIONS`, `stack: "v4"` branches, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
+- `GENERATIONS`, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
 - Duplicate passkey files in `web-wallet/src/platform/auth/` (`passkeyErrors.ts` and five others; ~470 LOC with no app importers).
 - Notification producers that persist English text. Notifications become a selector over records, plus `readAt`/`dismissedAt`.
 - `isDemoMode()` checks in production files (22 files). The demo becomes a fake `Session`.
