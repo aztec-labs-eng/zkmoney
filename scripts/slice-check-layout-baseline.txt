@@ -95,13 +95,10 @@ engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx
 engine ui/PxeBoot.tsx
 engine ui/activity/feedSources.ts
 folder dev/DemoEmptyBalance/DemoEmptyBalance.tsx no-copy
-folder features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx no-css
 folder features/contacts/ChatBubble/ChatBubble.tsx no-copy
 folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css
-folder features/deposit/DepositTermsRows/DepositTermsRows.tsx no-css
 folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
-folder features/deposit/recovery/StrandedRecoveryModal.tsx no-css  # ZKM-1714
 folder features/deposit/recovery/StrandedRecoveryModal.tsx no-folder  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-css  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-folder  # ZKM-1714
@@ -114,7 +111,6 @@ folder features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDet
 folder features/onboarding/RegistrationSheet.tsx no-copy  # ZKM-1714
 folder features/onboarding/RegistrationSheet.tsx no-css  # ZKM-1714
 folder features/onboarding/RegistrationSheet.tsx no-folder  # ZKM-1714
-folder features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx no-css
 folder features/onboarding/steps/ChooseTagStep.tsx no-css  # ZKM-1714
 folder features/onboarding/steps/ChooseTagStep.tsx no-folder  # ZKM-1714
 folder features/onboarding/steps/ConfirmTagModal.tsx no-copy  # ZKM-1714
@@ -133,7 +129,6 @@ folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css
 folder features/savings/SavingsProvider/SavingsProvider.tsx no-copy
-folder features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.tsx no-css
 folder ui/NotificationsBell/NotificationsBell.tsx no-copy
 folder ui/NotificationsPanel/NotificationsPanel.tsx no-copy
 folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy

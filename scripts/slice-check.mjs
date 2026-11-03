@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
 
 const writeBaseline = process.argv.includes("--write-layout-baseline")
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
@@ -298,26 +299,14 @@ const lintGlobs = [...readFileSync(LINT_CONFIG, "utf8").matchAll(/"(src\/[^"]+)"
   globToRegExp(`packages/web-wallet/${glob}`),
 )
 const linted = srcFiles.filter((f) => f.endsWith(".tsx") && lintGlobs.some((glob) => glob.test(f)))
-const classesOf = (text) =>
-  new Set(
-    text
-      .split("\n")
-      .filter((row) => row.includes("className"))
-      .flatMap((row) => [...row.matchAll(/["'`]([^"'`]*)["'`]/g)].flatMap(([, s]) => s.split(/\s+/)))
-      .filter((name) => /^[a-z][\w-]*$/i.test(name)),
-  )
-const classUsers = new Map()
-for (const [file, text] of contents)
-  for (const name of classesOf(text)) classUsers.set(name, (classUsers.get(name) ?? 0) + 1)
-const ownStyles = (text) =>
-  /\.module\.css["']/.test(text) || [...classesOf(text)].some((name) => classUsers.get(name) === 1)
+const classUsers = classUsersOf(contents.values())
 for (const file of linted) {
   const name = path.posix.basename(file, ".tsx")
   const dir = path.posix.dirname(file)
   const where = path.posix.relative(SRC, file)
   if (path.posix.basename(dir) !== name) layout.add(`folder ${where} no-folder`)
   if (!headFiles.has(`${dir}/${name}.copy.ts`)) layout.add(`folder ${where} no-copy`)
-  if (!headFiles.has(`${dir}/${name}.module.css`) && ownStyles(contents.get(file)))
+  if (!headFiles.has(`${dir}/${name}.module.css`) && hasOwnStyles(contents.get(file), classUsers))
     layout.add(`folder ${where} no-css`)
 }
 
