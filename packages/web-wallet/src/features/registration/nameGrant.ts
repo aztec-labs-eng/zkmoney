@@ -1,4 +1,5 @@
 import { normalizeTag } from "@obsidion/front-core"
+import { tabStash } from "../../platform/storage/tabStash"
 
 const TOKEN_KEY = "obsidion.name-grant"
 const HANDLE_KEY = "obsidion.name-grant-handle"
@@ -8,9 +9,9 @@ let inboundGrant: { token: string; handle?: string } | undefined
 function storedGrant(): { token: string; handle?: string } | undefined {
   if (inboundGrant) return inboundGrant
   try {
-    const token = window.sessionStorage.getItem(TOKEN_KEY)
+    const token = tabStash.get(TOKEN_KEY)
     if (!token) return undefined
-    return { token, handle: window.sessionStorage.getItem(HANDLE_KEY) ?? undefined }
+    return { token, handle: tabStash.get(HANDLE_KEY) ?? undefined }
   } catch {
     return undefined
   }
@@ -20,12 +21,12 @@ function writeGrant(grant: { token: string; handle?: string } | undefined): void
   inboundGrant = grant
   try {
     if (grant) {
-      window.sessionStorage.setItem(TOKEN_KEY, grant.token)
-      if (grant.handle) window.sessionStorage.setItem(HANDLE_KEY, grant.handle)
-      else window.sessionStorage.removeItem(HANDLE_KEY)
+      tabStash.set(TOKEN_KEY, grant.token)
+      if (grant.handle) tabStash.set(HANDLE_KEY, grant.handle)
+      else tabStash.remove(HANDLE_KEY)
     } else {
-      window.sessionStorage.removeItem(TOKEN_KEY)
-      window.sessionStorage.removeItem(HANDLE_KEY)
+      tabStash.remove(TOKEN_KEY)
+      tabStash.remove(HANDLE_KEY)
     }
   } catch {
     // The in-memory grant still keeps this page's claim usable.
@@ -98,7 +99,7 @@ const drawnOfferListeners = new Set<() => void>()
 /** The tag drawn for this tab's signup, waiting at Home for the visitor to keep or swap it. */
 export function drawnOfferTag(): string | undefined {
   try {
-    return window.sessionStorage.getItem(DRAWN_OFFER_KEY) ?? undefined
+    return tabStash.get(DRAWN_OFFER_KEY) ?? undefined
   } catch {
     return undefined
   }
@@ -106,8 +107,8 @@ export function drawnOfferTag(): string | undefined {
 
 export function setDrawnOfferTag(tag: string | undefined): void {
   try {
-    if (tag) window.sessionStorage.setItem(DRAWN_OFFER_KEY, tag)
-    else window.sessionStorage.removeItem(DRAWN_OFFER_KEY)
+    if (tag) tabStash.set(DRAWN_OFFER_KEY, tag)
+    else tabStash.remove(DRAWN_OFFER_KEY)
   } catch {
     // The offer then lasts this page only.
   }

@@ -1,12 +1,12 @@
 import { useMemo } from "react"
 import {
   nonContactInbox,
-  useConfigValue,
   useContactsDirectory,
   useStore,
   type PaymentRequest,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
+import { deviceState, saveSetting } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
@@ -17,7 +17,7 @@ export function useNonContactRequests(): {
   allowed: boolean
   setAllowed: (allowed: boolean) => Promise<void>
 } {
-  const { value: allowed, setValue: setAllowed } = useConfigValue("allowNonContactRequests")
+  const allowed = useStore(deviceState, (s) => s.allowNonContactRequests)
   const { contacts, hydrated, failed } = useContactsDirectory()
   const { requests: store } = useSession()
   const all = useStore(store.view)
@@ -30,5 +30,10 @@ export function useNonContactRequests(): {
     () => (allowed && current ? nonContactInbox(all, contacts, now) : []),
     [allowed, current, all, contacts, now],
   )
-  return { requests, unavailable: allowed && failed, allowed, setAllowed }
+  return {
+    requests,
+    unavailable: allowed && failed,
+    allowed,
+    setAllowed: (on) => saveSetting("allowNonContactRequests", on),
+  }
 }

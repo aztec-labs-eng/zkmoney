@@ -1,5 +1,6 @@
 import {
   AccountStorage,
+  bestEffort,
   compAddrToAztecAddrStr,
   valueOf,
   type Resource,
@@ -16,7 +17,7 @@ import {
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { walletStorage } from "../storage/walletStorage"
+import { writeDeviceKeys } from "../storage/deviceKeys"
 import { webStorage } from "../storage/WebStorageAdapter"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
 
@@ -30,18 +31,17 @@ let singleton: WebAlphaAuthService | undefined
 function recordingCreateRequests(ceremony: PasskeyCeremony): PasskeyCeremony {
   return {
     create: (request) => {
-      try {
-        walletStorage.setItem(
-          "webwallet.e2e.lastCreateRequest",
-          JSON.stringify({
+      // A record the specs can't read fails there, not here.
+      void bestEffort(
+        "unknown",
+        writeDeviceKeys({
+          lastCreateRequest: JSON.stringify({
             authenticatorAttachment: request.authenticatorAttachment,
             hints: request.hints,
             timeoutMs: request.timeoutMs,
           }),
-        )
-      } catch {
-        // A record the specs can't read fails there, not here.
-      }
+        }),
+      )
       return ceremony.create(request)
     },
     assert: (request) => ceremony.assert(request),

@@ -34,7 +34,7 @@ async function session(answered: "remote" | "local" | null = "remote") {
   const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
   await map.upsert({ credentialId: "cred", l2Address: "0xacct", pubkey: "ab", isMskRoot: true })
   if (answered) await map.setAnswered("cred", answered)
-  await walletStorage.batch(() => setActiveCredentialId("cred"))
+  await setActiveCredentialId("cred")
 }
 const shown = () => localStorage.getItem(SHOWN_KEY)
 const attempt = () => act(async () => provingProgress.emitSigningStart())

@@ -26,7 +26,6 @@ import {
   startHistoryImporter,
   useAfter,
   type After,
-  useLocalConfigStore,
   useResource,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -34,6 +33,7 @@ import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../session/account"
 import { getAuthService } from "../auth/useAuthenticator"
 import { session, useSession } from "../../session/session"
+import { deviceState } from "../storage/deviceKeys"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -220,7 +220,6 @@ async function mountReceivePipeline(
 /** The client is a large WASM, a database and a network sync. */
 const AFTER: After = { firstBalance: true }
 export function XmtpMount(): null {
-  const config = useLocalConfigStore()
   const session = useSession()
   const ready = useAfter(session.milestones, AFTER)
   const networkId = useResource(session.wallet)?.networkId
@@ -239,12 +238,12 @@ export function XmtpMount(): null {
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
       createClient: (key, signal) =>
-        createLeaderClient(key, signal, () => config.get("allowNonContactRequests"), networkId),
+        createLeaderClient(key, signal, () => deviceState.get().allowNonContactRequests, networkId),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
     return () => lifecycle.stop()
-  }, [config, ready, networkId])
+  }, [ready, networkId])
   return null
 }

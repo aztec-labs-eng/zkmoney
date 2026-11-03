@@ -9,7 +9,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
+import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import {
@@ -74,7 +74,9 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTagForCommit: h.resolveSignInTagForCommit,
 }))
 vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../../src/platform/storage/activeStorage")>()
+  const original = await importOriginal<
+    typeof import("../../../src/platform/storage/activeStorage")
+  >()
   h.storageIdFromSecret.mockImplementation(original.storageIdFromSecret)
   return { ...original, storageIdFromSecret: h.storageIdFromSecret }
 })
@@ -687,9 +689,9 @@ describe("enterWithPasskey under a credential hint", () => {
     // The second session's pointers are saved, and the first build lands before the second's commit
     // has moved the generation.
     let released = false
-    const batch = walletStorage.batch.bind(walletStorage)
-    const saving = vi.spyOn(walletStorage, "batch").mockImplementation((write) =>
-      batch(write).then(async () => {
+    const apply = opfsBackend.apply.bind(opfsBackend)
+    const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
+      apply(ops).then(async () => {
         if (released || getActiveCredentialId() !== b.credentialId) return
         released = true
         building.resolve(account)
@@ -1147,9 +1149,9 @@ describe("enterWithPasskey under a credential hint", () => {
     if (!result.entered) throw new Error("not entered")
     expect(result.held()).toBe(true)
     let whileSaving: boolean | undefined
-    const batch = walletStorage.batch.bind(walletStorage)
-    const saving = vi.spyOn(walletStorage, "batch").mockImplementationOnce((write) =>
-      batch(write).then(() => {
+    const apply = opfsBackend.apply.bind(opfsBackend)
+    const saving = vi.spyOn(opfsBackend, "apply").mockImplementationOnce((ops) =>
+      apply(ops).then(() => {
         whileSaving = result.held()
       }),
     )
@@ -1169,9 +1171,9 @@ describe("enterWithPasskey under a credential hint", () => {
     const createObsidionAccount = vi.fn(async () => account)
     let bobsCommit: Promise<number | false> | undefined
     let bobOwns = true
-    const batch = walletStorage.batch.bind(walletStorage)
-    const saving = vi.spyOn(walletStorage, "batch").mockImplementation((write) =>
-      batch(write).then(async () => {
+    const apply = opfsBackend.apply.bind(opfsBackend)
+    const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
+      apply(ops).then(async () => {
         if (!bobsCommit && getActiveCredentialId() === a.credentialId) {
           // Alice's pointers are saved: Bob's commit queues behind her turn before it ends.
           bobsCommit = service.commitSecret(

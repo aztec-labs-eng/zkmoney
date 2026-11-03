@@ -6,10 +6,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 import { reloadIfSessionSwitched } from "../../../src/session/sessionReload"
 import { setActiveStorageId } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import {
-  loadWalletIdentity,
-  saveWalletIdentity,
-} from "../../../src/session/account"
+import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 import { closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
@@ -27,7 +24,7 @@ describe("reloadIfSessionSwitched", () => {
 
   it("reloads after an account switch and clears the unrelated entered identity", async () => {
     await saveWalletIdentity({ address: "other-account", claimedAt: 1 })
-    setActiveStorageId("new-account")
+    await setActiveStorageId("new-account")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched("old-account", address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
@@ -36,14 +33,14 @@ describe("reloadIfSessionSwitched", () => {
 
   it("reloads when recovery into an existing namespace left stores stale without an old pointer", async () => {
     h.stale = true
-    setActiveStorageId("existing-account")
+    await setActiveStorageId("existing-account")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
   })
 
   it("keeps a fresh or unchanged account on the current page", async () => {
-    setActiveStorageId("same-account")
+    await setActiveStorageId("same-account")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(false)
     expect(reloadIfSessionSwitched("same-account", address)).toBe(false)
@@ -54,7 +51,7 @@ describe("reloadIfSessionSwitched", () => {
   // Last: from here on this page has served "acct-a".
   it("reloads a passkey reuse that committed another account than the page serves", async () => {
     switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps)
-    setActiveStorageId("acct-b")
+    await setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))
@@ -66,7 +63,7 @@ describe("reloadIfSessionSwitched", () => {
     // The dropped key: the page falls back to the anonymous namespace.
     closeSession()
     switchSession({ id: null, prefix: "" }, pageSessionDeps)
-    setActiveStorageId("acct-b")
+    await setActiveStorageId("acct-b")
     await walletStorage.flush()
     expect(reloadIfSessionSwitched(null, address)).toBe(true)
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1))

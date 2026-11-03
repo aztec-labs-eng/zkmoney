@@ -12,9 +12,7 @@ import { readEntriesFromOtherDatabases, walletStorage, type WalletOp } from "./w
 
 /** What a setting takes when retired databases disagree: the answer that shares the least. */
 const ON_DISAGREEMENT: LocalConfig = {
-  devMode: false,
   analyticsConsent: false,
-  analyticsAsked: true,
   allowNonContactRequests: false,
 }
 

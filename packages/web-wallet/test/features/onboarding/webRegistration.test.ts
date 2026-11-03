@@ -846,8 +846,8 @@ describe("the chooser exit and a pending registration", () => {
       return getPendingStore()
     }
     const store = resetStore()
-    setActiveStorageId("aaa")
-    setActiveCredentialId("cred")
+    await setActiveStorageId("aaa")
+    await setActiveCredentialId("cred")
     await walletStorage.flush()
     await store.upsert(ACCOUNT, {}, record())
 
@@ -859,7 +859,7 @@ describe("the chooser exit and a pending registration", () => {
 
     // A recovery of the same account moves the pointer back; the record is still on disk under it.
     // The watcher's reattachment on that move is the reload after login, not this store's.
-    setActiveStorageId("aaa")
+    await setActiveStorageId("aaa")
     await walletStorage.flush()
     expect((await reopen()).get(ACCOUNT)?.tag).toBe("alice")
   })

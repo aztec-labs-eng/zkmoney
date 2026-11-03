@@ -39,7 +39,6 @@ vi.mock("src/core", async () => {
     AccountStorage: {
       get: () => ({ addWebauthnAccount: addWebauthnAccountMock, hasAccount: hasAccountMock }),
     },
-    NetworkStorage: { get: () => ({ isProd: async () => false }) },
   }
 })
 

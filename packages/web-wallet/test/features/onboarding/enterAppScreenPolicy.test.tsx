@@ -266,7 +266,9 @@ async function openPage() {
 }
 
 async function render(path: string | Entry = "/enter") {
-  const { EnterAppScreen } = await import("../../../src/features/onboarding/EnterAppScreen/EnterAppScreen")
+  const { EnterAppScreen } = await import(
+    "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen"
+  )
   await openPage()
   await act(async () => {
     root.render(
@@ -1557,7 +1559,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
     ["a nameless account", () => remember("cred-nameless")],
     ["the credential the session was entered with", () => setActiveCredentialId("cred-held")],
   ])("%s means a passkey worked here: the screen, with no card", async (_name, seed) => {
-    seed()
+    await seed()
     await open(UA.iosInstagram)
     expect(notice()).toBeNull()
     expect(screen()).not.toBeNull()
@@ -1577,7 +1579,7 @@ describe("EnterAppScreen in an app's built-in browser", () => {
 
     await act(async () => root.unmount())
     root = createRoot(container)
-    setActiveCredentialId("cred-held")
+    await setActiveCredentialId("cred-held")
     await open(UA.iosInstagram, "/enter?choose=1")
     expect(notice()).toBeNull()
     expect(screen()).not.toBeNull()

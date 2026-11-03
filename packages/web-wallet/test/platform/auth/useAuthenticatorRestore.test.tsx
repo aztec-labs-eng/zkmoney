@@ -34,9 +34,9 @@ const msk = Fr.random()
 /** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
-  setActiveStorageId(storageId)
-  setActiveCredentialId(CRED)
-  writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
+  await setActiveStorageId(storageId)
+  await setActiveCredentialId(CRED)
+  await writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
   await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
     credentialId: CRED,
     l2Address: ADDR,

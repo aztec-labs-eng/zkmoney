@@ -1,5 +1,5 @@
 import type { SignInRoute } from "@obsidion/core/types"
-import { AccountStorage, NetworkStorage, selectRecoveredMsk } from "../core"
+import { AccountStorage, selectRecoveredMsk } from "../core"
 import {
   TESTNET_TIMEOUT,
   type ObsidionAccount,
@@ -25,6 +25,8 @@ export async function createAccount(
   accountName?: string,
   credentialId?: string,
   opts?: {
+    /** A testnet or mainnet node: the account deploy waits the longer production timeout. */
+    prod?: boolean
     /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
      * back the fallback button. Default platform. */
     mode?: "combined" | "platform" | "security-key"
@@ -123,7 +125,7 @@ export async function createAccount(
       }
 
       obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
-        timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
+        timeout: opts?.prod ? TESTNET_TIMEOUT : undefined,
         updateStatus,
       })
 

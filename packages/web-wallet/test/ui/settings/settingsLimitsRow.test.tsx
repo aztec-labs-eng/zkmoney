@@ -29,9 +29,6 @@ vi.mock("@obsidion/web-ds", () => ({
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
 }))
-vi.mock("@obsidion/front-core", () => ({
-  useConfigValue: () => ({ value: false, setValue: vi.fn() }),
-}))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const name = vi.hoisted(() => ({ owed: false }))
 vi.mock("../../../src/session/account", () => ({

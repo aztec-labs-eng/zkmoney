@@ -2,6 +2,7 @@ import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
 const state = vi.hoisted(() => ({
   savings: false,
@@ -44,7 +45,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   nameL1ContactsByEns: () => () => {},
   useCachedRecords: () => ({ records: [] }),
-  useConfigValue: () => ({ value: true, setValue: async () => {} }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
@@ -195,6 +195,8 @@ const render = (
     )
   })
 beforeEach(async () => {
+  // The analytics question was answered, so the shell renders without it.
+  await saveSetting("analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
   state.savings = false

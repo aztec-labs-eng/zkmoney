@@ -41,17 +41,17 @@ async function seedBreadcrumb(rpId = RP) {
 describe("usertag hint", () => {
   beforeAll(seedBootConfig)
 
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear()
-    setActiveStorageId("s")
-    setActiveCredentialId(CREDENTIAL)
+    await setActiveStorageId("s")
+    await setActiveCredentialId(CREDENTIAL)
   })
 
   it("survives logout and a later re-recording of the same credential", async () => {
     await seedBreadcrumb()
     await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
     clearWalletIdentity()
-    clearActiveStorage()
+    await clearActiveStorage()
     await seedBreadcrumb() // what /enter's adopt step does
     expect(usertagFor(RP, CREDENTIAL)).toBe("alice")
   })

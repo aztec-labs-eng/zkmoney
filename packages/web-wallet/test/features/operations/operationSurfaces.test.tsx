@@ -57,7 +57,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   closeSession()
-  clearActiveStorage()
+  await clearActiveStorage()
   // Every test starts from an empty panel for the visitor scope.
   await getOperationStore().dismissEnded(null)
 })
@@ -199,7 +199,7 @@ describe("the panel", () => {
   })
 
   it("never lists another account's operations", async () => {
-    setActiveStorageId("acct-b")
+    await setActiveStorageId("acct-b")
     await begin("op-of-a", "send", "acct-a")
     await act(async () => getOperationStore().settle("op-of-a", hash))
     await begin("op-a-running", "send", "acct-a")

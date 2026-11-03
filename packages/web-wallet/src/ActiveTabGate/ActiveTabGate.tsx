@@ -8,7 +8,7 @@ import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { LocalConfigStore, WalletError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
@@ -16,12 +16,12 @@ import { getConfig, type WebBootConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { stashInboundNameGrant } from "../features/onboarding/oxideOnboarding"
-import { bindAnalyticsConsent } from "../lib/analytics"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
+import { bindSavedConsent } from "../lib/bootConsent"
 import { findRetiredSession } from "../platform/auth/retiredSession"
 import { warmBarretenberg } from "../platform/bbWasm"
 import { bindWalletAuth } from "../platform/auth/useAuthenticator"
-import { clearWalletIdentity } from "../session/account"
+import { stageIdentityCleared } from "../session/account"
 import { activeNamespace, switchSession } from "../session/session"
 import { pageSessionDeps } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
@@ -36,7 +36,6 @@ import {
   openWalletStore,
   reloadPage,
 } from "../platform/storage/walletStorage"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { startPageWallet } from "../platform/wallet"
 import { BootErrorScreen } from "../ui/BootErrorScreen"
 import {
@@ -68,18 +67,6 @@ const PXE_OPEN_BACKOFF_S = [1, 1, 2]
 /** `performance.now()` when this page first tried to open its databases. */
 let bootStartedAt: number | undefined
 let pxeOpenAttempts = 0
-
-/**
- * The app binds the live consent once it mounts. Until then a boot failure reports under the
- * stored consent, which the wallet database holds.
- */
-async function bindStoredConsent(): Promise<void> {
-  const settings = new LocalConfigStore(webStorage)
-  await settings.init()
-  const consent = settings.get("analyticsConsent")
-  settings.dispose()
-  bindAnalyticsConsent(() => consent)
-}
 
 /** Under the rollup L1 names, and a custom node's under its own digest, so no two nodes share one. */
 async function openPxeStore(
@@ -126,7 +113,8 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       if (payPage && !bootWaitsForDemand()) warmPxe()
       try {
         await carryRetiredConfig()
-        await bindStoredConsent()
+        // A boot failure reports under the saved consent, which the wallet database holds.
+        bindSavedConsent()
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(config, node, reads)
@@ -164,7 +152,7 @@ function walletDeps(): ActiveTabDeps<OpenedWallet> {
       } catch (e) {
         console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
       }
-      await discardIncompatiblePasskeyState(config.rpId, clearWalletIdentity)
+      await discardIncompatiblePasskeyState(config.rpId, stageIdentityCleared)
       await findRetiredSession(config.rpId)
       bindWalletAuth(startPageWallet(opened.node, opened.pxeBoot))
       switchSession(activeNamespace(), pageSessionDeps)

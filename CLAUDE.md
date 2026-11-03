@@ -345,7 +345,7 @@ never the reverse.
 
 **Belongs in `core`:**
 
-- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY` and friends — small,
+- `Network` enum, `L1_CHAIN_ID`, `QueueStatus` and friends — small,
   runtime-free constants and enums imported by every other package.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and web-wallet all need to agree on).
@@ -368,9 +368,6 @@ never the reverse.
 **Belongs in `front-core`:**
 
 - `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
-- `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
-  `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
-  RPC, not contract interaction — it stays in front-core.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
@@ -399,9 +396,7 @@ never the reverse.
    method calls justify sdk placement.
 
 2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core. Most are pure-DTO persistence; `NetworkStorage` additionally
-   calls `createAztecNodeClient` to validate a node URL via RPC, which is fine under gotcha #1 —
-   node RPC is not contract interaction.
+   storage classes live in front-core.
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date

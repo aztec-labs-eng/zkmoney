@@ -8,15 +8,16 @@
  * later tab opens without a passkey ceremony. The keys sit outside the account namespace, in the
  * rollup's wallet database.
  *
- * Readers take the pointers per call. Only the active tab opens the wallet database, so writes here
- * do not race another tab.
+ * Readers take the saved pointers per call. Only the active tab opens the wallet database, so writes
+ * here do not race another tab.
  */
+import { DEVICE_KEYS, readDeviceKey, writeDeviceKeys } from "./deviceKeys"
 import { removeOldWalletKeys } from "./rollupStorage"
-import { removeFromOtherDatabases, walletStorage, walletStoreIsPersistent } from "./walletStorage"
+import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"
 
-const ID_KEY = "webwallet.storageId"
-const CREDENTIAL_KEY = "webwallet.credentialId"
-const MSK_KEY = "webwallet.msk"
+const ID_KEY = DEVICE_KEYS.storageId
+const CREDENTIAL_KEY = DEVICE_KEYS.credentialId
+const MSK_KEY = DEVICE_KEYS.msk
 const DOMAIN = new TextEncoder().encode("zk.money/storage-id")
 
 /** The whole tuple, for a caller that has to treat the session as one thing. */
@@ -27,40 +28,20 @@ export const SESSION_TUPLE_KEYS: readonly string[] = [ID_KEY, CREDENTIAL_KEY, MS
  * owns it is saved, together with the key the commit then installs.
  */
 export function getActiveStorageId(): string | null {
-  return walletStorage.getCommitted(ID_KEY)
+  return readDeviceKey("storageId")
 }
 
-const scopeListeners = new Set<() => void>()
-
-/** Fires when this page commits or clears the active storage id. */
-export function onActiveStorageIdChange(listener: () => void): () => void {
-  scopeListeners.add(listener)
-  return () => scopeListeners.delete(listener)
-}
-
-const notifyScope = () => {
-  for (const listener of [...scopeListeners]) listener()
-}
-
-walletStorage.onCommit((ops) => {
-  if (ops.some(([key]) => key === ID_KEY)) notifyScope()
-})
-
-export function setActiveStorageId(id: string): void {
-  walletStorage.setItem(ID_KEY, id)
+export function setActiveStorageId(id: string): Promise<void> {
+  return writeDeviceKeys({ storageId: id })
 }
 
 /** The passkey the active session was entered with — refresh-unlock asserts against it. */
 export function getActiveCredentialId(): string | null {
-  return walletStorage.getCommitted(CREDENTIAL_KEY)
+  return readDeviceKey("credentialId")
 }
 
-export function setActiveCredentialId(id: string): void {
-  walletStorage.setItem(CREDENTIAL_KEY, id)
-}
-
-export function clearActiveCredentialId(): void {
-  walletStorage.removeItem(CREDENTIAL_KEY)
+export function setActiveCredentialId(id: string): Promise<void> {
+  return writeDeviceKeys({ credentialId: id })
 }
 
 let sessionTurn: Promise<unknown> = Promise.resolve()
@@ -75,23 +56,28 @@ export function withSessionLock<T>(fn: () => Promise<T>): Promise<T> {
   return run
 }
 
-/** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
-export function readSessionTuple(): Array<[string, string | null]> {
-  return SESSION_TUPLE_KEYS.map((key) => [key, walletStorage.getItem(key)])
-}
+/** The tuple as device-key values; null for an absent key. */
+export type SessionTuple = Record<"storageId" | "credentialId" | "msk", string | null>
 
-export function writeSessionTuple(tuple: ReadonlyArray<readonly [string, string | null]>): void {
-  for (const [key, value] of tuple) {
-    if (value === null) walletStorage.removeItem(key)
-    else walletStorage.setItem(key, value)
+/** "This browser has no session": both pointers and the cached key go together. */
+export const NO_SESSION: SessionTuple = { storageId: null, credentialId: null, msk: null }
+
+/** The stored tuple, raw, so a switch that does not go through can put it back as it was. */
+export function readSessionTuple(): SessionTuple {
+  return {
+    storageId: readDeviceKey("storageId"),
+    credentialId: readDeviceKey("credentialId"),
+    msk: readDeviceKey("msk"),
   }
 }
 
-/** "This browser has no session": both pointers and the cached key go together. */
-export function clearActiveStorage(): void {
-  walletStorage.removeItem(ID_KEY)
-  walletStorage.removeItem(CREDENTIAL_KEY)
-  walletStorage.removeItem(MSK_KEY)
+/** Saves the whole tuple as one transaction. */
+export function writeSessionTuple(tuple: SessionTuple): Promise<void> {
+  return writeDeviceKeys(tuple)
+}
+
+export function clearActiveStorage(): Promise<void> {
+  return writeSessionTuple(NO_SESSION)
 }
 
 /**
@@ -112,9 +98,9 @@ export function readCommittedSession(): {
   cache: CachedMsk | null
 } {
   return {
-    storageId: walletStorage.getCommitted(ID_KEY),
-    credentialId: walletStorage.getCommitted(CREDENTIAL_KEY),
-    cache: parseCachedMsk(walletStorage.getCommitted(MSK_KEY)),
+    storageId: readDeviceKey("storageId"),
+    credentialId: readDeviceKey("credentialId"),
+    cache: parseCachedMsk(readDeviceKey("msk")),
   }
 }
 
@@ -136,7 +122,7 @@ const isHex32 = (value: unknown): value is string =>
  * race another tab's write to get rid of it.
  */
 export function readCachedMsk(): CachedMsk | null {
-  return parseCachedMsk(walletStorage.getItem(MSK_KEY))
+  return parseCachedMsk(readDeviceKey("msk"))
 }
 
 function parseCachedMsk(raw: string | null): CachedMsk | null {
@@ -170,10 +156,10 @@ export function sessionCacheIn(entries: ReadonlyMap<string, string>): CachedMsk 
   return bound ? cache : null
 }
 
-export function writeCachedMsk(cache: CachedMsk): void {
-  walletStorage.setItem(MSK_KEY, JSON.stringify(cache))
+export function writeCachedMsk(cache: CachedMsk): Promise<void> {
+  return writeDeviceKeys({ msk: JSON.stringify(cache) })
 }
 
-export function clearCachedMsk(): void {
-  walletStorage.removeItem(MSK_KEY)
+export function clearCachedMsk(): Promise<void> {
+  return writeDeviceKeys({ msk: null })
 }
