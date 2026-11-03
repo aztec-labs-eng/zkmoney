@@ -33,10 +33,11 @@ export async function sandboxVaultPositions() {
   return { feature, positions, client, chainId: BigInt(await client.getChainId()) }
 }
 
-/** The sandbox's first vault position, its route and conversion. */
-export async function liveVaultSandbox() {
+/** A vault position of the sandbox (its first by default), with its route and conversion. */
+export async function liveVaultSandbox(featureId?: string) {
   const { feature, positions, client, chainId } = await sandboxVaultPositions()
-  const position = positions[0]!
+  const position = featureId ? positions.find((p) => p.id === featureId) : positions[0]
+  if (!position) throw new Error(`The sandbox lists no vault position ${featureId}`)
   const [route, conversion] = await Promise.all([
     readVaultRouteDeployment(client, { chainId, executor: feature, position }),
     bindVaultConversion(VAULT_CONVERSIONS, client, { chainId, feature, position }),
