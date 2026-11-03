@@ -7,6 +7,7 @@ import { NodeXmtpClient } from "../pipeline/nodeXmtpClient.ts"
 import { buildInboxPipeline } from "../pipeline/mount.ts"
 import { botStorage } from "../pipeline/fileStorage.ts"
 import { handleIncomingRequest } from "../autoRespond.ts"
+import { createPace } from "@obsidion/core/cadence"
 import { createCatchUp } from "@obsidion/front-core/dist/engine/catchUp.js"
 import { createMilestones } from "@obsidion/front-core/dist/engine/milestones.js"
 import { startRuntime } from "@obsidion/front-core/dist/engine/runtime.js"
@@ -133,6 +134,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     db: storage.db,
     milestones: createMilestones({ catchUp: createCatchUp() }),
     visible: memoryStore(true).readonly,
+    pace: createPace(),
   })
   await runtime.wake(scan)
   await status("ready")

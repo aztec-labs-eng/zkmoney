@@ -314,7 +314,7 @@ export function sponsoredRail(
       if (!waiting || waiting.pending !== "import") return
       const wait = rail?.imported ?? waitForRegistrationMessage
       const timeoutSeconds = RAIL_RECHECK_MS / 1000
-      const imported = wait(wallet.node, waiting.messageHash, { timeoutSeconds })
+      const imported = wait(wallet.node, waiting.messageHash, { timeoutSeconds }, wallet.pace)
       await bestEffort("timeout", within(imported, "registration message", { signal }))
       return { nextMs: 0 }
     },

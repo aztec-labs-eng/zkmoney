@@ -145,7 +145,7 @@ export type DetectionStores = Pick<
   Session,
   "registrations" | "sipaDeposits" | "nameClaims" | "identity" | "page"
 > &
-  Pick<SessionDeps, "namespace" | "database" | "device"> & {
+  Pick<SessionDeps, "namespace" | "database" | "device" | "pace"> & {
     oweRegistrationBroadcast?: OxideResumeDeps["oweBroadcast"]
     signup: Pick<SignupStash, "grantToken" | "clearGrant">
   }
@@ -161,6 +161,7 @@ export async function buildWebDetectionDeps(
     env,
     l1: createOxideL1Reader(publicClient),
     publicClient,
+    pace: session.pace,
     deposits: createRegistrationDepositReader({
       publicClient,
       registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),

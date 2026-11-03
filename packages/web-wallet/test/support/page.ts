@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
@@ -82,6 +83,7 @@ export function testPage(auth?: unknown): Page {
     ...testCore(),
     auth: pageAuth,
     visible: memoryStore(true).readonly,
+    pace: createPace(),
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, testWagmi, pageAuth),

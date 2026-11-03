@@ -251,6 +251,7 @@ function ClaimPendingGate() {
  */
 export function ActionGate({ action }: { action: WalletAction }) {
   const verdict = useActionVerdict(action)
+  const { pace } = useSession()
   switch (verdict) {
     case "open":
       return <Outlet />
@@ -260,7 +261,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
     case "upgrade":
       return <UpgradeFirst action={action} to="/" />
     case "refund":
-      return <OldVersionWithdrawScreen />
+      return <OldVersionWithdrawScreen pace={pace} />
     case "home":
       return <Navigate to="/" replace />
     case "moving":

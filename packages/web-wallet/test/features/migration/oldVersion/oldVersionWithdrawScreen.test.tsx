@@ -1,3 +1,4 @@
+import { createPace } from "@obsidion/core/cadence"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -117,7 +118,7 @@ const received = () =>
 const press = (title: string) => act(async () => button(title).click())
 
 async function render() {
-  await act(async () => root.render(<OldVersionWithdrawScreen />))
+  await act(async () => root.render(<OldVersionWithdrawScreen pace={createPace()} />))
 }
 
 const type = (value: string) =>

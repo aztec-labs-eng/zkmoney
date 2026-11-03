@@ -1,4 +1,5 @@
 // The registration machine's collaborators, faked at their boundaries, over a real store.
+import { createPace } from "@obsidion/core/cadence"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
 import { openDatabase } from "../../src/engine/database"
@@ -194,6 +195,7 @@ export function resumeDeps(
     close: async (r: PendingRegistrationRecord, event: never) =>
       void (await store.registrations.apply(r.sipaAddress, event)),
     turn: createTurn(),
+    pace: createPace(),
     ...over,
   }
   return { deps: deps as never, ...store, record: full, deposits, l1 }

@@ -27,8 +27,9 @@ What every change to the build or the tests holds to. A change that breaks one s
 - **In-process stand-ins replace the infrastructure.** The light node stands in for the Aztec local
   network and the L1 sim for anvil, each built from Aztec's and ethereumjs's own code where it can be,
   so a test exercises the real stores, receipts and contracts.
-- **Tests never sleep.** Every wait on outside state goes through `@obsidion/core/cadence`, which a
-  test world wakes when its chains change (see Polls). A fixed sleep in a test is a bug.
+- **Tests never sleep.** Every wait on outside state goes through the page's pace
+  (`@obsidion/core/cadence`), which a test world wakes when its chains change (see Polls). A fixed
+  sleep in a test is a bug.
 - **Tests start from a snapshot.** Building a world once and restoring it before each test is what
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
@@ -156,10 +157,14 @@ The PXE and kv-store patches these rely on change nothing unless a test sets the
 
 ## Polls
 
-Every wait on outside state goes through `@obsidion/core/cadence`. In an E2E world each page's
-polls wait for the world's signal, sent whenever its chains move, instead of a live network's
-interval; on a live network every poll keeps its interval. With no timer behind them, a signal that
-comes while a poll or a task is running is kept, and starts its next run as soon as this one ends.
+Every wait on outside state goes through a `Pace` (`@obsidion/core/cadence`) that the page builds
+once and passes to the runtime, the page wallet and each poll. A live page's pace keeps each poll's
+interval. An E2E build (`VITE_E2E_WALLET_HOOK`) takes its pace from the test world
+(`src/platform/pagePace.ts`): when the world sets its globals, every poll waits for the world's
+signal, sent whenever its chains move. With no timer behind them, a signal that comes while a poll
+or a task is running is kept, and starts its next run as soon as this one ends. A viem receipt wait
+keeps its own timer, which no signal reaches, so it polls at the pace's `foreignMs`, the world's
+short interval.
 
 ## One test on its own
 

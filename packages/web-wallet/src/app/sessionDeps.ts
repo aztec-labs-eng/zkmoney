@@ -17,6 +17,7 @@ import {
   type Resource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
+import type { Pace } from "@obsidion/core/cadence"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
@@ -71,6 +72,7 @@ import { sessionLock, type SessionLock } from "../platform/storage/activeStorage
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
+import { pagePace } from "../platform/pagePace"
 import { pageWallet } from "../platform/wallet"
 import { wagmiConfig } from "../session/wagmi"
 
@@ -106,6 +108,8 @@ export interface Page extends PageSessions {
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
+  /** Every poll on outside state waits on it; a test world wakes it. */
+  pace: Pace
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
   leaving: Store<boolean>
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
@@ -172,6 +176,7 @@ export function openPage(
     ...core,
     auth,
     visible: documentVisible,
+    pace: pagePace(),
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi, auth),
@@ -234,6 +239,7 @@ export const pageSessionDeps =
       wallet,
       contractService: page.contractService(wallet),
       visible: page.visible,
+      pace: page.pace,
       get network() {
         return getConfig().network
       },

@@ -13,7 +13,7 @@ import {
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { pollWait } from "@obsidion/core/cadence"
+import type { Pace } from "@obsidion/core/cadence"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
 import {
@@ -83,8 +83,8 @@ async function inFlight() {
   return pendingRefundIds(records.list())
 }
 
-async function settled(moves: SavingsMoves, id: string) {
-  for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pollWait(POLL_MS)) {
+async function settled(moves: SavingsMoves, id: string, pace: Pick<Pace, "wait">) {
+  for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
     const record = await settleOldVersionWithdrawal(moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
@@ -96,7 +96,8 @@ async function settled(moves: SavingsMoves, id: string) {
   }
 }
 
-export function zkMoneyExit(moves: SavingsMoves): ZkMoneyExit {
+/** `pace`: the page's, which the wait for each refund to settle reads on. */
+export function zkMoneyExit(moves: SavingsMoves, pace: Pick<Pace, "wait">): ZkMoneyExit {
   return {
     async fee(reads) {
       const quote: ZkMoneyQuote = {
@@ -174,7 +175,7 @@ export function zkMoneyExit(moves: SavingsMoves): ZkMoneyExit {
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
-      const done = await settled(moves, base.id)
+      const done = await settled(moves, base.id, pace)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
       return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },

@@ -833,10 +833,10 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!awaitingPortals) return
     const awaiting = residuals.filter((r) => r.awaitingFreeze).map((r) => r.tuple)
-    return watchForFreeze(awaiting, () => void refresh())
+    return watchForFreeze(awaiting, () => void refresh(), session.pace)
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awaitingPortals, refresh])
+  }, [awaitingPortals, refresh, session.pace])
   // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
   const withdrawable = useMemo(
     () =>
@@ -925,10 +925,11 @@ export function MigrationDetectionMount() {
     return watchForFeature(
       () => migrationFeatureListed(waiting),
       () => void refresh({ ifIdle: true }),
+      session.pace,
     )
     // `featurePending` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [featurePending, current, destinationOf, refresh])
+  }, [featurePending, current, destinationOf, refresh, session.pace])
   // A run waits with its source for the migration feature, as at boot; the saved runs are read
   // again once the feature is back.
   useEffect(() => {
