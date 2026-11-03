@@ -116,7 +116,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
-const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
+const { getPendingStore } = await import(
   "../../../src/features/registration/webRegistration"
 )
 const { RegistrationPendingError } = await import(
@@ -238,10 +238,8 @@ describe("DepositScreen — claiming gate", () => {
     expect(tagRow()).toBeNull()
     expect(depositAddress).not.toHaveBeenCalled()
 
-    // Confirmation as detection applies it: the identity write, then the record close whose
-    // listener is what re-renders this screen.
+    // Confirmation is the record's close, whose listener re-renders this screen.
     await act(async () => {
-      applyIdentityOutcome("confirmed")
       await store.close(ACCOUNT, "confirmed")
     })
 
@@ -479,18 +477,6 @@ describe("DepositScreen — claiming gate", () => {
     } finally {
       extraCoins.length = 0
     }
-  })
-
-  it("stays shut after a boot that found no record to settle the pending identity", async () => {
-    // Fail closed: a missing record is not evidence the name was won, and this screen is where
-    // that difference costs a derivation and a broadcast.
-    const store = await seedPendingClaim()
-    await store.remove(ACCOUNT)
-    expect(await runBootDetection({} as never)).toBe("idle")
-
-    await render()
-    expect(container.textContent).toContain("still being claimed")
-    expect(depositAddress).not.toHaveBeenCalled()
   })
 
   it("shows a confirmed tag's address at once while its broadcast waits on the registration, and lets the wallet fund it", async () => {

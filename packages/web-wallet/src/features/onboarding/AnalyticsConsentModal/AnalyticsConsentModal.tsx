@@ -6,11 +6,12 @@ import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
 import { deviceState, saveSetting } from "../../../platform/storage/deviceKeys"
 import { walletStorage } from "../../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../../../session/account"
+import { isTagPresentationPending } from "../../registration/webRegistration"
 import copy from "./AnalyticsConsentModal.copy"
 
 const onboardingEnded = () => {
   const identity = loadWalletIdentity()
-  return !!identity && !identity.pending
+  return !!identity && !isTagPresentationPending(identity)
 }
 
 /** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */

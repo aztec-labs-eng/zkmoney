@@ -116,7 +116,7 @@ async function openLockedSession() {
 }
 
 async function render(entry: string | { pathname: string; state: unknown } = "/") {
-  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate")
+  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate/UnlockGate")
   await openLockedSession()
   const gate = (
     <UnlockGate>

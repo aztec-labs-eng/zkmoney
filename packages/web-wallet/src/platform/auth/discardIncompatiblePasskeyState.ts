@@ -1,5 +1,4 @@
 import type { Write } from "@obsidion/front-core"
-import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   NO_SESSION,
   clearCachedMsk,
@@ -18,7 +17,7 @@ export async function discardIncompatiblePasskeyState(
   rpId: string,
   clearIdentity: (w: Write) => void,
 ): Promise<void> {
-  const identities = new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
+  const identities = new WebPasskeyIdentityMap(pageDatabase(), rpId)
   const credentialId = getActiveCredentialId()
   const record = credentialId ? await identities.get(credentialId) : undefined
   if (!record || !getActiveStorageId()) {

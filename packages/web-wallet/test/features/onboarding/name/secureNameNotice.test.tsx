@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { holdAtSipa } from "../../../support/sipaDeposits"
 import {
   formatDateLabel,
   formatTimeLabel,
@@ -135,7 +136,6 @@ const { formatRemaining, saveRegistrationTerms } = await import(
 )
 const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
 const { saveWalletIdentity } = await import("../../../../src/session/account")
-const { recordDepositAdmission } = await import("../../../../src/features/registration/admission")
 const { loadRegistrationTerms } = await import(
   "../../../../src/features/registration/registrationTerms"
 )
@@ -226,7 +226,8 @@ describe("SecureNameNoticeCard", () => {
     await render()
     expect(container.textContent).toBe("")
 
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    // The open record is another tag's, so this identity is not pending.
+    saveWalletIdentity({ handle: "tagb", address: L2_ADDRESS, claimedAt: 1 })
     await getPendingStore().upsert(ACCOUNT, {}, record())
     await render()
     expect(container.textContent).toBe("")
@@ -326,6 +327,8 @@ describe("SecureNameNoticeCard — deposit admission", () => {
         fee: "10000000000000000000",
         minDeposit: "5000000000000000000",
         feeWaived: false,
+        // The campaign promised the earned price, and the signer returned the paid one.
+        earnedExpected: true,
       }),
     )
     await getPendingStore().upsert(ACCOUNT, {}, record())
@@ -337,7 +340,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       expect(notice("deposit-ask")).toContain(ASK)
     }
     await act(async () => {
-      recordDepositAdmission(original, 5n * 10n ** 18n)
+      await holdAtSipa(original.sipaAddress, 5n * 10n ** 18n)
     })
     if (state !== "mounted") await render()
     expect(notice("registration-pending-notice")).toBeDefined()
@@ -395,7 +398,7 @@ describe("SecureNameNoticeCard — deposit admission", () => {
       feeWaived: true,
       earnedExpected: true,
     })
-    recordDepositAdmission(getPendingStore().current()!, 10n * 10n ** 18n)
+    await holdAtSipa((getPendingStore().current()!).sipaAddress, 10n * 10n ** 18n)
     await render()
     await settleReads()
     expect(notice("registration-pending-notice")).toContain("Registration needs recovery")
@@ -415,15 +418,14 @@ describe("registration deposit entry — deposit admission", () => {
           minDeposit: String(PAID.min),
           feeWaived: false,
           depositAmount: String(PAID_ASK),
+          earnedExpected: true,
         }),
       )
       await getPendingStore().upsert(ACCOUNT, {}, record({ fee: String(PAID.fee) }))
       const original = getPendingStore().current()!
       const saved = loadRegistrationTerms(ACCOUNT)
-      recordDepositAdmission(
-        { ...original, ...(admitted ? {} : { sipaAddress: "0xother" }) },
-        PAID_ASK,
-      )
+      // The deposit admits only at the record's own address.
+      await holdAtSipa(admitted ? original.sipaAddress : "0xother", PAID_ASK)
       await act(async () =>
         root.render(
           <MemoryRouter>

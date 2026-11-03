@@ -6,7 +6,7 @@ import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { FakePasskeyCeremony, MemoryStorage } from "../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../support/fakePasskeyCeremony"
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -127,10 +127,10 @@ describe("sending", () => {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
       userAgentData: { platform: "macOS", brands: [] },
     })
-    const storage = new MemoryStorage()
+    const storage = deviceDatabase()
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
-        storage,
+        database: storage,
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -198,9 +198,14 @@ describe("the wallet's own errors", () => {
       route: "cross-device",
       onRequest: passkeyTelemetry.requestHook,
     })
-    const storage = new MemoryStorage()
+    const storage = deviceDatabase()
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
-      new WebAlphaAuthService({ storage, rpId: "localhost", ceremony, posture: () => "laptop" })
+      new WebAlphaAuthService({
+        database: storage,
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+      })
     // Set up on the bare fake, so nothing of it is counted.
     const setup = service(fake)
     const created = await setup.createPasskey("@alice")
@@ -234,7 +239,7 @@ describe("the wallet's own errors", () => {
     inner.opts.route = "cross-device"
     // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
-      storage: new MemoryStorage(),
+      database: deviceDatabase(),
       rpId: "localhost",
       ceremony: passkeyTelemetry.wrap(inner),
       posture: () => "laptop",

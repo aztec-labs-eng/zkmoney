@@ -11,7 +11,7 @@ import {
   deriveKeyFromSecret,
   envelopeSlot,
   selectRecoveredMsk,
-  type IStorageAdapter,
+  type Database,
   type RecoveredCandidates,
   type WebAuthnData,
   WalletError,
@@ -282,7 +282,8 @@ const backupFactsOf = (
 /** The wallet's address derivation from a master key and the account's key set. */
 export type AddressDeriver = (msk: Fr, passkeys: readonly string[]) => Promise<string>
 export type WebAlphaAuthServiceOptions = {
-  storage: IStorageAdapter
+  /** Holds the passkey identity map. */
+  database: Database
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
   rpName?: string
@@ -369,7 +370,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   constructor(options: WebAlphaAuthServiceOptions) {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
-    this.identityMap = new WebPasskeyIdentityMap(options.storage, options.rpId)
+    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture

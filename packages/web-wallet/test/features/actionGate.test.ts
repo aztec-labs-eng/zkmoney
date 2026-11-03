@@ -1,6 +1,7 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeAll, describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi, beforeEach } from "vitest"
+import { setIdentity } from "../support/identity"
 
 vi.mock("../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
@@ -8,9 +9,6 @@ vi.mock("../../src/features/registration/openRegistration", () => ({
 }))
 vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
-}))
-vi.mock("../../src/session/account", () => ({
-  loadWalletIdentity: () => ({ address: "0xabc", handle: "taga" }),
 }))
 vi.mock("../../src/config/env", () => ({
   getConfig: () => ({ oxideProfile: { portal: "0x" + "11".repeat(20) } }),
@@ -47,6 +45,8 @@ const ACTIONS: Action[] = [
   "savings",
   "claim",
 ]
+
+beforeEach(() => setIdentity({ address: "0xabc", handle: "taga" }))
 
 describe("whether an action may start", () => {
   it.each(ACTIONS)("starts %s once nothing waits", (action) => {

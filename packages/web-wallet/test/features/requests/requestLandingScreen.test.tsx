@@ -9,6 +9,7 @@ import {
   type NavigateFunction,
 } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity, seedOnboarded } from "../../support/identity"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
@@ -37,11 +38,10 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
   })
 }
 
-const { resolve, tagLookup, identity, portal, nodeIsDefault, fireEvent } = vi.hoisted(() => ({
+const { resolve, tagLookup, portal, nodeIsDefault, fireEvent } = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   resolve: vi.fn(),
   tagLookup: vi.fn(),
-  identity: { value: null as object | null },
   portal: vi.fn(),
   nodeIsDefault: { value: true },
 }))
@@ -53,14 +53,12 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: (tag: string) => tagLookup(tag),
 }))
-vi.mock("../../../src/session/account", () => ({
-  loadOnboardedIdentity: () => identity.value,
-}))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")
   const { foundry } = await import("viem/chains")
   return {
     getConfig: () => ({
+      rpId: "localhost",
       network: "sandbox",
       nodeUrl: "http://127.0.0.1:8080",
       l1ChainId: CHAIN_ID,
@@ -171,7 +169,7 @@ describe("RequestLandingScreen accountless landing", () => {
       rollupAddress: ROLLUP,
       inboxAddress: `0x${"b".repeat(40)}`,
     })
-    identity.value = null
+    void setIdentity(null)
     nodeIsDefault.value = true
     getNodeInfo.mockClear()
     container = document.createElement("div")
@@ -274,7 +272,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("hands a signed-in payer to the send sheet once the portal's rollup matches", async () => {
-    identity.value = {}
+    await seedOnboarded({}, "localhost")
     await render(fragmentFor())
 
     expect(portal).toHaveBeenCalledWith("l1-client", PORTAL, CHAIN_ID)
@@ -282,7 +280,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("falls back to the default node when L1 gives no answer, as boot does", async () => {
-    identity.value = {}
+    await seedOnboarded({}, "localhost")
     portal.mockRejectedValue(
       new L1IdentityUnavailableError({ call: "ROLLUP", cause: new TypeError("Failed to fetch") }),
     )
@@ -293,7 +291,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("refuses a default node on another chain when L1 gives no answer, as boot does", async () => {
-    identity.value = {}
+    await seedOnboarded({}, "localhost")
     portal.mockRejectedValue(
       new L1IdentityUnavailableError({ call: "ROLLUP", cause: new TypeError("Failed to fetch") }),
     )
@@ -307,7 +305,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("never takes a custom node's word when L1 gives no answer", async () => {
-    identity.value = {}
+    await seedOnboarded({}, "localhost")
     nodeIsDefault.value = false
     portal.mockRejectedValue(
       new L1IdentityUnavailableError({ call: "ROLLUP", cause: new TypeError("Failed to fetch") }),
@@ -515,7 +513,7 @@ describe("RequestLandingScreen accountless landing", () => {
   })
 
   it("offers a signed-in payer the send sheet back instead of a log-in prompt", async () => {
-    identity.value = {}
+    await seedOnboarded({}, "localhost")
     resolve.mockReturnValue(new Promise(() => {}))
     await render(fragmentFor(), false, { external: true })
 
@@ -589,7 +587,7 @@ describe("RequestLandingScreen accountless landing", () => {
       ["a visitor", null],
       ["a signed-in payer", {}],
     ])("tells %s when nobody holds the tag", async (_who, id) => {
-      identity.value = id
+      void (id ? seedOnboarded(id, "localhost") : setIdentity(null))
       await render("", false, undefined, "/pay/nobody")
       expect(container.textContent).toContain("Pay @nobody")
       expect(container.textContent).toContain("no zk.money account with this name")
@@ -607,7 +605,7 @@ describe("RequestLandingScreen accountless landing", () => {
     })
 
     it("shows the payee their own page as payers see it, with a share link", async () => {
-      identity.value = { handle: "River" }
+      await seedOnboarded({ handle: "River" }, "localhost")
       await render("", false, undefined, "/pay/river")
       expect(container.textContent).toContain("Choose how to pay")
       expect(container.textContent).toContain("Share link")
@@ -618,7 +616,7 @@ describe("RequestLandingScreen accountless landing", () => {
     })
 
     it("hands a signed-in payer to the send sheet with the page to come back to", async () => {
-      identity.value = {}
+      await seedOnboarded({}, "localhost")
       await render("", false, undefined, "/pay/river")
       expect(container.querySelector('[data-testid="send"]')?.textContent).toBe(
         "send-sheet 0 /pay/river standing",
@@ -651,7 +649,7 @@ describe("RequestLandingScreen accountless landing", () => {
     })
 
     it("reports nothing to the payee on their own page", async () => {
-      identity.value = { handle: "yan" }
+      await seedOnboarded({ handle: "yan" }, "localhost")
       resolve.mockResolvedValue({
         sipaAddress: SIPA,
         decimals: 6,

@@ -17,8 +17,7 @@ import {
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { writeDeviceKeys } from "../storage/deviceKeys"
-import { webStorage } from "../storage/WebStorageAdapter"
+import { pageDatabase, writeDeviceKeys } from "../storage/deviceKeys"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
 
 let singleton: WebAlphaAuthService | undefined
@@ -76,7 +75,7 @@ function buildAuthService(onSessionSaved?: () => void): WebAlphaAuthService {
     new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
   )
   return new WebAlphaAuthService({
-    storage: webStorage,
+    database: pageDatabase(),
     rpId: config.rpId,
     rpName: config.rpName,
     ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,

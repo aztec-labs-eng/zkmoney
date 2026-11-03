@@ -1,3 +1,4 @@
+import { pageDatabase } from "../../src/platform/storage/deviceKeys"
 /**
  * The line that tells a laptop user this computer's copy of the passkey may answer: who sees it,
  * how its three showings are counted, and where the working beat puts it.
@@ -16,7 +17,6 @@ import { WebAlphaAuthService } from "../../src/platform/auth/WebAlphaAuthService
 import { WebPasskeyIdentityMap } from "../../src/platform/auth/WebPasskeyIdentityMap"
 import { setActiveCredentialId } from "../../src/platform/storage/activeStorage"
 import { deviceStorage } from "../../src/platform/storage/rollupStorage"
-import { WebStorageAdapter } from "../../src/platform/storage/WebStorageAdapter"
 import { walletStorage } from "../../src/platform/storage/walletStorage"
 import {
   LocalPasskeyHint,
@@ -31,7 +31,7 @@ const hash = `0x${"ab".repeat(32)}`
 
 /** A session whose passkey this browser saw answer from `answered`; `null` for no answer yet. */
 async function session(answered: "remote" | "local" | null = "remote") {
-  const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), RP)
+  const map = new WebPasskeyIdentityMap(pageDatabase(), RP)
   await map.upsert({ credentialId: "cred", l2Address: "0xacct", pubkey: "ab", isMskRoot: true })
   if (answered) await map.setAnswered("cred", answered)
   await setActiveCredentialId("cred")
@@ -109,7 +109,7 @@ describe("from a real signature to the line", () => {
       transports: ["hybrid", "internal"],
     })
     const service = new WebAlphaAuthService({
-      storage: new WebStorageAdapter(),
+      database: pageDatabase(),
       rpId: RP,
       ceremony,
       posture: () => "laptop",

@@ -21,7 +21,11 @@ import { session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { loadWalletIdentity } from "../../session/account"
 import { registrationRouteFor } from "./registrationFunnel"
-import { getPendingStore, registrationAddressPublished } from "./webRegistration"
+import {
+  getPendingStore,
+  isTagPresentationPending,
+  registrationAddressPublished,
+} from "./webRegistration"
 
 /**
  * Undefined until the session's deposits load, and while its withdrawals load and the stage would
@@ -68,7 +72,7 @@ export interface OpenRegistration {
 export function openRegistration(burns?: readonly FundingBurn[]): OpenRegistration | null {
   const identity = loadWalletIdentity()
   const record = getPendingStore().current()
-  if (!identity?.pending || !record) return null
+  if (!identity || !isTagPresentationPending(identity) || !record) return null
   if (record.l2Address.toLowerCase() !== identity.address.toLowerCase()) return null
   return {
     record,

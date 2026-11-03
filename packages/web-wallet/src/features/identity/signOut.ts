@@ -6,7 +6,7 @@ import {
   withSessionLock,
 } from "../../platform/storage/activeStorage"
 import { pageDatabase, stageDeviceKeys } from "../../platform/storage/deviceKeys"
-import { DEPOSIT_ENTRY_CHANGED, stageIdentityCleared } from "../../session/account"
+import { stageIdentityCleared } from "../../session/account"
 
 export type SignOutOptions = {
   keepPointers?: boolean
@@ -33,5 +33,4 @@ export async function signOut(options: SignOutOptions = {}): Promise<void> {
       stageDeviceKeys(w, options.keepPointers ? { msk: null } : NO_SESSION)
     })
   })
-  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }

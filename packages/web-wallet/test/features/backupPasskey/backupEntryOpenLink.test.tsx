@@ -6,6 +6,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
 declare global {
@@ -25,10 +26,6 @@ vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
 }))
 vi.mock("../../../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => ({ state: "released" }),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  loadWalletIdentity: () => ({ address: ONE_KEY }),
 }))
 vi.mock("../../../src/features/registration/registrationResume", () => ({
   unlockedSessionKeys: async () => ({
@@ -118,6 +115,8 @@ afterEach(async () => {
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const openLink = () => (typeof facts === "object" ? facts.openLink : facts)
+
+beforeEach(() => setIdentity({ address: ONE_KEY }))
 
 describe("the backup entry's open paylink on a fresh device", () => {
   it("waits for the rescan, then sees the link it rebuilt after the entry mounted", async () => {

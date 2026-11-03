@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
@@ -16,9 +17,6 @@ vi.mock("../../../src/features/onboarding/nameAvailability", () => ({
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: mocks.resolve,
   resolveTagForCommit: mocks.fresh,
-}))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
@@ -54,6 +52,8 @@ function Probe({ query }: { query: string }) {
     </p>
   )
 }
+
+beforeEach(() => setIdentity({ handle: "me" }))
 
 describe("shared inline contact verification", () => {
   let root: Root

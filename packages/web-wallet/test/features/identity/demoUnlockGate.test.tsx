@@ -29,7 +29,7 @@ const unread = {
 }
 
 async function render(): Promise<string> {
-  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate")
+  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate/UnlockGate")
   const { AccountStorage } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
   // A cold session before the storage probe lands: no wallet, no account, no error to retry from.

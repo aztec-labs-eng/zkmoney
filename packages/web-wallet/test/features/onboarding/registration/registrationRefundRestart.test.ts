@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { holdAtSipa } from "../../../support/sipaDeposits"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import {
   encodeAbiParameters,
@@ -40,7 +41,6 @@ import {
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { reconcileRegistrationRefund } from "../../../../src/features/registration/registrationQuoteRecovery"
 import {
-  recordDepositAdmission,
   hasDepositAdmission,
 } from "../../../../src/features/registration/admission"
 import { saveWalletIdentity } from "../../../../src/session/account"
@@ -315,7 +315,7 @@ beforeEach(async () => {
     },
   )
   await signInPending(1)
-  recordDepositAdmission(old, REFUND)
+  await holdAtSipa(old.sipaAddress, REFUND)
   h.sign.mockResolvedValue(claim())
   h.redeem.mockReset().mockResolvedValue({ status: "created" })
   h.registeredOwner.mockReset().mockResolvedValue(zeroAddress)
@@ -656,7 +656,6 @@ describe("refund then restart the earned registration", () => {
     await signOut()
     await signInPending(2)
     await getPendingStore().upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
-    expect(hasDepositAdmission(old)).toBe(false)
     await railStore().upsert(OLD, {
       phase: "recoverable",
       recoveryTxHash: undefined,
@@ -769,6 +768,7 @@ describe("refund then restart the earned registration", () => {
       fee: String(RANDOM.fee),
       minDeposit: String(LEGACY_MIN),
       feeWaived: true,
+      earnedExpected: true,
     })
     h.derive.mockResolvedValue({
       sipaAddress: OLD,
@@ -779,7 +779,7 @@ describe("refund then restart the earned registration", () => {
       stealthScalar: 1n,
     })
     const legacy = getPendingStore().get(OWNER)!
-    recordDepositAdmission(legacy, LEGACY_MIN)
+    await holdAtSipa(legacy.sipaAddress, LEGACY_MIN)
     expect(hasDepositAdmission(legacy)).toBe(true)
     const result = await restart(legacy)
     expect(result.kind).toBe("pending")
@@ -791,7 +791,8 @@ describe("refund then restart the earned registration", () => {
       refundedEntry: { sipaAddress: OLD, amount: String(REFUND) },
     })
     expect(getPendingStore().get(OWNER)?.replaced).toBeUndefined()
-    // The receipt vouched for the refunded deposit: the resumed registration must ask for a new one.
+    // The refund emptied the address: once the rail reads it, the resumed registration asks again.
+    await holdAtSipa(OLD, 0n)
     expect(hasDepositAdmission(getPendingStore().get(OWNER)!)).toBe(false)
     expect(registrationRecordForSipa(OLD)?.phase).toBe("awaiting_deposit")
     expect(walletStorage.getItem("webwallet.registration.replaced")).toBe("[]")

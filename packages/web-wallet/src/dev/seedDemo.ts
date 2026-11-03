@@ -21,6 +21,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
+import { pageDatabase } from "../platform/storage/deviceKeys"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { loadWalletIdentity, saveWalletIdentity } from "../session/account"
 import { getAuthService } from "../platform/auth/useAuthenticator"
@@ -87,7 +88,7 @@ async function seedIdentity(rpId: string): Promise<void> {
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
   })
-  await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).upsert({
+  await new WebPasskeyIdentityMap(pageDatabase(), rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
@@ -167,7 +168,7 @@ async function foreignWalletState(rpId: string): Promise<string | null> {
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const opening = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getOpeningRecord()
+  const opening = await new WebPasskeyIdentityMap(pageDatabase(), rpId).getOpeningRecord()
   if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }

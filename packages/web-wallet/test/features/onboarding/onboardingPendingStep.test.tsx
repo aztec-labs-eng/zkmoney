@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import { holdAtSipa } from "../../support/sipaDeposits"
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { shortL1Addr } from "../../../src/ui/format"
@@ -1112,8 +1113,7 @@ describe("pending step — a resumed signup's wallet entry", () => {
 
   it("a funded registration its deposit admits enters from two effects at once, reporting once", async () => {
     await seedRecord({ phase: "funded", fundedAt: 1, broadcast: true })
-    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
-    expect(recordDepositAdmission(getPendingStore().current()!, 10n ** 20n)).toBe(true)
+    await holdAtSipa(getPendingStore().current()!.sipaAddress, 10n ** 20n)
     await render("/claim/taga")
 
     expect(h.navigate.mock.calls.filter(([to]) => to === "/").length).toBeGreaterThan(1)
@@ -2028,8 +2028,9 @@ describe("LostRegistrationNoticeCard", () => {
   })
 
   it("needs_recovery steers to enter, never to a new claim", async () => {
-    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    applyIdentityOutcome("needs_recovery")
+    await seedRecord()
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1 })
+    applyIdentityOutcome("needs_recovery", await getPendingStore().close(ACCOUNT, "confirmed"))
     await renderCard()
 
     expect(container.textContent).toContain("Enter with your passkey")
@@ -2202,11 +2203,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       earnedExpected: true,
     })
     const savedTerms = loadRegistrationTerms(ACCOUNT)
-    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     const { SecureNameNoticeCard } = await import(
       "../../../src/features/onboarding/SecureNameNoticeCard"
     )
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    h.balance = 5n * 10n ** 18n
+    await holdAtSipa(original.sipaAddress, h.balance)
     await act(async () =>
       root.render(
         <MemoryRouter initialEntries={["/"]}>
@@ -2240,7 +2241,11 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     await clickCheck()
     expect(h.runDetectionTick).toHaveBeenCalled()
     expect(getPendingStore().current()?.sipaAddress).toBe(original.sipaAddress)
-    expect(loadRegistrationTerms(ACCOUNT)).toEqual(savedTerms)
+    // The check keeps the signed quote; it records only the deposit it saw.
+    expect(loadRegistrationTerms(ACCOUNT)).toEqual({
+      ...savedTerms,
+      depositAmount: String(h.balance),
+    })
     await click("Back to wallet")
     expect(container.querySelector("[data-testid='registration-pending-notice']")).not.toBeNull()
     await openRecovery()
@@ -2263,7 +2268,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("refunds the old deposit before opening a new earned-price address, with a manual completion action", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     await seedSipaDeposit({
       sipaAddress: original.sipaAddress as Hex,
       phase: "broadcast",
@@ -2289,13 +2293,17 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       feeWaived: false,
       earnedExpected: true,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    h.balance = 5n * 10n ** 18n
+    await holdAtSipa(original.sipaAddress, h.balance)
     h.l1.account = ACCOUNT
     h.prepareRefund.mockResolvedValue(deposit)
     h.recoverDeposit.mockImplementation(async () => {
+      // The refund empties the address.
+      h.balance = 0n
       await patchSipaDeposit(original.sipaAddress as Hex, {
         phase: "recovered",
         recoveryTxHash: NAME_HASH,
+        heldBalance: "0",
       })
       return NAME_HASH
     })
@@ -2349,7 +2357,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(button("Sweep manually")).toBeDefined()
     expect(container.textContent).toContain("The new address has received your deposit")
     await act(async () => {
-      recordDepositAdmission(getPendingStore().current()!, 5n * 10n ** 18n)
+      await holdAtSipa(getPendingStore().current()!.sipaAddress, 5n * 10n ** 18n)
     })
     await click("Check again")
     expect(h.navigate).not.toHaveBeenCalled()
@@ -2377,13 +2385,9 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     ).toContain("Waiting for network capacity")
   })
 
-  it("offers the earned-price restart after a sign-out cleared the admission receipt", async () => {
+  it("offers the earned-price restart once a refund emptied the admitting address", async () => {
     await seedRecord({ fee: "10000000000000000000", broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { recordDepositAdmission, hasDepositAdmission } = await import(
-      "../../../src/features/registration/admission"
-    )
-    const { signOut } = await import("../../../src/features/identity/signOut")
     await seedSipaDeposit({
       sipaAddress: original.sipaAddress as Hex,
       phase: "recovered",
@@ -2410,10 +2414,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       depositAmount: "5000000000000000000",
       earnedExpected: true,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
-    // The refund emptied the address, so nothing the L1 watcher reads can rewrite the receipt.
-    await signOut()
-    expect(hasDepositAdmission(original)).toBe(false)
+    // The refund emptied the address, so its deposit admits nothing.
     saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, pending: true, claimedAt: 2 })
     const newAddress = "0x00000000000000000000000000000000000000c9"
     h.claimTag.mockImplementation(async () => {
@@ -2534,7 +2535,6 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
   it("offers recovery again for a funded legacy-fee address that holds funds after its refund", async () => {
     await seedRecord({ fee: "0", phase: "funded", fundedAt: 1, broadcast: true, retries: 3 })
     const original = getPendingStore().current()!
-    const { recordDepositAdmission } = await import("../../../src/features/registration/admission")
     await seedSipaDeposit({
       sipaAddress: original.sipaAddress as Hex,
       phase: "recovered",
@@ -2560,7 +2560,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       feeWaived: true,
       earnedExpected: true,
     })
-    recordDepositAdmission(original, 5n * 10n ** 18n)
+    await holdAtSipa(original.sipaAddress, 5n * 10n ** 18n)
     h.skim = 5n * 10n ** 17n
     h.balance = 2n * 10n ** 17n
     try {

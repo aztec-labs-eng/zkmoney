@@ -10,7 +10,7 @@ import { storageIdFromSecret } from "../../../src/platform/storage/activeStorage
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
-import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const dbs = testWalletDbs()
@@ -19,7 +19,7 @@ const RP = "localhost"
 
 const service = () =>
   new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: RP,
     ceremony: new FakePasskeyCeremony({ route: "local" }),
     posture: () => "phone",

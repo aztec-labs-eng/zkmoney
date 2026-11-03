@@ -40,7 +40,6 @@ const fakes = vi.hoisted(() => ({
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/session/account", () => ({ loadWalletIdentity: () => null }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
 }))

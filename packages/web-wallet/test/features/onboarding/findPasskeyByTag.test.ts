@@ -17,10 +17,9 @@ import {
   getActiveStorageId,
   readCachedMsk,
 } from "../../../src/platform/storage/activeStorage"
-import { withWebLock } from "../../../src/platform/storage/webLock"
 import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
-import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -167,9 +166,9 @@ function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
 /** A phone answering with its own passkey; the service under test is the one `getAuthService` hands out. */
 function phone() {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
-  const storage = new MemoryStorage()
+  const storage = deviceDatabase()
   const service = new WebAlphaAuthService({
-    storage,
+    database: storage,
     rpId: "localhost",
     ceremony,
     posture: () => "phone",
@@ -189,9 +188,9 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
     routeFromRequest: true,
     ...over,
   })
-  const storage = new MemoryStorage()
+  const storage = deviceDatabase()
   const service = new WebAlphaAuthService({
-    storage,
+    database: storage,
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
@@ -784,8 +783,8 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(service.recordsStale()).toBe(true)
   })
 
-  it("a sign-out while the stale record waits on the map's lock: nothing written, nothing built", async () => {
-    const { service, ceremony, map } = phone()
+  it("a sign-out while the stale record waits on the map's write: nothing written, nothing built", async () => {
+    const { service, ceremony, map, storage } = phone()
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const envelope = await sealFor(ceremony, b, a)
@@ -800,7 +799,7 @@ describe("enterWithPasskey under a credential hint", () => {
       createObsidionAccount,
     })
     const held = deferred<void>()
-    const holding = withWebLock("webwallet.passkey-identity-map", () => held.promise)
+    const holding = storage.write(() => held.promise)
     const queued = deferred<void>()
     const upsert = WebPasskeyIdentityMap.prototype.upsert
     vi.spyOn(WebPasskeyIdentityMap.prototype, "upsert").mockImplementation(function (
@@ -817,7 +816,7 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
     })
-    // The commit stood; the record's rewrite is queued behind the lock when the session ends.
+    // The commit stood; the record's rewrite is queued behind the held write when the session ends.
     await queued.promise
     service.lockOut()
     held.resolve()
@@ -1308,8 +1307,6 @@ describe("strictTag on the session's own key", () => {
 })
 
 describe("a cancel ends the hinted sign-in wherever it lands", () => {
-  const LOCK = "webwallet.passkey-identity-map"
-
   it("before the gate: neither the gate nor the prompt starts", async () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
@@ -1434,11 +1431,11 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     )
   })
 
-  it("while the record waits on the identity map's lock: no record written", async () => {
-    const { service } = phone()
+  it("while the record waits on the identity map's write: no record written", async () => {
+    const { service, storage } = phone()
     const a = await service.createPasskey("@alice")
     const held = deferred<void>()
-    const holding = withWebLock(LOCK, () => held.promise)
+    const holding = storage.write(() => held.promise)
     const queued = deferred<void>()
     const upsert = WebPasskeyIdentityMap.prototype.upsert
     vi.spyOn(WebPasskeyIdentityMap.prototype, "upsert").mockImplementation(function (

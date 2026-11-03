@@ -2,6 +2,7 @@ import { StrictMode, act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 const boot = vi.hoisted(() => ({
   status: "booting" as "booting" | "ready",
@@ -10,9 +11,6 @@ const boot = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => boot.identity,
-}))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => boot.made.store,
 }))
@@ -62,7 +60,7 @@ async function render() {
 
 beforeEach(() => {
   boot.status = "booting"
-  boot.identity = { address: ONE_KEY }
+  void setIdentity({ address: ONE_KEY })
   boot.made = makeFlowDeps()
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -130,7 +128,7 @@ describe("BackupRotationMount", () => {
 
   it("leaves a record of another account alone", async () => {
     boot.status = "ready"
-    boot.identity = { address: word(0x99) }
+    void setIdentity({ address: word(0x99) })
     await boot.made.store.put(signedRecord({ phase: "funded", ...sent() }))
     await render()
     await flush(5)

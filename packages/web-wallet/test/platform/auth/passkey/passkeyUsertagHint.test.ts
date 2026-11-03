@@ -11,7 +11,7 @@ import {
   rememberUsertag,
   usertagFor,
 } from "../../../../src/platform/auth/WebPasskeyIdentityMap"
-import { WebStorageAdapter } from "../../../../src/platform/storage/WebStorageAdapter"
+import { pageDatabase } from "../../../../src/platform/storage/deviceKeys"
 import {
   clearActiveStorage,
   setActiveCredentialId,
@@ -26,7 +26,7 @@ const RP = "localhost"
 const CREDENTIAL = "cred-1"
 
 function map(rpId = RP) {
-  return new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
+  return new WebPasskeyIdentityMap(pageDatabase(), rpId)
 }
 
 async function seedBreadcrumb(rpId = RP) {

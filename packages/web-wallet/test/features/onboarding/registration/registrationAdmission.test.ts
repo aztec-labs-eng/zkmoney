@@ -1,0 +1,61 @@
+import type { SipaDeposit } from "@obsidion/front-core"
+import { beforeEach, describe, expect, it } from "vitest"
+import {
+  admissionFloor,
+  depositAdmitted,
+  refundedEntry,
+} from "../../../../src/features/registration/admission"
+import { rememberRegistrationRoute } from "../../../../src/features/registration/registrationFunnel"
+import { pendingRecord, SIPA } from "../../../support/registrationFixtures"
+
+const record = pendingRecord()
+const deposit = (over: Partial<SipaDeposit>) => ({ sipaAddress: SIPA, ...over } as SipaDeposit)
+/** A claimed sweep of `usdc` six-decimal units onto the 18-decimal row the floor is priced on. */
+const usdcSweep = (usdc: bigint) =>
+  [
+    { grossAmount: usdc.toString(), fundingTokenDecimals: 6, tokenDecimals: 18, netAmount: "0" },
+  ] as never
+const toUsdc = (rowUnits: bigint) => rowUnits / 10n ** 12n
+
+describe("a registration's deposit admits", () => {
+  // A drawn tag: the registration is at the earned price.
+  beforeEach(() => rememberRegistrationRoute(record.tag, "random"))
+
+  it.each([
+    // The sweep emptied the address before the registry read: what it took still admits.
+    [
+      "a USDC sweep that took the floor",
+      (f: bigint) => deposit({ heldBalance: "0", sweeps: usdcSweep(toUsdc(f)) }),
+      true,
+    ],
+    [
+      "a USDC sweep short of the floor",
+      (f: bigint) => deposit({ heldBalance: "0", sweeps: usdcSweep(toUsdc(f) - 1n) }),
+      false,
+    ],
+    [
+      "a sweep not yet claimed, its credit and fee in the row's units",
+      (f: bigint) => deposit({ pendingSweeps: [{ amount: String(f - 1n), fee: "1" }] as never }),
+      true,
+    ],
+  ])("%s: %s", (_, held, admitted) => {
+    expect(depositAdmitted(record, held(admissionFloor(record)))).toBe(admitted)
+  })
+
+  it("not at all on a bought tag, whose quote expects no earned price", () => {
+    rememberRegistrationRoute(record.tag, "paid")
+    const held = deposit({ heldBalance: String(admissionFloor(record)) })
+    expect(depositAdmitted(record, held)).toBe(false)
+  })
+
+  it("carries a refund's entry onto the record only when the refund met the floor", () => {
+    const floor = admissionFloor(record)
+    const txHash = `0x${"ab".repeat(32)}` as const
+    expect(refundedEntry(record, { amount: floor - 1n, txHash })).toBeUndefined()
+    expect(refundedEntry(record, { amount: floor, txHash })).toEqual({
+      sipaAddress: SIPA,
+      recoveryTxHash: txHash,
+      amount: floor.toString(),
+    })
+  })
+})

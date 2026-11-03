@@ -15,7 +15,7 @@ import {
   withSessionLock,
 } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
 const dbs = testWalletDbs()
@@ -35,10 +35,10 @@ function gate() {
 
 async function setup(onSessionSaved?: () => void) {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
-  const storage = new MemoryStorage()
+  const storage = deviceDatabase()
   const make = () =>
     new WebAlphaAuthService({
-      storage,
+      database: storage,
       rpId: "localhost",
       ceremony,
       posture: () => "phone",

@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
-import { FakePasskeyCeremony, MemoryStorage } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
 
 function laptop() {
   const ceremony = new FakePasskeyCeremony({ route: "cross-device" })
   const service = new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",

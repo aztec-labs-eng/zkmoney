@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 vi.mock("@obsidion/web-ds", () => ({
   ComingSoonPill: () => null,
@@ -31,9 +32,6 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const name = vi.hoisted(() => ({ owed: false }))
-vi.mock("../../../src/session/account", () => ({
-  loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
-}))
 vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => name.owed,
@@ -134,6 +132,8 @@ const row = () =>
 const dialog = () =>
   document.querySelector<HTMLDialogElement>(`dialog[aria-label="${SHEET_TITLE}"]`)
 
+beforeEach(() => setIdentity({ handle: "brave-otter-42" }))
+
 describe("SettingsScreen Limits row", () => {
   it("opens the About limits sheet and returns focus to the row on Escape", async () => {
     row().focus()
@@ -228,7 +228,8 @@ describe("SettingsScreen Tag row", () => {
     )
   })
 
-  it("keeps the tag locked once the first deposit has landed", () => {
+  it("keeps the tag locked once the first deposit has landed", async () => {
+    await render()
     expect(container.querySelector('[data-row="Tag"]')?.textContent).toBe("Tag@brave-otter-42")
     expect(change()).toBeUndefined()
   })

@@ -5,7 +5,7 @@ import { WebAlphaAuthService } from "../../../../src/platform/auth/WebAlphaAuthS
 import {
   FakePasskeyCeremony,
   type FakeCeremonyOptions,
-  MemoryStorage,
+  deviceDatabase,
 } from "../../../support/fakePasskeyCeremony"
 
 const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
@@ -13,7 +13,7 @@ const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 function laptop(fake: FakeCeremonyOptions) {
   const ceremony = new FakePasskeyCeremony({ route: "cross-device", ...fake })
   const service = new WebAlphaAuthService({
-    storage: new MemoryStorage(),
+    database: deviceDatabase(),
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",

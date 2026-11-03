@@ -20,6 +20,7 @@ const { bindWalletAuth, getAuthService, writeStoredSigner } = await import(
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
+const { pageDatabase } = await import("../../../src/platform/storage/deviceKeys")
 const accounts = AccountStorage.get(webStorage)
 const {
   readCachedMsk,
@@ -37,7 +38,7 @@ async function seedSession() {
   await setActiveStorageId(storageId)
   await setActiveCredentialId(CRED)
   await writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
-  await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
+  await new WebPasskeyIdentityMap(pageDatabase(), "localhost").upsert({
     credentialId: CRED,
     l2Address: ADDR,
     pubkey: PUBKEY,

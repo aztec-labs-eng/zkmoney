@@ -285,9 +285,7 @@ describe("existing wallet guard", () => {
 
     setActiveRollup(DEMO_ROLLUP)
     await openWalletStore(DEMO_ROLLUP, { persistent: false })
-    const { saveWalletIdentity, loadWalletIdentity } = await import(
-      "../../src/session/account"
-    )
+    const { saveWalletIdentity, loadWalletIdentity } = await import("../../src/session/account")
     saveWalletIdentity({ handle: "alice", address: `0x${"a1".repeat(32)}`, claimedAt: 1 })
     localStorage.setItem("obsidion.marker", "untouched")
 
@@ -324,11 +322,11 @@ describe("existing wallet guard", () => {
     await bootConfig()
     const { isDemoMode } = await import("../../src/dev/demoFlag")
     const { WebPasskeyIdentityMap } = await import("../../src/platform/auth/WebPasskeyIdentityMap")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
+    const { pageDatabase } = await import("../../src/platform/storage/deviceKeys")
     const { getConfig } = await import("../../src/config/env")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
-    await new WebPasskeyIdentityMap(new WebStorageAdapter(), getConfig().rpId).upsert({
+    await new WebPasskeyIdentityMap(pageDatabase(), getConfig().rpId).upsert({
       credentialId: "alice-credential",
       l2Address: `0x${"a1".repeat(32)}`,
       pubkey: "ff".repeat(64),
