@@ -15,8 +15,9 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
 import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
-import { getOperationStore } from "../../../src/features/operations/operations"
+import { session } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
+import { testOperations } from "../../support/operations"
 
 const h = vi.hoisted(() => ({
   deps: undefined as unknown,
@@ -244,12 +245,11 @@ describe("TxDetailModal", () => {
   })
 
   it("pending creator paylink: the banner follows the link's operation, not the row", async () => {
-    const store = getOperationStore()
+    const store = testOperations()
     await store.begin({
       operationId: "op-link",
       flow: "paylink-create",
       summary: "$25",
-      scope: null,
     })
     const pendingLink = linkRow("pending", { operationId: "op-link" })
     await show(<TxDetailModal row={pendingLink} onClose={vi.fn()} />)
@@ -274,7 +274,7 @@ describe("TxDetailModal", () => {
     // Settled: the banner leaves with the operation, whatever the row still says.
     await act(async () => {
       store.release("op-link")
-      await store.settle("op-link", HASH)
+      await store.apply("op-link", { type: "settled", txHash: HASH, at: Date.now() })
     })
     expect(keep()).toBeNull()
     expect(safe()).toBeNull()
@@ -318,11 +318,10 @@ describe("TxDetailModal", () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
     const onClose = vi.fn()
-    await getOperationStore().begin({
+    await testOperations().begin({
       operationId: "op-copy",
       flow: "paylink-create",
       summary: "$25",
-      scope: null,
     })
     const row = linkRow("pending", { operationId: "op-copy" })
     await show(<TxDetailModal row={row} onClose={onClose} />)
@@ -338,7 +337,7 @@ describe("TxDetailModal", () => {
     await act(async () => copyButton().click())
     expect(onClose).not.toHaveBeenCalled()
     Reflect.deleteProperty(navigator, "clipboard")
-    await getOperationStore().remove("op-copy")
+    await testOperations().remove("op-copy")
   })
 
   it("creator paylink another account made: Copy paylink, and no Cancel link", async () => {

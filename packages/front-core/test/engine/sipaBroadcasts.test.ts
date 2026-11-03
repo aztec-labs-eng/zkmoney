@@ -18,8 +18,7 @@ import {
   type SipaDeposits,
 } from "../../src/engine/sipaDeposits"
 import { memoryStore } from "../../src/engine/store"
-import { OperationStore } from "../../src/core/services/operations/OperationStore"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { createOperations, type Operations } from "../../src/engine/operations"
 
 /** The chain the task reads: every tx the prover sent, and what became of it. */
 class FakeChain {
@@ -86,20 +85,21 @@ const registration: Pick<OwedBroadcast, "kind" | "source"> = {
 }
 
 let backend: MemoryBackend
-let operationsStorage: InMemoryStorageAdapter
 let chain: FakeChain
 let clock: number
 const runtimes: Runtime[] = []
 
 beforeEach(() => {
   backend = memoryBackend()
-  operationsStorage = new InMemoryStorageAdapter()
   chain = new FakeChain()
   clock = 1_000_000
 })
 afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.stop()
 })
+
+const record = (operations: Operations, id: string) =>
+  operations.view.get().records.find((r) => r.operationId === id)
 
 const open = (on: DatabaseBackend = backend) =>
   createSipaDeposits({ db: openDatabase(on), account: true })
@@ -121,8 +121,7 @@ function page(
     after?: (after: { firstBalance?: boolean }) => Promise<boolean>
   } = {},
 ) {
-  OperationStore.reset()
-  const operations = OperationStore.get(operationsStorage)
+  const operations = createOperations({ db: openDatabase(opts.backend ?? backend) })
   const store = open(opts.backend)
   const prover = new FakeProver(chain, async () => open())
   const broadcasts = sipaBroadcasts<object>({
@@ -135,7 +134,6 @@ function page(
     busy: opts.busy,
     describe: (job) =>
       job.kind === "pool" ? undefined : { flow: "deposit", summary: "Deposit address" },
-    scope: "acct",
     now: () => clock,
   })
   const runtime = startRuntime([broadcasts.task], {
@@ -190,14 +188,14 @@ describe("sipaBroadcasts", () => {
     await settle()
     expect(first.job(1)?.state).toBe("proving")
     const operationId = first.job(1)!.operationId!
-    expect(first.operations.get(operationId)).toMatchObject({ state: "local", resumable: true })
+    expect(record(first.operations, operationId)).toMatchObject({ state: "local", resumable: true })
     first.runtime.stop()
 
     const next = page({ backend: slowRecords() })
     await next.drain()
     expect(next.prover.sent).toEqual([address(1)])
     expect(next.job(1)?.state).toBe("landed")
-    expect(next.operations.get(operationId)?.state).toBe("settled")
+    expect(record(next.operations, operationId)?.state).toBe("settled")
   })
 
   it("asks the chain about a send cut off after its hash was known, and never proves it twice", async () => {
@@ -346,7 +344,7 @@ describe("sipaBroadcasts", () => {
     p.prover.next = new WalletError("deposit.addressRetired")
     await p.drain()
     expect(p.job(1)).toBeUndefined()
-    expect(p.operations.list().map((op) => op.state)).toEqual(["settled"])
+    expect(p.operations.view.get().records.map((op) => op.state)).toEqual(["settled"])
     expect(p.job(2)?.state).toBe("landed")
   })
 
@@ -413,8 +411,10 @@ describe("sipaBroadcasts", () => {
   it("keeps a sent hash when the operation cannot record it", async () => {
     const p = page()
     await p.owe(1)
-    p.operations.markSent = async () => {
-      throw new Error("storage full")
+    const apply = p.operations.apply
+    p.operations.apply = async (id, event) => {
+      if (event.type === "sent") throw new Error("storage full")
+      return apply(id, event)
     }
     await p.runtime.wake(p.broadcasts.task)
     expect(p.job(1)).toMatchObject({ state: "sent", failures: 0 })

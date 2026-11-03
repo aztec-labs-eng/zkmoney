@@ -11,12 +11,12 @@ import {
   openDatabase,
   startRuntime,
 } from "@obsidion/front-core"
-import { getOperationStore } from "../../../src/features/operations/operations"
 import {
   interruptedSweep,
   operationsSettle,
 } from "../../../src/features/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
+import { testOperations } from "../../support/operations"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
@@ -43,14 +43,15 @@ it("settles sent operations once the wallet is ready, every 10 s while visible, 
 })
 
 it("sweeps once the wallet is ready, up to when the tab became active, and once per session", async () => {
-  const store = getOperationStore()
+  const store = testOperations()
   const begin = async (operationId: string, startedAt: number) => {
-    await store.begin({ operationId, flow: "send", summary: "$5", scope: null }, startedAt)
-    await store.markProving(operationId, startedAt)
+    await store.begin({ operationId, flow: "send", summary: "$5" }, startedAt)
+    await store.apply(operationId, { type: "proving", at: startedAt })
   }
   await begin("before", 4_000)
   await begin("after", 6_000)
-  const states = () => Object.fromEntries(store.list().map((r) => [r.operationId, r.state]))
+  const states = () =>
+    Object.fromEntries(store.view.get().records.map((r) => [r.operationId, r.state]))
   const h = harness()
   h.tasks.push(
     interruptedSweep({

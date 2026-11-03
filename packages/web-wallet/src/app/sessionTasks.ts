@@ -60,6 +60,7 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
+import { followProving } from "../features/operations/operations"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -125,6 +126,7 @@ function views(core: SessionCore) {
     core.identity,
     milestones,
     core.registrations.view,
+    core.operations,
   )
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
@@ -369,11 +371,10 @@ export function sessionTasks(
     }),
     wallet,
     store: sipaDeposits,
-    operations: deps.operations,
+    operations: core.operations,
     txState: broadcastState,
-    scope: namespace.id,
   })
-  const { operations } = deps
+  const { operations } = core
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
@@ -423,7 +424,10 @@ export function sessionTasks(
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(onIdle(() => void wake(broadcasts.task)))
+      stops.push(
+        onIdle(() => void wake(broadcasts.task)),
+        followProving(core.operations),
+      )
     },
     views: open,
     services: {

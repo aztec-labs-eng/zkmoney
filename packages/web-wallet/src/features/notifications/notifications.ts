@@ -12,6 +12,7 @@ import {
   type Milestones,
   type NotificationEvent,
   type Notifications,
+  type Operations,
   type NotificationSources,
   type NotificationState,
   type ReadonlyStore,
@@ -26,7 +27,6 @@ import { wallClock } from "../../lib/clock"
 import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
-import { endedOperations, runningOperations } from "../operations/operations"
 
 export async function recordReorgOutcome(
   notifications: Notifications,
@@ -122,6 +122,7 @@ export function notificationSources(
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
   milestones: Pick<Milestones, "after">,
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
+  operations: Pick<Operations, "ended" | "running">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -129,8 +130,8 @@ export function notificationSources(
       rows,
       registrationRecords,
       identity,
-      endedOperations,
-      runningOperations,
+      operations.ended,
+      operations.running,
       waitsOver(milestones, BELL_AFTER),
     ] as const,
     (feed, rows, registrations, identity, ended, running, started) => ({

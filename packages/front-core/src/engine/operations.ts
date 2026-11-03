@@ -1,0 +1,207 @@
+import { TxHash } from "@aztec-labs/stdlib/tx"
+import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { isFailedSubmission } from "../core/services/transactions/trackSubmission"
+import { logger } from "../utils/logger"
+import type { Database } from "./database"
+import { bestEffort, WalletError } from "./errors"
+import {
+  operationTransition,
+  type OperationEvent,
+  type OperationRecord,
+} from "./operationTransition"
+import { encodeRecord, loadRecords, persistentStore, type RecordSet } from "./persistentStore"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
+
+/** The page-wide blob older builds kept every namespace's operations in, each with its `scope`. */
+export const OPERATIONS_STORAGE_KEY = "@obsidion/operations"
+
+const PREFIX = "acct/operations"
+
+/** Ended records older than this are dropped at boot; until then the notifications panel lists them. */
+const ENDED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+
+export type OperationInput = Pick<
+  OperationRecord,
+  "operationId" | "flow" | "summary" | "parent" | "resumable" | "background"
+>
+
+export interface Operations {
+  readonly ready: Promise<void>
+  readonly view: ReadonlyStore<RecordSet<OperationRecord>>
+  /** The operations a flow in this page runs: the boot sweep and the chain leave them to it. */
+  readonly live: ReadonlyStore<ReadonlySet<string>>
+  /** Unfinished ones a notification lists, newest first. */
+  readonly running: ReadonlyStore<readonly OperationRecord[]>
+  /** Ended ones a notification lists, dismissed ones included, newest first. */
+  readonly ended: ReadonlyStore<readonly OperationRecord[]>
+  /** A `local` one this page runs: closing, reloading or logging out would lose it. */
+  readonly tabBound: ReadonlyStore<OperationRecord | undefined>
+  get(operationId: string): Promise<OperationRecord | undefined>
+  /** A `local` record this page runs; owned only once the write lands. */
+  begin(input: OperationInput, now?: number): Promise<void>
+  /** Applies `event` through `operationTransition`. An ending releases it. */
+  apply(operationId: string, event: OperationEvent): Promise<OperationRecord | undefined>
+  /** Its owner runs a resumable record again in this page. */
+  resume(operationId: string): Promise<void>
+  /** The flow stopped running in this page; a `sent` record passes to {@link resolveSent}. */
+  release(operationId: string): void
+  /** Nothing was sent and nothing is worth reporting, e.g. the passkey prompt was closed. */
+  remove(operationId: string): Promise<void>
+  /**
+   * Ends every `local` record that started by `activeSince`: one tab runs the wallet and starts
+   * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
+   * proving or was handed off fails; any other lost nothing and goes. A resumable one waits for its
+   * owner. Ended records past retention go too. One write.
+   */
+  sweep(activeSince: number, now?: number): Promise<void>
+  /**
+   * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
+   * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
+   */
+  resolveSent(node: Pick<AztecNode, "getTxReceipt">, now?: number): Promise<void>
+  /** Clears every ending from the notifications panel; running operations stay. */
+  dismissEnded(now?: number): Promise<void>
+}
+
+/** The records one namespace held in the legacy blob, without their scope. */
+function legacyOperations(raw: string | undefined, scope: string | null): OperationRecord[] {
+  if (raw === undefined) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    logger.warn("[operations] the saved operations do not parse; none are carried")
+    return []
+  }
+  if (!parsed || typeof parsed !== "object") return []
+  const records = Object.values(
+    parsed as Record<string, OperationRecord & { scope?: string | null }>,
+  )
+  return records.flatMap((r) => {
+    if (!r || typeof r.operationId !== "string" || (r.scope ?? null) !== scope) return []
+    const record: OperationRecord & { scope?: string | null } = { ...r }
+    delete record.scope
+    return [record]
+  })
+}
+
+const listed = (r: OperationRecord) => !r.background
+const newestFirst = (a: OperationRecord, b: OperationRecord) => b.startedAt - a.startedAt
+const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) =>
+  a.length === b.length && a.every((r, i) => r === b[i])
+
+/**
+ * One namespace's operations. Version 1 carries the namespace's records out of the page-wide blob:
+ * the chain cannot say a transaction this page started, nor whether the user read its ending.
+ */
+export function createOperations({
+  db,
+  legacy,
+}: {
+  db: Database
+  legacy?: { db: Pick<Database, "get">; scope: string | null }
+}): Operations {
+  const store = persistentStore<OperationRecord>(db, {
+    prefix: PREFIX,
+    version: 1,
+    id: (r) => r.operationId,
+    load: "all",
+    async migrate(from, w) {
+      if (from !== undefined)
+        throw new WalletError("invariant", `operations: unknown version ${from}`)
+      if (!legacy) return
+      const raw = await legacy.db.get(OPERATIONS_STORAGE_KEY)
+      for (const record of legacyOperations(raw, legacy.scope))
+        w.put(`${PREFIX}/${record.operationId}`, encodeRecord(record))
+    },
+  })
+  const live = memoryStore<ReadonlySet<string>>(new Set())
+  const own = (operationId: string, on: boolean) => {
+    if (live.get().has(operationId) === on) return
+    const next = new Set(live.get())
+    if (on) next.add(operationId)
+    else next.delete(operationId)
+    live.set(next)
+  }
+  const list = (keep: (r: OperationRecord) => boolean) =>
+    derived([store.view], ({ records }) => records.filter(keep).sort(newestFirst), sameList)
+  const apply = (operationId: string, event: OperationEvent) =>
+    store.apply(operationId, (r) => (r ? operationTransition(r, event) : undefined))
+  return {
+    ready: store.ready,
+    view: store.view,
+    live: live.readonly,
+    running: list((r) => listed(r) && (r.state === "local" || r.state === "sent")),
+    ended: list((r) => listed(r) && r.endedAt !== undefined),
+    tabBound: derived([store.view, live.readonly], ({ records }, owned) =>
+      records.find((r) => r.state === "local" && listed(r) && owned.has(r.operationId)),
+    ),
+    // Read in the write queue, so a hash saved before the read is seen.
+    async get(operationId) {
+      await store.ready
+      return db.write((w) => store.get(operationId, w))
+    },
+    async begin(input, now = Date.now()) {
+      await store.put({ ...input, state: "local", startedAt: now })
+      own(input.operationId, true)
+    },
+    async apply(operationId, event) {
+      if (event.type === "settled" || event.type === "failed") own(operationId, false)
+      return apply(operationId, event)
+    },
+    async resume(operationId) {
+      const record = await apply(operationId, { type: "resumed" })
+      if (record) own(operationId, true)
+    },
+    release: (operationId) => own(operationId, false),
+    async remove(operationId) {
+      own(operationId, false)
+      await store.remove(operationId)
+    },
+    async sweep(activeSince, now = Date.now()) {
+      const records = await loadRecords(store.view)
+      await db.write(async (w) => {
+        for (const r of records) {
+          if (r.endedAt !== undefined && now - r.endedAt > ENDED_RETENTION_MS) {
+            await store.remove(r.operationId, w)
+          } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
+            if (r.provingStartedAt === undefined && r.handedOffAt === undefined)
+              await store.remove(r.operationId, w)
+            else
+              await store.apply(
+                r.operationId,
+                (s) =>
+                  s && operationTransition(s, { type: "failed", cause: "interrupted", at: now }),
+                w,
+              )
+          }
+        }
+      })
+    },
+    async resolveSent(node, now = Date.now()) {
+      const records = await loadRecords(store.view)
+      const owned = live.get()
+      for (const r of records) {
+        if (r.state !== "sent" || r.resumable || owned.has(r.operationId) || !r.txHash) continue
+        // No receipt is not evidence either way.
+        const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(r.txHash)))
+        if (!receipt) continue
+        if (isFailedSubmission(receipt))
+          await apply(r.operationId, { type: "failed", cause: "dropped", at: now })
+        else if (receipt.blockNumber !== undefined)
+          await apply(r.operationId, { type: "settled", txHash: r.txHash, at: now })
+      }
+    },
+    async dismissEnded(now = Date.now()) {
+      const records = await loadRecords(store.view)
+      await db.write(async (w) => {
+        for (const r of records)
+          await store.apply(
+            r.operationId,
+            (s) => s && operationTransition(s, { type: "dismissed", at: now }),
+            w,
+          )
+      })
+    },
+  }
+}

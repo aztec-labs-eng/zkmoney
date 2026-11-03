@@ -6,8 +6,8 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
-import { getOperationStore } from "../../../src/features/operations/operations"
 import { TabLine, type TabPlace } from "../../../src/features/operations/TabLine"
+import { testOperations } from "../../support/operations"
 
 const hash = `0x${"cd".repeat(32)}`
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -38,8 +38,8 @@ async function step(change: () => unknown) {
 
 describe("TabLine", () => {
   it("says keep while this page proves it, safe once sent, and nothing once it settles", async () => {
-    const store = getOperationStore()
-    await store.begin({ operationId: "tl-1", flow: "send", summary: "$5", scope: null })
+    const store = testOperations()
+    await store.begin({ operationId: "tl-1", flow: "send", summary: "$5" })
     await render("tl-1")
     expect(host.textContent).toBe("Keep this tab open until it's sent")
     expect(host.firstElementChild?.className).toBe("ww-tabline ww-tabline--keep")
@@ -52,13 +52,13 @@ describe("TabLine", () => {
     await step(() => store.release("tl-1"))
     expect(host.textContent).toBe("Sent · You can close this tab")
 
-    await step(() => store.settle("tl-1", hash))
+    await step(() => store.apply("tl-1", { type: "settled", txHash: hash, at: Date.now() }))
     expect(host.textContent).toBe("")
   })
 
   it("says nothing for a local record no flow in this page runs", async () => {
-    const store = getOperationStore()
-    await store.begin({ operationId: "tl-2", flow: "send", summary: "$5", scope: null })
+    const store = testOperations()
+    await store.begin({ operationId: "tl-2", flow: "send", summary: "$5" })
     await render("tl-2")
     expect(host.textContent).toContain("Keep this tab open")
     await step(() => store.release("tl-2"))
@@ -73,8 +73,8 @@ describe("TabLine", () => {
   })
 
   it("says page on the visitor's page", async () => {
-    const store = getOperationStore()
-    await store.begin({ operationId: "tl-3", flow: "paylink-claim-l1", summary: "$5", scope: null })
+    const store = testOperations()
+    await store.begin({ operationId: "tl-3", flow: "paylink-claim-l1", summary: "$5" })
     await render("tl-3", "page")
     expect(host.textContent).toBe("Keep this page open until it's sent")
     await step(() => provingProgress.emitTxHashSaved("tl-3", hash))
