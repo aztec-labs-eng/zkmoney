@@ -1,7 +1,7 @@
 import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
-import { peekAuthService } from "../../../platform/auth/useAuthenticator"
+import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
@@ -26,6 +26,7 @@ import {
   checkSpentViaPaylinkService,
   type After,
   dataKey,
+  loadRecords,
   useContractServiceContext,
   useSavingsPosition,
   useStore,
@@ -78,7 +79,7 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -136,12 +137,10 @@ import {
   type UpgradeState,
 } from "../migrationDialog"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "../../onboarding/sponsoredRailReadiness"
-import { getPendingStore } from "../../onboarding/webRegistration"
+} from "../../registration/sponsoredRailReadiness"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,
@@ -192,7 +191,8 @@ function useProfileRepoint(): boolean {
 }
 
 /** The new version signs this session in from its cached key, which only a persistent store keeps. */
-const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
+const reloadKeepsSession = (auth: WebAlphaAuthService) =>
+  walletStoreIsPersistent() && auth.keyCached()
 
 /** A frozen paylink the upgrade refunds: its escrow still holds funds. */
 function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
@@ -204,7 +204,8 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { balances } = useSession()
+  const { auth, balances, sipaDeposits, registrations, device, namespace, identity } = useSession()
+  const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -387,7 +388,11 @@ export function MigrationDetectionMount() {
       setRefreshing(true)
       let found: Awaited<ReturnType<typeof probeAccountResiduals>>
       try {
-        found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+        found = await probeAccountResiduals(
+          obsidionWallet,
+          obsidionAccount,
+          identity.get().value?.handle,
+        )
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
@@ -415,7 +420,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [obsidionWallet, obsidionAccount],
+    [obsidionWallet, obsidionAccount, identity],
   )
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
@@ -428,7 +433,11 @@ export function MigrationDetectionMount() {
     void (async () => {
       if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
-      const found = await probeAccountResiduals(obsidionWallet, obsidionAccount)
+      const found = await probeAccountResiduals(
+        obsidionWallet,
+        obsidionAccount,
+        identity.get().value?.handle,
+      )
       logStep("probe answer")
       if (cancelled) return
       setScanRevision((n) => n + 1)
@@ -458,7 +467,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [obsidionWallet, obsidionAccount, checks, milestones])
+  }, [obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -496,6 +505,10 @@ export function MigrationDetectionMount() {
           {
             wallet: obsidionWallet,
             account: obsidionAccount,
+            deposits: sipaDeposits,
+            auth,
+            own: { device, namespace },
+            handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
               obsidionWallet,
@@ -718,6 +731,10 @@ export function MigrationDetectionMount() {
             {
               wallet: obsidionWallet,
               account: obsidionAccount,
+              deposits: sipaDeposits,
+              auth,
+              own: { device, namespace },
+              handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
                 obsidionWallet,
@@ -754,6 +771,11 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [
+    auth,
+    device,
+    namespace,
+    identity,
+    sipaDeposits,
     residuals,
     historic,
     scanned,
@@ -822,6 +844,10 @@ export function MigrationDetectionMount() {
                 return createWebMetadataMigration({
                   wallet: obsidionWallet,
                   account: obsidionAccount,
+                  deposits: sipaDeposits,
+                  auth,
+                  own: { device, namespace },
+                  handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
                     obsidionWallet,
@@ -840,6 +866,10 @@ export function MigrationDetectionMount() {
                 createWebMetadataMigration({
                   wallet: obsidionWallet,
                   account: obsidionAccount,
+                  deposits: sipaDeposits,
+                  auth,
+                  own: { device, namespace },
+                  handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
                   historic: current,
@@ -957,6 +987,10 @@ export function MigrationDetectionMount() {
         {
           wallet: ask.obsidionWallet,
           account: ask.obsidionAccount,
+          deposits: sipaDeposits,
+          auth,
+          own: { device, namespace },
+          handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
           historic: ask.current,
@@ -984,7 +1018,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [registrationAsk])
+  }, [auth, device, namespace, registrationAsk, sipaDeposits, identity])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -993,23 +1027,21 @@ export function MigrationDetectionMount() {
     registrationNeeded === false &&
     railPending === true &&
     !railUnread &&
-    !!loadWalletIdentity()?.handle
+    named
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    const store = getPendingStore()
-    void store
-      .load()
-      .then(() => {
+    void loadRecords(registrations.view)
+      .then((records) => {
         if (cancelled) return
-        setRegisteredHere(store.list().some((r) => r.l2Address.toLowerCase() === address))
+        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
       })
       .catch((error) => console.warn("[migration] registration record read failed:", error))
     return () => {
       cancelled = true
     }
-  }, [obsidionAccount, askRegisteredHere])
+  }, [obsidionAccount, askRegisteredHere, registrations])
   // Home waits until a check reads every old version, unless the deployment counts none. With the
   // wallet locked nothing can be read in this page.
   useEffect(() => {
@@ -1402,6 +1434,10 @@ export function MigrationDetectionMount() {
       {
         wallet: obsidionWallet!,
         account: obsidionAccount!,
+        deposits: sipaDeposits,
+        auth,
+        own: { device, namespace },
+        handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
           obsidionWallet!,
@@ -1570,6 +1606,10 @@ export function MigrationDetectionMount() {
         {
           wallet: obsidionWallet,
           account: obsidionAccount,
+          deposits: sipaDeposits,
+          auth,
+          own: { device, namespace },
+          handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(
             obsidionWallet,
@@ -1704,7 +1744,7 @@ export function MigrationDetectionMount() {
             {copy.repoint.title}
           </GradientText>
           <p className="ww-logout__body">
-            {reloadKeepsSession() ? copy.repoint.reload : copy.repoint.reloadSignIn}
+            {reloadKeepsSession(auth) ? copy.repoint.reload : copy.repoint.reloadSignIn}
           </p>
           <div className="ww-logout__actions">
             <PrimaryGradientButton

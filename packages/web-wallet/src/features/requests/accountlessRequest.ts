@@ -15,6 +15,7 @@
  * screen must surface the floor for any-amount links.
  */
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   deploymentScanRange,
@@ -195,6 +196,7 @@ export async function resolveAccountlessRequest(
   if (!sipaAddress) {
     // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
     if (pin.notUpgraded) throw new RequesterNotUpgradedError(packet.requesterTag)
+    if (pin.code) throw new WalletError(pin.code, pin.error, { data: { tag: packet.requesterTag } })
     if (pin.error) throw new Error(pin.error)
     sipaAddress = await resolveSipaViaCcip(packet, deps)
     deployment = "active"
@@ -282,7 +284,7 @@ async function pinRequester(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
   },
-): Promise<{ error?: string; notUpgraded?: true }> {
+): Promise<{ error?: string; code?: ErrorCode; notUpgraded?: true }> {
   let resolution: RegistryTagResolution
   try {
     resolution = await deps.resolveRequester(packet.requesterTag)
@@ -293,7 +295,10 @@ async function pinRequester(
     return { error: recipientNotUpgradedCopy.title(packet.requesterTag), notUpgraded: true }
   }
   if (resolution.status !== "resolved") {
-    return { error: `@${packet.requesterTag} is no longer registered` }
+    return {
+      error: `@${packet.requesterTag} is no longer registered`,
+      code: "contact.unregistered",
+    }
   }
   const pin = packet.requesterAddress ?? packet.requesterPin
   if (pin && !pins(pin, resolution.l2Address)) {

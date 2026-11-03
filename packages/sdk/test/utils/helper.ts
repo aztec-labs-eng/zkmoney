@@ -3,7 +3,11 @@ import type { Logger } from "@aztec-labs/foundation/log"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
-import { Contract, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
+import {
+  Contract,
+  DefaultWaitOpts,
+  type SendInteractionOptions,
+} from "@aztec-labs/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { type Account, type BaseAccount, NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -67,6 +71,9 @@ export interface TestSetupResult {
 }
 
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
+  // The local network mines a tx in well under a second, but aztec.js polls for its receipt
+  // every 1s by default.
+  DefaultWaitOpts.interval = 0.05
   const node = createAztecNodeClient(SANDBOX_URL)
   // One store per vitest worker: files that run side by side must not open the same PXE.
   const rollup = (await node.getL1ContractAddresses()).rollupAddress

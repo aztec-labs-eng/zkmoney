@@ -4,8 +4,10 @@
  * reads again as rows land.
  */
 import { act } from "react"
+import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
 declare global {
@@ -26,11 +28,7 @@ vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
 vi.mock("../../../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => ({ state: "released" }),
 }))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
-  loadWalletIdentity: () => ({ address: ONE_KEY }),
-}))
-vi.mock("../../../src/features/onboarding/registrationResume", () => ({
+vi.mock("../../../src/features/registration/registrationResume", () => ({
   unlockedSessionKeys: async () => ({
     account: { getAddress: () => ({ toString: () => ONE_KEY }) },
   }),
@@ -63,8 +61,9 @@ const { markPaylinksRescanned, providePaylinkRescan } = await import(
   "../../../src/features/paylink/paylinkRescanState"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 /** A link the account made on another device, as the rescan rebuilds it. */
 const rebuilt: PaylinkTransaction = {
@@ -100,7 +99,10 @@ beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   // A pass for another account leaves this one's unread.
   markPaylinksRescanned(OTHER, true)
-  const { activity } = switchSession(activeNamespace())
+  const { activity } = switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps(testPage()),
+  )
   for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")
@@ -117,6 +119,8 @@ afterEach(async () => {
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const openLink = () => (typeof facts === "object" ? facts.openLink : facts)
+
+beforeEach(() => setIdentity({ address: ONE_KEY }))
 
 describe("the backup entry's open paylink on a fresh device", () => {
   it("waits for the rescan, then sees the link it rebuilt after the entry mounted", async () => {

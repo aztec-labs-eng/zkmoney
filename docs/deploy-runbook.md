@@ -168,8 +168,8 @@ Two failure modes stop a deploy by design:
 - **Manifest gate.** Oxide's mainnet manifest ships a ZERO `accountFactory` placeholder until
   their ERC-4337 stack lands there (their PRs #526/#550/#551). Until they ship the field, every
   consumer fails loudly: `.github/scripts/check-manifest-factory.sh` refuses the deploy at the
-  earliest gate (run by `deploy-gates.sh` in CI before terraform, and by
-  `contracts-deploy.sh --preflight` for deployctl), and wallet/CLI consumers reject
+  earliest gate (run by `deployctl all deploy`'s gates before terraform, and by
+  `contracts-deploy.sh --preflight`), and wallet/CLI consumers reject
   absent/zero/malformed values. A refused mainnet deploy is the gate working — wait for oxide.
 - **Divergence.** The deploy validates the manifest factory on-chain before ClaimFPC's one-shot
   `configure` bakes it in (`packages/tooling/l2-contracts-deployer/src/accountFactory.ts`: chain id, code at the factory
