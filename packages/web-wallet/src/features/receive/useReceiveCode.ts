@@ -7,7 +7,7 @@ import {
   payerForPaidLink,
   useContactsDirectory,
   useContractServiceContext,
-  type Activity,
+  type Transfers,
   type ContactRow,
   type Requests,
   useResource,
@@ -64,12 +64,12 @@ export function watchRequestPayment(
   code: ReceiveCode,
   deps: {
     requests: Pick<Requests, "view">
-    activity: Pick<Activity, "query">
+    transfers: Pick<Transfers, "query">
     contacts: () => readonly ContactRow[]
     onPaid: (found: Omit<PaidCode, "hadAddress">) => void
   },
 ): () => void {
-  const { requests, activity } = deps
+  const { requests, transfers } = deps
   let done = false
   // One read at a time; a failed one lets the next update try again.
   let reading = false
@@ -79,7 +79,7 @@ export function watchRequestPayment(
     reading = true
     try {
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
+      const paying = await loadRecords(transfers.query("request", code.requestId.toLowerCase()))
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {
@@ -122,7 +122,7 @@ export function useReceiveCode(enabled: boolean) {
   const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
-  const { activity, requests, sipaDeposits, sipaAddresses } = useSession()
+  const { transfers, requests, sipaDeposits, sipaAddresses } = useSession()
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
@@ -282,11 +282,11 @@ export function useReceiveCode(enabled: boolean) {
     if (!code || payment) return
     return watchRequestPayment(code, {
       requests,
-      activity,
+      transfers,
       contacts: () => directory.current.contacts,
       onPaid: (found) => paid(code, found),
     })
-  }, [code, payment, paid, activity, requests])
+  }, [code, payment, paid, transfers, requests])
 
   const setAmount = useCallback(
     async (form: CodeForm) => {

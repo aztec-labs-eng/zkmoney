@@ -24,7 +24,7 @@ import {
   moveLinksOut,
 } from "../../src/engine/paylinks"
 import { decodeRecord, encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
 import { operationIndex } from "../../src/engine/operations"
 import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import type { OperationRecord } from "../../src/engine/operationTransition"
@@ -83,7 +83,7 @@ const row = (backend: MemoryBackend, id: string) =>
   decodeRecord(backend.entries.get(`${NS}acct/activity/${id}`)!) as Record<string, unknown>
 /** The session's two stores: activity's open moves the links, and paylinks opens after it. */
 const openStores = (backend: MemoryBackend) =>
-  createPaylinks({ db: db(backend), activity: createActivity({ db: db(backend) }) })
+  createPaylinks({ db: db(backend), transfers: createTransfers({ db: db(backend) }) })
 /** What an activity migration does with the rows it holds. */
 const activityMoves = (backend: MemoryBackend, ids: string[]) =>
   db(backend).write((w) => moveLinksOut(w, ids))
@@ -108,10 +108,10 @@ const urlOn = (rollupVersion: number) =>
 describe("a link's key", () => {
   it("keeps two rollups' links with one secret apart through a historic import", async () => {
     const backend = seed([linkRow({ paylink: urlOn(1), txHash: "0xone" })], null)
-    const activity = createActivity({ db: db(backend) })
-    await activity.ready
+    const transfers = createTransfers({ db: db(backend) })
+    await transfers.ready
     const other = linkRow({ id: "op-2", operationId: "op-2", paylink: urlOn(2), txHash: "0xtwo" })
-    expect(await activity.importHistoricRows([other])).toBe(1)
+    expect(await transfers.importHistoricRows([other])).toBe(1)
     const paylinks = openStores(backend)
     const one = await paylinks.get(linkIdFor(params(1)))
     const two = await paylinks.get(linkIdFor(params(2)))
@@ -400,7 +400,7 @@ describe("createPaylinks: the open order", () => {
     const backend = seed([linkRow()])
     let opened!: () => void
     const ready = new Promise<void>((resolve) => (opened = resolve))
-    const paylinks = createPaylinks({ db: db(backend), activity: { ready } })
+    const paylinks = createPaylinks({ db: db(backend), transfers: { ready } })
     const off = paylinks.view.subscribe(() => {})
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(paylinks.view.get().loaded).toBe(false)
@@ -411,8 +411,8 @@ describe("createPaylinks: the open order", () => {
   })
 
   it("paylinks fails, never reads empty, when activity's open fails", async () => {
-    const activity = { ready: Promise.reject(new Error("locked")) }
-    const paylinks = createPaylinks({ db: db(seed([linkRow()])), activity })
+    const transfers = { ready: Promise.reject(new Error("locked")) }
+    const paylinks = createPaylinks({ db: db(seed([linkRow()])), transfers })
     const off = paylinks.view.subscribe(() => {})
     await expect(paylinks.ready).rejects.toThrow("locked")
     expect(paylinks.view.get()).toMatchObject({ loaded: false, failed: true })

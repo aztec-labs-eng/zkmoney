@@ -276,7 +276,7 @@ describe("capture service boundary contracts", () => {
     const { value, error } = await result
     expect(error).toBeUndefined()
     // The claim's operation is its only record: the chain files no row for it.
-    expect(await session().activity.all()).toEqual([])
+    expect(await session().transfers.all()).toEqual([])
     const { operations } = session()
     expect(operations.view.get().records.map((op) => op.kind)).toEqual(["paylink-claim"])
     const rows = operationRows(operations.view.get()).records as PaylinkTransaction[]

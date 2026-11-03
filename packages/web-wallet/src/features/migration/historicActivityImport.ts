@@ -42,7 +42,7 @@ export function importHistoricActivityOnce(
       readOtherDatabases: from
         ? async (read) => [read(await from.read())]
         : (read) => webStorage.readOtherDatabases(read),
-      transactions: own.activity,
+      transactions: own.transfers,
       sipaDeposits: own.sipaDeposits,
       withdrawals: own.withdrawals,
       savingsMoves: getSavingsMoveStore(),

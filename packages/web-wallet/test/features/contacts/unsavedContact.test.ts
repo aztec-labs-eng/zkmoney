@@ -67,7 +67,7 @@ describe("lookUpUnsavedContact", () => {
 
     const txHash = `0x${"5a".repeat(32)}`
     const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
-    await session().activity.record({
+    await session().transfers.record({
       ...sent,
       id: txHash,
       txHash,

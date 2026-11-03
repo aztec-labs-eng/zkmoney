@@ -21,10 +21,10 @@ const token = {
 describe("useFeed", () => {
   it("keeps Home's older open link while a row outside the window is opened by its hash", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    const { activity } = session()
+    const { transfers } = session()
     const now = Date.now()
     const received = (txHash: string, timestamp: number) =>
-      activity.record(
+      transfers.record(
         scannedRow({
           networkId: "0xnet",
           txHash,
@@ -50,7 +50,7 @@ describe("useFeed", () => {
       payToEmailSecret: "0xsecret",
     } as never
     await session().paylinks.put(recordOf(escrowed))
-    await activity.record(fundingOf(escrowed))
+    await transfers.record(fundingOf(escrowed))
     await received("0xold", now - 80 * 24 * 60 * 60 * 1000)
     for (let i = 0; i < 12; i++) await received(`0x${i + 10}`, now - i)
     const feed = feedRows(session(), undefined, "0xold")

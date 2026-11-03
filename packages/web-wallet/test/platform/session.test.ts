@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  createActivity,
+  createTransfers,
   createPaylinks,
   fundingOf,
   recordOf,
@@ -52,7 +52,7 @@ const chainRow = (txHash: string) => ({
 
 /** A row another writer saves under an account's namespace. */
 const commitRow = (db: Database, prefix: string, txHash: string) =>
-  createActivity({ db: db.scoped(prefix) }).record(chainRow(txHash))
+  createTransfers({ db: db.scoped(prefix) }).record(chainRow(txHash))
 
 const deps = pageSessionDeps(testPage())
 const opened: Session[] = []
@@ -82,9 +82,9 @@ afterEach(() => {
 describe("switchSession", () => {
   it("keeps the account's rows under its namespace", async () => {
     const { backend, db } = page()
-    await sessionOn(a, db).activity.record(chainRow("0xaa"))
+    await sessionOn(a, db).transfers.record(chainRow("0xaa"))
     expect(backend.entries.get("a.acct/activity/0xaa")).toBeDefined()
-    expect(await sessionOn(anonymous, db).activity.all()).toEqual([])
+    expect(await sessionOn(anonymous, db).transfers.all()).toEqual([])
   })
 
   it("returns the open session for the same account", () => {
@@ -107,18 +107,18 @@ describe("switchSession", () => {
 
   it("replaces the anonymous session with the first account's, and the old one stops hearing", async () => {
     const before = switchSession(anonymous, deps)
-    await vi.waitFor(() => expect(before.activity.view.get().loaded).toBe(true))
+    await vi.waitFor(() => expect(before.transfers.view.get().loaded).toBe(true))
     const after = switchSession(a, deps)
     expect(after === before).toBe(false)
     expect(session()).toBe(after)
     await commitRow(pageDb(), "", "0xab1e")
-    expect(before.activity.view.get().records).toEqual([])
+    expect(before.transfers.view.get().records).toEqual([])
   })
 
   it("starts an anonymous session's bell writer only once its bell is read", async () => {
     const { db } = page()
     const open = sessionOn(anonymous, db)
-    await open.activity.record(
+    await open.transfers.record(
       scannedRow({
         networkId: "0xnet",
         action: "receive",
@@ -142,12 +142,12 @@ describe("switchSession", () => {
   it("hears its namespace until it closes", async () => {
     const db = pageDb()
     const open = switchSession(a, deps)
-    await vi.waitFor(() => expect(open.activity.view.get().loaded).toBe(true))
+    await vi.waitFor(() => expect(open.transfers.view.get().loaded).toBe(true))
     await commitRow(db, "a.", "0xa1")
-    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
+    expect(open.transfers.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
     closeSession()
     await commitRow(db, "a.", "0xa2")
-    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
+    expect(open.transfers.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
     expect(session).toThrow()
   })
 
@@ -205,7 +205,7 @@ describe("switchSession", () => {
     /** The rows the bell reads, once they include one received now. */
     const bellRows = async (db: Database) => {
       const open = sessionOn(a, db)
-      await open.activity.record(receive("0xnew", Date.now()))
+      await open.transfers.record(receive("0xnew", Date.now()))
       const stop = open.bell.subscribe(() => {})
       const ids = () => open.bell.get().sources.rows.map((row) => row.id)
       await vi.waitFor(() => expect(ids()).toContain("0xnew"))
@@ -216,9 +216,9 @@ describe("switchSession", () => {
     it("reach back to an unread receive, never to an older entry of another kind", async () => {
       const { db, backend } = page()
       const now = Date.now()
-      const activity = createActivity({ db: db.scoped("a.") })
-      await activity.record(receive("0xold", now - 3 * DAY))
-      await activity.record(receive("0xancient", now - 30 * DAY))
+      const transfers = createTransfers({ db: db.scoped("a.") })
+      await transfers.record(receive("0xold", now - 3 * DAY))
+      await transfers.record(receive("0xancient", now - 30 * DAY))
       entry(backend, "transfer:receive:0xold", now - 3 * DAY)
       entry(backend, "bridge:deposit:0xsipa", now - 90 * DAY)
       expect(await bellRows(db)).toEqual(["0xold"])
@@ -252,8 +252,8 @@ describe("switchSession", () => {
   it("holds for Home its window and pending rows, and every link apart from its funding row", async () => {
     const { db } = page()
     const now = Date.now()
-    const activity = createActivity({ db: db.scoped("a.") })
-    const paylinks = createPaylinks({ db: db.scoped("a."), activity })
+    const transfers = createTransfers({ db: db.scoped("a.") })
+    const paylinks = createPaylinks({ db: db.scoped("a."), transfers })
     const link = async (txHash: string, over: object) => {
       const row = {
         id: txHash,
@@ -270,12 +270,12 @@ describe("switchSession", () => {
         ...over,
       } as never
       await paylinks.put(recordOf(row))
-      await activity.record(fundingOf(row))
+      await transfers.record(fundingOf(row))
     }
     await link("0xescrowed", {})
     await link("0xclaimed", { isClaimed: true, claimedAt: now - 60 * 24 * 60 * 60 * 1000 })
     for (let i = 0; i < 12; i++) {
-      await activity.record(
+      await transfers.record(
         scannedRow({
           networkId: "0xnet",
           txHash: `0x${i + 10}`,

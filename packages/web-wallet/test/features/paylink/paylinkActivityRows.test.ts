@@ -16,7 +16,7 @@ import {
   linkedActivity,
   operationRows,
   sweepLinks,
-  type Activity,
+  type Transfers,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { activeNamespace, closeSession, session, switchSession } from "../../../src/session/session"
@@ -126,10 +126,10 @@ async function refundRow() {
 /** A flow's rejection before its tx reached the node. */
 const unsent = { survived: async () => null }
 
-let store: Activity
+let store: Transfers
 
 beforeEach(() => {
-  store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).activity
+  store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).transfers
 })
 afterEach(closeSession)
 
@@ -243,8 +243,8 @@ describe("paylink activity rows", () => {
     const spent = async (rows: readonly { txHash: string }[]) =>
       new Map(rows.map((r) => [r.txHash, true]))
     await walletStorage.flush()
-    const { paylinks, activity, operations } = session()
-    await sweepLinks({ checkSpent: spent, links: paylinks, operations, activity }, "0xnet")
+    const { paylinks, transfers, operations } = session()
+    await sweepLinks({ checkSpent: spent, links: paylinks, operations, transfers }, "0xnet")
 
     const create = (await savedRows()).find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(create.isClaimed).toBeFalsy()

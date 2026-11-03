@@ -34,7 +34,7 @@ afterEach(closeSession)
 it("reads the link as refunding from the tap, before any chain read", async () => {
   await seedBootConfig()
   const own = openTestSession()
-  await own.activity.importHistoricRows([
+  await own.transfers.importHistoricRows([
     {
       action: "Pay To Email",
       emailPaymentAction: "Pay To Email",

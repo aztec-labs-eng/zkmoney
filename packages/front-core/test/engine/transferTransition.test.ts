@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   keepOwned,
-  activityTransition,
-  type ActivityEvent,
-} from "../../src/engine/activityTransition"
+  transferTransition,
+  type TransferEvent,
+} from "../../src/engine/transferTransition"
 import type { Transaction } from "../../src/types/transactions"
 
 const base = { id: "r", timestamp: 1, amountAtomic: 0n, action: "send" } as Transaction
@@ -20,7 +20,7 @@ const states: Record<string, Partial<Transaction>> = {
 
 const S = QueueStatus.SUCCESS
 const F = QueueStatus.FAILED
-const events: Record<string, ActivityEvent> = {
+const events: Record<string, TransferEvent> = {
   "interrupted": { type: "interrupted" },
   "confirmed ok": { type: "confirmed", at: 5, status: S },
   "confirmed ok@1": { type: "confirmed", at: 5, status: S, epoch: 1 },
@@ -98,7 +98,7 @@ describe("activity transition: status", () => {
   for (const [eventName, event] of Object.entries(events)) {
     for (const [stateName, state] of Object.entries(states)) {
       it(`${eventName} on ${stateName}`, () => {
-        const next = activityTransition({ ...base, ...state } as Transaction, event)
+        const next = transferTransition({ ...base, ...state } as Transaction, event)
         expect(summary(next)).toBe(expected[eventName][stateName])
       })
     }

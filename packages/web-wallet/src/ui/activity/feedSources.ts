@@ -12,7 +12,7 @@ import {
   legacyStore,
   operationRows,
   syncCatchUp,
-  type Activity,
+  type Transfers,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
@@ -74,14 +74,14 @@ export interface ActivityReads {
 }
 
 export function activityReads(
-  activity: Activity,
+  transfers: Transfers,
   paylinks: Paylinks,
   operations: Pick<Operations, "view">,
 ): ActivityReads {
   return {
-    pending: activity.query("pending", PENDING),
+    pending: transfers.query("pending", PENDING),
     open: paylinks.query("open", OPEN),
-    paying: activity.query("request", {}),
+    paying: transfers.query("request", {}),
     transfers: transferRows(operations),
   }
 }
@@ -171,13 +171,13 @@ export function feedSources(
 
 /** The rows exchanged with these L2 addresses, this device's sends to them among them. */
 export function peerRows(
-  activity: Pick<Activity, "query">,
+  transfers: Pick<Transfers, "query">,
   operations: Pick<Operations, "view">,
   addresses: readonly string[],
 ): ReadonlyStore<RecordSet<Transaction>> {
   const peers = new Set(addresses.map((address) => address.toLowerCase()))
   return mergedRows([
-    ...[...peers].map((address) => activity.query("peer", address)),
+    ...[...peers].map((address) => transfers.query("peer", address)),
     transferRows(operations, (op) => op.kind === "send" && peers.has(op.payload.to.toLowerCase())),
   ])
 }
@@ -187,13 +187,13 @@ const RECENT_PEOPLE_ROWS = 100
 
 /** What `recentContacts` reads: the newest interactions with contacts, whatever the feed shows. */
 export function contactActivity(
-  activity: Activity,
+  transfers: Transfers,
   reads: Pick<ActivityReads, "transfers">,
   requests: Requests,
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
 ): ReadonlyStore<ContactActivitySources> {
-  const recent = activity.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
+  const recent = transfers.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
     [
       mergedRows([recent, reads.transfers]),

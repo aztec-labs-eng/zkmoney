@@ -14,8 +14,8 @@ let fixtureSequence = 0
 
 /** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
-  const { activity, operations } = session()
-  const rows = [...(await activity.all()), ...operations.view.get().records]
+  const { transfers, operations } = session()
+  const rows = [...(await transfers.all()), ...operations.view.get().records]
   const base = kind === "paylink-create" ? 0x78410000n : 0x78420000n
   for (;;) {
     const sequence = ++fixtureSequence
@@ -29,8 +29,8 @@ async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", funding
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const { activity, paylinks, operations } = session()
-  const rows = [...(await linkedActivity(activity, paylinks, operations)), ...operationRows(operations.view.get()).records]
+  const { transfers, paylinks, operations } = session()
+  const rows = [...(await linkedActivity(transfers, paylinks, operations)), ...operationRows(operations.view.get()).records]
   return rows.filter((row) => row.operationId?.startsWith("capture-")).map((tx) => {
     const row = tx as PaylinkTransaction
     return { operationId: row.operationId, kind: row.kind, status: row.status, txHash: row.txHash, amount: row.token?.amount, paylink: row.paylink, secret: row.payToEmailSecret }

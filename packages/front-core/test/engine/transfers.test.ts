@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum, QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
 import {
-  activityPages,
-  createActivity,
+  transferPages,
+  createTransfers,
   PENDING,
-  storedActivity,
-  type Activity,
-} from "../../src/engine/activity"
+  storedTransfers,
+  type Transfers,
+} from "../../src/engine/transfers"
 import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord, loadRecords, timeKey } from "../../src/engine/persistentStore"
@@ -75,11 +75,11 @@ const link = (
   ...over,
 })
 
-function open(backend: DatabaseBackend = memoryBackend()): Activity {
-  return createActivity({ db: openDatabase(backend) })
+function open(backend: DatabaseBackend = memoryBackend()): Transfers {
+  return createTransfers({ db: openDatabase(backend) })
 }
 
-const ids = async (activity: Activity) => (await activity.all()).map((row) => row.id).sort()
+const ids = async (transfers: Transfers) => (await transfers.all()).map((row) => row.id).sort()
 
 describe("activity: rows by hash", () => {
   it("files a scanned transfer once, and never beside an older build's own row", async () => {
@@ -87,26 +87,26 @@ describe("activity: rows by hash", () => {
     const own = pendingSend({ txHash: "0xaa" })
     backend.entries.set("acct/activity/op-1", encodeRecord(own))
     backend.entries.set("acct/meta/activity", "3")
-    const activity = open(backend)
-    expect((await activity.record(scanned({ action: "send" }))).inserted).toBe(false)
-    const receive = await activity.record(scanned({ txHash: "0xBB" }))
+    const transfers = open(backend)
+    expect((await transfers.record(scanned({ action: "send" }))).inserted).toBe(false)
+    const receive = await transfers.record(scanned({ txHash: "0xBB" }))
     expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", txHash: "0xbb" } })
-    const replay = await activity.record(scanned({ txHash: "0xbb", from: "@mallory" }))
+    const replay = await transfers.record(scanned({ txHash: "0xbb", from: "@mallory" }))
     expect((replay.tx as TokenTransaction).from).toBe("@alice")
-    expect(await ids(activity)).toEqual(["0xbb", "op-1"])
+    expect(await ids(transfers)).toEqual(["0xbb", "op-1"])
   })
 
   it("fills a missing memo", async () => {
-    const activity = open()
-    await activity.record(scanned({ txHash: "0xpay" }))
-    expect(await activity.backfillMemo("0xpay", "hi")).toBe(true)
-    expect(await activity.backfillMemo("0xpay", "again")).toBe(false)
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0xpay" }))
+    expect(await transfers.backfillMemo("0xpay", "hi")).toBe(true)
+    expect(await transfers.backfillMemo("0xpay", "again")).toBe(false)
   })
 
   it("upgrades a scanned receive to a payout in place, and keeps a scanned send", async () => {
-    const activity = open()
-    await activity.record(scanned({ action: "send", txHash: "0x01" }))
-    await activity.record(scanned({ txHash: "0x02" }))
+    const transfers = open()
+    await transfers.record(scanned({ action: "send", txHash: "0x01" }))
+    await transfers.record(scanned({ txHash: "0x02" }))
     const payout = (txHash: string) =>
       payoutRow({
         action: PaylinkActionEnum.CLAIM,
@@ -119,17 +119,17 @@ describe("activity: rows by hash", () => {
         networkId: "net",
       })
     const replaces = { replaces: TokenActionEnum.RECEIVE }
-    expect((await activity.record(payout("0x02"), replaces)).inserted).toBe(true)
-    expect((await activity.record(payout("0x01"), replaces)).inserted).toBe(false)
-    const rows = await activity.all()
+    expect((await transfers.record(payout("0x02"), replaces)).inserted).toBe(true)
+    expect((await transfers.record(payout("0x01"), replaces)).inserted).toBe(false)
+    const rows = await transfers.all()
     expect(rows.map((r) => r.action).sort()).toEqual([PaylinkActionEnum.CLAIM, "send"])
   })
 })
 
 describe("activity: indexes", () => {
   it("moves a row's entries when its time or counterparty changes", async () => {
-    const activity = open()
-    await activity.record(scanned({ txHash: "0x01", senderL2Address: "0xBob", timestamp: 5 }))
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x01", senderL2Address: "0xBob", timestamp: 5 }))
     const payout = payoutRow({
       action: PaylinkActionEnum.CLAIM,
       txHash: "0x01",
@@ -140,44 +140,45 @@ describe("activity: indexes", () => {
       blockNumber: 1,
       networkId: "net",
     })
-    await activity.record(payout, { replaces: TokenActionEnum.RECEIVE })
-    expect(await loadRecords(activity.query("peer", "0xbob"))).toEqual([])
-    expect((await loadRecords(activity.query("time", { before: timeKey(6) }))).length).toBe(0)
-    expect((await loadRecords(activity.query("hash", "0x01"))).map((r) => r.id)).toEqual(["0x01"])
+    await transfers.record(payout, { replaces: TokenActionEnum.RECEIVE })
+    expect(await loadRecords(transfers.query("peer", "0xbob"))).toEqual([])
+    expect((await loadRecords(transfers.query("time", { before: timeKey(6) }))).length).toBe(0)
+    expect((await loadRecords(transfers.query("hash", "0x01"))).map((r) => r.id)).toEqual(["0x01"])
   })
 
   it("reads a contact's rows by address and by tag, and a request's by its id", async () => {
-    const activity = open()
-    await activity.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xA1" }))
-    await activity.record(scanned({ txHash: "0x02", from: "@carol", requestId: "0xR" }))
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xA1" }))
+    await transfers.record(scanned({ txHash: "0x02", from: "@carol", requestId: "0xR" }))
     const sent = { ...scanned({ txHash: "0x03" }), action: "send", to: "0xa1", toTag: "alice" }
-    await activity.record(sent as OnNetwork<TokenTransaction>)
+    await transfers.record(sent as OnNetwork<TokenTransaction>)
     const peer = async (value: string) =>
-      (await loadRecords(activity.query("peer", value))).map((r) => r.id).sort()
+      (await loadRecords(transfers.query("peer", value))).map((r) => r.id).sort()
     expect(await peer("0xa1")).toEqual(["0x01", "0x03"])
     expect(await peer("alice")).toEqual(["0x01", "0x03"])
-    const paying = await loadRecords(activity.query("request", "0xr"))
+    const paying = await loadRecords(transfers.query("request", "0xr"))
     expect(paying.map((r) => r.id)).toEqual(["0x02"])
   })
 
   it("keeps the pending rows under one key, until they end", async () => {
-    const activity = open()
-    await activity.record(scanned())
-    await activity.record(scanned({ txHash: "0xBB" }))
-    const { reorgEpoch } = await activity.demoteByTxHash("0xaa")
-    const pending = activity.query("pending", PENDING)
+    const transfers = open()
+    await transfers.record(scanned())
+    await transfers.record(scanned({ txHash: "0xBB" }))
+    const { reorgEpoch } = await transfers.demoteByTxHash("0xaa")
+    const pending = transfers.query("pending", PENDING)
     expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["0xaa"])
-    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
+    await transfers.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
     expect(await loadRecords(pending)).toEqual([])
   })
 
   it("holds the newest rows in its view, newest first", async () => {
-    const activity = open()
-    for (let i = 1; i <= 12; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
-    const stop = activity.view.subscribe(() => {})
-    await activity.ready
+    const transfers = open()
+    for (let i = 1; i <= 12; i++)
+      await transfers.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const stop = transfers.view.subscribe(() => {})
+    await transfers.ready
     await new Promise((r) => setTimeout(r, 0))
-    const { records, loaded } = activity.view.get()
+    const { records, loaded } = transfers.view.get()
     expect(loaded).toBe(true)
     expect(records.map((r) => r.timestamp)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
     stop()
@@ -186,9 +187,9 @@ describe("activity: indexes", () => {
 
 describe("activity: pages", () => {
   it("reads one more page at a time, and keeps the last shown while the next loads", async () => {
-    const activity = open()
-    for (let i = 1; i <= 5; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
-    const pages = activityPages(activity, 2)
+    const transfers = open()
+    for (let i = 1; i <= 5; i++) await transfers.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const pages = transferPages(transfers, 2)
     const seen: number[] = []
     const stop = pages.rows.subscribe(() => seen.push(pages.rows.get().records.length))
     await new Promise((r) => setTimeout(r, 0))
@@ -208,9 +209,9 @@ describe("activity: pages", () => {
 describe("activity: pages failing", () => {
   it("keeps the page shown when the next one fails, and reads it again on the next more", async () => {
     const backend = memoryBackend()
-    const activity = open(backend)
-    for (let i = 1; i <= 5; i++) await activity.record(scanned({ txHash: `0x${i}`, timestamp: i }))
-    const pages = activityPages(activity, 2)
+    const transfers = open(backend)
+    for (let i = 1; i <= 5; i++) await transfers.record(scanned({ txHash: `0x${i}`, timestamp: i }))
+    const pages = transferPages(transfers, 2)
     const stop = pages.rows.subscribe(() => {})
     await new Promise((r) => setTimeout(r, 0))
     backend.failing = { reads: true }
@@ -228,15 +229,15 @@ describe("activity: pages failing", () => {
 
 describe("activity: lifecycle", () => {
   it("fences a stale settle after a reorg demote", async () => {
-    const activity = open()
-    await activity.record(scanned())
-    const { reorgEpoch } = await activity.demoteByTxHash("0xaa")
-    expect((await activity.byHash("0xaa"))?.status).toBe("pending")
-    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5)
-    expect((await activity.byHash("0xaa"))?.status).toBe("pending")
-    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
-    expect(await activity.byHash("0xaa")).toMatchObject({ status: "success", endTime: 5 })
-    expect(await activity.demoteByTxHash("0xaa", { terminal: "failed" })).toEqual({
+    const transfers = open()
+    await transfers.record(scanned())
+    const { reorgEpoch } = await transfers.demoteByTxHash("0xaa")
+    expect((await transfers.byHash("0xaa"))?.status).toBe("pending")
+    await transfers.settleByHash("0xaa", QueueStatus.SUCCESS, 5)
+    expect((await transfers.byHash("0xaa"))?.status).toBe("pending")
+    await transfers.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
+    expect(await transfers.byHash("0xaa")).toMatchObject({ status: "success", endTime: 5 })
+    expect(await transfers.demoteByTxHash("0xaa", { terminal: "failed" })).toEqual({
       matched: true,
       reorgEpoch: 2,
     })
@@ -245,18 +246,18 @@ describe("activity: lifecycle", () => {
   it("commits writes that share a transaction together, or not at all", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const activity = createActivity({ db })
-    await activity.ready
+    const transfers = createTransfers({ db })
+    await transfers.ready
     backend.failing.commits = true
     await expect(
       db.write(async (w) => {
-        await activity.record(scanned({ txHash: "0x1" }), {}, w)
-        await activity.record(scanned({ txHash: "0x2" }), {}, w)
+        await transfers.record(scanned({ txHash: "0x1" }), {}, w)
+        await transfers.record(scanned({ txHash: "0x2" }), {}, w)
       }),
     ).rejects.toThrow()
     backend.failing.commits = false
-    expect(await activity.hasTxHash("0x1")).toBe(false)
-    expect(await activity.hasTxHash("0x2")).toBe(false)
+    expect(await transfers.hasTxHash("0x1")).toBe(false)
+    expect(await transfers.hasTxHash("0x2")).toBe(false)
   })
 })
 
@@ -319,21 +320,21 @@ describe("activity: migration", () => {
     const rows = [pendingSend(), pendingSend({ id: "op-2", operationId: "op-2", txHash: "0x2" })]
     for (const row of rows) backend.entries.set(`acct/activity/${row.id}`, encodeRecord(row))
     backend.entries.set("acct/meta/activity", "3")
-    const activity = open(backend)
-    await activity.ready
-    expect(await activity.get("op-1")).toMatchObject({
+    const transfers = open(backend)
+    await transfers.ready
+    expect(await transfers.get("op-1")).toMatchObject({
       status: "failed",
       failure: { code: "tx.interrupted" },
     })
-    expect(await activity.get("op-2")).toMatchObject({ status: "pending", txHash: "0x2" })
+    expect(await transfers.get("op-2")).toMatchObject({ status: "pending", txHash: "0x2" })
   })
 
   it("carries every legacy row, keyed and converted, and leaves the legacy key in place", async () => {
     const backend = memoryBackend()
     backend.entries.set(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
-    const activity = open(backend)
-    await activity.ready
-    const rows = new Map((await activity.all()).map((r): [string, Transaction] => [r.id, r]))
+    const transfers = open(backend)
+    await transfers.ready
+    const rows = new Map((await transfers.all()).map((r): [string, Transaction] => [r.id, r]))
     expect([...rows.keys()].sort()).toEqual(legacyIds)
     expect(rows.get("op-a")).toMatchObject({ failure: { code: "tx.interrupted" } })
     expect(rows.get("op-b")?.failure).toEqual({ code: "tx.failed", detail: "boom" })
@@ -343,7 +344,7 @@ describe("activity: migration", () => {
     for (const row of rows.values()) expect(row).not.toHaveProperty("queueId")
     expect(backend.entries.get(TRANSACTIONS_STORAGE_KEY)).toBeDefined()
     expect(backend.entries.get("acct/meta/activity")).toBe("4")
-    expect((await activity.byHash("0xc"))?.id).toBe("0xc")
+    expect((await transfers.byHash("0xc"))?.id).toBe("0xc")
   })
 
   it("carries the account blob's rows where no build split them out, never over the split key", async () => {
@@ -361,9 +362,9 @@ describe("activity: migration", () => {
     backend.entries.set(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
     backend.entries.set("acct/meta/activity", "1")
     backend.entries.set("acct/activity/0xee", encodeRecord(scanned({ txHash: "0xee" })))
-    const activity = open(backend)
-    expect(await ids(activity)).toEqual(["0xee"])
-    expect((await activity.byHash("0xee"))?.id).toBe("0xee")
+    const transfers = open(backend)
+    expect(await ids(transfers)).toEqual(["0xee"])
+    expect((await transfers.byHash("0xee"))?.id).toBe("0xee")
   })
 
   it("opens empty from a malformed or missing blob", async () => {
@@ -374,30 +375,30 @@ describe("activity: migration", () => {
   })
 
   it("adds a retired rollup's rows once, failed where unfinished", async () => {
-    const activity = open()
-    await activity.record(scanned({ txHash: "0xC" }))
-    expect(await activity.importHistoricRows(legacy)).toBe(1)
-    expect(await activity.importHistoricRows(legacy)).toBe(0)
-    expect((await activity.byHash("0xd"))?.status).toBe("success")
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0xC" }))
+    expect(await transfers.importHistoricRows(legacy)).toBe(1)
+    expect(await transfers.importHistoricRows(legacy)).toBe(0)
+    expect((await transfers.byHash("0xd"))?.status).toBe("success")
   })
 
   it("moves a saved row's link out on open, and a retired rollup's on import", async () => {
     const backend = memoryBackend()
     backend.entries.set("acct/meta/activity", "3")
     backend.entries.set("acct/activity/0xl", encodeRecord(link("0xl")))
-    const activity = open(backend)
-    await activity.ready
-    expect(await activity.get("0xl")).not.toHaveProperty("payToEmailSecret")
+    const transfers = open(backend)
+    await transfers.ready
+    expect(await transfers.get("0xl")).not.toHaveProperty("payToEmailSecret")
     expect([...backend.entries.keys()].some((k) => k.startsWith("acct/activity.i/link/"))).toBe(
       false,
     )
     expect(
-      await activity.importHistoricRows([
+      await transfers.importHistoricRows([
         link("0xm", { payToEmailSecret: "0xt", paylink: "url2" }),
       ]),
     ).toBe(1)
-    expect(await activity.get("0xm")).not.toHaveProperty("paylink")
-    const stored = storedActivity({
+    expect(await transfers.get("0xm")).not.toHaveProperty("paylink")
+    const stored = storedTransfers({
       get: (key) => backend.entries.get(key),
       keys: (prefix) => [...backend.entries.keys()].filter((k) => k.startsWith(prefix)),
     }) as PaylinkTransaction[]
@@ -419,7 +420,7 @@ describe("activity: migration", () => {
       payload: { networkId: "net", token, amountAtomic: "1500000", to: "0xbob" },
     }
     const entries = new Map([["acct/operations/op-s", encodeRecord(send)]])
-    const stored = storedActivity({
+    const stored = storedTransfers({
       get: (key) => entries.get(key),
       keys: (prefix) => [...entries.keys()].filter((k) => k.startsWith(prefix)),
     }) as TokenTransaction[]

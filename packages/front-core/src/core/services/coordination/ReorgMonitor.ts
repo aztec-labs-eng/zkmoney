@@ -16,7 +16,7 @@ import { loadRecords, timeKey } from "../../../engine/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
-import { PENDING, type Activity } from "../../../engine/activity"
+import { PENDING, type Transfers } from "../../../engine/transfers"
 import type { Withdrawals } from "../../../engine/withdrawals"
 import type { Operations } from "../../../engine/operations"
 import type { OperationRecord } from "../../../engine/operationTransition"
@@ -40,7 +40,7 @@ export type ConfirmationOutcome = { txHash: string } & (
 export type ConfirmationListener = (outcome: ConfirmationOutcome) => void
 
 export type ReorgTransactionStore = Pick<
-  Activity,
+  Transfers,
   "query" | "byHash" | "apply" | "demoteByTxHash" | "settleByHash"
 >
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">

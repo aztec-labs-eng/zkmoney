@@ -5,9 +5,9 @@ import {
   sweepLinks,
   type CheckSpent,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
-import type { Activity } from "../../src/engine/activity"
+import type { Transfers } from "../../src/engine/transfers"
 import { createOperations, type Operations } from "../../src/engine/operations"
-import { seededActivity } from "../utils/activityFixture"
+import { seededActivity } from "../utils/transferFixture"
 import { loadRecords } from "../../src/engine/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
@@ -31,7 +31,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
   } as PaylinkTransaction)
 
 /** The ids each store was seeded with, in order. */
-const seeded = new WeakMap<Activity, string[]>()
+const seeded = new WeakMap<Transfers, string[]>()
 const makeStorage = (rows: Transaction[]) => {
   const storage = seededActivity(rows)
   seeded.set(
@@ -40,7 +40,7 @@ const makeStorage = (rows: Transaction[]) => {
   )
   return storage
 }
-const at = async (storage: Activity, i: number) =>
+const at = async (storage: Transfers, i: number) =>
   (await storage.get(seeded.get(storage)![i])) as PaylinkTransaction
 
 // Resolves spent=true for any row whose txHash is in `spent`.
@@ -56,7 +56,7 @@ const sweep = (
   operations: Operations = createOperations({ db: storage.db }),
   signal?: AbortSignal,
 ) =>
-  sweepLinks({ checkSpent, links: storage.paylinks, operations, activity: storage }, NET, signal)
+  sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {

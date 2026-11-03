@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { createActivity, type Activity } from "../../../src/engine/activity"
+import { createTransfers, type Transfers } from "../../../src/engine/transfers"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { scannedRow } from "../../../src/core/services/transactions/TransferEventScanner"
@@ -47,7 +47,7 @@ const sampleToken = (): TokenInTxService => ({
 
 const resetSingletons = () => {}
 
-let activity: Activity
+let transfers: Transfers
 
 /** Scripted node: per-hash receipt or "throw"; records call order. */
 function makeNode() {
@@ -79,7 +79,7 @@ async function seedRow(
   } = {},
 ) {
   const status = opts.status ?? "pending"
-  await activity.record({
+  await transfers.record({
     id: "q-" + txHash.slice(-4),
     action: "send",
     token: sampleToken(),
@@ -102,22 +102,22 @@ async function seedRow(
 }
 
 async function rowByHash(txHash: string) {
-  return (await activity.byHash(txHash))!
+  return (await transfers.byHash(txHash))!
 }
 
 const setTier = async (txHash: string, tier: TxStatus) =>
-  activity.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
+  transfers.apply((await rowByHash(txHash)).id, { type: "anchored", tier })
 
 function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
-  activity = createActivity({ db: openDatabase(memoryBackend()) })
+  transfers = createTransfers({ db: openDatabase(memoryBackend()) })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
     node: chain.node,
     networkId: NET,
-    transactionStorage: activity,
+    transactionStorage: transfers,
     onOutcome: (o) => outcomes.push(o),
   }
   return { adapter, chain, outcomes, deps }
@@ -154,7 +154,7 @@ describe("ReorgMonitor.runPass", () => {
 
   it("a received payment that fails is flagged incoming", async () => {
     const { chain, outcomes, deps } = setup()
-    await activity.record(
+    await transfers.record(
       scannedRow({
         amountAtomic: 0n,
         txHash: TX,
@@ -253,7 +253,7 @@ describe("ReorgMonitor.runPass", () => {
 
   it("rows beyond the four surfaces (faucet, paylink-create) are reconciled", async () => {
     const { chain, deps } = setup()
-    await activity.record({
+    await transfers.record({
       id: TX,
       networkId: NET,
       action: "faucet",
@@ -263,7 +263,7 @@ describe("ReorgMonitor.runPass", () => {
       status: "success",
       txHash: TX,
     })
-    await activity.record({
+    await transfers.record({
       id: TX2,
       networkId: NET,
       amountAtomic: 0n,
@@ -292,7 +292,7 @@ describe("ReorgMonitor.runPass", () => {
       ["old-settled", TX, "success"],
       ["old-pending", TX2, "pending"],
     ] as const) {
-      await activity.record({
+      await transfers.record({
         id,
         networkId: NET,
         action: "send",

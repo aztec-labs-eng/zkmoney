@@ -12,7 +12,7 @@ import { createOperations } from "../../src/engine/operations"
 import { linkedActivity } from "../../src/engine/paylinks"
 import { loadRecords } from "../../src/engine/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
-import { seededActivity } from "../utils/activityFixture"
+import { seededActivity } from "../utils/transferFixture"
 
 type Storage = ReturnType<typeof seededActivity>
 

@@ -14,8 +14,8 @@ import {
   type RecordSet,
 } from "./persistentStore"
 import { WalletError } from "./errors"
-import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
-import { legacyRow, legacyRows } from "./activityLegacy"
+import { keepOwned, transferTransition, type TransferEvent } from "./transferTransition"
+import { legacyRow, legacyRows } from "./transferLegacy"
 import { legacyLinkRows, moveLinksOut } from "./paylinks"
 import type { PaylinkRecord } from "./paylinkTransition"
 import { operationIndex, operationRows } from "./operations"
@@ -32,7 +32,7 @@ export const RECENT_ROWS = 10
  * - `peer`: a send's or receive's counterparty, as an address and as a tag.
  * - `pending`: every pending row, under `PENDING`.
  */
-export type ActivityIndex = "time" | "hash" | "request" | "peer" | "pending"
+export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending"
 
 export const PENDING = "1"
 
@@ -40,31 +40,32 @@ export type Recorded<T extends Transaction> =
   | { tx: T; inserted: true }
   | { tx: Transaction; inserted: false }
 
-export interface ActivityDeps {
+export interface TransfersDeps {
   /** The account's database. */
   db: Database
 }
 
 /**
- * The account's activity rows, one record each, keyed by tx hash: what the chain shows. This
- * device's own transfers are their operations; an own row an older build kept, keyed by its
- * operation id, stays. A created link's row is its funding transfer; the link is in `paylinks`. A
- * row's status and anchors change only through `activityTransition`. Reads hold saved rows only. A write without `w` commits on its own and resolves once saved; with one, it
- * joins that transaction.
+ * Every transfer the chain shows that this device did not start, in both directions, one record
+ * each, keyed by tx hash. This device's own transfers are their operations; an own row an older
+ * build kept, keyed by its operation id, stays. A created link's row is its funding transfer; the
+ * link is in `paylinks`. A row's status and anchors change only through `transferTransition`. Reads
+ * hold saved rows only. A write without `w` commits on its own and resolves once saved; with one,
+ * it joins that transaction.
  */
-export interface Activity {
+export interface Transfers {
   /** Settles once the open's migration and index build are saved. */
   readonly ready: Promise<void>
   /** The `RECENT_ROWS` newest rows, newest first. */
   readonly view: ReadonlyStore<RecordSet<Transaction>>
-  query(index: ActivityIndex, at: string | IndexRange): ReadonlyStore<RecordSet<Transaction>>
+  query(index: TransferIndex, at: string | IndexRange): ReadonlyStore<RecordSet<Transaction>>
   get(id: string, w?: Write): Promise<Transaction | undefined>
   /** The row whose own hash this is. */
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
   /** Whether any row carries this hash. */
   hasTxHash(txHash: string, w?: Write): Promise<boolean>
   /** Applies `event` to the row; the row when it changed. */
-  apply(id: string, event: ActivityEvent, w?: Write): Promise<Transaction | undefined>
+  apply(id: string, event: TransferEvent, w?: Write): Promise<Transaction | undefined>
   /**
    * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
    * receive when `replaces` names it: a paylink payout's row takes its place, under its id.
@@ -115,7 +116,7 @@ function values(...raw: (string | undefined | null | false)[]): string[] {
 const peerOf = (raw: string | undefined) =>
   !raw ? undefined : /^0x/i.test(raw) ? raw : normalizeTag(raw) ?? undefined
 
-const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = {
+const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = {
   time: (row) => [timeKey(row.timestamp)],
   hash: (row) => values(row.txHash),
   request: (row) => values((row as TokenTransaction).requestId),
@@ -129,11 +130,11 @@ const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = 
 }
 
 /**
- * The rows a database no activity store is open on holds, such as a retired rollup's: this store's
+ * The rows a database no transfers store is open on holds, such as a retired rollup's: this store's
  * records with their links folded in, its own transfers' operations as rows, then the legacy
  * blob's, in their own formats.
  */
-export function storedActivity(db: {
+export function storedTransfers(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
 }): object[] {
@@ -186,14 +187,14 @@ async function migrate(db: Database, from: number | undefined, w: Write): Promis
   const rows = await w.getMany(keys)
   rows.forEach((raw, i) => {
     const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
-    const next = row?.operationId && !row.txHash && activityTransition(row, { type: "interrupted" })
+    const next = row?.operationId && !row.txHash && transferTransition(row, { type: "interrupted" })
     if (next) w.put(keys[i], encodeRecord(next))
   })
 }
 
-export function createActivity(deps: ActivityDeps): Activity {
+export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
-  const store = persistentStore<Transaction, ActivityIndex>(db, {
+  const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
     version: 4,
     id: (row) => row.id,
@@ -223,8 +224,8 @@ export function createActivity(deps: ActivityDeps): Activity {
     return current.flatMap((row) => (row && lower(row.txHash) === hash ? [row] : []))
   }
   const byHash = (txHash: string, w?: Write) => carrying(txHash, w).then((rows) => rows[0])
-  const apply = (id: string, event: ActivityEvent, w?: Write) =>
-    store.apply(id, (row) => row && activityTransition(row, event), w)
+  const apply = (id: string, event: TransferEvent, w?: Write) =>
+    store.apply(id, (row) => row && transferTransition(row, event), w)
 
   return {
     ready: store.ready,
@@ -365,9 +366,9 @@ function historicRow(row: Transaction): Transaction {
 }
 
 /** Rows the Activity screen reads per page. */
-export const ACTIVITY_PAGE = 50
+export const TRANSFER_PAGE = 50
 
-export interface ActivityPages {
+export interface TransferPages {
   /** The newest rows, a page more after each `more`; a page that is loading keeps the last shown. */
   readonly rows: ReadonlyStore<RecordSet<Transaction> & { complete: boolean }>
   /** Reads one more page, once the last one loaded and filled. */
@@ -378,16 +379,16 @@ export interface ActivityPages {
  * The Activity screen's rows, newest first. Each page is a larger `time` query; the one shown stays
  * watched until the next one loads, so the list never empties while it grows.
  */
-export function activityPages(
-  activity: Pick<Activity, "query">,
-  page = ACTIVITY_PAGE,
-): ActivityPages {
+export function transferPages(
+  transfers: Pick<Transfers, "query">,
+  page = TRANSFER_PAGE,
+): TransferPages {
   type Shown = RecordSet<Transaction> & { complete: boolean }
   type Page = { limit: number; query: ReadonlyStore<RecordSet<Transaction>> }
   const shown = memoryStore<Shown>({ records: [], loaded: false, failed: false, complete: false })
   const pageOf = (limit: number): Page => ({
     limit,
-    query: activity.query("time", { reverse: true, limit }),
+    query: transfers.query("time", { reverse: true, limit }),
   })
   /** The page shown, and the larger one loading behind it. */
   let held = [pageOf(page)]

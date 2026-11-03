@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   activityCsv,
   activityCsvFileName,
-  activityPages,
+  transferPages,
   bestEffort,
   formatDateLabel,
   savingsCsv,
@@ -13,7 +13,7 @@ import {
   useStore,
   type ActivityCsvToken,
   type ActivityFilter,
-  type ActivityPages,
+  type TransferPages,
 } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { isDemoMode } from "../../../dev/demoFlag"
@@ -70,8 +70,8 @@ function useWalletToken(): ActivityCsvToken | undefined {
  * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
  */
 export function ActivityScreen() {
-  const { activity, reads } = useSession()
-  const pages = useMemo(() => activityPages(activity), [activity])
+  const { transfers, reads } = useSession()
+  const pages = useMemo(() => transferPages(transfers), [transfers])
   // A paid link's row dates it, wherever the row sits.
   const rows = useMemo(
     () => mergedRows([pages.rows, reads.paying, reads.transfers]),
@@ -84,9 +84,9 @@ export function ActivityScreen() {
   )
 }
 
-function Activity({ pages }: { pages: ActivityPages }) {
+function Activity({ pages }: { pages: TransferPages }) {
   const { feed } = useActivityHost()
-  const { activity, reads } = useSession()
+  const { transfers, reads } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -179,7 +179,7 @@ function Activity({ pages }: { pages: ActivityPages }) {
               const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
               // Every row, read once for the file, and every transfer this device made.
-              const csv = activity.all().then((rows) =>
+              const csv = transfers.all().then((rows) =>
                 activityCsv({
                   ...feed.csv,
                   transactions: [...rows, ...reads.transfers.get().records],

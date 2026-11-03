@@ -22,7 +22,7 @@ import type {
   TransferEventSource,
 } from "@obsidion/sdk"
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
-import type { Activity } from "../../../engine/activity"
+import type { Transfers } from "../../../engine/transfers"
 import type { Database, Write } from "../../../engine/database"
 import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
@@ -57,7 +57,7 @@ export interface PaylinkRescanDeps {
   >
   /** The share URL the platform writes on a created link, so a rebuilt one opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
-  store: Pick<Activity, "record">
+  store: Pick<Transfers, "record">
   links: Pick<Paylinks, "byHash" | "get" | "put" | "apply">
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */

@@ -146,13 +146,13 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
  * link's row files its link and keeps its funding transfer.
  */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity, paylinks, operations } = session()
+  const { transfers, paylinks, operations } = session()
   for (const tx of rows) {
     const row = { ...tx, networkId: DEMO_NETWORK_ID }
     const link = row as PaylinkTransaction
     if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
       await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
-      await activity.record(fundingOf(row))
+      await transfers.record(fundingOf(row))
     } else if (row.status === "pending" && row.action === "send") {
       // This device's own send is its operation.
       const { token, to = "", toTag } = row as TokenTransaction
@@ -165,7 +165,7 @@ async function seedTransactions(rows: Transaction[]): Promise<void> {
       })
       if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
       operations.release(operationId)
-    } else await activity.record(row)
+    } else await transfers.record(row)
   }
 }
 

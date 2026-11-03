@@ -285,14 +285,14 @@ describe("seeded session", () => {
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
     expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 })
 
@@ -469,7 +469,7 @@ describe("activity scenario", () => {
     const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
 
-    const transactions = await session().activity.all()
+    const transactions = await session().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
     // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
@@ -510,7 +510,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
     const rows = (
-      await (await import("../../src/session/session")).session().activity.all()
+      await (await import("../../src/session/session")).session().transfers.all()
     ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
@@ -536,8 +536,8 @@ describe("activity scenario", () => {
 
     const { session } = await import("../../src/session/session")
     const { linkedActivity } = await import("@obsidion/front-core")
-    const { activity, paylinks, operations } = session()
-    const rows = (await linkedActivity(activity, paylinks, operations)).filter(
+    const { transfers, paylinks, operations } = session()
+    const rows = (await linkedActivity(transfers, paylinks, operations)).filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)

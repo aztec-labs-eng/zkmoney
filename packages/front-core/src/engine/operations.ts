@@ -136,7 +136,7 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
 }
 
 /**
- * The namespace's legacy records. A `local` one whose activity row or burn holds a hash was sent:
+ * The namespace's legacy records. A `local` one whose transfer row or burn holds a hash was sent:
  * older builds saved the hash there first and reported it to the operation after.
  */
 async function carried(
@@ -220,7 +220,7 @@ const PAYOUT = {
   "paylink-refund": PaylinkActionEnum.CLAIM_BACK,
 } as const
 
-/** A transfer's operation as its activity row: the chain files none for it. */
+/** A transfer's operation as its row: the chain files none for it. */
 export function operationRow(op: TransferOperation): Transaction {
   const status = FUNDING_STATUS[op.state]
   const base = {
@@ -272,19 +272,19 @@ const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) 
 export function createOperations({
   db,
   legacy,
-  activity,
+  transfers,
 }: {
   db: Database
   legacy?: { db: Pick<Database, "get">; scope: string | null }
-  /** Activity's open imports the rows the legacy carry reads hashes from: this one waits for it. */
-  activity?: { ready: Promise<void> }
+  /** The transfers open imports the rows the legacy carry reads hashes from: this one waits for it. */
+  transfers?: { ready: Promise<void> }
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
     prefix: PREFIX,
     version: 1,
     id: (r) => r.operationId,
     load: "all",
-    after: activity?.ready,
+    after: transfers?.ready,
     async migrate(from, w) {
       if (from !== undefined)
         throw new WalletError("invariant", `operations: unknown version ${from}`)

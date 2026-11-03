@@ -13,7 +13,7 @@ import { task, within, type Task } from "./runtime"
 
 export interface ReorgDeps {
   wallet: Resource<Pick<ObsidionWallet, "node" | "pxe" | "networkId">>
-  activity: ReorgTransactionStore
+  transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
   /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
@@ -41,14 +41,14 @@ const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
  */
 export function reorg({
   wallet,
-  activity,
+  transfers,
   withdrawals,
   operations,
   tracker,
   onOutcome,
 }: ReorgDeps): Task {
   const monitor = new ReorgMonitor({
-    transactionStorage: activity,
+    transactionStorage: transfers,
     withdrawalStorage: withdrawals,
     operationStorage: operations,
     onOutcome,

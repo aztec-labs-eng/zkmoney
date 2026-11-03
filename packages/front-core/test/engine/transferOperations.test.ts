@@ -26,9 +26,9 @@ import {
 } from "../../src/engine/operationTransition"
 import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { memoryStore } from "../../src/engine/store"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
 import { TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
-import { seededActivity } from "../utils/activityFixture"
+import { seededActivity } from "../utils/transferFixture"
 
 const HASH = `0x${"11".repeat(32)}`
 const DAY = 24 * 60 * 60 * 1000
@@ -203,10 +203,10 @@ describe("the operations store: transfers", () => {
     const operations = createOperations({
       db,
       legacy: { db: page, scope: "acct" },
-      activity: { ready },
+      transfers: { ready },
     })
-    const activity = createActivity({ db })
-    await activity.ready
+    const transfers = createTransfers({ db })
+    await transfers.ready
     opened()
     expect(await operations.get("a")).toMatchObject({ state: "sent", txHash: HASH })
   })
@@ -241,8 +241,8 @@ describe("the operations store: transfers", () => {
 describe("the transfer scan: a hash an operation holds", () => {
   const event = { txHash: HASH, from: "0xme", to: "0xbob", amount: "2000000", blockNumber: 10 }
   async function scan(memo?: string, view?: Operations["view"]) {
-    const activity = seededActivity([])
-    const operations = createOperations({ db: activity.db })
+    const transfers = seededActivity([])
+    const operations = createOperations({ db: transfers.db })
     await operations.begin(
       op({ operationId: "c", kind: "paylink-claim", payload: claim } as Partial<OperationRecord>),
     )
@@ -253,8 +253,8 @@ describe("the transfer scan: a hash an operation holds", () => {
         listIncoming: async () => [{ ...event, memo }],
         blockTimestampMs: async () => 5_000,
       },
-      db: activity.db,
-      transactionStore: activity,
+      db: transfers.db,
+      transactionStore: transfers,
       operations: view ? { view, apply: operations.apply } : operations,
       tags: { resolveL2: async () => null },
       contacts: { findByL2Address: async () => null, registerL2: async () => {} },
@@ -264,7 +264,7 @@ describe("the transfer scan: a hash an operation holds", () => {
       { accountAddress: "0xme", accountTag: "me", networkId: "net" },
       { full: true },
     )
-    return { complete, rows: await activity.all(), claim: await operations.get("c") }
+    return { complete, rows: await transfers.all(), claim: await operations.get("c") }
   }
 
   it("files no row, settles the operation and fills its memo", async () => {

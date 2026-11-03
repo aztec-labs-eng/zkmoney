@@ -119,8 +119,8 @@ function ContactDetail() {
       ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
       : ""
   const chatRows = useMemo(
-    () => peerRows(session.activity, session.operations, peers ? peers.split(",") : []),
-    [session.activity, session.operations, peers],
+    () => peerRows(session.transfers, session.operations, peers ? peers.split(",") : []),
+    [session.transfers, session.operations, peers],
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.

@@ -1,7 +1,7 @@
 import type { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
-import type { Activity } from "../../../engine/activity"
+import type { Transfers } from "../../../engine/transfers"
 import {
   FUNDING_STATUS,
   operationIndex,
@@ -37,7 +37,7 @@ export interface LinkSweepDeps {
   /** The refunds' operations: one running keeps its link unclaimed, its outcome settles it. */
   operations: Pick<Operations, "view">
   /** A refund's row where an older build kept one. */
-  activity: Pick<Activity, "byHash">
+  transfers: Pick<Transfers, "byHash">
 }
 
 /** A link a claim may have spent: escrowed, no refund signal, its refund material and funding hash. */
@@ -108,7 +108,9 @@ export async function sweepLinks(
     const { refundTxHash } = link
     if (!refundTxHash || link.isRefunded || link.isMigrated) continue
     const { op, funding } = withOperation({ txHash: refundTxHash }, ops)
-    const status = op ? FUNDING_STATUS[funding] : (await deps.activity.byHash(refundTxHash))?.status
+    const status = op
+      ? FUNDING_STATUS[funding]
+      : (await deps.transfers.byHash(refundTxHash))?.status
     if (!status || status === "pending") continue
     if (signal?.aborted) return
     await deps.links.apply(

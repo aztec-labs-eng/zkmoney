@@ -10,7 +10,7 @@ import {
   creatorLinksFromRows,
   linkedActivity,
   markPaylinkMigrated,
-  storedActivity,
+  storedTransfers,
   type PaylinkTransaction,
   type Transaction,
 } from "@obsidion/front-core"
@@ -73,7 +73,7 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: () => linkedActivity(session().activity, session().paylinks, session().operations),
+        rows: () => linkedActivity(session().transfers, session().paylinks, session().operations),
       }),
   })
   if (!refunded.length) return
@@ -125,7 +125,7 @@ export async function sourceLinkRows(o: {
  * fails the read, so a hint is never silently missing.
  */
 async function browserRows(): Promise<Transaction[]> {
-  const others = await webStorage.readOtherDatabases(storedActivity)
-  const own = await linkedActivity(session().activity, session().paylinks, session().operations)
+  const others = await webStorage.readOtherDatabases(storedTransfers)
+  const own = await linkedActivity(session().transfers, session().paylinks, session().operations)
   return [...own, ...(others.flat() as Transaction[])]
 }

@@ -2,12 +2,12 @@ import { QueueStatus } from "@obsidion/core/constants"
 import type { Transaction, TransactionStatus } from "../types/transactions"
 
 /**
- * What changes an activity row's status or its reorg anchors. The chain writes `confirmed`,
+ * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
  * `demoted` and `anchored`; the v4 migration writes `interrupted` on an older build's own row that
  * never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
  * where every row starts.
  */
-export type ActivityEvent =
+export type TransferEvent =
   | { type: "interrupted" }
   | {
       type: "confirmed"
@@ -25,9 +25,9 @@ export type ActivityEvent =
  *   lands.
  * - A row succeeds only with a hash.
  */
-export function activityTransition(
+export function transferTransition(
   row: Transaction,
-  event: ActivityEvent,
+  event: TransferEvent,
 ): Transaction | undefined {
   if (row.detailedStatus === QueueStatus.CANCELLED) return undefined
   const epoch = row.reorgEpoch ?? 0
@@ -69,9 +69,9 @@ export function activityTransition(
   }
 }
 
-const FENCED = new Set<ActivityEvent["type"]>(["confirmed"])
+const FENCED = new Set<TransferEvent["type"]>(["confirmed"])
 
-/** The fields only `activityTransition` writes. */
+/** The fields only `transferTransition` writes. */
 const OWNED = [
   "status",
   "detailedStatus",
@@ -85,7 +85,7 @@ const OWNED = [
   "blockHash",
 ]
 
-/** `next` with `row`'s fields that only `activityTransition` writes. */
+/** `next` with `row`'s fields that only `transferTransition` writes. */
 export function keepOwned(row: Transaction, next: Transaction): Transaction {
   const out: Record<string, unknown> = { ...next }
   const from = row as Record<string, unknown>
