@@ -75,7 +75,7 @@ export function ClaimLinkSheet({
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
   const config = getConfig()
-  const inputs: ClaimInputs = { requested, onDone, chainNow, detecting: false }
+  const inputs: ClaimInputs = { requested, onDone, claimDeps, chainNow, detecting: false }
   const flow = useScreenFlow(inputs, (live) => openClaimFlow(own, fragment, live))
   const s = useStore(flow.state)
   const link = s.link && withExpiry(s.link, chainNow)

@@ -144,6 +144,7 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
   const inputs: ClaimInputs = {
     requested: false,
     onDone: vi.fn(),
+    claimDeps: {} as never,
     chainNow: 1_000,
     detecting: false,
     ...over,
@@ -260,6 +261,7 @@ describe("Home's claim sheet", () => {
     openClaimFlow(session(), "not-a-link", () => ({
       requested: false,
       onDone,
+      claimDeps: undefined,
       chainNow: 0,
       detecting: false,
     })).start(new AbortController().signal)
@@ -320,6 +322,13 @@ describe("the claim sheet of a ticket signup's link", () => {
     })
     h.reads.answer(fresh({ status: "claimed" }))
     expect(h.released).toEqual([])
+  })
+
+  it("clears a link a completed signup spent, its registration closed", async () => {
+    const h = await sheet({}, ticket())
+    await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))
+    await vi.waitFor(() => expect(peekClaimStash()).toBeNull())
+    expect(h.inputs.onDone).toHaveBeenCalled()
   })
 
   it("clears the link once its registration no longer waits on it", async () => {

@@ -3,7 +3,6 @@ import {
   currentRegistration,
   fundsIn,
   isTerminalRegistrationPhase,
-  loadRecords,
   registrationSpentLink,
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -183,10 +182,6 @@ export function fundingRefusalCopy(err: unknown): string | undefined {
   const reason = (err as Error & { reason?: string }).reason ?? ""
   return FUNDING_REFUSAL_COPY[reason] ?? "This payment cannot fund the registration right now."
 }
-
-/** Resolves once this browser's registrations are read, so an absent one is known absent. */
-export const loadRegistrations = async (): Promise<void> =>
-  void (await loadRecords(session().registrations.view))
 
 /** An open registration on this browser names this link. */
 export function ticketSignupCommitted(fragment: string): boolean {

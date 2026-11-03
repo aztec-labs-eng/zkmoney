@@ -4,7 +4,6 @@ import {
   readyValue,
   TxInFlightError,
   valueOf,
-  type ReadonlyStore,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -36,8 +35,8 @@ import {
 import {
   fundingRefusalCopy,
   releaseLinkDeposit,
-  ticketSignupCommitted,
   ticketSignupContinuation,
+  ticketSignupSpent,
 } from "../ticketContinuation"
 import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
@@ -48,23 +47,11 @@ import { CLAIM_START, claimTransition, type ClaimEvent, type ClaimState } from "
 /** How long the sheet waits to learn whether the link funds a registration before the prompt. */
 const DETECT_BUDGET_MS = 15_000
 
-export type ClaimOwn = Pick<
-  Session,
-  | "claims"
-  | "registrations"
-  | "withdrawals"
-  | "wallet"
-  | "contractService"
-  | "account"
-  | "auth"
-  | "zkJwtProofs"
-> &
-  Partial<Pick<Session, "token" | "teeSigner">>
-
 /** What the sheet's render knows that the flow reads at a command. */
 export interface ClaimInputs {
   requested: boolean
   onDone(): void
+  claimDeps: SponsoredPaylinkDeps | undefined
   chainNow: number | undefined
   /** The sheet is still deciding whether the link funds the account's registration. */
   detecting: boolean
@@ -77,25 +64,6 @@ export const CLAIM_IO = {
   claimToL1: ((...a) => claimLinkToL1(...a)) as typeof claimLinkToL1,
   opened: ((...a) => emitLinkOpened(...a)) as typeof emitLinkOpened,
   release: ((...a) => releaseLinkDeposit(...a)) as typeof releaseLinkDeposit,
-}
-
-/** Everything a sponsored paylink call needs, once every resource is ready. */
-export function paylinkDepsOf(own: ClaimOwn): SponsoredPaylinkDeps | undefined {
-  const wallet = valueOf(own.wallet)
-  const account = own.account && valueOf(own.account)
-  const tokenService = own.token && valueOf(own.token)
-  const teeSigner = own.teeSigner && valueOf(own.teeSigner)
-  const contractService = valueOf(own.contractService)
-  return wallet && account && tokenService && teeSigner && contractService
-    ? {
-        wallet,
-        account,
-        tokenService,
-        teeSigner,
-        contractService,
-        rollupAddress: wallet.networkId,
-      }
-    : undefined
 }
 
 /**
@@ -209,22 +177,7 @@ async function runClaim(
   }
 }
 
-export interface ClaimFlow {
-  state: ReadonlyStore<ClaimState>
-  start(signal: AbortSignal): void
-  /**
-   * Starts a tapped claim; false when nothing could start. `ticket`: the review of the signup the
-   * link funds, read again at the tap.
-   */
-  claim(fundRegistration: boolean, saved: Promise<void>, ticket?: boolean): boolean
-  claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void): Promise<void>
-  /** The sheet leaves: from here the claim's row reports it. */
-  handOff(): void
-  dismiss(): void
-  retryRead(): void
-  openL1(open: boolean): void
-  cancelSignIn(): void
-}
+export type ClaimFlow = ReturnType<typeof openClaimFlow>
 
 /**
  * The claim sheet of one stashed link. It seeds the link off this tab's earlier read and reads it
@@ -234,11 +187,11 @@ export interface ClaimFlow {
  * that finds the link closed hands the deposit it was to pay back to the user.
  */
 export function openClaimFlow(
-  own: ClaimOwn,
+  own: Session,
   fragment: string,
   live: () => ClaimInputs,
   io = CLAIM_IO,
-): ClaimFlow {
+) {
   const state = memoryStore<ClaimState>(CLAIM_START)
   const send = (e: ClaimEvent) => state.set(claimTransition(state.get(), e))
   let shown = false
@@ -312,8 +265,8 @@ export function openClaimFlow(
     if (!shown || !burns.hydrated || address === undefined) return
     const continuation = ticketSignupContinuation(fragment, address, burns.records)
     if (continuation === null) {
-      if (!ticketSignupCommitted(fragment)) return
-      // The registration moved past the claim, its funds seen: the link is done with.
+      if (!ticketSignupSpent(fragment, burns.records)) return
+      // A registration spent the link and no longer waits on its claim: the link is done with.
       clearClaimStash(fragment)
       return live().onDone()
     }
@@ -338,10 +291,17 @@ export function openClaimFlow(
     live().onDone()
   }
   const onScreen = () => shown && !handedOff
+  /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
+  const offeredWait = (link: PaymentLink) => {
+    const { seedOnly, noteMissed } = state.get()
+    return seedOnly || noteMissed
+      ? undefined
+      : claimWaitSeconds(link.claimableFrom, live().chainNow)
+  }
 
   return {
     state: state.readonly,
-    start(signal) {
+    start(signal: AbortSignal) {
       // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
       void readyValue(own.wallet, signal).then(
         (wallet) => io.opened(wallet.networkId, fragment),
@@ -381,18 +341,20 @@ export function openClaimFlow(
         for (const stop of stops) stop()
       })
     },
-    claim(fundRegistration, saved, ticket = fundRegistration) {
+    /**
+     * Starts a tapped claim; false when nothing could start. `ticket`: the review of the signup the
+     * link funds, read again at the tap.
+     */
+    claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
       const inputs = live()
-      const wait = link && claimWaitSeconds(link.claimableFrom, inputs.chainNow)
-      const offered = state.get().seedOnly || state.get().noteMissed ? undefined : wait
       const burns = own.withdrawals.list.get()
       const address = account()?.getAddress().toString()
       if (
         !link ||
         withExpiry(link, inputs.chainNow).status !== "unclaimed" ||
         running() ||
-        offered !== 0 ||
+        offeredWait(link) !== 0 ||
         // An entered account's link may fund its registration: nothing is claimed before the burns load.
         (address !== undefined && !burns.hydrated)
       )
@@ -404,7 +366,7 @@ export function openClaimFlow(
           ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready")
       )
         return false
-      const deps = paylinkDepsOf(own)
+      const deps = inputs.claimDeps
       if (!deps) {
         showReportableError(new Error(copy.loading), "paylink:claim")
         return false
@@ -441,14 +403,12 @@ export function openClaimFlow(
       )
       return true
     },
-    claimToL1(choice, onStage) {
+    claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) {
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
-      const wait = claimWaitSeconds(link.claimableFrom, live().chainNow)
-      const offered = state.get().seedOnly || state.get().noteMissed ? undefined : wait
-      if (withExpiry(link, live().chainNow).status !== "unclaimed" || offered !== 0)
+      if (withExpiry(link, live().chainNow).status !== "unclaimed" || offeredWait(link) !== 0)
         return Promise.reject(new Error(copy.notClaimable))
-      const deps = paylinkDepsOf(own)
+      const deps = live().claimDeps
       if (!deps) return Promise.reject(new Error(copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
@@ -481,7 +441,7 @@ export function openClaimFlow(
       send({ type: "reread" })
       watch()
     },
-    openL1: (open) => send({ type: "l1", open }),
+    openL1: (open: boolean) => send({ type: "l1", open }),
     cancelSignIn: () => signIn?.abort(),
   }
 }
