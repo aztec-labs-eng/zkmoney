@@ -15,7 +15,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
 import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
-import { session } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { testOperations } from "../../support/operations"
 
