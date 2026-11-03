@@ -205,7 +205,7 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
             fromBlock,
           })
           if (!log) throw new Error(`escrow ${built.escrow} has not deposited yet`)
-          return log.args
+          return { ...log.args, blockNumber: log.blockNumber }
         },
         { timeout: 360_000, interval: 10_000 },
       )
@@ -217,17 +217,23 @@ it("moves DAI into Sky savings and back through the running relayer", async () =
         recipient: account.getAddress(),
         sharedSecretSalt: secret,
       })
-      return { deposited: deposit.amount!, staked: escrowFunding - relayerTip }
+      return {
+        deposited: deposit.amount!,
+        staked: escrowFunding - relayerTip,
+        depositBlock: deposit.blockNumber,
+      }
     }
 
     const mainBefore = await main.getBalance()
     const stake = await move(SkyRoute.Stake, FUNDED)
+    // sUSDS accrues by the second, so its price is read where the escrow deposited.
     expect(stake.deposited).toBe(
       await client.readContract({
         address: sUsds,
         abi: erc4626Abi,
         functionName: "convertToShares",
         args: [stake.staked],
+        blockNumber: stake.depositBlock,
       }),
     )
     expect(await savings.getBalance()).toBe(stake.deposited)

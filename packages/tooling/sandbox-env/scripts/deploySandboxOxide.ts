@@ -59,7 +59,7 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import { deployVaultPositions, readSandboxVaults } from "./lib/sandboxVaults.js"
-import { devAccounts, forkedMainnetDai, wardMainnetDai } from "./lib/sandboxFork.js"
+import { MAINNET_SKY, devAccounts, onMainnetFork, wardMainnetTokens } from "./lib/sandboxFork.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -1020,9 +1020,10 @@ async function deploySharedContracts(c: {
   // FEE_TOKEN as an immutable (registration deposits must arrive in it), so it must exist first.
   // Sandbox DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors; a mainnet fork's is
   // mainnet DAI, which the dev accounts mint through a ward.
-  let token = await forkedMainnetDai(publicClient)
-  if (token) {
-    await wardMainnetDai(publicClient, devAccounts())
+  let token: Address | undefined
+  if (await onMainnetFork(publicClient)) {
+    token = MAINNET_SKY.dai
+    await wardMainnetTokens(publicClient, devAccounts())
   } else {
     const tokenHash = await walletClient.deployContract({
       account: deployer,
@@ -1410,12 +1411,9 @@ export async function deployLocalOxideSandbox(params: {
           daiPortal: portalContract.address.toString() as Address,
           priceFeed,
           deployPortal: deployBridgePortal,
+          ...((await onMainnetFork(publicClient)) ? { mainnet: MAINNET_SKY } : {}),
         })
       : undefined
-    // The mock converter mints the DAI it pays out.
-    if (sky && (await forkedMainnetDai(publicClient))) {
-      await wardMainnetDai(publicClient, [sky.daiUsds])
-    }
     const multiStep =
       sky && (await deployMultiStep({ client: extendedClient, daiUsds: sky.daiUsds }))
     // A vault position's moves route through the multi_step executor.

@@ -2,10 +2,10 @@ import { resolve } from "path"
 import { parseArgs } from "util"
 import { pinnedOxideDeployment, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
 import {
   createPublicClient,
   createWalletClient,
+  erc4626Abi,
   formatUnits,
   http,
   isAddress,
@@ -298,8 +298,8 @@ async function rowBridge(
 }
 
 /**
- * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (the sandbox's mock
- * sUSDS) is a deposit of minted USDS, made out to `to`.
+ * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (sUSDS) is a
+ * deposit of minted USDS, made out to `to`.
  */
 async function send(
   publicClient: PublicClient,
@@ -316,7 +316,7 @@ async function send(
     return hash
   }
   const usds = await publicClient
-    .readContract({ address: token, abi: MockSUsdsAbi, functionName: "USDS" })
+    .readContract({ address: token, abi: erc4626Abi, functionName: "asset" })
     .catch(() => undefined)
   if (!usds) {
     const mintHash = await write({
@@ -339,7 +339,7 @@ async function send(
   }
   const assets = (await publicClient.readContract({
     address: token,
-    abi: MockSUsdsAbi,
+    abi: erc4626Abi,
     functionName: "convertToAssets",
     args: [amount],
   })) as bigint
@@ -361,7 +361,7 @@ async function send(
   })
   const transferHash = await write({
     address: token,
-    abi: MockSUsdsAbi,
+    abi: erc4626Abi,
     functionName: "deposit",
     args: [assets, to],
     account,
