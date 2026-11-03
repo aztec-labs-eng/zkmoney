@@ -43,14 +43,7 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
-
-/** An upgrade pass holds the source's lock, so a user flow that must not wait stops here. */
-export class SourceBusyError extends Error {
-  constructor() {
-    super("An upgrade pass holds this source")
-    this.name = "SourceBusyError"
-  }
-}
+import { SourceBusyError } from "./migrationErrors"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,

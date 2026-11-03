@@ -50,7 +50,7 @@ vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: vi.fn(),
 }))
 
-const { createWebMetadataMigration, SourceBusyError } = await import(
+const { createWebMetadataMigration } = await import(
   "../../../src/features/migration/createWebMetadataMigration"
 )
 const { setActiveCredentialId, setActiveStorageId } = await import(
@@ -60,6 +60,7 @@ const { walletStorage } = await import("../../../src/platform/storage/walletStor
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
+const { SourceBusyError } = await import("../../../src/features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>
