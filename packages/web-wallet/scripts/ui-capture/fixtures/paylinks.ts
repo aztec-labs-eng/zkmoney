@@ -132,7 +132,7 @@ const fakeClaim: typeof actual.claimSponsoredLink = async (...args) => {
     await operation("paylink-claim", onStage, true, { operationId: id, txHash })
     requireRow(await store.setHash(id, txHash), "claim hash")
     await store.settle(id)
-    await actual.markLinkClaimed(session(), params.secret.toString(), link.flavor, deps.account.getAddress().toString())
+    await actual.markLinkClaimed(session(), params, deps.account.getAddress().toString())
     return txHash
   } catch (error) {
     await store.fail(id, { code: "tx.failed" })
@@ -154,7 +154,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markLinkRefunded(session(), params.secret.toString(), actual.decodeLink(args[1]).flavor, args[0].account.getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(session(), params, args[0].account.getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {

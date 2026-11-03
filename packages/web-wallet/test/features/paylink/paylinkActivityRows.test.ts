@@ -1,3 +1,5 @@
+// @vitest-environment node
+// The link codec's byte checks need one realm, which jsdom splits.
 /**
  * What the sponsored create and refund glue saves: a created link's record and its operation, and
  * a refund's row, read here as other rollups' readers read them.
@@ -5,10 +7,12 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { testPage, testCore } from "../../support/page"
-import { PaylinkActionEnum } from "@obsidion/sdk"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
 import {
   TxInFlightError,
-  linkId,
+  linkIdFor,
   linkedActivity,
   sweepLinks,
   type Activity,
@@ -35,7 +39,16 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 const TX_HASH = `0x${"ab".repeat(32)}`
 const ACCOUNT = `0x${"22".repeat(32)}`
 const TOKEN_ADDR = `0x${"33".repeat(32)}`
-const SECRET = `0x${"44".repeat(32)}`
+const PARAMS: PaylinkParams = {
+  secret: new Fr(0x44n),
+  paylinkType: "paylinkDirect",
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion: 1,
+  escrowTagSecret: Grumpkin.generator,
+}
+const SECRET = PARAMS.secret.toString()
 
 /** A display amount at the token's 6 decimals. */
 const usd = (human: number) => ({ atomic: BigInt(human) * 10n ** 6n, human })
@@ -91,7 +104,7 @@ const draft = (operationId: string, flavor: "direct" | "email" = "direct"): Link
 
 const FIELDS = {
   payToEmailSecret: SECRET,
-  paylink: "https://x/l#f",
+  paylink: `https://x/l#${encodePaylinkInline(PARAMS)}`,
   fallbackSecret: `0x${"55".repeat(32)}`,
   fromClaimable: 0,
   untilClaimable: 1234,
@@ -155,7 +168,7 @@ describe("paylink activity rows", () => {
     const { operationId: backId } = await refundRow()
     const refundHash = `0x${"ef".repeat(32)}`
     await finishPaylinkRow(session(), backId, refundHash)
-    await markLinkRefunded(session(), SECRET, "direct", ACCOUNT, refundHash, "cancel")
+    await markLinkRefunded(session(), PARAMS, ACCOUNT, refundHash, "cancel")
 
     const rows = await savedRows()
     const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
@@ -186,7 +199,7 @@ describe("paylink activity rows", () => {
       message: rejection.message,
       cause: rejection,
     })
-    expect(await session().paylinks.get(linkId("direct", SECRET))).toBeDefined()
+    expect(await session().paylinks.get(linkIdFor(PARAMS))).toBeDefined()
   })
 
   it("does not remove or scrub a paylink that already has a transaction hash", async () => {
@@ -200,7 +213,7 @@ describe("paylink activity rows", () => {
     await savePreparedLink(session(), draft(operationId), FIELDS)
     await failPaylinkRow(session(), operationId, new DOMException("Aborted", "AbortError"))
     expect(await savedRows()).toEqual([])
-    expect(await session().paylinks.get(linkId("direct", SECRET))).toBeUndefined()
+    expect(await session().paylinks.get(linkIdFor(PARAMS))).toBeUndefined()
   })
 
   // The tab closes after the refund reaches the node: no finish, no refunded flag, only the hash.
@@ -211,8 +224,7 @@ describe("paylink activity rows", () => {
     await saveRefundSubmitted(
       session(),
       refundId,
-      SECRET,
-      "direct",
+      PARAMS,
       ACCOUNT,
       `0x${"ef".repeat(32)}`,
       "cancel",
@@ -234,7 +246,7 @@ describe("paylink activity rows", () => {
     const operationId = await createOp()
     await savePreparedLink(session(), draft(operationId), FIELDS)
     await saveLinkTxHash(session(), operationId)(TX_HASH)
-    const link = await session().paylinks.get(linkId("direct", SECRET))
+    const link = await session().paylinks.get(linkIdFor(PARAMS))
     expect(link).toMatchObject({ operationId, txHash: TX_HASH })
   })
 
@@ -255,7 +267,7 @@ describe("paylink activity rows", () => {
       await expect(savePreparedLink(session(), draft(operationId), FIELDS)).rejects.toThrow(
         "disk full",
       )
-      expect(await session().paylinks.get(linkId("direct", SECRET))).toBeUndefined()
+      expect(await session().paylinks.get(linkIdFor(PARAMS))).toBeUndefined()
     })
   })
 
@@ -271,7 +283,7 @@ describe("paylink activity rows", () => {
         if (ops.some(([, value]) => value?.includes('"refundTxHash"'))) throw new Error("disk full")
       }
       await expect(
-        saveRefundSubmitted(session(), refundId, SECRET, "direct", ACCOUNT, REFUND_HASH, "cancel"),
+        saveRefundSubmitted(session(), refundId, PARAMS, ACCOUNT, REFUND_HASH, "cancel"),
       ).rejects.toThrow("disk full")
       await walletStorage.flush().catch(() => {})
 
@@ -282,18 +294,10 @@ describe("paylink activity rows", () => {
 
     it("needs the refund's own row, and a link this device never made", async () => {
       await expect(
-        saveRefundSubmitted(session(), "missing", SECRET, "direct", ACCOUNT, REFUND_HASH, "cancel"),
+        saveRefundSubmitted(session(), "missing", PARAMS, ACCOUNT, REFUND_HASH, "cancel"),
       ).rejects.toMatchObject({ code: "invariant" })
       const { operationId: refundId } = await refundRow()
-      await saveRefundSubmitted(
-        session(),
-        refundId,
-        SECRET,
-        "direct",
-        ACCOUNT,
-        REFUND_HASH,
-        "cancel",
-      )
+      await saveRefundSubmitted(session(), refundId, PARAMS, ACCOUNT, REFUND_HASH, "cancel")
       expect((await store.get(refundId))?.txHash).toBe(REFUND_HASH)
     })
   })

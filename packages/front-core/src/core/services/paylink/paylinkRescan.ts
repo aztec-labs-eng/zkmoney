@@ -24,7 +24,7 @@ import type {
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
 import type { Activity } from "../../../engine/activity"
 import type { Database, Write } from "../../../engine/database"
-import { fundingOf, recordOf, type Paylinks } from "../../../engine/paylinks"
+import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import {
   buildTokenInTxService,
@@ -162,10 +162,14 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
         : {}),
       ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
     })
-    const link = recordOf({ ...row, networkId: row.networkId.toLowerCase() })
+    // Keyed by the link's own params: a claimed or refunded link holds no URL to read them from.
+    const link = recordOf({ ...row, networkId: row.networkId.toLowerCase() }, linkIdFor(params))
     writes.push(async (w) => {
-      if (!(await deps.links.get(link.id, w))) created.push(link)
-      await deps.links.put(link, w)
+      // A link an older build's row filed keeps its key; its funding hash names it.
+      if (!(await deps.links.get(link.id, w)) && !(await deps.links.byHash(row.txHash, w))) {
+        created.push(link)
+        await deps.links.put(link, w)
+      }
       // The funding transfer, unless the transfer scan filed it first.
       await deps.store.record(fundingOf(row), {}, w)
     })

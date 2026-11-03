@@ -8,7 +8,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
-import { encodePaylinkInline } from "@obsidion/sdk"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
 import { paylinkIdentity } from "../../src/core/services/paylink/paylinkIdentity"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import { openDatabase } from "../../src/engine/database"
@@ -16,11 +17,14 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import {
   OPEN,
   createPaylinks,
+  linkId,
+  linkIdFor,
   linkIdentity,
   legacyLinkRows,
   moveLinksOut,
 } from "../../src/engine/paylinks"
 import { decodeRecord, encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+import { createActivity } from "../../src/engine/activity"
 import { operationIndex } from "../../src/engine/operations"
 import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import type { OperationRecord } from "../../src/engine/operationTransition"
@@ -29,7 +33,8 @@ import type { PaylinkTransaction, Transaction } from "../../src/types/transactio
 const NS = "obsidion.ns."
 const SECRET = new Fr(7n).toString()
 const OTHER_SECRET = new Fr(8n).toString()
-const ID = linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, SECRET)
+/** The rows' URLs name no rollup this build reads, so their records' rollup is their network. */
+const ID = linkId("direct", SECRET, "0xnet")
 
 /** A created link's activity row as builds before this one saved it. */
 const linkRow = (over: Record<string, unknown> = {}) => ({
@@ -84,9 +89,53 @@ const secretInKeys = (backend: MemoryBackend, secret: string) =>
     key.toLowerCase().includes(secret.slice(2).toLowerCase()),
   )
 
+/** A link's fragment params on rollup `rollupVersion`. */
+const params = (rollupVersion: number): PaylinkParams => ({
+  secret: new Fr(7n),
+  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion,
+  escrowTagSecret: Grumpkin.generator,
+})
+const urlOn = (rollupVersion: number) =>
+  `https://wallet/link#${encodePaylinkInline(params(rollupVersion))}`
+
+describe("a link's key", () => {
+  it("keeps two rollups' links with one secret apart through a historic import", async () => {
+    const backend = seed([linkRow({ paylink: urlOn(1), txHash: "0xone" })], null)
+    const activity = createActivity({ db: db(backend) })
+    await activity.ready
+    const other = linkRow({ id: "op-2", operationId: "op-2", paylink: urlOn(2), txHash: "0xtwo" })
+    expect(await activity.importHistoricRows([other])).toBe(1)
+    const paylinks = createPaylinks({ db: db(backend) })
+    const one = await paylinks.get(linkIdFor(params(1)))
+    const two = await paylinks.get(linkIdFor(params(2)))
+    expect([one?.paylink, one?.txHash]).toEqual([urlOn(1), "0xone"])
+    expect([two?.paylink, two?.txHash]).toEqual([urlOn(2), "0xtwo"])
+  })
+
+  it("moves a version 1 record to its rollup's key with its secret, once", async () => {
+    const backend = seed([])
+    const old = { ...linkRow({ paylink: urlOn(1) }), id: linkIdentity("paylinkDirect", SECRET) }
+    backend.entries.set(`${NS}acct/paylinks/${old.id}`, encodeRecord(old))
+    backend.entries.set(`${NS}acct/meta/paylinks`, "1")
+    const paylinks = createPaylinks({ db: db(backend) })
+    await paylinks.ready
+    const id = linkIdFor(params(1))
+    expect((await paylinks.get(id))?.payToEmailSecret).toBe(SECRET)
+    expect(await paylinks.get(old.id)).toBeUndefined()
+    expect((await paylinks.byHash("0xfund"))?.id).toBe(id)
+    const saved = new Map(backend.entries)
+    await createPaylinks({ db: db(backend) }).ready
+    expect(backend.entries).toEqual(saved)
+  })
+})
+
 describe("linkIdentity", () => {
   it("is the key paylinkIdentity derives from the escrow's params", () => {
-    expect(ID).toBe(
+    expect(linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, SECRET)).toBe(
       paylinkIdentity({ paylinkType: DEFAULT_CONTRACTS.paylinkDirect, secret: new Fr(7n) }),
     )
   })
@@ -153,7 +202,9 @@ describe("createPaylinks: the move out of activity", () => {
     const backend = seed([linkRow(over)])
     const paylinks = createPaylinks({ db: db(backend) })
     await paylinks.ready
-    const link = await paylinks.get(linkIdentity(type, SECRET))
+    const flavor = type === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+    const network = (over as { networkId?: string }).networkId ?? "0xnet"
+    const link = await paylinks.get(linkId(flavor, SECRET, network))
     expect(link).toMatchObject(
       Object.fromEntries(
         Object.entries(over).filter(
@@ -191,7 +242,7 @@ describe("createPaylinks: the move out of activity", () => {
     ])
     const paylinks = createPaylinks({ db: db(backend) })
     await paylinks.ready
-    expect(await paylinks.get(linkIdentity(DEFAULT_CONTRACTS.paylinkEmail, SECRET))).toMatchObject({
+    expect(await paylinks.get(linkId("email", SECRET, "1:1"))).toMatchObject({
       payToEmailSecret: SECRET,
       flavor: "email",
       paylink: url,
@@ -218,7 +269,7 @@ describe("createPaylinks: the move out of activity", () => {
     backend.entries.set(`${NS}${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([legacy]))
     const paylinks = createPaylinks({ db: db(backend) })
     await paylinks.ready
-    const email = linkIdentity(DEFAULT_CONTRACTS.paylinkEmail, SECRET)
+    const email = linkId("email", SECRET, "1:1")
     expect(await paylinks.get(email)).toMatchObject({ flavor: "email", paylink: url })
   })
 
@@ -395,7 +446,7 @@ describe("createPaylinks: records", () => {
 
   it("files a new link, out of escrow once claimed and found by its refund's hash", async () => {
     const { paylinks } = await open()
-    const id = linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, OTHER_SECRET)
+    const id = linkId("direct", OTHER_SECRET, "0xnet")
     await paylinks.put({
       ...(await paylinks.get(ID))!,
       id,
@@ -427,7 +478,7 @@ describe("createPaylinks: records", () => {
 
   it("drops a link no transaction funded, and keeps a funded one", async () => {
     const { paylinks } = await open()
-    const id = linkIdentity(DEFAULT_CONTRACTS.paylinkDirect, OTHER_SECRET)
+    const id = linkId("direct", OTHER_SECRET, "0xnet")
     await paylinks.put({ ...(await paylinks.get(ID))!, id, txHash: undefined })
     await paylinks.remove(id)
     expect(await paylinks.get(id)).toBeUndefined()

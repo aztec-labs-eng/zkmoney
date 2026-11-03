@@ -28,9 +28,37 @@ export function linkIdentity(paylinkType: string, secret: string): string {
 const typeOf = (flavor: PaylinkRecord["flavor"]) =>
   flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
 
-/** The record id of the `flavor` link with this secret. */
-export const linkId = (flavor: PaylinkRecord["flavor"], secret: string) =>
-  linkIdentity(typeOf(flavor), secret)
+/** The rollup a link's fragment names: its L1 chain id and rollup version. */
+export const linkRollup = (params: Pick<PaylinkParams, "chainId" | "rollupVersion">) =>
+  `${params.chainId}:${params.rollupVersion}`
+
+/**
+ * The record id of the `flavor` link with this secret made on `rollup`. A secret derives from the
+ * master secret, the day and the slot, so two rollups' links can share one; the rollup tells them
+ * apart.
+ */
+export const linkId = (flavor: PaylinkRecord["flavor"], secret: string, rollup: string) =>
+  keccak256(toBytes(["paylink-record-v1", typeOf(flavor), secret, rollup].join(":")))
+
+/** The record id of the link a fragment names. */
+export const linkIdFor = (params: PaylinkParams) =>
+  linkId(
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+    params.secret.toString(),
+    linkRollup(params),
+  )
+
+/**
+ * A link's record id: its rollup is the one its URL names, else, for a URL this build cannot read,
+ * the one its record is stamped with. No fragment lookup reaches a link of the second kind.
+ */
+export function linkIdOf(
+  link: Pick<PaylinkRecord, "flavor" | "payToEmailSecret" | "paylink" | "networkId">,
+): string {
+  const params = link.paylink ? urlParams(link.paylink) : undefined
+  const rollup = params ? linkRollup(params) : link.networkId?.toLowerCase() ?? ""
+  return linkId(link.flavor, link.payToEmailSecret, rollup)
+}
 
 export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
@@ -101,10 +129,10 @@ function createdLink(row: Transaction): CreatedRow | undefined {
   return { ...tx, payToEmailSecret: params.secret.toString(), flavor }
 }
 
-/** The link a created link's row holds. */
-export function recordOf(row: CreatedRow): PaylinkRecord {
+/** The link a created link's row holds, under `id`. */
+export function recordOf(row: CreatedRow, id = linkIdOf(row)): PaylinkRecord {
   const link: Record<string, unknown> = {
-    id: linkId(row.flavor, row.payToEmailSecret),
+    id,
     timestamp: row.timestamp,
     amountAtomic: row.amountAtomic,
     flavor: row.flavor,
@@ -254,18 +282,38 @@ export interface Paylinks {
 }
 
 /**
- * The account's created links. Version 1 moves them out of the activity rows, or out of the
+ * Version 2 keys each link by its rollup too: a version 1 record moves to its new key, merged with
+ * one already there, in the same write. The store rebuilds the indexes after.
+ */
+async function rekey(db: Database, w: Write): Promise<void> {
+  for (const [key, raw] of await db.range(`${PREFIX}/`)) {
+    const link = decodeRecord(raw) as PaylinkRecord
+    const id = linkIdOf(link)
+    if (id === link.id) continue
+    const held = await w.get(recordKey(id))
+    const moved = { ...link, id }
+    w.put(
+      recordKey(id),
+      encodeRecord(held ? merged(decodeRecord(held) as PaylinkRecord, moved) : moved),
+    )
+    w.remove(key)
+  }
+}
+
+/**
+ * The account's created links. The first open moves them out of the activity rows, or out of the
  * legacy blob when activity never opened here: the chain cannot give back a link no transfer
  * announced, nor who claimed one. The blob is read as activity reads it, and never edited.
  */
 export function createPaylinks({ db }: { db: Database }): Paylinks {
   const store = persistentStore<PaylinkRecord, PaylinkIndex>(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (link) => link.id,
     indexes: INDEXES,
     load: "all",
     async migrate(from, w) {
+      if (from === 1) return rekey(db, w)
       if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
       const keys = (await db.range(`${ACTIVITY}/`)).map(([key]) => key.slice(ACTIVITY.length + 1))
