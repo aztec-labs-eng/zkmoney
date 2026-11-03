@@ -1634,7 +1634,7 @@ export function recoverSponsoredLink(
  */
 export async function linkRefundable(
   deps: ViewLinkDeps,
-  row: PaylinkTransaction | null,
+  row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
 ): Promise<"now" | "later" | "spending" | "spent"> {
   const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))

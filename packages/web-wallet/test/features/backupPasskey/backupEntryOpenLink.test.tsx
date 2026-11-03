@@ -9,7 +9,7 @@ import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { memoryStore, type PaylinkTransaction } from "@obsidion/front-core"
+import { memoryStore, recordOf, type PaylinkTransaction } from "@obsidion/front-core"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -258,14 +258,15 @@ describe("the backup entry's chain read", () => {
     expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
 
     await act(async () => {
-      await session().activity.insertPending({
-        ...rebuilt,
-        id: "create-1",
-        networkId: "0x01",
+      // A create in flight: its link is filed, its operation not yet sent.
+      const { operations, paylinks } = session()
+      await operations.begin({ operationId: "create-1", flow: "paylink-create", summary: "$1" })
+      const draft = recordOf({ ...rebuilt, payToEmailSecret: `0x${"66".repeat(32)}` })
+      await paylinks.put({
+        ...draft,
+        operationId: "create-1",
         amountAtomic: DAI,
-        txHash: "",
-        status: "pending",
-        payToEmailSecret: `0x${"66".repeat(32)}`,
+        txHash: undefined,
       })
     })
     await settle()
