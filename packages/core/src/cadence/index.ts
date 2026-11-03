@@ -91,10 +91,11 @@ export function pollAfter(ms: number, fn: () => void): () => void {
 }
 
 /**
- * Runs `fn` every {@link pollMs}(`ms`), and at once on {@link wakePolls}. One run at a time: the wait starts once
- * `fn`, and the promise it returns, settle, so a slow read never piles up behind a short interval; a wake that came
- * during a run starts the next one at once. A run's failure is reported as an uncaught error, as setInterval would.
- * Returns the stop.
+ * Runs `fn` every {@link pollMs}(`ms`), and at once on {@link wakePolls}. On a live network a run does not hold
+ * back the next, as setInterval: a slow run overlaps the next one. Signalled polls run one at a time, the wait
+ * starting once `fn` and the promise it returns settle, so a world that signals a change sees what the poll did with
+ * it; a wake that came during a run starts the next one at once. A run's failure is reported as an uncaught error, as
+ * setInterval would. Returns the stop.
  */
 export function pollEvery(ms: number, fn: () => unknown): () => void {
   const stopped = new AbortController()
@@ -104,13 +105,14 @@ export function pollEvery(ms: number, fn: () => unknown): () => void {
       if (wakes === seen) await pollWait(ms, stopped.signal)
       if (stopped.signal.aborted) return
       seen = wakes
-      await Promise.resolve()
+      const run = Promise.resolve()
         .then(fn)
         .catch((err: unknown) =>
           queueMicrotask(() => {
             throw err
           }),
         )
+      if (signalled) await run
     }
   })()
   return () => stopped.abort()
