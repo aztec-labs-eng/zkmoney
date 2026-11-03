@@ -4,7 +4,7 @@ import {
   nameGrantToken,
   pageNameGrantToken,
   stashInboundNameGrant,
-} from "../../../../src/features/onboarding/nameGrant"
+} from "../../../../src/features/registration/nameGrant"
 
 describe("inbound name grant", () => {
   afterEach(() => {

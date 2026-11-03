@@ -25,8 +25,11 @@ const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => (
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys,
+}))
+vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
 const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))
@@ -39,8 +42,8 @@ import {
   claimSponsorContext,
   setSponsorAccountsResolver,
   type SponsorAccounts,
-} from "../../../src/features/onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../../../src/features/onboarding/rails"
+} from "../../../src/features/registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }

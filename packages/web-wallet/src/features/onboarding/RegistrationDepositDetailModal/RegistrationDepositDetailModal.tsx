@@ -1,7 +1,7 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState, type MutableRefObject } from "react"
 import { Link } from "react-router-dom"
-import { useDepositAdmission } from "../../identity/admission"
+import { useDepositAdmission } from "../../registration/admission"
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
@@ -18,8 +18,8 @@ import {
   useResource,
 } from "@obsidion/front-core"
 import { errorCopy } from "../../../errors/catalog"
-import { useRegistrationStage } from "../openRegistration"
-import { useSipaRecord } from "../useDepositWatch"
+import { useRegistrationStage } from "../../registration/openRegistration"
+import { useSipaRecord } from "../../sipa/useDepositWatch"
 import {
   ConfirmationSheetDetailRow,
   StatusBadge,
@@ -36,8 +36,8 @@ import {
   whenLabel,
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { useL1Wallet } from "../../deposit/l1Wallet"
-import type { L1ExitStage } from "../../deposit/recovery/sipaRecovery"
+import { useL1Wallet } from "../../../session/l1Wallet"
+import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
@@ -50,20 +50,23 @@ import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal
 import { isPasskeyPolicyError, type PasskeyAttemptHandle } from "@obsidion/passkey-web"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../oxideOnboarding"
-import { reloadIfSessionSwitched } from "../sessionReload"
+import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { manualRegistrationSweep } from "../registrationSweep"
-import { reservedUntil, type RegistrationTerms } from "../registrationTerms"
-import { registrationNeedsRefund, useRegistrationRefunded } from "../registrationQuoteRecovery"
+import { manualRegistrationSweep } from "../../registration/registrationSweep"
+import { reservedUntil, type RegistrationTerms } from "../../registration/registrationTerms"
+import {
+  registrationNeedsRefund,
+  useRegistrationRefunded,
+} from "../../registration/registrationQuoteRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../deposit/loadDepositFacts"
+import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { useOweRegistrationBroadcast } from "../../broadcasts/useOweRegistrationBroadcast"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import { registrationAddressPublished } from "../webRegistration"
+import { registrationAddressPublished } from "../../registration/webRegistration"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -77,8 +80,8 @@ import { sourceFromTarget } from "../../limits/capacitySources"
 import { DepositLimitRows, type DepositTerms } from "../steps/DepositTermsRows"
 import { InfoButton } from "../../limits/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
-import type { RegistrationFunding } from "../registrationFunding"
-import { useSession } from "../../../platform/session"
+import type { RegistrationFunding } from "../../registration/registrationFunding"
+import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 

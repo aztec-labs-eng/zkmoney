@@ -2,7 +2,7 @@ import type { Hex } from "viem"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
-import { wagmiConfig } from "../deposit/wagmi"
+import { wagmiConfig } from "../../session/wagmi"
 import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 

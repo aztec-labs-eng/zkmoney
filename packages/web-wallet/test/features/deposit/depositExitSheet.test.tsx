@@ -50,8 +50,8 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     l1Chain: { name: "Sepolia", blockExplorers: { default: { url: EXPLORER } } },
   }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/l1Wallet")>()),
+vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
     connecting: false,
@@ -60,8 +60,8 @@ vi.mock("../../../src/features/deposit/l1Wallet", async (importOriginal) => ({
     switchNetwork: vi.fn(),
   }),
 }))
-vi.mock("../../../src/features/deposit/sipaSweep", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/deposit/sipaSweep")>()),
+vi.mock("../../../src/features/sipa/sipaSweep", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/sipa/sipaSweep")>()),
   selfSweep: h.selfSweep,
 }))
 vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
@@ -88,7 +88,7 @@ vi.mock("../../../src/features/deposit/capacityStore", async () =>
 // No table is read unless a case lists its rows.
 const rows = vi.hoisted(() => ({ twoRows: false, asked: [] as (string | undefined)[] }))
 const ROW_USDC_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000c6")
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, twoRowTokens } = await import("../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => (rows.twoRows ? twoRowTokens() : undefined))
 })
@@ -110,8 +110,8 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
 }))
 // Keep registrationRecordForSipa/canManualRegistrationSweep real — the seeded pending store is
 // what drives the routing under test; only the L1-touching sweep itself is stubbed.
-vi.mock("../../../src/features/onboarding/registrationSweep", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationSweep")>()),
+vi.mock("../../../src/features/registration/registrationSweep", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationSweep")>()),
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -171,9 +171,9 @@ const { DepositExitModal, waitedLabel } = await import(
 const { StrandedRecoveryModal } = await import(
   "../../../src/features/deposit/recovery/StrandedRecoveryModal"
 )
-const { SweepRefusedError } = await import("../../../src/features/deposit/sipaSweep")
-const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
-const { closeSession } = await import("../../../src/platform/session")
+const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
+const { getPendingStore } = await import("../../../src/features/registration/webRegistration")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 declare global {
@@ -616,7 +616,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
       vi.resetModules()
       const { ScreeningProvider: Screening } = await import("@obsidion/front-core")
       const { getPendingStore: pendingStore } = await import(
-        "../../../src/features/onboarding/webRegistration"
+        "../../../src/features/registration/webRegistration"
       )
       const { DepositExitModal: Exit } = await import(
         "../../../src/features/deposit/DepositExitModal/DepositExitModal"

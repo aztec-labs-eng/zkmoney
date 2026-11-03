@@ -28,13 +28,16 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ network: "sandbox" }),
 }))
 const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
-vi.mock("../../../src/features/onboarding/registrationRail", () => ({ registrationGateWitness }))
+vi.mock("../../../src/features/registration/registrationRail", () => ({ registrationGateWitness }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
   collectOnboardingKeys: vi.fn(),
   buildClaimSubscribeWitness: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys,
+}))
+vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
 const { nameClaimRecord } = vi.hoisted(() => ({ nameClaimRecord: vi.fn() }))
@@ -55,15 +58,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({}),
 }))
 let currentFpc = ""
 
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { railByName } from "@obsidion/sdk"
-import { claimSponsorContext } from "../../../src/features/onboarding/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../../../src/features/onboarding/rails"
+import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
+import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "../../../src/features/registration/rails"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
   ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)

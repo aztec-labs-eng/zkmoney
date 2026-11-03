@@ -15,7 +15,7 @@ import {
 } from "@obsidion/web-ds"
 import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
@@ -32,7 +32,7 @@ import { useNonContactRequests } from "../../features/requests/useNonContactRequ
 import { RESET_PATH } from "../ResetScreen"
 import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
-import { useRegistrationTagChangeable } from "../../features/onboarding/openRegistration"
+import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/onboarding/ChooseNameSheet"
 
 // ponytail: hoist to config once a FAQ page exists.

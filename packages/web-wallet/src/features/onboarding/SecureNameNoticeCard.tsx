@@ -19,10 +19,10 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import rowCopy from "../../ui/activity/ActivityRow.copy"
-import { registrationRecordForSipa } from "./webRegistration"
+import { registrationRecordForSipa } from "../registration/webRegistration"
 import { DepositExitModal } from "../deposit/DepositExitModal/DepositExitModal"
 import { getConfig } from "../../config/env"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { openClaimPrompt, openTicketClaimReview, useLinkFunding } from "../paylink/claimPrompt"
 import { peekClaimStash } from "../paylink/claimStash"
 import {
@@ -34,13 +34,13 @@ import {
 import { decodeLink } from "../paylink/sponsoredPaylink"
 import { ticketActivation } from "../paylink/ticketContinuation"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { useDepositAdmission } from "../identity/admission"
+import { useDepositAdmission } from "../registration/admission"
 import {
   getPendingStore,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
-} from "./webRegistration"
-import { useOpenRegistration } from "./openRegistration"
+} from "../registration/webRegistration"
+import { useOpenRegistration } from "../registration/openRegistration"
 import {
   quoteExpired,
   reservedUntil,
@@ -50,12 +50,12 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "./registrationTerms"
+} from "../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "./onboardingErrorCopy"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
-import { registrationRecoveryNeeded, useRegistrationRefunded } from "./registrationQuoteRecovery"
-import { reportRegistrationLapsed } from "./registrationFunnel"
-import { session, useSession } from "../../platform/session"
+import { registrationRecoveryNeeded, useRegistrationRefunded } from "../registration/registrationQuoteRecovery"
+import { reportRegistrationLapsed } from "../registration/registrationFunnel"
+import { session, useSession } from "../../session/session"
 
 const CLOCK_MS = 60_000
 

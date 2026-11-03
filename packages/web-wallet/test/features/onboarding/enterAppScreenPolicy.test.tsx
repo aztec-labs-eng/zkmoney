@@ -106,9 +106,9 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   peekAuthService: () =>
     h.recordsStale === undefined ? undefined : { recordsStale: () => h.recordsStale },
 }))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveWalletIdentity: h.saveWalletIdentity,
   loadWalletIdentity: () => null,
 }))
@@ -251,7 +251,8 @@ type Entry = { pathname: string; search?: string; state?: unknown }
 async function openPage() {
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
-  const { namespaceOf, switchSession } = await import("../../../src/platform/session")
+  const { namespaceOf, switchSession } = await import("../../../src/session/session")
+  const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -261,7 +262,7 @@ async function openPage() {
   )
   wallet.demand()
   await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
-  switchSession(namespaceOf(null))
+  switchSession(namespaceOf(null), pageSessionDeps)
 }
 
 async function render(path: string | Entry = "/enter") {

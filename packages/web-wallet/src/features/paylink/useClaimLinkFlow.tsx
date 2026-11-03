@@ -18,8 +18,8 @@ import { getConfig } from "../../config/env"
 import { TimeoutError } from "../../lib/withTimeout"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { useDepositSkim } from "../onboarding/registrationTerms"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useDepositSkim } from "../registration/registrationTerms"
+import { loadWalletIdentity } from "../../session/account"
 import { ClaimReviewStep } from "../onboarding/steps/ClaimReviewStep"
 import type { WithdrawStage } from "../withdraw/withdrawGateway"
 import { usePolledChainSeconds } from "./chainTime"
@@ -64,7 +64,7 @@ import {
   commitRegistrationProverTip,
   committedProverTip,
   useRegistrationTerms,
-} from "../onboarding/registrationTerms"
+} from "../registration/registrationTerms"
 import {
   claimLinkToL1,
   planLinkClaimSwap,
@@ -89,7 +89,7 @@ import type { PaymentLink } from "./types"
 import { useLinkVoucher, usePaylinkDeps } from "./usePaylinkDeps"
 import { useActionGuard, useActionVerdict } from "../actionGate"
 import { balanceMovingCopy } from "../backupPasskey/backupPasskeyCopy"
-import { session, useSession } from "../../platform/session"
+import { session, useSession } from "../../session/session"
 
 export interface ClaimLinkFlow {
   /** The claim prompt, or the sheet for the beats that need the user, when one is on screen. */

@@ -34,10 +34,10 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 const name = vi.hoisted(() => ({ owed: false }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "brave-otter-42" }),
 }))
-vi.mock("../../../src/features/onboarding/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => name.owed,
 }))

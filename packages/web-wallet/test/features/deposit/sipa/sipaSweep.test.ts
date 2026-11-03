@@ -48,7 +48,7 @@ const bridge = vi.hoisted(() => ({
   isDesktopL1SubmitActive: vi.fn(() => false),
 }))
 
-vi.mock("../../../../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
 vi.mock("../../../../src/platform/desktopBridge", () => bridge)
 
 const { SELF_BROADCAST_RESWEEPABLE, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
@@ -60,7 +60,7 @@ const {
   sweepDeployArgs,
   sweepManifestFrom,
   SweepRefusedError,
-} = await import("../../../../src/features/deposit/sipaSweep")
+} = await import("../../../../src/features/sipa/sipaSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 

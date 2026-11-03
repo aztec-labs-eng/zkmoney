@@ -7,7 +7,7 @@ import {
   withSessionLock,
 } from "../../platform/storage/activeStorage"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { clearWalletIdentity } from "./walletIdentity"
+import { clearWalletIdentity } from "../../session/account"
 
 export type SignOutOptions = {
   keepPointers?: boolean

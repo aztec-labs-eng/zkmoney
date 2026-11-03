@@ -47,7 +47,7 @@ import {
   recordDepositAdmission,
   hasDepositAdmission,
   useDepositAdmission,
-} from "../identity/admission"
+} from "../registration/admission"
 import {
   PHONE_CREATION,
   isGateCancelled,
@@ -89,10 +89,12 @@ import { statusForAttempt } from "../../platform/auth/passkeyAttemptScope"
 import { InAppBrowserNotice } from "../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../identity/inAppUpFront"
 import {
+  collectOnboardingKeys,
   loadOnboardedIdentity,
   loadWalletIdentity,
   saveWalletIdentity,
-} from "../identity/walletIdentity"
+  type OnboardingKeys,
+} from "../../session/account"
 import { markNewAccountHere } from "../migration/upgradeLock"
 import {
   clearClaimStash,
@@ -117,7 +119,7 @@ import {
   restartTicketSignupAccount,
   saveTicketSignupAccount,
 } from "../paylink/ticketSignupAccount"
-import { reloadIfSessionSwitched } from "./sessionReload"
+import { reloadIfSessionSwitched } from "../../session/sessionReload"
 import {
   boundTicketSignup,
   ticketActivation,
@@ -139,11 +141,10 @@ import { belowTicketThresholdCopy, ticketEligibility } from "../paylink/ticketTh
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { hasOpeningBreadcrumb } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
+import { buildRetrySignDeps } from "../registration/registrationDeps"
 import {
-  buildRetrySignDeps,
   checkpointRegistrationTerms,
   claimTag,
-  collectOnboardingKeys,
   getClaimStatus,
   isRegistrationStage,
   nameGrantToken,
@@ -152,12 +153,11 @@ import {
   reusePasskeyAccount,
   type ClaimTagOutcome,
   type LinkDeposit,
-  type OnboardingKeys,
   type PasskeyHints,
   type SignupStage,
 } from "./oxideOnboarding"
 import { prewarmGoldenTicket } from "./goldenTicket"
-import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "./nameGrant"
+import { clearNameGrant, scopeNameGrant, setDrawnOfferTag, stashDrawnGrant } from "../registration/nameGrant"
 import { grantPastUser, PastUserAlreadyUsedError } from "./pastUserClaim"
 import {
   pastUserClaimedAtGrant,
@@ -176,11 +176,11 @@ import {
   registrationAddressPublished,
   registrationTermsAreInUse,
   runDetectionTick,
-} from "./webRegistration"
+} from "../registration/webRegistration"
 import { ActivationDraft } from "./ActivationHome"
 import { loadChosenTag, saveChosenTag, saveTagDraft, type ChosenTag } from "./tagPick"
 import { OwnTagSheet } from "./OwnTagSheet"
-import { confirmRegistrationTag, useRegistrationStage } from "./openRegistration"
+import { confirmRegistrationTag, useRegistrationStage } from "../registration/openRegistration"
 import { InvitationChrome } from "./InvitationChrome"
 import { CreateWalletStep } from "./steps/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
@@ -206,11 +206,11 @@ import {
   assertRegistrationUnfunded,
   registrationNeedsRefund,
   useRegistrationRefunded,
-} from "./registrationQuoteRecovery"
+} from "../registration/registrationQuoteRecovery"
 import { RegistrationRefundAction } from "./RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../deposit/sipaProcessing"
-import { useDepositTokens } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../sipa/loadDepositFacts"
 import { heldDepositLine } from "../deposit/processingCopy"
 import { broadcastJob, broadcastSettled, canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
@@ -219,7 +219,7 @@ import { ChooseTagStep } from "./steps/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "./steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
 import { WelcomeStep } from "./steps/WelcomeStep"
-import { useDepositWatch } from "./useDepositWatch"
+import { useDepositWatch } from "../sipa/useDepositWatch"
 import {
   depositChainLabel,
   loadRegistrationTerms,
@@ -246,15 +246,15 @@ import {
   useDepositSkim,
   useRegistrationSchedule,
   useRegistrationTerms,
-} from "./registrationTerms"
+} from "../registration/registrationTerms"
 import { firstWalletEntry } from "./walletEntry"
 import {
   rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
-} from "./registrationFunnel"
-import { handOffAccount, session, useSession } from "../../platform/session"
+} from "../registration/registrationFunnel"
+import { handOffAccount, session, useSession } from "../../session/session"
 
 function warnQuietCheck(err: unknown): undefined {
   console.warn("[onboarding] status check failed; the next one retries:", err)

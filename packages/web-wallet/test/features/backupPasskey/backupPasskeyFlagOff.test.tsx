@@ -58,13 +58,13 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ address: `0x${"12".repeat(32)}`, handle: "brave-otter-42" }),
 }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({ kind: "generations" }),
 }))
-vi.mock("../../../src/features/onboarding/generationAddresses", () => ({
+vi.mock("../../../src/features/registration/generationAddresses", () => ({
   generationAddresses: () => () => ({}),
 }))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({

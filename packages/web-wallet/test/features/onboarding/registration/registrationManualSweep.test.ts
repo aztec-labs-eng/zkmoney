@@ -5,11 +5,11 @@ import {
   canManualRegistrationSweep,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { assertScreened, registrationRecordForSipa } from "../../../../src/features/onboarding/registrationSweep"
+import { assertScreened, registrationRecordForSipa } from "../../../../src/features/registration/registrationSweep"
 import {
   archiveReplacedRegistration,
   getPendingStore,
-} from "../../../../src/features/onboarding/webRegistration"
+} from "../../../../src/features/registration/webRegistration"
 
 describe("canManualRegistrationSweep", () => {
   const base = { phase: "awaiting_deposit", sweptAt: undefined, sweepTxHash: undefined } as const

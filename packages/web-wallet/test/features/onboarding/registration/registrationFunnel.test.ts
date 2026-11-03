@@ -5,7 +5,7 @@ import { ONBOARDING_EVENT_PROPS } from "../../../../../backend/zkmoney-api/src/r
 const fireEvent = vi.fn()
 vi.mock("../../../../src/lib/analytics", () => ({ fireOnboardingEvent: fireEvent }))
 const pending = vi.hoisted(() => ({ record: null as { tag: string; sipaAddress: string } | null }))
-vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
+vi.mock("../../../../src/features/registration/webRegistration", () => ({
   getPendingStore: () => ({ current: () => pending.record }),
 }))
 
@@ -15,7 +15,7 @@ const {
   reportRegistrationDepositFunded,
   reportRegistrationDepositShown,
   reportRegistrationDepositSwept,
-} = await import("../../../../src/features/onboarding/registrationFunnel")
+} = await import("../../../../src/features/registration/registrationFunnel")
 
 const ADDR = `0x${"cd".repeat(20)}`
 

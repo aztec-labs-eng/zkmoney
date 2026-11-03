@@ -14,10 +14,10 @@ import { BalanceStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import { loadWalletIdentity, saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
+import { loadWalletIdentity, saveWalletIdentity } from "../../../src/session/account"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario) => {
-  const seeded = await actual(scenario)
+export const seedDemo: typeof actual = async (scenario, onSessionSaved) => {
+  const seeded = await actual(scenario, onSessionSaved)
   if (!seeded || !isDemoMode() || !fixtureState()) return seeded
   const config = getConfig()
   if (scenario === "onboarding") installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))

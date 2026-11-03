@@ -9,8 +9,8 @@ import { readyValue, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../platform/session"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { session } from "../../../session/session"
+import { loadWalletIdentity } from "../../../session/account"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -19,13 +19,13 @@ import {
 } from "../../migration/oldVersionWithdraw"
 import { sweptDepositsOf } from "../../migration/sourceSipaSources"
 import { portalContract } from "../../token/oxideToken"
-import { tokenMetadata } from "../loadDepositFacts"
+import { tokenMetadata } from "../../sipa/loadDepositFacts"
 import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import type { L1ExitChannel } from "./sipaRecovery"
+import type { L1ExitChannel } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */

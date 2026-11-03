@@ -29,9 +29,9 @@ import {
 } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { shortL1Addr, tokenFigure } from "../../ui/format"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
-import { RegistrationPendingError } from "../onboarding/registrationRail"
+import { loadWalletIdentity } from "../../session/account"
+import { useRegistrationEscalated, useTagPresentationPending } from "../registration/webRegistration"
+import { RegistrationPendingError } from "../registration/registrationRail"
 import { useOwedRegistration } from "../onboarding/owedRegistration"
 import { useRegistrationDepositTarget } from "../onboarding/registrationDepositTarget"
 import { OweRegistrationBroadcast } from "../broadcasts/useOweRegistrationBroadcast"
@@ -42,7 +42,7 @@ import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "../onboarding/openRegistration"
+} from "../registration/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
 import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositCoinModal, DepositTokensStatus } from "./DepositCoinModal"
@@ -56,7 +56,7 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
-} from "./loadDepositFacts"
+} from "../sipa/loadDepositFacts"
 import { sentDepositRecord } from "./sentDepositRecord"
 import { AddressLimitsDetail } from "./AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../limits/limitsCopy"
@@ -67,8 +67,8 @@ import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
-import { useL1Wallet } from "./l1Wallet"
-import { useDepositWatch } from "../onboarding/useDepositWatch"
+import { useL1Wallet } from "../../session/l1Wallet"
+import { useDepositWatch } from "../sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
 import {
@@ -84,7 +84,7 @@ import {
 } from "./DepositAddressSheet"
 import { CheckAgainPill } from "./WaitingBlock"
 import type { DepositStage } from "./sipaAddresses"
-import type { ShownAddress } from "./depositTarget"
+import type { ShownAddress } from "../sipa/depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import {
   clearUnresolvedSend,
@@ -95,7 +95,7 @@ import {
 } from "./unresolvedSend"
 import { depositValuation } from "./depositValuation"
 import { useDepositArrivalMinutes } from "./depositArrival"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 const PUBLISHING_LIMIT = 2

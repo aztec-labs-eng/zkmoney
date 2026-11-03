@@ -61,8 +61,9 @@ const { RequestDetailModal } = await import(
   "../../../src/features/contacts/RequestDetailModal/RequestDetailModal"
 )
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -92,7 +93,7 @@ describe("RequestDetailModal", () => {
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await switchSession(activeNamespace()).requests.add(pendingRow)
+    await switchSession(activeNamespace(), pageSessionDeps).requests.add(pendingRow)
   })
 
   afterEach(() => {

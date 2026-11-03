@@ -45,7 +45,7 @@ vi.mock("../../../../src/features/onboarding/steps/DepositAddress", async (impor
 
 // The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
 const table = vi.hoisted(() => ({ usdcFee: false }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -87,7 +87,7 @@ const {
   formatDepositSeen,
   swapAssetsLabel,
 } = await import("../../../../src/features/onboarding/steps/DepositTermsRows")
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeSession)

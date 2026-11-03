@@ -17,7 +17,7 @@ import {
   setActiveCredentialId,
   setActiveStorageId,
 } from "../../../../src/platform/storage/activeStorage"
-import { clearWalletIdentity, saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import { clearWalletIdentity, saveWalletIdentity } from "../../../../src/session/account"
 import { seedBootConfig } from "../../../support/seedBootConfig"
 
 /** The sandbox profile's RP. */

@@ -12,8 +12,8 @@ import {
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
-import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
-import { isDemoMode } from "../../dev/demoFlag"
+import { getConfig, l1ChainFor, l1Transport } from "../config/env"
+import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
 import { createConfig } from "wagmi"
 

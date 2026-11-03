@@ -27,7 +27,7 @@ import {
 import { getConfig, type WebWalletConfig } from "../config/env"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
-import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../session/account"
 import { networkHasSwapStack } from "../features/withdraw/freshAddressAvailability"
 import { fireEvent } from "../lib/analytics"
 import { createExternalState } from "../lib/externalState"

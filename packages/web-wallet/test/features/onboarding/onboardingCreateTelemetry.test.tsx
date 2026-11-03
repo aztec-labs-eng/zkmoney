@@ -25,7 +25,7 @@ import {
 import { OnboardingScreen } from "../../../src/features/onboarding/OnboardingScreen"
 import { LOCAL_REFUSAL_LIMIT, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
-import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
+import { getPendingStore } from "../../../src/features/registration/webRegistration"
 import { __resetPasskeyTelemetryForTests } from "../../../src/lib/passkeyTelemetry"
 import {
   type HeldRequest,
@@ -90,7 +90,7 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   hasOpeningBreadcrumb: () => h.hasRootBreadcrumb,
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({ account: null, walletName: null, connect: vi.fn() }),
   getL1Clients: vi.fn(),
 }))
@@ -174,6 +174,9 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async (importOrigina
   ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideOnboarding")>()),
   getClaimStatus: h.getClaimStatus,
   claimTag: h.claimTag,
+}))
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: h.collectOnboardingKeys,
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
@@ -292,7 +295,7 @@ async function toCreateRequest() {
   return held.request!
 }
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession({ wallet: { wallet: true } }))
 afterEach(closeSession)

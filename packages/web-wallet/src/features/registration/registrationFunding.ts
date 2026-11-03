@@ -9,7 +9,7 @@ import {
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 
 export interface RegistrationFunding {
   from: Address

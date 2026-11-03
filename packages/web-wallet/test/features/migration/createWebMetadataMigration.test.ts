@@ -56,13 +56,14 @@ vi.mock("../../../src/platform/storage/activeStorage", () => ({
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys: async () => ({ secretKey: "msk", pubkeyHex: "0xpub" }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
-vi.mock("../../../src/features/onboarding/rails", () => ({ RAIL_REGISTERED: "registered" }))
+vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
 vi.mock("../../../src/features/token/oxideToken", () => ({
   portalContract: () => ({ getUnderlying: async () => ({ toString: () => "0xdai" }) }),
 }))

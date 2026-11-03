@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadRecords, type PendingRegistrationRecord } from "@obsidion/front-core"
 
 const identity = { address: `0x${"cd".repeat(32)}`, handle: "taga", claimedAt: 1 }
-vi.mock("../../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/identity/walletIdentity")>()),
+vi.mock("../../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/account")>()),
   loadWalletIdentity: () => identity,
 }))
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ network: "testnet", l1ChainId: 11155111, l1Chain: { name: "Sepolia" } }),
 }))
 
-const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
+const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
 const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 

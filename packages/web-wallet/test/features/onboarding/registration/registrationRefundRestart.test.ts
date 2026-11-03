@@ -32,18 +32,18 @@ import type { WebWalletConfig } from "../../../../src/config/env"
 import {
   getPendingStore,
   registrationRecordForSipa,
-} from "../../../../src/features/onboarding/webRegistration"
+} from "../../../../src/features/registration/webRegistration"
 import {
   loadRegistrationTerms,
   saveRegistrationTerms,
-} from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/registrationTerms"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { reconcileRegistrationRefund } from "../../../../src/features/onboarding/registrationQuoteRecovery"
+import { reconcileRegistrationRefund } from "../../../../src/features/registration/registrationQuoteRecovery"
 import {
   recordDepositAdmission,
   hasDepositAdmission,
-} from "../../../../src/features/identity/admission"
-import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+} from "../../../../src/features/registration/admission"
+import { saveWalletIdentity } from "../../../../src/session/account"
 import { signOut } from "../../../../src/features/identity/signOut"
 import {
   ticketSignupContinuation,
@@ -142,20 +142,20 @@ vi.mock("../../../../src/config/oxideTuple", async (original) => ({
   // The fee token's row is the registration's.
   getFeeTokenBridgeTuple: async () => ({ portal: PORTAL }),
 }))
-vi.mock("../../../../src/features/onboarding/registrationTerms", async (original) => ({
+vi.mock("../../../../src/features/registration/registrationTerms", async (original) => ({
   ...(await original<object>()),
   resolveBeneficiary: async () => OWNER,
   readRegistrationSchedule: h.schedule,
 }))
-vi.mock("../../../../src/features/onboarding/registrationDepositSeed", () => ({
+vi.mock("../../../../src/features/registration/registrationDepositSeed", () => ({
   makeRegistrationDepositSeeder: () => vi.fn().mockResolvedValue(undefined),
   healRegistrationDeposits: vi.fn(),
   seededRegistrationSalt: h.seededSalt,
 }))
-vi.mock("../../../../src/features/onboarding/webRegistrationBroadcast", () => ({
+vi.mock("../../../../src/features/registration/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => h.broadcast,
 }))
-vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", async (original) => ({
+vi.mock("../../../../src/features/sipa/l1ExitChannels", async (original) => ({
   ...(await original<object>()),
   injectedWalletChannel: async () => ({
     target: OWNER,
@@ -163,13 +163,13 @@ vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", async (origina
     waitForReceipt: h.wait,
   }),
 }))
-vi.mock("../../../../src/features/deposit/sipaSweep", async (original) => ({
+vi.mock("../../../../src/features/sipa/sipaSweep", async (original) => ({
   ...(await original<object>()),
   readSipaDeployed: async () => false,
   sweepManifestFrom: () => ({ sipaFactory: OWNER, token: TOKEN }),
 }))
 // A mainnet profile accepts the stables that swap into the registration token.
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
     "../../../support/depositTokens"
   )
@@ -178,11 +178,11 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
   )
 })
 const { manualRegistrationSweep, SWEEP_PRICE_COMMITTED, SWEEP_QUOTE_UNUSABLE } = await import(
-  "../../../../src/features/onboarding/registrationSweep"
+  "../../../../src/features/registration/registrationSweep"
 )
 const { claimTag } = await import("../../../../src/features/onboarding/oxideOnboarding")
-const { SweepRefusedError } = await import("../../../../src/features/deposit/sipaSweep")
-const { closeSession } = await import("../../../../src/platform/session")
+const { SweepRefusedError } = await import("../../../../src/features/sipa/sipaSweep")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { forceSipaDeposit, seedSipaDeposit, testSipaDeposits, viewedSipaDeposit } = await import(
   "../../../support/sipaDeposits"
@@ -681,7 +681,7 @@ describe("refund then restart the earned registration", () => {
   })
   it("keeps wallet entry when the receipt that bought it is unreadable during the restart", async () => {
     const { registrationRefunded } = await import(
-      "../../../../src/features/onboarding/registrationQuoteRecovery"
+      "../../../../src/features/registration/registrationQuoteRecovery"
     )
     const later = `0x${"99".repeat(32)}` as Hex
     expect(registrationRefunded(old)).toBe(true)

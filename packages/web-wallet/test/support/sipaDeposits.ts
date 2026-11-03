@@ -7,7 +7,7 @@ import {
   type SipaDepositFields,
   type SipaObservation,
 } from "@obsidion/front-core"
-import { openedSession } from "../../src/platform/session"
+import { openedSession } from "../../src/session/session"
 import { openTestSession } from "./session"
 
 /** The open session's deposit store; opens the namespace's session when none is. */

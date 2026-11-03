@@ -6,7 +6,7 @@ import {
   type ContactRow,
   type InlineAddedContact,
 } from "@obsidion/front-core"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
 import { probeNameAvailability } from "../onboarding/nameAvailability"

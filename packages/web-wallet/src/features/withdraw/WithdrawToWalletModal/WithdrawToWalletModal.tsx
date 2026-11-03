@@ -59,7 +59,7 @@ import {
 import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./WithdrawToWalletModal.copy"
 import { fmt } from "../../../lib/fmt"
 

@@ -68,13 +68,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   },
   decodePaylinkInline: () => ({ secret: SECRET }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   getL1Clients: async () => ({
     walletClient: { signMessage: h.signMessage },
     account: h.connected.current,
   }),
 }))
-vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
+vi.mock("../../../src/features/sipa/l1ExitChannels", () => ({
   injectedWalletChannel: h.injectedWalletChannel,
   desktopBridgeChannel: h.desktopBridgeChannel,
 }))
@@ -107,8 +107,9 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
 
 const { swapExitReasonFor } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 afterEach(closeSession)
 const { executeSwapWithdrawal, recoverSwapWithdrawal } = await import(
   "../../../src/features/withdraw/swapRecovery"
@@ -176,7 +177,7 @@ beforeEach(async () => {
   h.signMessage.mockReset().mockResolvedValue(`0x${"05".repeat(65)}`)
   h.connected.current = RECIPIENT
   h.sendTransaction.mockReset().mockResolvedValue(HASH)
-  await switchSession(activeNamespace()).withdrawals.create({ ...record(), networkId: "0xnet" })
+  await switchSession(activeNamespace(), pageSessionDeps).withdrawals.create({ ...record(), networkId: "0xnet" })
   h.bridgeActive.current = false
 })
 

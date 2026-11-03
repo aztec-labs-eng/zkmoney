@@ -102,7 +102,7 @@ vi.mock("../../../src/features/limits/withdrawalLimit", async (importOriginal) =
   ...(await importOriginal<typeof import("../../../src/features/limits/withdrawalLimit")>()),
   assertWithinWithdrawalLimit: () => {},
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({}),
 }))
 vi.mock("../../../src/features/operations/operations", async (importOriginal) => ({
@@ -127,9 +127,10 @@ const { createSavingsSource, savingsFinalizeDeployment } = await import(
 )
 const { SavingsQuoteChangedError } = await import("../../../src/features/savings/quoteChanged")
 const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({

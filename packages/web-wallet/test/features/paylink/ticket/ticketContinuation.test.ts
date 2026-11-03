@@ -22,7 +22,7 @@ import {
   loadRegistrationTerms,
   saveRegistrationTerms,
   type RegistrationTerms,
-} from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/registrationTerms"
 import { stashClaimLink, stashTicketSignup } from "../../../../src/features/paylink/claimStash"
 import {
   bindLinkDeposit,
@@ -34,7 +34,7 @@ import {
   unfundedRegistration,
 } from "../../../../src/features/paylink/ticketContinuation"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import { closeSession } from "../../../../src/platform/session"
+import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"

@@ -2,14 +2,14 @@ import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 
-vi.mock("../../src/features/onboarding/openRegistration", () => ({
+vi.mock("../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => false,
 }))
-vi.mock("../../src/features/onboarding/sponsoredRailReadiness", () => ({
+vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => false,
 }))
-vi.mock("../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../src/session/account", () => ({
   loadWalletIdentity: () => ({ address: "0xabc", handle: "taga" }),
 }))
 vi.mock("../../src/config/env", () => ({

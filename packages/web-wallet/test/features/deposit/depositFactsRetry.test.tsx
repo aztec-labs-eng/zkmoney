@@ -28,7 +28,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
@@ -43,12 +43,12 @@ const l1 = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 
 const { DepositScreen, FEE_UNAVAILABLE_NOTE, QUOTE_PENDING } = await import(
   "../../../src/features/deposit/DepositScreen"
 )
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { saveWalletIdentity } = await import("../../../src/session/account")
 const { tokenFigure } = await import("../../../src/ui/format")
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -59,7 +59,7 @@ const FACTS = {
   txAmountCap: 5166n * 10n ** 18n,
 }
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession({ wallet: {}, sipaAddresses: gateway }))
 afterEach(closeSession)

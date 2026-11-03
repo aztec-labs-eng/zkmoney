@@ -45,13 +45,14 @@ import {
 } from "@obsidion/passkey-web"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../../onboarding/oxideOnboarding"
-import { reloadIfSessionSwitched } from "../../onboarding/sessionReload"
+import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
-import { manualRegistrationSweep } from "../../onboarding/registrationSweep"
-import { registrationRecordForSipa } from "../../onboarding/webRegistration"
-import { isWalletRejection, useL1Wallet } from "../l1Wallet"
-import { recoverDeposit, type L1ExitStage } from "../recovery/sipaRecovery"
-import { AlreadySweptError, selfSweep, SweepRefusedError } from "../sipaSweep"
+import { manualRegistrationSweep } from "../../registration/registrationSweep"
+import { registrationRecordForSipa } from "../../registration/webRegistration"
+import { isWalletRejection, useL1Wallet } from "../../../session/l1Wallet"
+import { recoverDeposit } from "../recovery/sipaRecovery"
+import type { L1ExitStage } from "../../sipa/l1ExitChannels"
+import { AlreadySweptError, selfSweep, SweepRefusedError } from "../../sipa/sipaSweep"
 import { unsweepableCopy } from "../unsweepableCopy"
 import {
   useWalletPrompt,
@@ -69,9 +70,9 @@ import {
   settlementSymbol,
   settlementToken,
   useDepositTokens,
-} from "../loadDepositFacts"
+} from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "./DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"

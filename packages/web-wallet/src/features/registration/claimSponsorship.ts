@@ -45,12 +45,12 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { loadWalletIdentity } from "../identity/walletIdentity"
 import {
-  buildClaimSubscribeWitness,
   collectOnboardingKeys,
+  loadWalletIdentity,
   type OnboardingKeys,
-} from "./oxideOnboarding"
+} from "../../session/account"
+import { buildClaimSubscribeWitness } from "./registrationDeps"
 import {
   registrationGateWitness,
   RegistrationPendingError,

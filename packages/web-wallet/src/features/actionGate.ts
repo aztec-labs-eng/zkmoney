@@ -12,15 +12,15 @@ import { showErrorModal } from "../errors/errorModal"
 import { balanceMovingCopy } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotationStore"
 import { useUpgradeLock } from "./migration/upgradeLock"
-import { loadWalletIdentity } from "./identity/walletIdentity"
+import { loadWalletIdentity } from "../session/account"
 import {
   openMigrationDialog,
   useUpgradeStatus,
   type UpgradeState,
 } from "./migration/migrationDialog"
 import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
-import { useNameClaimPending, useRegistrationDepositOwed } from "./onboarding/openRegistration"
-import { useSponsoredRailPending } from "./onboarding/sponsoredRailReadiness"
+import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
+import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 
 export type WalletAction =
   | "send"

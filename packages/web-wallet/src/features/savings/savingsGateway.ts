@@ -63,8 +63,8 @@ import {
   sharesBurnLimitProblem,
   withdrawalLimitRefusal,
 } from "../limits/withdrawalLimit"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
+import { claimSponsorContext } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   noteSponsoredMine,
@@ -82,7 +82,7 @@ import { getSavingsMoveStore } from "./savingsMoveStore"
 import { SavingsQuoteChangedError } from "./quoteChanged"
 import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 const savingsAvailable = createExternalState(false)
 

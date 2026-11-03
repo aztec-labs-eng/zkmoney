@@ -40,22 +40,22 @@ import {
   revertedSweepMessage,
   submitSweep,
   sweepManifestFrom,
-} from "../deposit/sipaSweep"
-import { session } from "../../platform/session"
-import { sipaFundingTokens } from "../deposit/loadDepositFacts"
+} from "../sipa/sipaSweep"
+import { session } from "../../session/session"
+import { sipaFundingTokens } from "../sipa/loadDepositFacts"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/recovery/sipaRecovery"
+} from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { txAmountCap } from "../token/oxideToken"
 import { getPendingStore } from "./webRegistration"
 import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
-import type { OnboardingKeys } from "./oxideOnboarding"
+import type { OnboardingKeys } from "../../session/account"
 import { reportRegistrationDepositSwept } from "./registrationFunnel"
 
 export { registrationRecordForSipa } from "./webRegistration"

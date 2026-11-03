@@ -66,7 +66,7 @@ const identityReader = {
   readNamePortalRegistry: async () => REGISTRY,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
     reader: identityReader,
     registry: REGISTRY,

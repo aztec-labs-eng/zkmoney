@@ -78,7 +78,7 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import {
   isFlowCancelled,
   runListedOperation,
@@ -136,12 +136,12 @@ import {
   type UpgradeState,
 } from "../migrationDialog"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { loadWalletIdentity } from "../../../session/account"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
-} from "../../onboarding/sponsoredRailReadiness"
-import { getPendingStore } from "../../onboarding/webRegistration"
+} from "../../registration/sponsoredRailReadiness"
+import { getPendingStore } from "../../registration/webRegistration"
 import {
   markOldHoldingsRead,
   markUpgradeMovesFunds,

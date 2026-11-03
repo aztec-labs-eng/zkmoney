@@ -1,5 +1,5 @@
 import { showErrorModal } from "../../errors/errorModal"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { balanceMovingCopy } from "./backupPasskeyCopy"
 import { useBalanceMoving } from "./backupRotationStore"
 

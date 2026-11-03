@@ -57,7 +57,7 @@ import { RequestDetailModal } from "../../../features/contacts/RequestDetailModa
 import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-import { settlementDecimals, useDepositTokens } from "../../../features/deposit/loadDepositFacts"
+import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount, upgradeRunToken } from "../../../features/migration/upgradeRunAccount"
 import { useRegistrationDepositEntry } from "../../../features/onboarding/useRegistrationDepositEntry"
@@ -91,7 +91,7 @@ import {
 import copy from "../ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 
 type TxItem = Extract<FeedItem, { kind: "tx" }>
 

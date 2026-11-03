@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation } from "../support/operations"
 import { BakedProfileNotice, CustomProfileNotice } from "../../src/ui/ConfigNotice"
 import { AppShell } from "../../src/ui/AppShell/AppShell"
-import { activeNamespace, closeSession, switchSession } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 
 let container: HTMLDivElement
 let root: Root
@@ -87,7 +88,7 @@ describe("CustomProfileNotice", () => {
 })
 
 describe("AppShell", () => {
-  beforeEach(() => void switchSession(activeNamespace()))
+  beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
   afterEach(closeSession)
 
   const render = (notice?: React.ReactNode) =>

@@ -13,7 +13,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   ...(await original<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => (m.ownHandle ? { handle: m.ownHandle } : null),
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
@@ -26,8 +26,9 @@ vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({
 
 const { TagValidationError } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { lookUpUnsavedContact, pastAddressOf, saveUnsavedContact, unsavedContact } = await import(
   "../../../src/features/contacts/unsavedContact"
 )
@@ -40,7 +41,7 @@ beforeEach(() => {
   m.entries = []
   m.ownHandle = "me"
   m.addContact.mockResolvedValue({ success: true })
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
 })
 afterEach(closeSession)
 

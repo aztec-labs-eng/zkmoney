@@ -4,8 +4,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactStorage } from "@obsidion/front-core"
 import { RequestContactPicker } from "../../../src/features/receive/RequestContactPicker/RequestContactPicker"
-import { saveWalletIdentity } from "../../../src/features/identity/walletIdentity"
-import { activeNamespace, closeSession, switchSession } from "../../../src/platform/session"
+import { saveWalletIdentity } from "../../../src/session/account"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 
 describe("RequestContactPicker", () => {
@@ -33,7 +34,7 @@ describe("RequestContactPicker", () => {
       addressKind: "ethereum-l1",
     })
     await saveWalletIdentity({ handle: "river", address: `0x${"2c".repeat(32)}`, claimedAt: 0 })
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)

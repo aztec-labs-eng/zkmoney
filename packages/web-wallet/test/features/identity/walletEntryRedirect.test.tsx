@@ -7,8 +7,8 @@ import { createRoot } from "react-dom/client"
 import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom"
 import { afterEach, expect, it, vi } from "vitest"
 
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
+vi.mock("../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/session/account")>()),
   loadOnboardedIdentity: () => null,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({

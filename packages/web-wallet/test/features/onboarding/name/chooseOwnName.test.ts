@@ -9,14 +9,17 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
   claimTag: h.claimTag,
+}))
+vi.mock("../../../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/session/account")>()),
   collectOnboardingKeys: async () => h.keys,
 }))
 
 const { chooseOwnName } = await import("../../../../src/features/onboarding/chooseOwnName")
 const { loadWalletIdentity, saveWalletIdentity } = await import(
-  "../../../../src/features/identity/walletIdentity"
+  "../../../../src/session/account"
 )
-const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
+const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
 const { getConfig } = await import("../../../../src/config/env")
 const { setActiveCredentialId } = await import("../../../../src/platform/storage/activeStorage")
 const { walletStorage } = await import("../../../../src/platform/storage/walletStorage")
@@ -56,9 +59,11 @@ async function seed(over: { fundedAt?: number; broadcast?: boolean } = {}) {
 }
 
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
-beforeEach(() => void switchSession(activeNamespace()))
+
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("chooseOwnName", () => {
@@ -143,7 +148,7 @@ describe("chooseOwnName", () => {
     })
     // A reload: the page's withdrawals have yet to load when the tap lands.
     closeSession()
-    switchSession(activeNamespace())
+    switchSession(activeNamespace(), pageSessionDeps)
     expect(session().withdrawals.list.get().hydrated).toBe(false)
     await expect(chooseOwnName("river", account, wallet)).rejects.toThrow("cannot change")
     expect(h.claimTag).not.toHaveBeenCalled()

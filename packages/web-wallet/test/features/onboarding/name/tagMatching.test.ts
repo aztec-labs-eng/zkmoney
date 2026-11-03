@@ -14,8 +14,8 @@ import {
   tagMatches,
   type EnteredClaim,
 } from "../../../../src/features/onboarding/oxideOnboarding"
-import { resolveLocalTag } from "../../../../src/features/onboarding/webRegistration"
-import { saveWalletIdentity } from "../../../../src/features/identity/walletIdentity"
+import { resolveLocalTag } from "../../../../src/features/registration/webRegistration"
+import { saveWalletIdentity } from "../../../../src/session/account"
 
 const DOMAIN = "oxidestaging.eth"
 

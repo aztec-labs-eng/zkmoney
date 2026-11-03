@@ -48,7 +48,7 @@ const notes = vi.hoisted(() => ({
   },
   bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
-vi.mock("../../../src/platform/session", async () => {
+vi.mock("../../../src/session/session", async () => {
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../../../src/ui/notificationText")
   const bell = core.createNotifications(core.openDatabase(core.memoryBackend()))
@@ -213,12 +213,12 @@ vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
         : "migration-test"),
   }
 })
-vi.mock("../../../src/features/onboarding/sponsoredRailReadiness", () => ({
+vi.mock("../../../src/features/registration/sponsoredRailReadiness", () => ({
   useSponsoredRailPending: () => h.railPending,
   useSponsoredRailReadFailed: () => h.railReadFailed,
 }))
-vi.mock("../../../src/features/onboarding/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/webRegistration")>()),
+vi.mock("../../../src/features/registration/webRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/webRegistration")>()),
   getPendingStore: () => ({ load: async () => {}, list: () => h.registrations }),
 }))
 vi.mock("../../../src/dev/demoFlag", async (importOriginal) => ({

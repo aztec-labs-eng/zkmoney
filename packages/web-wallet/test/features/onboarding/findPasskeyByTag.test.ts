@@ -44,7 +44,7 @@ const identityReader = {
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
     reader: identityReader,
     registry: `0x${"22".repeat(20)}`,
@@ -89,8 +89,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
 }))
 
-const { collectOnboardingKeys, enterWithPasskey, isCommittedFailure, PasskeyMismatchError } =
-  await import("../../../src/features/onboarding/oxideOnboarding")
+const { enterWithPasskey, isCommittedFailure, PasskeyMismatchError } = await import(
+  "../../../src/features/onboarding/oxideOnboarding"
+)
+const { collectOnboardingKeys } = await import("../../../src/session/account")
 const { diagnoseMiss, diagnoseUnknown, lookupPasskeyByTag } = await import(
   "../../../src/features/onboarding/findPasskeyByTag"
 )

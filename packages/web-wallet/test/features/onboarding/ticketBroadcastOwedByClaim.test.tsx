@@ -8,11 +8,11 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PendingRegistrationStore, broadcastJob } from "@obsidion/front-core"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
-import { saveRegistrationTerms } from "../../../src/features/onboarding/registrationTerms"
+import { saveRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { freshPayloads } from "../../../src/features/broadcasts/registrationExecutor"
 import { useOweRegistrationBroadcast } from "../../../src/features/broadcasts/useOweRegistrationBroadcast"
-import { buildWebDetectionDeps } from "../../../src/features/onboarding/webRegistration"
+import { buildWebDetectionDeps } from "../../../src/features/registration/webRegistration"
 import {
   pendingRecord,
   resetRegistrationStores,
@@ -50,11 +50,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   registrationSipaImplementation: async () => "0x",
 }))
-vi.mock("../../../src/features/onboarding/registrationTerms", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationTerms")>()),
+vi.mock("../../../src/features/registration/registrationTerms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationTerms")>()),
   scheduleSource: async () => undefined,
 }))
-vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({ sipaFundingTokens: () => [] }))
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({ sipaFundingTokens: () => [] }))
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const record = pendingRecord({ broadcast: false })
@@ -72,10 +72,12 @@ async function shown(): Promise<void> {
 }
 
 const { activeNamespace, closeSession, session, switchSession } = await import(
-  "../../../src/platform/session"
+  "../../../src/session/session"
 )
+
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const jobOf = (address: string) => broadcastJob(session().sipaDeposits.view.get().records, address)
-beforeEach(() => void switchSession(activeNamespace()))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
 afterEach(closeSession)
 
 describe("who owes a registration's broadcast", () => {

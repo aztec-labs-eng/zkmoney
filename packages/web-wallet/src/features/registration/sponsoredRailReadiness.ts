@@ -12,7 +12,7 @@ import { memoryStore, useContractServiceContext, useResource } from "@obsidion/f
 import { claimSponsorContext } from "./claimSponsorship"
 import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
 import { RAIL_REGISTERED } from "./rails"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 /**
  * Why this account cannot ride the sponsored rail yet, or false when it can: it holds a subscription

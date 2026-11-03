@@ -14,7 +14,7 @@ vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
 }))
 
 const { singleKeyAccount, sponsorAccounts } = await import(
-  "../../../src/features/onboarding/sponsorAccounts"
+  "../../../src/features/registration/sponsorAccounts"
 )
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 type Deps = Parameters<typeof sponsorAccounts>[0]

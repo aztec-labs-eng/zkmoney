@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { formatUnits } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { DepositTokens } from "../../deposit/loadDepositFacts"
+import type { DepositTokens } from "../../sipa/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 

@@ -38,10 +38,10 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useConfigValue: () => ({ value: false, setValue: vi.fn() }),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => undefined,
 }))
-vi.mock("../../../src/features/onboarding/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", () => ({
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
 }))

@@ -32,7 +32,7 @@ import {
 import {
   getPendingStore,
   replacedRegistrationRecords,
-} from "../../features/onboarding/webRegistration"
+} from "../../features/registration/webRegistration"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"

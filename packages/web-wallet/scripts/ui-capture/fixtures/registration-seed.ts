@@ -1,8 +1,8 @@
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { getConfig } from "../../../src/config/env"
-import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
-import { saveRegistrationTerms } from "../../../src/features/onboarding/registrationTerms"
+import { getPendingStore } from "../../../src/features/registration/webRegistration"
+import { saveRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { DEMO_L2_ADDRESS, DEMO_L1_TOKEN, DEMO_L1_FUNDER } from "../../../src/dev/demoFixtures"
 import { SIPA, field } from "./data"
 

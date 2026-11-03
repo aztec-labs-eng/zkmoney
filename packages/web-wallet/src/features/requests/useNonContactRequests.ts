@@ -7,7 +7,7 @@ import {
   type PaymentRequest,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
 export function useNonContactRequests(): {

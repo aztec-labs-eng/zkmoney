@@ -19,7 +19,7 @@ import {
 import { PaylinkService, encodePaylinkInline } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getAuthService } from "../../../platform/auth/useAuthenticator"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { markPaylinksRescanned, providePaylinkRescan } from "../../paylink/paylinkRescanState"
 
 const SWEEP_MS = 60_000

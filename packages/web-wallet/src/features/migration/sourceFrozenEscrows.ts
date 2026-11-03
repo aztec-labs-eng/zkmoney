@@ -27,7 +27,7 @@ import { getConfig } from "../../config/env"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { getActiveStorageId, withSessionLock } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 /** The escrows of the source's links, registered in the source chain's wallet. */

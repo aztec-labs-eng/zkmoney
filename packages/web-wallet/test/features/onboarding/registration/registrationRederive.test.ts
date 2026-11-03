@@ -51,7 +51,7 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
     resolver: { resolverPublicKey: RESOLVER_KEY },
   }),
 }))
-vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../../src/features/registration/registrationDeps", () => ({
   registrationAddressDeps: async (...args: unknown[]) => (
     h.depsClient(args[5]),
     {
@@ -62,10 +62,10 @@ vi.mock("../../../../src/features/onboarding/oxideOnboarding", () => ({
     }
   ),
 }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", () => ({
+vi.mock("../../../../src/features/sipa/loadDepositFacts", () => ({
   sipaFundingTokens: () => [{ address: TOKEN, symbol: "TEST", decimals: 18 }],
 }))
-vi.mock("../../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "alice", address: L2 }),
 }))
 vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
@@ -82,7 +82,7 @@ vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorag
 const held = (funded: Record<string, bigint>) => async (_client: unknown, sipas: string[]) =>
   new Map(sipas.map((s) => [s.toLowerCase(), new Map([[TOKEN, funded[s] ?? 0n]])]))
 
-let discover: typeof import("../../../../src/features/onboarding/registrationRederive")["discoverRegistrationDeposits"]
+let discover: typeof import("../../../../src/features/registration/registrationRederive")["discoverRegistrationDeposits"]
 const CONFIG = { network: "testnet" } as never
 const boot = { after: () => h.bootReady.then(() => true) }
 
@@ -95,7 +95,7 @@ beforeEach(async () => {
   h.legacySalt.mockClear()
   h.depsClient.mockClear()
   h.deployed.mockReset().mockResolvedValue(new Set())
-  discover = (await import("../../../../src/features/onboarding/registrationRederive"))
+  discover = (await import("../../../../src/features/registration/registrationRederive"))
     .discoverRegistrationDeposits
 })
 
@@ -127,7 +127,7 @@ describe("discoverRegistrationDeposits", () => {
     expect([...h.storage.keys()]).toEqual([])
     vi.resetModules()
     h.balances.mockImplementation(held({ [sipaAt(5n)]: 1n }))
-    discover = (await import("../../../../src/features/onboarding/registrationRederive"))
+    discover = (await import("../../../../src/features/registration/registrationRederive"))
       .discoverRegistrationDeposits
     await expect(discover(CONFIG, "0xnet", boot)).resolves.toBe(1)
     expect([...h.storage.keys()]).toHaveLength(1)

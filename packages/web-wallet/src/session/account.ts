@@ -1,10 +1,12 @@
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { legacyStore, type ReadonlyStore, type Sourced } from "@obsidion/front-core"
-import { getConfig } from "../../config/env"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
-import { walletStorage } from "../../platform/storage/walletStorage"
-import { hasOpeningBreadcrumb, rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import { clearAdmission } from "./admission"
-import { clearNameGrant } from "../onboarding/nameGrant"
+import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
+import { getConfig } from "../config/env"
+import { SessionChangedError } from "../platform/auth/sessionErrors"
+import { getAuthService } from "../platform/auth/useAuthenticator"
+import { getActiveCredentialId } from "../platform/storage/activeStorage"
+import { walletStorage } from "../platform/storage/walletStorage"
+import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
 
 export type WalletIdentity = {
   /** Absent until a name is registered: the wallet runs nameless and tag surfaces prompt for one. */
@@ -16,6 +18,9 @@ export type WalletIdentity = {
 }
 
 const STORAGE_KEY = "webwallet.identity"
+/** The receipt of the deposit that bought entry: it is cleared with the identity. */
+export const DEPOSIT_ENTRY_KEY = "webwallet.depositAdmission"
+export const DEPOSIT_ENTRY_CHANGED = "webwallet:deposit-admission-changed"
 
 /**
  * Device-local record of the entered account — its L2 address plus the claimed
@@ -78,16 +83,20 @@ export function saveWalletIdentity(
 
 export function clearWalletIdentity(): void {
   walletStorage.removeItem(STORAGE_KEY)
-  clearAdmission()
+  walletStorage.removeItem(DEPOSIT_ENTRY_KEY)
+  window.dispatchEvent(new Event(DEPOSIT_ENTRY_CHANGED))
 }
 
-/** L1 confirmed: drop the pending marker so tag surfaces render settled ownership. */
-export function confirmWalletIdentity(): void {
+/**
+ * L1 confirmed: drop the pending marker so tag surfaces render settled ownership. Returns the
+ * settled tag, whose name grant is then spent.
+ */
+export function confirmWalletIdentity(): string | undefined {
   const identity = loadWalletIdentity()
-  if (!identity?.pending) return
+  if (!identity?.pending) return undefined
   const { pending: _pending, ...settled } = identity
   saveWalletIdentity(settled).catch((e) => console.error("[walletIdentity] confirm not saved:", e))
-  if (settled.handle) clearNameGrant(settled.handle)
+  return settled.handle
 }
 
 /** The name race was lost: a pending identity must never be presented as owned. */
@@ -109,4 +118,35 @@ export function retractPendingWalletIdentity(): void {
 export function loadOnboardedIdentity({ saved = false } = {}): WalletIdentity | null {
   if (!hasOpeningBreadcrumb(getConfig().rpId)) return null
   return loadWalletIdentity({ saved })
+}
+
+/**
+ * Key material the L1 claim + FPC subscribe steps need, gathered after
+ * `createAccount` (or a recovery flow in `oxideOnboarding`) has committed the MSK.
+ */
+export interface OnboardingKeys {
+  account: ObsidionAccount
+  secretKey: Fr
+  authProvider: AlphaAuthProvider
+  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
+  pubkeyHex: string
+}
+
+export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
+  return `0x${Buffer.concat([x, y]).toString("hex")}`
+}
+
+/**
+ * Gather the key material the claim + FPC steps need. Call right after
+ * `createAccount` — `getAuthService()` is the same singleton it drove,
+ * so the MSK / auth provider are already committed. The pair is the session's, so the account
+ * must be too: one built for a session since replaced is refused as `SessionChangedError`.
+ */
+export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
+  const keys = await getAuthService().sessionKeys()
+  if (!keys) throw new Error("wallet is locked — cannot continue onboarding") // slice-check-ignore: moved verbatim from oxideOnboarding
+  if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
+  const { secretKey, authProvider } = keys
+  const [x, y] = await authProvider.getPubkeys()
+  return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }

@@ -6,7 +6,7 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import type { RegistrationTerms } from "../../src/features/onboarding/registrationTerms"
+import type { RegistrationTerms } from "../../src/features/registration/registrationTerms"
 import { RANDOM } from "./registrationPrices"
 import type { TicketSignupStash } from "../../src/features/paylink/claimStash"
 import { seedSipaDeposit } from "./sipaDeposits"

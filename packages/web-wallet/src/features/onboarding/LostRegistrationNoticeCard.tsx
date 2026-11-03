@@ -5,7 +5,7 @@ import {
   acknowledgeLostRegistration,
   getPendingStore,
   lostRegistrationNotice,
-} from "./webRegistration"
+} from "../registration/webRegistration"
 
 const COPY = {
   taken: {

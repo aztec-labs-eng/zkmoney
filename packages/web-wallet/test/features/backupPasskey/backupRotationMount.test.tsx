@@ -10,7 +10,7 @@ const boot = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => boot.identity,
 }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
@@ -36,7 +36,7 @@ import {
 
 /** The one-key account the test records' change was built over. */
 const ONE_KEY = word(10)
-const { closeSession, handOffAccount } = await import("../../../src/platform/session")
+const { closeSession, handOffAccount } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession({ wallet: { tag: "wallet" } }).milestones.mark("firstBalance"))
 afterEach(closeSession)

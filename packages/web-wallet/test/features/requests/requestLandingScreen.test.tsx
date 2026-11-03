@@ -53,7 +53,7 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: (tag: string) => tagLookup(tag),
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadOnboardedIdentity: () => identity.value,
 }))
 vi.mock("../../../src/config/env", async () => {
@@ -81,7 +81,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",
 }))
-vi.mock("../../../src/features/deposit/loadDepositFacts", (importOriginal) =>
+vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () => singleToken(L1_TOKEN as Address)),
 )
 vi.mock("@obsidion/sdk", async (importOriginal) => ({

@@ -13,8 +13,8 @@ import {
   registrationOffer,
   signedSchedule,
   type RegistrationTerms,
-} from "../onboarding/registrationTerms"
-import { readRegistrationStage } from "../onboarding/openRegistration"
+} from "../registration/registrationTerms"
+import { readRegistrationStage } from "../registration/openRegistration"
 import { getConfig } from "../../config/env"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"

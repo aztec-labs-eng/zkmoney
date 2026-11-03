@@ -22,7 +22,7 @@ import {
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
 import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
-import type { WalletIdentity } from "../identity/walletIdentity"
+import type { WalletIdentity } from "../../session/account"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 import { endedOperations, runningOperations } from "../operations/operations"

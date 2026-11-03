@@ -30,14 +30,14 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
 
-vi.mock("../../../../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
 // The refund memo the recovery leaves lists the tokens the registration accepts, per network.
 vi.mock("../../../../src/config/env", async (original) => ({
   ...(await original<object>()),
   getConfig: () => ({ l1ChainId: 11155111 }),
 }))
 // The registration's table lists only its own token.
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
   return mockLoadDepositFacts(importOriginal, () => singleToken(RECORD_TOKEN))
 })
@@ -46,12 +46,15 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
   ...bridge,
 }))
 
-const { desktopBridgeChannel, injectedWalletChannel, recoverSipaDeposit } = await import(
+const { recoverSipaDeposit } = await import(
   "../../../../src/features/deposit/recovery/sipaRecovery"
 )
-type L1ExitStage = import("../../../../src/features/deposit/recovery/sipaRecovery").L1ExitStage
+const { desktopBridgeChannel, injectedWalletChannel } = await import(
+  "../../../../src/features/sipa/l1ExitChannels"
+)
+type L1ExitStage = import("../../../../src/features/sipa/l1ExitChannels").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 afterEach(closeSession)
 
@@ -275,9 +278,9 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
-    const { getPendingStore } = await import("../../../../src/features/onboarding/webRegistration")
+    const { getPendingStore } = await import("../../../../src/features/registration/webRegistration")
     const { registrationRefunded } = await import(
-      "../../../../src/features/onboarding/registrationQuoteRecovery"
+      "../../../../src/features/registration/registrationQuoteRecovery"
     )
     localStorage.clear()
     openTestSession()

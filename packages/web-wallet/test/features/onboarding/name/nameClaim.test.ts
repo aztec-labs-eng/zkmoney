@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { AccountServiceError, NameClaimStore, type NameClaimRecord } from "@obsidion/front-core"
 import { webStorage } from "../../../../src/platform/storage/WebStorageAdapter"
-import { CLAIM_WAIT_NOTICE, requireNameClaim } from "../../../../src/features/onboarding/nameClaim"
+import { CLAIM_WAIT_NOTICE, requireNameClaim } from "../../../../src/features/registration/nameClaim"
 import {
   loadRegistrationTerms,
   saveRegistrationTerms,
-} from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/registrationTerms"
 import { earnedTerms, nameClaim } from "../../../support/registrationFixtures"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
-vi.mock("../../../../src/features/onboarding/oxideOnboarding", async (importOriginal) => ({
+vi.mock("../../../../src/features/registration/registrationDeps", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   accountServiceFor: () => ({ signDomain: mocks.signDomain }),
 }))

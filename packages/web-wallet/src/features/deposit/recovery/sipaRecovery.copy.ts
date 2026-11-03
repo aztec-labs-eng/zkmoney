@@ -6,7 +6,6 @@ export default {
   noLongerHolds: "This deposit address no longer holds any {symbol}.",
   noEth: "This deposit address holds no ETH. It may already have been recovered.",
   cannotRecoverEth: "This deposit address cannot recover ETH. Contact support to move it.",
-  gasLimit: "This transaction exceeds the network's gas limit and cannot be submitted.",
   wrongChain: "Switch to the deposit's original chain before recovery",
   enterDestination: "Enter the Ethereum address that should receive the recovered funds.",
   keysMismatch: "Wallet keys do not match this deposit's recovery account",
@@ -20,7 +19,6 @@ export default {
     depositAmount: "{amount} {symbol}, and any other tokens at the address",
     depositAddress: "Deposit address",
     recoveredTo: "Recovered to",
-    network: "Network",
   },
   stranded: {
     unreadableV5:

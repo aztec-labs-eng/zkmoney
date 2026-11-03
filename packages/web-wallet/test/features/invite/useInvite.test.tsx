@@ -11,7 +11,7 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
   getAuthService: () => ({ getSecretKey: async () => h.secretKey }),
 }))
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
+vi.mock("../../../src/features/registration/registrationDeps", () => ({
   accountServiceFor: () => ({ inviteCode: h.inviteCode, inviteStatus: h.inviteStatus }),
 }))
 

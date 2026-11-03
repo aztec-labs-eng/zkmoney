@@ -24,21 +24,21 @@ import {
   usePastUserVerified,
   useVerifyOpen,
 } from "./usePastUserCheck"
-import { registrationRouteFor, rememberRegistrationRoute } from "./registrationFunnel"
+import { registrationRouteFor, rememberRegistrationRoute } from "../registration/registrationFunnel"
 import { useRegistrationAsk } from "./RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "./steps/DepositTermsRows"
-import { askedTotal, registrationOffer } from "./registrationAsk"
-import { useRegistrationTerms } from "./registrationTerms"
+import { askedTotal, registrationOffer } from "../registration/registrationAsk"
+import { useRegistrationTerms } from "../registration/registrationTerms"
 import {
   confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
-} from "./openRegistration"
+} from "../registration/openRegistration"
 import { SecureNameNoticeCard } from "./SecureNameNoticeCard"
 import { saveTagDraft } from "./tagPick"
 import { VerifyPastUserModal } from "./VerifyPastUserModal"
 import { DepositScreen } from "../deposit/DepositScreen"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))

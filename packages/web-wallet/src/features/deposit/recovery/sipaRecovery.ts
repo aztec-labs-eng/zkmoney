@@ -5,11 +5,6 @@ import { oxideAccountPasskey } from "../../../platform/auth/oxideAccountPasskey"
  * the signature and the store write; this file supplies the browser collaborators — an L1
  * submission channel and the pre-submit balance read that stops a recovery from settling a record
  * it never moved.
- *
- * Two channels, because the desktop launcher's Chrome profile carries no wallet extension:
- * an injected wallet both pays the gas and receives the funds, while the launcher hands the
- * prepared transaction to a helper page in the user's default browser and the funds go to an
- * address the user types (any EOA can submit — only `target` is paid).
  */
 import {
   erc20Abi,
@@ -49,46 +44,39 @@ import {
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig, l1ChainFor, type WebWalletConfig } from "../../../config/env"
+import { getConfig, type WebWalletConfig } from "../../../config/env"
 import {
   getOxideTuple,
   l1PublicClient,
   oxideEnvFor,
   requireTupleField,
 } from "../../../config/oxideTuple"
-import { registrationRefundConfirmed } from "../../onboarding/registrationQuoteRecovery"
-import { healRegistrationDeposits } from "../../onboarding/registrationDepositSeed"
-import { seedRederivedRegistrations } from "../../onboarding/registrationRederive"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
-import { registrationRecordForSipa } from "../../onboarding/webRegistration"
+import { registrationRefundConfirmed } from "../../registration/registrationQuoteRecovery"
+import { healRegistrationDeposits } from "../../registration/registrationDepositSeed"
+import { seedRederivedRegistrations } from "../../registration/registrationRederive"
+import { loadWalletIdentity } from "../../../session/account"
+import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { getAuthService } from "../../../platform/auth/useAuthenticator"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../../platform/desktopBridge"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
-import { session } from "../../../platform/session"
-import { getL1Clients } from "../l1Wallet"
+import { session } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
-import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "../sipaSweep"
+import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
-import { recoveryProbeTokens } from "../loadDepositFacts"
+import { recoveryProbeTokens } from "../../sipa/loadDepositFacts"
+import {
+  desktopBridgeChannel,
+  injectedWalletChannel,
+  type L1ExitChannel,
+  type L1ExitStage,
+} from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */
 export { isStuckSweep, STUCK_SWEEP_MS }
-
-/** Progress of one L1 submission — shared by both exits. */
-export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
-
-/** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
-export interface L1ExitChannel {
-  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
-  target: Address
-  sendTransaction: (to: Address, data: Hex) => Promise<Hex>
-  /** False on a reverted transaction. */
-  waitForReceipt: (hash: Hex) => Promise<boolean>
-}
 
 export interface RecoveryDeps {
   channel: L1ExitChannel
@@ -210,89 +198,6 @@ async function runRecovery(
     waitForReceipt: deps.channel.waitForReceipt,
     store: deps.store,
   })
-}
-
-/**
- * The injected wallet pays the gas and is itself the destination. Receipts are polled over the
- * app's own RPC, not the wallet's: connected over a scanned QR the wallet is a phone behind a
- * WalletConnect relay, and plenty of mobile wallets answer no reads at all. `readClient` overrides
- * that for callers whose environment cannot reach the RPC.
- */
-export async function injectedWalletChannel(
-  config: WebWalletConfig,
-  opts: {
-    from?: Hex
-    onStage?: (stage: L1ExitStage) => void
-    readClient?: PublicClient
-  } = {},
-): Promise<L1ExitChannel> {
-  const { walletClient, account, chain } = await getL1Clients(config.l1ChainId, opts.from)
-  const publicClient = opts.readClient ?? l1PublicClient(config)
-  return {
-    target: account,
-    sendTransaction: async (to, data) => {
-      const block = await publicClient.getBlock({ blockTag: "latest" })
-      // EIP-7825 caps individual transactions on Ethereum and Sepolia independently of the
-      // block limit. Local/other chains retain their own block limit.
-      const transactionCap = chain.id === 1 || chain.id === 11155111 ? 16_777_216n : block.gasLimit
-      const limit = block.gasLimit < transactionCap ? block.gasLimit : transactionCap
-      // Bound the estimate too: some RPCs otherwise simulate against the larger block limit.
-      // Propagate estimation errors before signing; never let a wallet substitute a fallback.
-      const estimate = await publicClient.estimateGas({ to, data, account, gas: limit })
-      if (estimate > limit) {
-        throw new Error(copy.gasLimit)
-      }
-      const buffered = (estimate * 120n + 99n) / 100n
-      const gas = buffered < limit ? buffered : limit
-      opts.onStage?.("signing")
-      return walletClient.sendTransaction({ to, data, account, chain, gas })
-    },
-    waitForReceipt: async (hash) => {
-      opts.onStage?.("confirming")
-      const receipt = await publicClient.waitForTransactionReceipt({ hash })
-      return receipt.status === "success"
-    },
-  }
-}
-
-export interface DesktopBridgeChannelParams {
-  /**
-   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize it
-   * is the withdrawal's own recipient, which takes the relayer tip.
-   */
-  destination: Address
-  /** The only account the helper page may pay from. */
-  from?: Address
-  chainId: number
-  /** App-owned client: the helper page's wallet is not ours to poll. */
-  publicClient: PublicClient
-  /** Helper-page summary; the network row is appended. */
-  display: { title: string; lines: [string, string][] }
-  onHelperOpened?: (submitUrl: string) => void
-  onStage?: (stage: L1ExitStage) => void
-}
-
-/** Submission through the desktop launcher's helper page in the user's default browser. */
-export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1ExitChannel {
-  return {
-    target: params.destination,
-    sendTransaction: (to, data) => {
-      params.onStage?.("awaiting-browser")
-      return submitViaDesktopBridge({
-        onHelperOpened: params.onHelperOpened,
-        tx: { from: params.from, to, data, chainId: params.chainId },
-        display: {
-          title: params.display.title,
-          lines: [...params.display.lines, [copy.helper.network, l1ChainFor(params.chainId).name]],
-        },
-      })
-    },
-    waitForReceipt: async (hash) => {
-      params.onStage?.("confirming")
-      const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
-      return receipt.status === "success"
-    },
-  }
 }
 
 /** The user's stealth keypair; unavailable while the session is locked. */

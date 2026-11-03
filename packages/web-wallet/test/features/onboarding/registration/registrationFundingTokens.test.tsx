@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import { registrationFunding } from "../../../../src/features/onboarding/registrationFunding"
+import { registrationFunding } from "../../../../src/features/registration/registrationFunding"
 
 const dai = { address: `0x${"d4".repeat(20)}` as Address, symbol: "DAI", decimals: 18 }
 const usdc = { address: `0x${"a0".repeat(20)}` as Address, symbol: "USDC", decimals: 6 }

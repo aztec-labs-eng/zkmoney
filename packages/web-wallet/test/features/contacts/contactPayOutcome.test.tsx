@@ -33,7 +33,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: m.report
 vi.mock("../../../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../../../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
 vi.mock("../../../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
+vi.mock("../../../src/session/account", () => ({
   loadWalletIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../../../src/features/contacts/contactsView", () => ({ findContactEntry: () => m.entry }))

@@ -27,7 +27,7 @@ import {
   fundingAssetsLabel,
 } from "./steps/DepositTermsRows"
 import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { useDepositTokens } from "../deposit/loadDepositFacts"
+import { useDepositTokens } from "../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 

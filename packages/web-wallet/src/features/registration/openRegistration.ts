@@ -17,9 +17,9 @@ import {
   type RegistrationStage,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { loadWalletIdentity } from "../../session/account"
 import { registrationRouteFor } from "./registrationFunnel"
 import { getPendingStore, registrationAddressPublished } from "./webRegistration"
 

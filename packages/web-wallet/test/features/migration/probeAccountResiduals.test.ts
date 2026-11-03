@@ -130,7 +130,8 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
   "../../../src/features/migration/probeAccountResiduals"
 )
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
-const { closeSession, switchSession } = await import("../../../src/platform/session")
+const { closeSession, switchSession } = await import("../../../src/session/session")
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const NETWORK = "0xrollup"
 const wallet = { node: {}, pxe: {}, networkId: NETWORK } as never
@@ -164,7 +165,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  const { milestones } = switchSession({ id: null, prefix: "" })
+  const { milestones } = switchSession({ id: null, prefix: "" }, pageSessionDeps)
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")

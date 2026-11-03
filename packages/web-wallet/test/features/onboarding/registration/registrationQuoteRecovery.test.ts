@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../../../src/config/env"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
-import { closeSession } from "../../../../src/platform/session"
+import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   forceSipaDeposit,
@@ -16,12 +16,12 @@ import {
   testSipaDeposits,
   viewedSipaDeposit,
 } from "../../../support/sipaDeposits"
-import { getPendingStore } from "../../../../src/features/onboarding/webRegistration"
+import { getPendingStore } from "../../../../src/features/registration/webRegistration"
 import {
   hasDepositAdmission,
   recordDepositAdmission,
-} from "../../../../src/features/identity/admission"
-import { saveRegistrationTerms } from "../../../../src/features/onboarding/registrationTerms"
+} from "../../../../src/features/registration/admission"
+import { saveRegistrationTerms } from "../../../../src/features/registration/registrationTerms"
 import { RANDOM_ASK } from "../../../support/registrationPrices"
 import { MAINNET_DAI } from "../../../support/depositTokens"
 import {
@@ -32,7 +32,7 @@ import {
   registrationNeedsRefund,
   registrationRefundConfirmed,
   registrationRefunded,
-} from "../../../../src/features/onboarding/registrationQuoteRecovery"
+} from "../../../../src/features/registration/registrationQuoteRecovery"
 
 const h = vi.hoisted(() => ({
   balance: vi.fn(),
@@ -53,10 +53,10 @@ vi.mock("../../../../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
   l1PublicClient: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/onboarding/registrationDepositSeed", () => ({
+vi.mock("../../../../src/features/registration/registrationDepositSeed", () => ({
   healRegistrationDeposits: h.heal,
 }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
     "../../../support/depositTokens"
   )

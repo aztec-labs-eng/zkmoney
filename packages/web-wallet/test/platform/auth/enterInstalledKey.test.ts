@@ -56,7 +56,7 @@ const unnamedGenerations = {
     },
   ],
 }
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => h.generations ?? unnamedGenerations,
   generationFactories: () => [FACTORY],
 }))

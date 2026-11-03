@@ -22,7 +22,7 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
-import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity, saveWalletIdentity } from "../session/account"
 import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
@@ -30,7 +30,8 @@ import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { activeNamespace, session, switchSession } from "../platform/session"
+import { pageSessionDeps } from "../app/sessionDeps"
+import { activeNamespace, session, switchSession } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -190,8 +191,14 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-/** Seeds the scenario; false when this origin holds a real wallet and was left untouched. */
-export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
+/**
+ * Seeds the scenario; false when this origin holds a real wallet and was left untouched. A seed
+ * builds the page's auth service, with `onSessionSaved` following each saved session change.
+ */
+export async function seedDemo(
+  scenario: DemoScenario,
+  onSessionSaved: () => void,
+): Promise<boolean> {
   const config = getConfig()
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
@@ -206,6 +213,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
     return false
   }
 
+  getAuthService(onSessionSaved)
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab()
   const now = Date.now()
@@ -215,7 +223,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {

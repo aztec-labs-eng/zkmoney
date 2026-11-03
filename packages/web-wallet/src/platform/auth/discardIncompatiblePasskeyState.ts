@@ -1,4 +1,3 @@
-import { clearWalletIdentity } from "../../features/identity/walletIdentity"
 import { WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   clearActiveStorage,
@@ -14,14 +13,17 @@ import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
  * Writes the session, so only the active tab runs it: once it has opened its databases, before
  * account consumers mount, including when there is no cached key.
  */
-export async function discardIncompatiblePasskeyState(rpId: string): Promise<void> {
+export async function discardIncompatiblePasskeyState(
+  rpId: string,
+  clearIdentity: () => void,
+): Promise<void> {
   const identities = new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId)
   const credentialId = getActiveCredentialId()
   const record = credentialId ? await identities.get(credentialId) : undefined
   if (!record || !getActiveStorageId()) {
     await walletStorage.batch(() => {
       clearActiveStorage()
-      clearWalletIdentity()
+      clearIdentity()
     })
   } else {
     const cache = readCachedMsk()

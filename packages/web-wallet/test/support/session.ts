@@ -1,5 +1,6 @@
 import { fixed, type Balances } from "@obsidion/front-core"
-import { activeNamespace, switchSession, type Session } from "../../src/platform/session"
+import { activeNamespace, switchSession, type Session } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -31,7 +32,7 @@ const PLAIN = new Set([
  * resource, ready from the start. A value left out keeps the session's own resource.
  */
 export function openTestSession(values: SessionValues = {}): Session {
-  const session = switchSession(activeNamespace())
+  const session = switchSession(activeNamespace(), pageSessionDeps)
   for (const [name, value] of Object.entries(values)) {
     if (value === undefined) continue
     Object.defineProperty(session, name, {

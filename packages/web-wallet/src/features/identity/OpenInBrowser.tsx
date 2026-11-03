@@ -11,7 +11,7 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../ui/hooks"
 import { hasConnectStash } from "../contacts/connectReceive"
-import { pageNameGrantToken } from "../onboarding/nameGrant"
+import { pageNameGrantToken } from "../registration/nameGrant"
 import { peekClaimStash } from "../paylink/claimStash"
 import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "./inAppCardTelemetry"
 

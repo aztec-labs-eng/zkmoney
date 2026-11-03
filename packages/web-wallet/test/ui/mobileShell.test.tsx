@@ -33,8 +33,8 @@ vi.mock("../../src/features/savings/savingsGateway", () => ({
 vi.mock("../../src/features/operations/operations", async () =>
   (await import("../support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("../../src/features/onboarding/openRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/onboarding/openRegistration")>()),
+vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
   openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
@@ -62,8 +62,8 @@ vi.mock("@obsidion/web-ds", () => ({
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
 vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
-vi.mock("../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/identity/walletIdentity")>()),
+vi.mock("../../src/session/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/session/account")>()),
   loadWalletIdentity: () => ({ handle: state.handle, address: "0x123", pending: state.pending }),
   loadOnboardedIdentity: () =>
     state.onboarded ? { handle: state.handle, address: "0x123", pending: state.pending } : null,
@@ -83,8 +83,8 @@ vi.mock("../../src/features/scan/ScannerModal", () => ({
 }))
 vi.mock("../../src/features/scan/scanPayload", () => ({ scanPayload: vi.fn() }))
 vi.mock("../../src/features/identity/logout", () => ({ logout: state.logout }))
-vi.mock("../../src/features/onboarding/webRegistration", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/features/onboarding/webRegistration")>()),
+vi.mock("../../src/features/registration/webRegistration", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/features/registration/webRegistration")>()),
   isLogoutBlockedByRegistration: () => state.blocked,
 }))
 vi.mock("../../src/features/contacts/TagSearchBar", () => ({
@@ -121,7 +121,8 @@ vi.mock("../../src/ui/LogoutBlockedModal", () => ({
 }))
 import { SidebarLayout, useShellActions } from "../../src/ui/AppShell/AppShell"
 import { MobileMenu } from "../../src/ui/MobileMenu"
-import { activeNamespace, closeSession, switchSession } from "../../src/platform/session"
+import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 
 let host: HTMLDivElement
@@ -209,7 +210,7 @@ beforeEach(async () => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
-  const { bell, notifications, milestones } = switchSession(activeNamespace())
+  const { bell, notifications, milestones } = switchSession(activeNamespace(), pageSessionDeps)
   // Booted to the bell's milestones: its list is complete, so new entries toast.
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")

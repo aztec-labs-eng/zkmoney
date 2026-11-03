@@ -79,7 +79,7 @@ const reader = {
     getContractAddress({ from: factory as Address, nonce: 1n }),
 }
 const published = { catalog: CATALOG as unknown[] }
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => ({
     reader,
     registry: REGISTRY,

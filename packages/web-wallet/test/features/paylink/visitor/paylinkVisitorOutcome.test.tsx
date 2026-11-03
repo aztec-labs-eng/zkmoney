@@ -58,7 +58,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, screener: {} }),
   ScreeningNotice: () => null,
 }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
+vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route: the modal only offers Confirm once the fee is known.
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
@@ -90,7 +90,8 @@ import {
   closeSession,
   switchSession,
   session,
-} from "../../../../src/platform/session"
+} from "../../../../src/session/session"
+import { pageSessionDeps } from "../../../../src/app/sessionDeps"
 
 const recipient = "0x2222222222222222222222222222222222222222"
 const record: WithdrawalRecord = {
@@ -148,7 +149,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  switchSession(activeNamespace())
+  switchSession(activeNamespace(), pageSessionDeps)
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>

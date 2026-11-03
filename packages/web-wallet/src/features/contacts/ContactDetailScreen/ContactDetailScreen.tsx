@@ -33,8 +33,8 @@ import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
-import { useSession } from "../../../platform/session"
+import { loadWalletIdentity } from "../../../session/account"
+import { useSession } from "../../../session/session"
 import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
