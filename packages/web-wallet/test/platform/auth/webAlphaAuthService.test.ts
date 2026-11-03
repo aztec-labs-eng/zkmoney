@@ -23,6 +23,7 @@ import {
   bytesToBase64Url,
   type DevicePosture,
   type LaptopCreation,
+  type LocalManager,
   NoPrfError,
   PhoneRequiredError,
   type PasskeyAssertRequest,
@@ -31,6 +32,7 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
+import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { localRefusalCount, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
@@ -561,6 +563,92 @@ describe("WebAlphaAuthService records the backup flag", () => {
     await signWith(provider)
     await flush()
     expect(await flagOf(storage, created.credentialId)).toBe(false)
+  })
+})
+
+describe("a Windows Hello account from Chrome on Windows 11", () => {
+  const ROW: LaptopCreation = {
+    local: true,
+    os: "windows",
+    row: "windowsChrome",
+    managers: ["gpm", "windows_hello", "1password"],
+    withdrawn: [],
+  }
+  const WINDOWS_CHROME_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+  const on = (userAgent: string) => async () => parseUserAgent({ userAgent })
+  /** This computer's own device-bound answer, as Windows Hello gives it. */
+  const HELLO: ServiceOptions = {
+    posture: "laptop",
+    route: "local",
+    aaguid: WINDOWS_HELLO_AAGUID,
+    backupEligible: false,
+    trustsAttachmentLabel: true,
+    userAgent: on(WINDOWS_CHROME_UA),
+  }
+  const signUp = async () => {
+    const made = makeService(HELLO)
+    made.service.useLaptopCreation(ROW)
+    const created = await made.service.createPasskey("@alice", undefined, { route: "this-device" })
+    await record(made.service, created, "0xacct")
+    return { ...made, created }
+  }
+  const browser = (ceremony: PasskeyCeremony, userAgent: string) =>
+    new WebAlphaAuthService({
+      ...pageOver(openDatabase(memoryBackend())),
+      rpId: "localhost",
+      ceremony,
+      posture: () => "laptop",
+      userAgent: on(userAgent),
+    })
+
+  it("records the backup flag unset, so Home reminds it to add a backup", async () => {
+    const { storage, created } = await signUp()
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    expect(entry?.backupEligible).toBe(false)
+    expect(
+      backupReminderApplies({
+        enabled: true,
+        record: entry,
+        noAddSaved: true,
+        backupOnChain: false,
+        dismissed: false,
+      }),
+    ).toBe(true)
+  })
+
+  it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
+    const { service, ceremony, created } = await signUp()
+    service.clear()
+    const recovered = await service.recoverPasskey({ credentialId: created.credentialId })
+    expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
+    const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
+    expect(adopted.candidates.second?.toString()).toBe(created.secretKey.toString())
+    const fresh = await browser(ceremony, WINDOWS_CHROME_UA).recoverPasskey({})
+    expect(fresh.candidates.second?.toString()).toBe(created.secretKey.toString())
+  })
+
+  it("is refused at sign-in off Windows, where creation admits no device-bound passkey of its own", async () => {
+    const { ceremony, created } = await signUp()
+    await expect(
+      browser(ceremony, MAC_CHROME_UA).recoverPasskey({ credentialId: created.credentialId }),
+    ).rejects.toMatchObject({ name: "DeviceBoundPasskeyError" })
+  })
+
+  it("is offered only where the build withdraws nothing", async () => {
+    const service = (withdrawnManagers?: readonly LocalManager[]) =>
+      new WebAlphaAuthService({
+        ...pageOver(openDatabase(memoryBackend())),
+        rpId: "localhost",
+        posture: () => "laptop",
+        laptopCreation: async () => ROW,
+        ...(withdrawnManagers ? { withdrawnManagers } : {}),
+      })
+    expect(await service().probeLaptopCreation()).toEqual(ROW)
+    expect(await service(["windows_hello"]).probeLaptopCreation()).toEqual({
+      ...ROW,
+      managers: ["gpm", "1password"],
+    })
   })
 })
 
