@@ -61,6 +61,7 @@ import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/Acti
 import earnCoin from "../../../assets/home/earn-coin.webp"
 import gift from "../../../assets/home/gift.webp"
 import { UpgradeBanner } from "../../../features/migration/UpgradeIntro"
+import { BackupReminderLine } from "../../../features/backupPasskey/BackupReminderLine/BackupReminderLine"
 import { RotationApprovalLine } from "../../../features/backupPasskey/RotationApprovalLine"
 import { useOldVersionHoldings } from "../../../features/migration/oldVersionBalance"
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
@@ -305,7 +306,11 @@ function Home() {
     network: networkId,
   })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
-  const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
+  const {
+    shown: mainShown,
+    known: mainKnown,
+    updating: mainUpdating,
+  } = selectHomeMain(balance, {
     arriving: arriving.main,
     lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
     upgradesLoaded,
@@ -380,6 +385,7 @@ function Home() {
   const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
+  const updating = !onSavings && mainUpdating
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
@@ -513,9 +519,9 @@ function Home() {
           <span
             className={`ww-home__balance-value${
               phone && balanceText.length > 12 ? ` ${styles.homeBalanceValueLong}` : ""
-            }${syncing ? " ww-home__balance-value--syncing" : ""}`}
+            }${syncing || updating ? " ww-home__balance-value--syncing" : ""}`}
             data-testid={onSavings ? "savings-balance" : "wallet-balance"}
-            aria-busy={syncing}
+            aria-busy={syncing || updating}
           >
             {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
               <TickingUsd position={savings.position} at={(value) => value + arriving.savings} />
@@ -557,6 +563,7 @@ function Home() {
       </div>
       <UpgradeBanner />
       <RotationApprovalLine />
+      <BackupReminderLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (

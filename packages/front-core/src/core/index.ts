@@ -1,6 +1,5 @@
 export * from "./activeGenerationNode"
 export * from "./nodeApiKey"
-export * from "./tokenServiceFactory"
 export * from "./handshake"
 export * from "./paymentRequest"
 export * from "./dateLabels"
