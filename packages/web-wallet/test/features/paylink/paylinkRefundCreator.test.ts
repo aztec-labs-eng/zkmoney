@@ -3,6 +3,7 @@
  * another account's refund is refused before anything is proven or recorded.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
@@ -75,7 +76,9 @@ const deps = (account: string) =>
 
 beforeEach(async () => {
   refund.mockClear()
-  await switchSession(activeNamespace(), pageSessionDeps).activity.importHistoricRows([link])
+  await switchSession(activeNamespace(), pageSessionDeps(testPage())).activity.importHistoricRows([
+    link,
+  ])
 })
 afterEach(closeSession)
 

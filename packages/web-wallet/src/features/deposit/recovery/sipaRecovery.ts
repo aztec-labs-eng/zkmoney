@@ -56,7 +56,6 @@ import { healRegistrationDeposits } from "../../registration/registrationDeposit
 import { seedRederivedRegistrations } from "../../registration/registrationRederive"
 import { loadWalletIdentity } from "../../../session/account"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
-import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { session } from "../../../session/session"
@@ -201,7 +200,7 @@ async function runRecovery(
 
 /** The user's stealth keypair; unavailable while the session is locked. */
 async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
-  const msk = await getAuthService().getSecretKey()
+  const msk = await session().auth.getSecretKey()
   if (!msk) throw new Error(copy.unlockPasskey)
   return deriveStealthKey(msk)
 }
@@ -260,7 +259,7 @@ export async function recoverDeposit(
     channel = await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
   }
 
-  const keys = await getAuthService().sessionKeys()
+  const keys = await session().auth.sessionKeys()
   if (!keys) throw new Error(copy.unlockWallet)
   const bootstrap = deriveBootstrapKey(keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
@@ -381,7 +380,7 @@ async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCa
   const pending = registrationRecordForSipa(record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
-  const msk = await getAuthService().getSecretKey()
+  const msk = await session().auth.getSecretKey()
   if (!msk) throw new Error(copy.unlockPasskey)
   const config = getConfig()
   const { tuple, env, publicClient } = await oxideEnvFor(config)
@@ -504,7 +503,7 @@ async function rederiveRegistrationDeposit(
   sipa: Address,
 ) {
   const identity = loadWalletIdentity()
-  const secret = await getAuthService().getSecretKey()
+  const secret = await session().auth.getSecretKey()
   if (!identity?.handle || !secret) return
   const target = sipa.toLowerCase()
   const l2Address = identity.address as Hex

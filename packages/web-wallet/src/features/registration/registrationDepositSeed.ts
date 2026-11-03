@@ -18,7 +18,6 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { session } from "../../session/session"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { loadWalletIdentity } from "../../session/account"
 import { oxideEnvFor } from "../../config/oxideTuple"
 
@@ -80,7 +79,7 @@ export async function healRegistrationDeposits(
 ): Promise<number> {
   const identity = loadWalletIdentity()
   if (!identity) return 0
-  const secret = await getAuthService()?.getSecretKey?.()
+  const secret = await session().auth.getSecretKey()
   if (!secret) return 0
   const fees = new Map(
     (await loadRecords(session().sipaDeposits.view)).map((d) => [

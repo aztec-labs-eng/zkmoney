@@ -81,7 +81,6 @@ cycle features/withdraw -> features/operations
 cycle features/withdraw -> features/paylink
 cycle features/withdraw -> features/savings
 platform platform/auth/WebAlphaAuthService.ts -> features/onboarding/backupSignIn.ts
-platform platform/auth/useAuthenticator.ts -> config/env.ts
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts
 platform platform/sourceGeneration.ts -> config/env.ts
@@ -106,7 +105,6 @@ rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/No
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts
 rank features/contacts/useInlineContactSearch.ts -> features/onboarding/nameAvailability.ts
 rank features/deposit/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx
-rank features/deposit/DepositExitModal/DepositExitModal.tsx -> features/onboarding/oxideOnboarding.ts
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/onboarding/ChooseNameSheet/ChooseNameSheet.tsx
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts

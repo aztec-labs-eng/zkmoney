@@ -30,7 +30,6 @@ import {
   invalidateOxideDeployment,
   l1MulticallClient,
 } from "../../config/oxideTuple"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session as openSession } from "../../session/session"
@@ -219,7 +218,7 @@ export async function probeAccountResiduals(
 
   const { activity, pendingPaylinks } = pendingPaylinkService(storageId)
   const chainSec = await chainSeconds(wallet)
-  const msk = await getAuthService().getSecretKey()
+  const msk = await openSession().auth.getSecretKey()
   if (!msk || !storageId) {
     console.info("[migration] wallet locked — probe skipped")
     return null
@@ -235,7 +234,8 @@ export async function probeAccountResiduals(
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
-  const chainFor = (tuple: OxideEnvTuple) => sourceChain({ wallet, account }, current, tuple)
+  const chainFor = (tuple: OxideEnvTuple) =>
+    sourceChain({ wallet, account }, current, tuple, openSession().auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,

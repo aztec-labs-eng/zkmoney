@@ -39,9 +39,9 @@ import {
   type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { seedDeviceKeys } from "../../support/page"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }
@@ -49,9 +49,6 @@ const REGISTERED = { name: "ClaimFPC:registered" }
 const address = (s: string) => ({ toString: () => s })
 const account = (at: string) => ({ getAddress: () => address(at) } as never)
 let fpcSerial = 0
-
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
 
 /** One instance per case: a subscribed answer is memoized per (account, instance, rail). */
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
@@ -62,7 +59,7 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
   hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
     subscribed.includes(user.toString()),
   )
-  await writeDeviceKeys({ storageId: "a1" })
+  await seedDeviceKeys({ storageId: "a1" })
   const { nameClaims } = openTestSession()
   for (const { getAddress } of [accounts.payer, accounts.acting] as never as {
     getAddress: () => { toString(): string }

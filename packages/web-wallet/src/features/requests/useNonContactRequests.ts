@@ -6,7 +6,7 @@ import {
   type PaymentRequest,
 } from "@obsidion/front-core"
 import { wallClock } from "../../lib/clock"
-import { deviceState, saveSetting } from "../../platform/storage/deviceKeys"
+import { saveSetting } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 
 /** Pending requests from people outside the contact book. Empty while the Settings toggle is off. */
@@ -17,9 +17,9 @@ export function useNonContactRequests(): {
   allowed: boolean
   setAllowed: (allowed: boolean) => Promise<void>
 } {
-  const allowed = useStore(deviceState, (s) => s.allowNonContactRequests)
+  const { requests: store, database, device } = useSession()
+  const allowed = useStore(device, (s) => s.allowNonContactRequests)
   const { contacts, hydrated, failed } = useContactsDirectory()
-  const { requests: store } = useSession()
   const all = useStore(store.view)
   const loaded = useStore(store.loaded)
   const now = useStore(wallClock)
@@ -34,6 +34,6 @@ export function useNonContactRequests(): {
     requests,
     unavailable: allowed && failed,
     allowed,
-    setAllowed: (on) => saveSetting("allowNonContactRequests", on),
+    setAllowed: (on) => saveSetting(database, "allowNonContactRequests", on),
   }
 }

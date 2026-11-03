@@ -4,6 +4,7 @@
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -79,11 +80,9 @@ vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
-  }),
-}))
+const fakeAuth = () => ({
+  getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
+})
 const firePaylinkEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../../src/lib/analytics", () => ({
   analyticsEnabled: () => true,
@@ -134,7 +133,7 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { getOperationStore } = await import("../../../../src/features/operations/operations")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>

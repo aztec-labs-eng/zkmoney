@@ -1,4 +1,5 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { testPage } from "../../support/page"
 import { afterEach, describe, expect, it } from "vitest"
 import { signOut } from "../../../src/features/identity/signOut"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -15,7 +16,7 @@ import {
   withSessionLock,
 } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -36,7 +37,7 @@ function gate() {
 
 async function setup(onSessionSaved?: () => Promise<void>) {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
-  const storage = deviceDatabase()
+  const storage = testPage().database
   const make = () =>
     new WebAlphaAuthService({
       database: storage,
@@ -81,8 +82,8 @@ function holdNextWrite() {
   const held = gate()
   const reached = gate()
   let armed = true
-  dbs.onApply = async () => {
-    if (!armed) return
+  dbs.onApply = async (_version, ops) => {
+    if (!armed || !ops.some(([key]) => key === "webwallet.storageId")) return
     armed = false
     reached.open()
     await held.promise
@@ -107,7 +108,7 @@ describe("session commit against the wallet database", () => {
     const commit = service.commitSecret(input, () => true)
     await held.entered
     service.lockOut()
-    const out = signOut()
+    const out = signOut({ auth: service, database: testPage().database })
     held.open()
     expect(await commit).toBe(false)
     await out
@@ -121,7 +122,7 @@ describe("session commit against the wallet database", () => {
     const commit = service.commitSecret(input, () => true)
     await held.entered
     service.lockOut()
-    const out = signOut()
+    const out = signOut({ auth: service, database: testPage().database })
     held.fail(new Error("disk"))
     await expect(commit).rejects.toThrow("disk")
     await out
@@ -155,8 +156,8 @@ describe("session commit against the wallet database", () => {
 
   it("returns once the account's session is current and its registrations have loaded", async () => {
     await seedBootConfig()
-    const { service, input } = await setup(() => followSavedSession(pageSessionDeps))
-    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps)
+    const { service, input } = await setup(() => followSavedSession(pageSessionDeps(testPage())))
+    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage()))
     await service.commitSecret(input)
     const open = openedSession.get()
     expect(open).not.toBe(anonymous)
@@ -164,8 +165,8 @@ describe("session commit against the wallet database", () => {
   })
 
   it("removes what it saved when its attempt is cancelled mid-save, and opens no session", async () => {
-    const { service, input } = await setup(() => followSavedSession(pageSessionDeps))
-    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps)
+    const { service, input } = await setup(() => followSavedSession(pageSessionDeps(testPage())))
+    const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage()))
     let live = true
     const held = holdNextWrite()
     const commit = service.commitSecret(input, () => live)

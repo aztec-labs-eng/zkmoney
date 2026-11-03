@@ -7,16 +7,11 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => {
-    throw new Error("the session resolver is not under test")
-  },
-}))
-
-const { singleKeyAccount, sponsorAccounts } = await import(
-  "../../../src/features/registration/sponsorAccounts"
-)
-const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
+import {
+  singleKeyAccount,
+  sponsorAccounts,
+} from "../../../src/features/registration/sponsorAccounts"
+import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 type Deps = Parameters<typeof sponsorAccounts>[0]
 type Session = Deps["session"]
 

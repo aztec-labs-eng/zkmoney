@@ -130,7 +130,6 @@ import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed, type RegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
-import { getAuthService } from "../../../platform/auth/useAuthenticator"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId, getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
@@ -140,13 +139,15 @@ import {
   isRegistrationStage,
   nameGrantToken,
   NameTakenError,
-  PasskeyMismatchError,
-  reusePasskeyAccount,
   type ClaimTagOutcome,
   type LinkDeposit,
-  type PasskeyHints,
   type SignupStage,
 } from "../oxideOnboarding"
+import {
+  PasskeyMismatchError,
+  reusePasskeyAccount,
+  type PasskeyHints,
+} from "../../identity/passkeyAccount"
 import { prewarmGoldenTicket } from "../goldenTicket"
 import {
   clearNameGrant,
@@ -334,23 +335,19 @@ function TicketSheet(
   props: Omit<Parameters<typeof PhoneSteps>[0], "reach" | "creation" | "loading">,
 ) {
   const [probed, setProbed] = useState<{ reach: PhoneReach; creation: LaptopCreation }>()
+  const { auth } = useSession()
   useEffect(() => {
-    const service = getAuthService()
     let live = true
     void Promise.all([
-      Promise.resolve(service?.probePhoneReach?.())
-        .then((reach) => reach ?? "unknown")
-        .catch((): PhoneReach => "unknown"),
-      Promise.resolve(service?.probeLaptopCreation?.())
-        .then((creation) => creation ?? PHONE_CREATION)
-        .catch(() => PHONE_CREATION),
+      auth.probePhoneReach().catch((): PhoneReach => "unknown"),
+      auth.probeLaptopCreation().catch(() => PHONE_CREATION),
     ]).then(([reach, creation]) => {
       if (live) setProbed({ reach, creation })
     })
     return () => {
       live = false
     }
-  }, [])
+  }, [auth])
   return (
     <PhoneSteps
       {...props}
@@ -442,6 +439,7 @@ export function OnboardingScreen({
   const entryCohort = routeHandle ? "link" : "direct"
   const navigate = useNavigate()
   const config = getConfig()
+  const { auth } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const { contractService } = useContractServiceContext()
   const obsidionAccount = useResource(useSession().account)
@@ -1252,7 +1250,7 @@ export function OnboardingScreen({
       // a cached key or nameless identity alone does not select its recipient account.
       // The cache is proved against the account it names before it is handed back.
       const fromCache = async () => {
-        const cached = await getAuthService()?.recoverFromCache?.()
+        const cached = await auth.recoverFromCache()
         if (!cached?.expectedAddress) return undefined
         // A key a payment link's signup made belongs to that link's signup, named for its tag.
         if (!fromPaylink && boundToTicketSignup(config.rpId, cached.credentialId)) return undefined
@@ -1290,7 +1288,7 @@ export function OnboardingScreen({
           ? credentialId
             ? { credentialId }
             : { discover: true, chooser: true }
-          : { credentialId: await getAuthService()?.rootCredentialId?.(namelessAddress) }
+          : { credentialId: await auth.rootCredentialId(namelessAddress) }
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
           reusePasskeyAccount(
             obsidionWallet,
@@ -1355,7 +1353,7 @@ export function OnboardingScreen({
           setTicketAttempt(ticket)
           attempted.ticketAttemptId = ticket.attemptId
         }
-        getAuthService()?.useLaptopCreation?.(creation ?? PHONE_CREATION, choice)
+        auth.useLaptopCreation(creation ?? PHONE_CREATION, choice)
         // Counted when the creation is asked for: a held sheet or a refused ticket restart is none.
         if (fromPaylink) {
           fireOnboardingEvent("onboarding_create_attempted", {
@@ -1365,7 +1363,7 @@ export function OnboardingScreen({
         }
         if (!obsidionWallet) throw new WalletError("wallet.missing")
         const built = await createAccount(
-          { wallet: obsidionWallet, authService: getAuthService(), accounts: signedInAccount },
+          { wallet: obsidionWallet, authService: auth, accounts: signedInAccount },
           AUTH_TYPE.WEB_AUTHN,
           statusForAttempt(own),
           handle,
@@ -1513,7 +1511,7 @@ export function OnboardingScreen({
     const link = await viewLink(live, fragment)
     const zkProof =
       link.flavor === "email"
-        ? await obtainEmailClaimProof(live.account.getAddress(), {
+        ? await obtainEmailClaimProof(auth, live.account.getAddress(), {
             paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
             commitment: link.commitment,
             email: link.email,
@@ -1724,7 +1722,7 @@ export function OnboardingScreen({
     keysRef.current = undefined
     recoveredRef.current = false
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
-    void signOut({ keepPointers: true, localOnly: true }).then(
+    void signOut(session(), { keepPointers: true, localOnly: true }).then(
       () => steerToInvite(takenNotice(tag)),
       (e) => showReportableError(e, "onboarding:sign-out"),
     )
@@ -2510,7 +2508,7 @@ export function OnboardingScreen({
     keysRef.current = undefined
     recoveredRef.current = false
     // Steering can leave for the campaign, so it waits until the sign-out is saved.
-    void signOut({ keepPointers: true }).then(
+    void signOut(session(), { keepPointers: true }).then(
       () => steerToInvite(),
       (e) => showReportableError(e, "onboarding:sign-out"),
     )

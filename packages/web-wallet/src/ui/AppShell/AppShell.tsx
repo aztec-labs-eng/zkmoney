@@ -13,7 +13,6 @@ import {
   isTagPresentationPending,
   useTagPresentationPending,
 } from "../../features/registration/webRegistration"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { ScannerModal } from "../../features/scan/ScannerModal"
@@ -173,10 +172,11 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const finishLogout = useCallback(
-    () => logout(() => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
-    [obsidionWallet],
+    () => logout(session, () => obsidionWallet?.pxe.stop() ?? Promise.resolve()),
+    [session, obsidionWallet],
   )
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
@@ -207,7 +207,7 @@ export function SidebarLayout({
         isTagPresentationPending(currentIdentity) ||
         currentIdentity.address !== identity?.address ||
         currentIdentity.handle !== identity.handle ||
-        !(await getAuthService().getSecretKey())
+        !(await session.auth.getSecretKey())
       ) {
         return { kind: "error", message: copy.scanLocked }
       }

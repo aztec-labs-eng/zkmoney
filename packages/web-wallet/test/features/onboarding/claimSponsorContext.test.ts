@@ -68,9 +68,9 @@ import {
   RAIL_REGISTRATION_BROADCAST,
   RAIL_REGISTERED,
 } from "../../../src/features/registration/rails"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
+import { seedDeviceKeys } from "../../support/page"
 
 const tuple = (version: string, fpcBeneficiary: string) =>
   ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)
@@ -151,8 +151,6 @@ const DEPLOYED_RAILS = [
 const NAME_CLAIM = { nameHash: new Uint8Array(32) }
 const REGISTRATION_GATE = { kind: "registration", keyWitness: "0x1", leafIndex: "0x9" }
 
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
 afterEach(closeSession)
 
 async function manifestDeps(fpc: string, account: string) {
@@ -164,7 +162,7 @@ async function manifestDeps(fpc: string, account: string) {
   }))
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
-  await writeDeviceKeys({ storageId: "a1" })
+  await seedDeviceKeys({ storageId: "a1" })
   await openTestSession().nameClaims.put({
     address: account,
     handle: "taga",

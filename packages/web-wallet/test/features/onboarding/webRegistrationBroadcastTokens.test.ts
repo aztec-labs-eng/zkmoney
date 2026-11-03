@@ -117,12 +117,9 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 
 import { OxideSipaIntent } from "@obsidion/sdk"
 import { createWebRegistrationBroadcaster } from "../../../src/features/registration/webRegistrationBroadcast"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
-
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
+import { seedDeviceKeys } from "../../support/page"
 
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,
@@ -168,7 +165,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
   afterEach(closeSession)
   beforeEach(async () => {
     // The broadcast caches its fresh claim in the account's session.
-    await writeDeviceKeys({ storageId: "a1" })
+    await seedDeviceKeys({ storageId: "a1" })
     openTestSession()
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])

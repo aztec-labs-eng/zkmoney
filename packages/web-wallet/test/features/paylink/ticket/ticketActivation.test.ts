@@ -25,8 +25,6 @@ const activation = (
   burns: { recipient: string; phase: string }[] = [],
 ) => ticketActivation(record, terms, burns, NOW)
 
-// The session's visibility input reads the page.
-vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }))
 const tab = new Map<string, string>()
 vi.stubGlobal("sessionStorage", {
   getItem: (key: string) => tab.get(key) ?? null,

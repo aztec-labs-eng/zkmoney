@@ -57,7 +57,6 @@ import {
 } from "../../config/oxideTuple"
 import { createExternalState } from "../../lib/externalState"
 import { withTimeout } from "../../lib/withTimeout"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   assertWithinWithdrawalLimit,
   sharesBurnLimitProblem,
@@ -530,7 +529,7 @@ export function createSavingsSource(deps: SavingsDeps, savings: OxideEnvTuple): 
 
   let waitingForKey = false
   const settle = async () => {
-    const masterSecret = await getAuthService().getSecretKey()
+    const masterSecret = await session().auth.getSecretKey()
     if (!masterSecret) {
       // Locked: the pass runs again on the next tick once the key is back.
       if (!waitingForKey) console.info("[savingsGateway] settle pass waits for the unlocked key")

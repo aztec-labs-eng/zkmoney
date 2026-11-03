@@ -3,6 +3,7 @@ import {
   compAddrToAztecAddrStr,
   valueOf,
   type AccountRecord,
+  type Database,
   type Resource,
   type WebAuthnData,
   WalletError,
@@ -15,25 +16,22 @@ import {
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { pageDatabase, writeDeviceKeys } from "../storage/deviceKeys"
+import { writeDeviceKeys } from "../storage/deviceKeys"
 import { WebAlphaAuthService, type StoredAccountSnapshot } from "./WebAlphaAuthService"
-
-let singleton: WebAlphaAuthService | undefined
 
 /**
  * The e2e build writes each create request's device ask, hints and timeout into the wallet
  * database, where the specs read them: the browser's credential list only proves a credential
  * exists, not what the wallet asked for.
  */
-function recordingCreateRequests(ceremony: PasskeyCeremony): PasskeyCeremony {
+function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): PasskeyCeremony {
   return {
     create: (request) => {
       // A record the specs can't read fails there, not here.
       void bestEffort(
         "unknown",
-        writeDeviceKeys({
+        writeDeviceKeys(db, {
           lastCreateRequest: JSON.stringify({
             authenticatorAttachment: request.authenticatorAttachment,
             hints: request.hints,
@@ -47,18 +45,12 @@ function recordingCreateRequests(ceremony: PasskeyCeremony): PasskeyCeremony {
   }
 }
 
-/**
- * The page's auth service. The page entry builds it, passing `onSessionSaved` to follow each saved
- * change of the session pointers, once the config resolves and before anything else reads it. One
- * built elsewhere, as in a test, follows no saved session.
- */
-export function getAuthService(onSessionSaved?: () => Promise<void>): WebAlphaAuthService {
-  if (singleton && onSessionSaved) throw new WalletError("invariant", "auth service built early")
-  return (singleton ??= buildAuthService(onSessionSaved))
-}
-
-function buildAuthService(onSessionSaved?: () => Promise<void>): WebAlphaAuthService {
-  const config = getConfig()
+/** The page's auth service over its database: `onSessionSaved` follows each saved session change. */
+export function createAuthService(
+  config: { network: Network; rpId: string; rpName: string },
+  database: Database,
+  onSessionSaved: () => Promise<void>,
+): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
   // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
   // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
@@ -75,19 +67,14 @@ function buildAuthService(onSessionSaved?: () => Promise<void>): WebAlphaAuthSer
     new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
   )
   return new WebAlphaAuthService({
-    database: pageDatabase(),
+    database,
     rpId: config.rpId,
     rpName: config.rpName,
-    ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony) : ceremony,
+    ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
     onSessionSaved,
   })
-}
-
-/** The singleton if one was built; a sign-out before any boot has nothing to clear. */
-export function peekAuthService(): WebAlphaAuthService | undefined {
-  return singleton
 }
 
 /** The signed-in session's account record, or none for a visitor. */
@@ -123,8 +110,11 @@ export async function writeStoredSigner(accounts: AccountsOf, signer: WebAuthnDa
  * The auth service over `wallet`: its address derivation and the stored account, so a cached key
  * can be proved before the account's unlock asks for it.
  */
-export function walletAuth(wallet: ObsidionWallet, accounts: AccountsOf): WebAlphaAuthService {
-  const service = getAuthService()
+export function walletAuth(
+  service: WebAlphaAuthService,
+  wallet: ObsidionWallet,
+  accounts: AccountsOf,
+): WebAlphaAuthService {
   service.setAddressDeriver(async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
   )
@@ -134,12 +124,16 @@ export function walletAuth(wallet: ObsidionWallet, accounts: AccountsOf): WebAlp
 }
 
 /** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
-export function bindWalletAuth(wallet: Resource<ObsidionWallet>, accounts: AccountsOf): void {
+export function bindWalletAuth(
+  service: WebAlphaAuthService,
+  wallet: Resource<ObsidionWallet>,
+  accounts: AccountsOf,
+): void {
   const bind = () => {
     const ready = valueOf(wallet)
     if (!ready) return
     off()
-    walletAuth(ready, accounts)
+    walletAuth(service, ready, accounts)
   }
   const off = wallet.subscribe(bind)
   bind()

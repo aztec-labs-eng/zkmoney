@@ -1,4 +1,5 @@
 import React, { act } from "react"
+import { testPage } from "../../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
@@ -149,7 +150,7 @@ async function startCashOut() {
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
-  switchSession(activeNamespace(), pageSessionDeps)
+  switchSession(activeNamespace(), pageSessionDeps(testPage()))
   m.uses = 1
   m.cashOut.mockImplementation(
     () =>

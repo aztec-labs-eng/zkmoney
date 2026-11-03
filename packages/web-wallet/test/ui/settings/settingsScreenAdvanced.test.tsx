@@ -38,7 +38,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", endpoints: state.endpoints }),
 }))
-vi.mock("../../../src/features/registration/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
 }))
@@ -92,6 +93,8 @@ vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
 }))
 
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => openTestSession().registrations.ready)
 
 let root: Root
 let container: HTMLDivElement

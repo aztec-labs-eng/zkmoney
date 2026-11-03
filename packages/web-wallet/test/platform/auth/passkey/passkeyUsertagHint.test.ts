@@ -11,14 +11,14 @@ import {
   rememberUsertag,
   usertagFor,
 } from "../../../../src/platform/auth/WebPasskeyIdentityMap"
-import { pageDatabase } from "../../../../src/platform/storage/deviceKeys"
-import {
-  clearActiveStorage,
-  setActiveCredentialId,
-  setActiveStorageId,
-} from "../../../../src/platform/storage/activeStorage"
 import { clearWalletIdentity, saveWalletIdentity } from "../../../../src/session/account"
 import { seedBootConfig } from "../../../support/seedBootConfig"
+import { writeDeviceKeys } from "../../../../src/platform/storage/deviceKeys"
+import { NO_SESSION, writeSessionTuple } from "../../../../src/platform/storage/activeStorage"
+import { openTestSession } from "../../../support/session"
+import { testPage } from "../../../support/page"
+
+const deviceDb = testPage().database
 
 /** The sandbox profile's RP. */
 const RP = "localhost"
@@ -26,7 +26,7 @@ const RP = "localhost"
 const CREDENTIAL = "cred-1"
 
 function map(rpId = RP) {
-  return new WebPasskeyIdentityMap(pageDatabase(), rpId)
+  return new WebPasskeyIdentityMap(deviceDb, rpId)
 }
 
 async function seedBreadcrumb(rpId = RP) {
@@ -43,15 +43,15 @@ describe("usertag hint", () => {
 
   beforeEach(async () => {
     localStorage.clear()
-    await setActiveStorageId("s")
-    await setActiveCredentialId(CREDENTIAL)
+    await writeDeviceKeys(deviceDb, { storageId: "s", credentialId: CREDENTIAL })
+    openTestSession()
   })
 
   it("survives logout and a later re-recording of the same credential", async () => {
     await seedBreadcrumb()
     await saveWalletIdentity({ handle: "alice", address: "0x1", claimedAt: 1 })
     clearWalletIdentity()
-    await clearActiveStorage()
+    await writeSessionTuple(deviceDb, NO_SESSION)
     await seedBreadcrumb() // what /enter's adopt step does
     expect(usertagFor(RP, CREDENTIAL)).toBe("alice")
   })
@@ -77,13 +77,13 @@ describe("usertag hint", () => {
 
   it("is invisible under another RP", async () => {
     await seedBreadcrumb("obsidion.xyz")
-    await rememberUsertag("obsidion.xyz", CREDENTIAL, "alice")
+    await rememberUsertag(deviceDb, "obsidion.xyz", CREDENTIAL, "alice")
     expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
     expect(usertagFor("obsidion.xyz", CREDENTIAL)).toBe("alice")
   })
 
   it("is absent on a browser with no breadcrumb for the credential", async () => {
-    await rememberUsertag(RP, CREDENTIAL, "alice")
+    await rememberUsertag(deviceDb, RP, CREDENTIAL, "alice")
     expect(usertagFor(RP, CREDENTIAL)).toBeUndefined()
   })
 })

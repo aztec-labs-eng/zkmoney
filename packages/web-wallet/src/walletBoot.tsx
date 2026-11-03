@@ -1,6 +1,6 @@
 import { BootGate } from "./BootGate"
 import bakedProfile from "virtual:baked-config-profile"
-import { resolveBootConfig, type ResolveBootConfigInput, type WebBootConfig } from "./config/env"
+import { getConfig, resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
 import { profileFetch } from "./config/profilePrefetch"
 import { demoScenario } from "./dev/demoFlag"
 import { markInAppBrowser } from "./features/identity/inAppHost"
@@ -8,9 +8,7 @@ import { warmBoot } from "./bootWarmup"
 import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
 import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
 import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
-import { pageSessionDeps } from "./app/sessionDeps"
-import { getAuthService } from "./platform/auth/useAuthenticator"
-import { followSavedSession } from "./session/session"
+import { openPage, type PageBoot } from "./app/sessionDeps"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
@@ -29,7 +27,7 @@ setSponsorAccountsResolver(sessionSponsorAccounts)
  * `import.meta.env.DEV` is a build-time literal — production drops the branch and the chunks
  * behind it.
  */
-async function resolveAndSeed(): Promise<WebBootConfig> {
+async function resolveAndSeed(): Promise<PageBoot> {
   const previewInput = async (input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> =>
     import.meta.env.VITE_CONFIG_EDITOR === "true"
       ? {
@@ -43,18 +41,15 @@ async function resolveAndSeed(): Promise<WebBootConfig> {
         await previewInput((await import("./dev/demoProfile")).demoBootInput()),
       )
     : await resolveBootConfig(await previewInput({ bakedProfile, fetchImpl: profileFetch }))
-  const onSessionSaved = () => followSavedSession(pageSessionDeps)
-  if (scenario && (await (await import("./dev/seedDemo")).seedDemo(scenario, onSessionSaved))) {
-    return resolved
-  }
+  const seeded = scenario && (await (await import("./dev/seedDemo")).seedDemo(scenario))
+  if (seeded) return { ...resolved, page: seeded }
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
   const config = scenario ? await resolveBootConfig(await previewInput({ bakedProfile })) : resolved
-  getAuthService(onSessionSaved)
-  return config
+  return { ...config, page: openPage(getConfig()) }
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */
-async function resolveAndPrefetch(): Promise<WebBootConfig> {
+async function resolveAndPrefetch(): Promise<PageBoot> {
   const resolved = await resolveAndSeed()
   prefetchLiveSavingsApy()
   return resolved

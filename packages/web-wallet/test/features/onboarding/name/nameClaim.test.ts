@@ -7,7 +7,6 @@ import {
   CLAIM_WAIT_NOTICE,
   requireNameClaim,
 } from "../../../../src/features/registration/nameClaim"
-import { writeDeviceKeys } from "../../../../src/platform/storage/deviceKeys"
 import {
   earnedTerms,
   nameClaim,
@@ -15,6 +14,7 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../../support/registrationFixtures"
+import { seedDeviceKeys } from "../../../support/page"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
@@ -51,7 +51,7 @@ function cachedClaim(overrides: Partial<NameClaimRecord> = {}): NameClaimRecord 
 
 beforeEach(async () => {
   localStorage.clear()
-  await writeDeviceKeys({ storageId: "a1" })
+  await seedDeviceKeys({ storageId: "a1" })
   openTestSession()
   mocks.signDomain.mockReset()
 })

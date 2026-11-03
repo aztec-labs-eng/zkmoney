@@ -69,9 +69,7 @@ async function bootConfig() {
 async function seed(scenario: string): Promise<boolean> {
   await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const { followSavedSession } = await import("../../src/session/session")
-  const { pageSessionDeps } = await import("../../src/app/sessionDeps")
-  return seedDemo(scenario as never, () => followSavedSession(pageSessionDeps))
+  return (await seedDemo(scenario as never)) !== null
 }
 
 /** Move the wall clock the fake L1 ages its transactions and its head against. */
@@ -221,9 +219,9 @@ describe("seeded session", () => {
     async (scenario) => {
       await seed(scenario)
       const { loadOnboardedIdentity } = await import("../../src/session/account")
-      const { getAuthService } = await import("../../src/platform/auth/useAuthenticator")
+      const { session } = await import("../../src/session/session")
       expect(loadOnboardedIdentity()?.handle).toBe("demo")
-      expect(getAuthService().isUnlocked()).toBe(true)
+      expect(session().auth.isUnlocked()).toBe(true)
     },
   )
 
@@ -322,11 +320,12 @@ describe("existing wallet guard", () => {
     await bootConfig()
     const { isDemoMode } = await import("../../src/dev/demoFlag")
     const { WebPasskeyIdentityMap } = await import("../../src/platform/auth/WebPasskeyIdentityMap")
-    const { pageDatabase } = await import("../../src/platform/storage/deviceKeys")
+    const { openDatabase } = await import("@obsidion/front-core")
+    const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     const { getConfig } = await import("../../src/config/env")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
-    await new WebPasskeyIdentityMap(pageDatabase(), getConfig().rpId).upsert({
+    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), getConfig().rpId).upsert({
       credentialId: "alice-credential",
       l2Address: `0x${"a1".repeat(32)}`,
       pubkey: "ff".repeat(64),

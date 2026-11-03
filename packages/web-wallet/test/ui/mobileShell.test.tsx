@@ -1,4 +1,5 @@
 import { act, StrictMode, type ReactNode } from "react"
+import { testPage } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -66,9 +67,7 @@ vi.mock("../../src/session/account", async (importOriginal) => ({
   loadWalletIdentity: () => ({ handle: state.handle, address: "0x123" }),
   loadOnboardedIdentity: () => (state.onboarded ? { handle: state.handle, address: "0x123" } : null),
 }))
-vi.mock("../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => new Uint8Array([1]) }),
-}))
+const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),
 }))
@@ -124,6 +123,8 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { pendingRecord, seedRegistration } from "../support/registrationFixtures"
 
+const deviceDb = testPage().database
+
 let host: HTMLDivElement
 let root: Root
 function Page() {
@@ -156,7 +157,7 @@ const render = (
 ) =>
   act(() => {
     // The session's account: unlocked, or none.
-    openTestSession({ account: state.unlocked ? {} : null })
+    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : null })
     root.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -195,7 +196,7 @@ const render = (
   })
 beforeEach(async () => {
   // The analytics question was answered, so the shell renders without it.
-  await saveSetting("analyticsConsent", false)
+  await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
   state.savings = false
@@ -210,7 +211,10 @@ beforeEach(async () => {
   state.markAllRead.mockClear()
   state.logout.mockClear()
   // The bell over this suite's operations, with no records and no notification state.
-  const { bell, notifications, milestones } = switchSession(activeNamespace(), pageSessionDeps)
+  const { bell, notifications, milestones } = switchSession(
+    activeNamespace(),
+    pageSessionDeps(testPage(fakeAuth())),
+  )
   // Booted to the bell's milestones: its list is complete, so new entries toast.
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")

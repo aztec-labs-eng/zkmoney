@@ -9,9 +9,15 @@ import {
   LOCAL_CONFIG_DEFAULTS,
   type LocalConfig,
 } from "@obsidion/core/constants"
-import { openDatabase, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type Database,
+  type ReadonlyStore,
+  type Store,
+  type Write,
+} from "@obsidion/front-core"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
-import { opfsBackend, walletStorage } from "./walletStorage"
+import { walletStorage } from "./walletStorage"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
 
@@ -28,11 +34,6 @@ export const DEVICE_KEYS = {
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
 
-let database: Database | undefined
-
-/** The page's one `Database` over the wallet database: its writes run one at a time. */
-export const pageDatabase = (): Database => (database ??= openDatabase(opfsBackend))
-
 /** A device key as saved; a write still committing is not seen. */
 export const readDeviceKey = (key: DeviceKey): string | null =>
   walletStorage.getCommitted(DEVICE_KEYS[key])
@@ -46,12 +47,15 @@ export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, stri
 }
 
 /** Commits device keys as one transaction. */
-export const writeDeviceKeys = (values: Partial<Record<DeviceKey, string | null>>) =>
-  pageDatabase().write(async (w) => stageDeviceKeys(w, values))
+export const writeDeviceKeys = (db: Database, values: Partial<Record<DeviceKey, string | null>>) =>
+  db.write(async (w) => stageDeviceKeys(w, values))
 
 /** Saves a local setting. */
-export const saveSetting = <K extends keyof LocalConfig>(key: K, value: LocalConfig[K]) =>
-  writeDeviceKeys({ [key]: JSON.stringify(value) })
+export const saveSetting = <K extends keyof LocalConfig>(
+  db: Database,
+  key: K,
+  value: LocalConfig[K],
+) => writeDeviceKeys(db, { [key]: JSON.stringify(value) })
 
 /** The device keys the page renders from. */
 export interface DeviceState {
@@ -81,32 +85,31 @@ function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalC
   }
 }
 
-let last: { raw: string; state: DeviceState } | undefined
+/** The device state as saved. */
+export function readDeviceState(): DeviceState {
+  const consent = readDeviceKey("analyticsConsent")
+  return {
+    storageId: readDeviceKey("storageId"),
+    analyticsConsent: decode("analyticsConsent", consent),
+    consentAsked: consent !== null,
+    allowNonContactRequests: decode(
+      "allowNonContactRequests",
+      readDeviceKey("allowNonContactRequests"),
+    ),
+  }
+}
 
-/** The saved device state, the same object until one of its keys commits a new value. */
-export const deviceState: ReadonlyStore<DeviceState> = {
-  get() {
-    const values = [...WATCHED].map((key) => walletStorage.getCommitted(key))
-    const raw = JSON.stringify(values)
-    if (last?.raw !== raw) {
-      const consent = readDeviceKey("analyticsConsent")
-      last = {
-        raw,
-        state: {
-          storageId: readDeviceKey("storageId"),
-          analyticsConsent: decode("analyticsConsent", consent),
-          consentAsked: consent !== null,
-          allowNonContactRequests: decode(
-            "allowNonContactRequests",
-            readDeviceKey("allowNonContactRequests"),
-          ),
-        },
-      }
-    }
-    return last.state
-  },
-  subscribe: (listener) =>
-    walletStorage.onCommit((ops) => {
-      if (ops.some(([key]) => WATCHED.has(key))) listener()
-    }),
+/**
+ * The device state over `db`, read again when one of its keys commits. It is read on first use:
+ * the page builds it before the wallet database opens.
+ */
+export function deviceState(db: Database): ReadonlyStore<DeviceState> {
+  let state: Store<DeviceState> | undefined
+  const opened = () => {
+    if (state) return state
+    const store = (state = memoryStore(readDeviceState()))
+    db.onCommit((ops) => ops.some(([key]) => WATCHED.has(key)) && store.set(readDeviceState()))
+    return store
+  }
+  return { get: () => opened().get(), subscribe: (listener) => opened().subscribe(listener) }
 }

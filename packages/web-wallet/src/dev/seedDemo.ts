@@ -20,17 +20,15 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
-import { pageDatabase } from "../platform/storage/deviceKeys"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { loadWalletIdentity, saveWalletIdentity } from "../session/account"
-import { getAuthService } from "../platform/auth/useAuthenticator"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { pageSessionDeps } from "../app/sessionDeps"
+import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
 import { followSavedSession, session, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
@@ -82,12 +80,12 @@ async function resetWalletStorage(): Promise<void> {
  * `getSecretKey()` (and the stealth-key derivation the recovery flow runs on it) answers normally.
  * The breadcrumb + identity record are what the wallet route gate reads.
  */
-async function seedIdentity(rpId: string): Promise<void> {
-  await getAuthService().commitSecret({
+async function seedIdentity(page: Page, rpId: string): Promise<void> {
+  await page.auth.commitSecret({
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
   })
-  await new WebPasskeyIdentityMap(pageDatabase(), rpId).upsert({
+  await new WebPasskeyIdentityMap(page.database, rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
@@ -161,12 +159,12 @@ async function seedContactsAndRequests(
  * handle AND the breadcrumb of a passkey that opens it. An onboarding that died between the two
  * leaves only the breadcrumb, and the passkey behind it is still a real account key.
  */
-async function foreignWalletState(rpId: string): Promise<string | null> {
+async function foreignWalletState(page: Page, rpId: string): Promise<string | null> {
   const identity = loadWalletIdentity()
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const opening = await new WebPasskeyIdentityMap(pageDatabase(), rpId).getOpeningRecord()
+  const opening = await new WebPasskeyIdentityMap(page.database, rpId).getOpeningRecord()
   if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }
@@ -191,17 +189,15 @@ function demoHelp(): string {
 }
 
 /**
- * Seeds the scenario; false when this origin holds a real wallet and was left untouched. A seed
- * builds the page's auth service, with `onSessionSaved` following each saved session change.
+ * Seeds the scenario on a page it builds; null when this origin holds a real wallet and was left
+ * untouched.
  */
-export async function seedDemo(
-  scenario: DemoScenario,
-  onSessionSaved: () => Promise<void>,
-): Promise<boolean> {
+export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   const config = getConfig()
+  const page = openPage(config)
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
-  const foreign = await foreignWalletState(config.rpId)
+  const foreign = await foreignWalletState(page, config.rpId)
   if (foreign) {
     console.error(
       `[demo] refusing to seed: this origin already holds ${foreign}. ` +
@@ -209,10 +205,9 @@ export async function seedDemo(
         "Booting the real app.",
     )
     disableDemoMode()
-    return false
+    return null
   }
 
-  getAuthService(onSessionSaved)
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab()
   const now = Date.now()
@@ -222,16 +217,16 @@ export async function seedDemo(
   await resetWalletStorage()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  await followSavedSession(pageSessionDeps)
+  await followSavedSession(pageSessionDeps(page))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
-    return true
+    return page
   }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
-  await seedIdentity(config.rpId)
+  await seedIdentity(page, config.rpId)
   await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
@@ -252,5 +247,5 @@ export async function seedDemo(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
-  return true
+  return page
 }

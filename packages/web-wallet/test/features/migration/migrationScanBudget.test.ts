@@ -186,6 +186,7 @@ vi.mock("../../../src/session/session", () => ({
     activity: { all: async () => [] },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
+    auth: { getSecretKey: async () => "0x01" },
   }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -229,9 +230,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 }))
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => undefined,
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => "0x01" }),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))

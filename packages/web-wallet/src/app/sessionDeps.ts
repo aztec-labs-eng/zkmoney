@@ -7,8 +7,10 @@ import {
   contractServiceResource,
   createOxideTeeSignerSource,
   getTokenServiceFactory,
+  openDatabase,
   resolveAssetConstants,
   syncCatchUp,
+  type Database,
   type ReadonlyStore,
   type Resource,
   type TeeSignerSource,
@@ -20,7 +22,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, getContractServiceOptions } from "../config/env"
+import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { getOperationStore } from "../features/operations/operations"
@@ -40,21 +42,23 @@ import {
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { activeTabSince } from "../platform/activeTabSince"
-import { getAuthService, walletAuth } from "../platform/auth/useAuthenticator"
+import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
+import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import {
   accountsOfSession,
+  followSavedSession,
   type BroadcastDeps,
-  type Namespace,
-  type SessionDeps,
+  type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { pageDatabase } from "../platform/storage/deviceKeys"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
+import { deviceState, type DeviceState } from "../platform/storage/deviceKeys"
+import { opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
 
-export const documentVisible: ReadonlyStore<boolean> = {
+const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
   subscribe(listener) {
     document.addEventListener("visibilitychange", listener)
@@ -172,46 +176,68 @@ const pageBroadcasts: BroadcastDeps = {
         },
 }
 
-export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount): SessionDeps {
-  const wallet = pageWallet()
-  return {
-    namespace,
-    database: pageDatabase(),
-    wallet,
-    contractService: pageContractService(wallet),
-    visible: documentVisible,
-    get network() {
-      return getConfig().network
-    },
-    get endpointScope() {
-      return getConfig().nodeEndpointDigest
-    },
-    catchUp: syncCatchUp,
-    teeSignerSource: pageTeeSignerSource,
-    operations: getOperationStore(),
-    get activeSince() {
-      return activeTabSince()
-    },
-    withdrawalRails: () => withdrawalRails(getConfig()),
-    broadcasts: pageBroadcasts,
-    secretKey: () => getAuthService().getSecretKey(),
-    custody: registrationCustody,
-    registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-    features: sessionTasks,
-    page: pageSessionDeps,
-    ...(namespace.id
-      ? {
-          sipaProcessingObserver,
-          signIn: {
-            storageId: namespace.id,
-            balances: BalanceStorage.get(webStorage),
-            tokens: TokenStorage.get(webStorage),
-            contacts: ContactStorage.get(webStorage, contactsWriteLock),
-            auth: (ready: ObsidionWallet) => walletAuth(ready, accountsOfSession),
-            createToken,
-            handoff,
-          },
-        }
-      : {}),
-  }
+/** What the page entry builds once, after the config resolves: every session it opens shares it. */
+export interface Page {
+  database: Database
+  auth: WebAlphaAuthService
+  visible: ReadonlyStore<boolean>
+  device: ReadonlyStore<DeviceState>
 }
+
+/** The boot's result: the resolved config and the page built over it. */
+export type PageBoot = WebBootConfig & { page: Page }
+
+export function openPage(config: Parameters<typeof createAuthService>[0]): Page {
+  const database = openDatabase(opfsBackend)
+  const auth = createAuthService(config, database, () => followSavedSession(sessions))
+  const page = { database, auth, visible: documentVisible, device: deviceState(database) }
+  const sessions = pageSessionDeps(page)
+  return page
+}
+
+export const pageSessionDeps =
+  (page: Page): PageSessionDeps =>
+  (namespace, handoff) => {
+    const wallet = pageWallet()
+    return {
+      namespace,
+      database: page.database,
+      auth: page.auth,
+      device: page.device,
+      wallet,
+      contractService: pageContractService(wallet),
+      visible: page.visible,
+      get network() {
+        return getConfig().network
+      },
+      get endpointScope() {
+        return getConfig().nodeEndpointDigest
+      },
+      catchUp: syncCatchUp,
+      teeSignerSource: pageTeeSignerSource,
+      operations: getOperationStore(),
+      get activeSince() {
+        return activeTabSince()
+      },
+      withdrawalRails: () => withdrawalRails(getConfig()),
+      broadcasts: pageBroadcasts,
+      custody: registrationCustody,
+      registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
+      features: sessionTasks,
+      page: pageSessionDeps(page),
+      ...(namespace.id
+        ? {
+            sipaProcessingObserver,
+            signIn: {
+              storageId: namespace.id,
+              balances: BalanceStorage.get(webStorage),
+              tokens: TokenStorage.get(webStorage),
+              contacts: ContactStorage.get(webStorage, contactsWriteLock),
+              auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
+              createToken,
+              handoff,
+            },
+          }
+        : {}),
+    }
+  }

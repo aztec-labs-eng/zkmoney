@@ -3,6 +3,7 @@
  * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -70,9 +71,7 @@ vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
 vi.mock("../../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: mockSecretKey }),
-}))
+const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
@@ -81,7 +80,7 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 

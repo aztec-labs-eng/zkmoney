@@ -1,7 +1,7 @@
 import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
-import { peekAuthService } from "../../../platform/auth/useAuthenticator"
+import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
@@ -192,7 +192,8 @@ function useProfileRepoint(): boolean {
 }
 
 /** The new version signs this session in from its cached key, which only a persistent store keeps. */
-const reloadKeepsSession = () => walletStoreIsPersistent() && !!peekAuthService()?.keyCached()
+const reloadKeepsSession = (auth: WebAlphaAuthService) =>
+  walletStoreIsPersistent() && auth.keyCached()
 
 /** A frozen paylink the upgrade refunds: its escrow still holds funds. */
 function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
@@ -204,7 +205,7 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { balances, sipaDeposits, registrations } = useSession()
+  const { auth, balances, sipaDeposits, registrations } = useSession()
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
@@ -505,6 +506,7 @@ export function MigrationDetectionMount() {
             wallet: obsidionWallet,
             account: obsidionAccount,
             deposits: sipaDeposits,
+            auth,
             handle: loadWalletIdentity()?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -729,6 +731,7 @@ export function MigrationDetectionMount() {
               wallet: obsidionWallet,
               account: obsidionAccount,
               deposits: sipaDeposits,
+              auth,
               handle: loadWalletIdentity()?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -766,6 +769,7 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [
+    auth,
     sipaDeposits,
     residuals,
     historic,
@@ -836,6 +840,7 @@ export function MigrationDetectionMount() {
                   wallet: obsidionWallet,
                   account: obsidionAccount,
                   deposits: sipaDeposits,
+                  auth,
                   handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -856,6 +861,7 @@ export function MigrationDetectionMount() {
                   wallet: obsidionWallet,
                   account: obsidionAccount,
                   deposits: sipaDeposits,
+                  auth,
                   handle: loadWalletIdentity()?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -975,6 +981,7 @@ export function MigrationDetectionMount() {
           wallet: ask.obsidionWallet,
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
+          auth,
           handle: loadWalletIdentity()?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1003,7 +1010,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [registrationAsk, sipaDeposits])
+  }, [auth, registrationAsk, sipaDeposits])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1420,6 +1427,7 @@ export function MigrationDetectionMount() {
         wallet: obsidionWallet!,
         account: obsidionAccount!,
         deposits: sipaDeposits,
+        auth,
         handle: loadWalletIdentity()?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1590,6 +1598,7 @@ export function MigrationDetectionMount() {
           wallet: obsidionWallet,
           account: obsidionAccount,
           deposits: sipaDeposits,
+          auth,
           handle: loadWalletIdentity()?.handle,
           contractService,
           toTokenService: await destinationTokenService(
@@ -1725,7 +1734,7 @@ export function MigrationDetectionMount() {
             {copy.repoint.title}
           </GradientText>
           <p className="ww-logout__body">
-            {reloadKeepsSession() ? copy.repoint.reload : copy.repoint.reloadSignIn}
+            {reloadKeepsSession(auth) ? copy.repoint.reload : copy.repoint.reloadSignIn}
           </p>
           <div className="ww-logout__actions">
             <PrimaryGradientButton

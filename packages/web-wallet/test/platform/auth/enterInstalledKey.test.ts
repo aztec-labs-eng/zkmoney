@@ -9,10 +9,12 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
+import { openTestSession } from "../../support/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { getActiveStorageId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
-import { FakePasskeyCeremony, deviceDatabase } from "../../support/fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
 const h = vi.hoisted(() => ({
   service: undefined as unknown,
@@ -24,7 +26,6 @@ const h = vi.hoisted(() => ({
   generations: undefined as unknown,
 }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.service }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,
@@ -102,7 +103,7 @@ function gateFor(route?: "this-device" | "phone" | "security-key") {
 
 const serviceOver = (ceremony: FakePasskeyCeremony) =>
   new WebAlphaAuthService({
-    database: deviceDatabase(),
+    database: testPage().database,
     rpId: "localhost",
     ceremony,
     posture: () => "phone",
@@ -111,7 +112,7 @@ const serviceOver = (ceremony: FakePasskeyCeremony) =>
 /** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>
   new WebAlphaAuthService({
-    database: deviceDatabase(),
+    database: testPage().database,
     rpId: "localhost",
     ceremony,
     posture: () => "laptop",
@@ -123,6 +124,7 @@ async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "icloud") {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager })
   const created = await serviceOver(ceremony).createPasskey("@alice")
   h.service = serviceOver(ceremony)
+  openTestSession({ auth: h.service })
   ceremony.asserts.length = 0
   const createObsidionAccount = vi.fn(async () => account)
   // Only the passkey's own master key AND its own signing key derive the account.
@@ -322,6 +324,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       setup.ceremony.opts.route = route
       setup.ceremony.opts.attachment = "platform"
       h.service = laptopOver(setup.ceremony, misreports)
+      openTestSession({ auth: h.service })
       const recorded = vi.spyOn(h.service as WebAlphaAuthService, "recordRecoveryMetadata")
       return { ...setup, recorded }
     }

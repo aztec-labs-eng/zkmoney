@@ -2,15 +2,16 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
-  clearActiveStorage,
   clearCachedMsk,
   readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
   storageIdFromSecret,
-  writeCachedMsk,
 } from "../../../src/platform/storage/activeStorage"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
 
 const MSK = `0x${"1f".repeat(32)}`
 
@@ -32,19 +33,22 @@ describe("cached master key", () => {
       await walletStorage.commitItem("webwallet.msk", raw)
       expect(readCachedMsk()).toBeNull()
       expect(walletStorage.getItem("webwallet.msk")).toBe(raw)
-      await writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
+      await writeDeviceKeys(deviceDb, {
+        msk: JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: MSK }),
+      })
       expect(readCachedMsk()).not.toBeNull()
     },
   )
 
   it("goes with the pointers", async () => {
-    await setActiveStorageId("s")
-    await setActiveCredentialId("c")
-    await writeCachedMsk({ v: 1, storageId: "s", credentialId: "c", msk: MSK })
-    await clearActiveStorage()
+    await writeDeviceKeys(deviceDb, { storageId: "s", credentialId: "c" })
+    await writeDeviceKeys(deviceDb, {
+      msk: JSON.stringify({ v: 1, storageId: "s", credentialId: "c", msk: MSK }),
+    })
+    await writeSessionTuple(deviceDb, NO_SESSION)
     expect(readCachedMsk()).toBeNull()
     expect(walletStorage.getItem("webwallet.storageId")).toBeNull()
-    await clearCachedMsk()
+    await clearCachedMsk(deviceDb)
   })
 })
 

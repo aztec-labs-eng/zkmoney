@@ -44,7 +44,7 @@ export interface FrozenDeposit {
  */
 export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const { sipaDeposits, wallet, account, token, contractService } = session()
+  const { sipaDeposits, wallet, account, token, contractService, auth } = session()
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
@@ -74,6 +74,7 @@ export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDepo
             wallet: await readyValue(wallet),
             account: await readyValue(account),
             deposits: sipaDeposits,
+            auth,
             handle: loadWalletIdentity()?.handle,
             contractService: await readyValue(contractService),
             toTokenService: await readyValue(token),

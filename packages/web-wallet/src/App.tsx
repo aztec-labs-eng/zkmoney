@@ -14,6 +14,7 @@ import {
   setNodeApiKey,
   useContractServiceContext,
   useResource,
+  type ReadonlyStore,
 } from "@obsidion/front-core"
 import {
   BrowserRouter,
@@ -116,7 +117,7 @@ import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
 import { setActiveTabSince } from "./platform/activeTabSince"
-import { deviceState } from "./platform/storage/deviceKeys"
+import type { DeviceState } from "./platform/storage/deviceKeys"
 import { oxideTokenImmutablesOf } from "./features/token/oxideToken"
 
 /** What the active tab hands the app once it may run the wallet. */
@@ -134,7 +135,7 @@ export interface ActiveTabBoot {
  * `main.tsx` instead of white-screening. References stay stable for the app's
  * lifetime.
  */
-function createAppServices(node: AztecNode) {
+function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
   const config = getConfig()
   const storageAdapter = webStorage
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
@@ -150,7 +151,7 @@ function createAppServices(node: AztecNode) {
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
   PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
-  bindAnalyticsConsent(() => deviceState.get().analyticsConsent)
+  bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
   setPerfLogFlag(proveTxPerfLogsEnabled)
   return {
@@ -382,8 +383,8 @@ function AppRouter({ children }: { children: ReactNode }) {
 
 export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
   setActiveTabSince(activeTab.activeSince)
-  const [services] = useState(() => createAppServices(activeTab.node))
-  const { contractService } = useSession()
+  const { contractService, device } = useSession()
+  const [services] = useState(() => createAppServices(activeTab.node, device))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
   return (

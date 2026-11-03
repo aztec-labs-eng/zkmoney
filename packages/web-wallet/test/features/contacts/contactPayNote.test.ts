@@ -4,6 +4,7 @@
  * and the activity row the rail writes before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testPage } from "../../support/page"
 import type { Activity } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 
@@ -104,7 +105,7 @@ const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 
 beforeEach(() => {
-  const opened = switchSession(activeNamespace(), pageSessionDeps)
+  const opened = switchSession(activeNamespace(), pageSessionDeps(testPage()))
   h.activity = opened.activity
   vi.spyOn(h.activity, "insertPending")
   h.requestAdd = vi.spyOn(opened.requests, "add")

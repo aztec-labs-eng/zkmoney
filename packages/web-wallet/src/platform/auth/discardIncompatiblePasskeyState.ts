@@ -1,4 +1,4 @@
-import type { Write } from "@obsidion/front-core"
+import type { Database, Write } from "@obsidion/front-core"
 import {
   NO_SESSION,
   clearCachedMsk,
@@ -6,7 +6,7 @@ import {
   getActiveStorageId,
   readCachedMsk,
 } from "../storage/activeStorage"
-import { pageDatabase, stageDeviceKeys } from "../storage/deviceKeys"
+import { stageDeviceKeys } from "../storage/deviceKeys"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
 /**
@@ -14,14 +14,15 @@ import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
  * account consumers mount, including when there is no cached key.
  */
 export async function discardIncompatiblePasskeyState(
+  db: Database,
   rpId: string,
   clearIdentity: (w: Write) => void,
 ): Promise<void> {
-  const identities = new WebPasskeyIdentityMap(pageDatabase(), rpId)
+  const identities = new WebPasskeyIdentityMap(db, rpId)
   const credentialId = getActiveCredentialId()
   const record = credentialId ? await identities.get(credentialId) : undefined
   if (!record || !getActiveStorageId()) {
-    await pageDatabase().write(async (w) => {
+    await db.write(async (w) => {
       stageDeviceKeys(w, NO_SESSION)
       clearIdentity(w)
     })
@@ -31,7 +32,7 @@ export async function discardIncompatiblePasskeyState(
       cache &&
       (cache.credentialId !== credentialId || cache.storageId !== getActiveStorageId())
     ) {
-      await clearCachedMsk()
+      await clearCachedMsk(db)
     }
   }
   await identities.discardOtherRps()

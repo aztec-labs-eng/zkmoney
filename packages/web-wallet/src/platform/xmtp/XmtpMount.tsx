@@ -31,9 +31,7 @@ import {
 import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../session/account"
-import { getAuthService } from "../auth/useAuthenticator"
-import { session, useSession } from "../../session/session"
-import { deviceState } from "../storage/deviceKeys"
+import { session, useSession, type Session } from "../../session/session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createRequestBindingResolver,
@@ -58,11 +56,12 @@ const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   signal: AbortSignal,
-  allowNonContactRequests: () => boolean,
   networkId: string,
+  { auth, device }: Pick<Session, "auth" | "device">,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
-  const msk = await getAuthService().getSecretKey()
+  const allowNonContactRequests = () => device.get().allowNonContactRequests
+  const msk = await auth.getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
   const storage = webStorage
   const client = await WebXmtpClient.create({
@@ -236,14 +235,13 @@ export function XmtpMount(): null {
         document.addEventListener("visibilitychange", listener)
         return () => document.removeEventListener("visibilitychange", listener)
       },
-      deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key, signal) =>
-        createLeaderClient(key, signal, () => deviceState.get().allowNonContactRequests, networkId),
+      deriveDbKey: () => session.auth.getDerivedKey("xmtp-store"),
+      createClient: (key, signal) => createLeaderClient(key, signal, networkId, session),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
     return () => lifecycle.stop()
-  }, [ready, networkId])
+  }, [ready, networkId, session])
   return null
 }

@@ -72,20 +72,10 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
       tag,
       deadline: Number(claim.deadline),
     }),
-    isCommittedFailure: (err: unknown) =>
-      typeof err === "object" &&
-      err !== null &&
-      (err as { committed?: boolean }).committed === true,
     // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
     // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-    PasskeyMismatchError: class PasskeyMismatchError extends Error {
-      name = "PasskeyMismatchError"
-      constructor() {
-        super("that isn't the passkey this claim was started with")
-      }
-    },
     PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
       name = "PasskeySetUnreadError"
       constructor() {
@@ -102,13 +92,6 @@ vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
 vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
-}))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    probePhoneReach: async () => "unknown",
-    recoverFromCache: h.recoverFromCache,
-  }),
-  peekAuthService: () => undefined,
 }))
 vi.mock("../../../src/features/paylink/claimStash", () => ({ peekClaimStash: () => undefined }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({ decodeLink: vi.fn() }))
@@ -320,6 +303,7 @@ async function openPage() {
   const { startPageWallet } = await import("../../../src/platform/wallet")
   const { namespaceOf, switchSession } = await import("../../../src/session/session")
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+  const { testPage } = await import("../../support/page")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const wallet = startPageWallet(
@@ -329,7 +313,12 @@ async function openPage() {
   )
   wallet.demand()
   await vi.waitFor(() => expect(wallet.get().status).toBe("ready"))
-  switchSession(namespaceOf(null), pageSessionDeps)
+  const auth = {
+    probePhoneReach: async () => "unknown",
+    recoverFromCache: h.recoverFromCache,
+    recordsStale: () => false,
+  }
+  switchSession(namespaceOf(null), pageSessionDeps(testPage(auth)))
 }
 
 async function render(path = "/enter", strictMode = false) {
@@ -1502,13 +1491,15 @@ describe("the pinned sign-in", () => {
     // The unclaimed recovery adopts and switches the session, so the screen reloads to shed the
     // stale record stores; the passkey's own name must ride that reload, or the re-entry (recovered
     // from the cache, which carries no name) lands on the confirm-tag modal instead of the wallet.
-    const { setActiveStorageId } = await import("../../../src/platform/storage/activeStorage")
+    const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
     const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-    await setActiveStorageId("storage-a")
+    const { testPage } = await import("../../support/page")
+    const { database } = testPage()
+    await writeDeviceKeys(database, { storageId: "storage-a" })
     await walletStorage.flush()
     await arrive()
     h.enterWithPasskey.mockImplementationOnce(async () => {
-      await setActiveStorageId("storage-b")
+      await writeDeviceKeys(database, { storageId: "storage-b" })
       await walletStorage.flush()
       return { ...nameless(), userHandle: "carol" }
     })
@@ -1864,9 +1855,7 @@ describe("the pinned sign-in", () => {
 
   it("a passkey that answered but is not the tag's keeps its row, Back, and is counted as the wrong credential", async () => {
     await reachFound()
-    const { PasskeyMismatchError } = await import(
-      "../../../src/features/onboarding/oxideOnboarding"
-    )
+    const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyAccount")
     h.enterWithPasskey.mockRejectedValueOnce(new PasskeyMismatchError())
     await click("sign-in-login")
     expect(refused()?.dataset.reason).toBe("PasskeyMismatchError")
@@ -1955,11 +1944,9 @@ describe("the completion writes", () => {
   const CREDENTIAL = "cred-alice"
 
   async function seedSession() {
-    const { setActiveCredentialId, setActiveStorageId } = await import(
-      "../../../src/platform/storage/activeStorage"
-    )
-    await setActiveStorageId("storage-a")
-    await setActiveCredentialId(CREDENTIAL)
+    const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
+    const { testPage } = await import("../../support/page")
+    await writeDeviceKeys(testPage().database, { storageId: "storage-a", credentialId: CREDENTIAL })
     walletStorage.setItem(
       MAP_KEY,
       JSON.stringify({

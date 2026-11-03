@@ -67,7 +67,7 @@ import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { loadWalletIdentity } from "../session/account"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
-import { getAuthService } from "../platform/auth/useAuthenticator"
+import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
@@ -105,10 +105,11 @@ export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
 }
 
 async function readAccountKeys(
+  auth: WebAlphaAuthService,
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<AccountKeys | "unverified"> {
-  const keys = await getAuthService().sessionKeys()
+  const keys = await auth.sessionKeys()
   const address = loadWalletIdentity()?.address
   if (!keys || !address) throw new Error("wallet locked")
   const config = getConfig()
@@ -203,6 +204,7 @@ function BackupEntry({
       live = false
     }
   }, [])
+  const { auth } = useSession()
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
@@ -210,7 +212,7 @@ function BackupEntry({
   useEffect(() => {
     if (!laptop) return
     let cancelled = false
-    void getAuthService()
+    void auth
       .probePhoneReach()
       .catch((): PhoneReach => "unknown")
       .then((answer) => {
@@ -219,7 +221,7 @@ function BackupEntry({
     return () => {
       cancelled = true
     }
-  }, [laptop])
+  }, [auth, laptop])
   // The page's own reads are taken once, when the probe settles.
   const sheet = useMemo(
     () => (laptop && reach ? backupAddSheetOptions({ reach }) : undefined),
@@ -505,6 +507,7 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
+  const { auth } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const [names, setNames] = useState(readPasskeyNames)
@@ -529,7 +532,7 @@ export function PasskeysModal({
       return
     }
     let cancelled = false
-    readAccountKeys(obsidionWallet, contractService).then(
+    readAccountKeys(auth, obsidionWallet, contractService).then(
       (read) => {
         if (!cancelled) setKeys(read)
       },
@@ -540,7 +543,7 @@ export function PasskeysModal({
     return () => {
       cancelled = true
     }
-  }, [contractService, obsidionWallet, reads])
+  }, [auth, contractService, obsidionWallet, reads])
 
   const sameOwner = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 

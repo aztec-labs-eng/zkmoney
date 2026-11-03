@@ -4,17 +4,16 @@
  * chooser always a ceremony.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({ recoverFromCache: vi.fn() }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    rpId: "localhost",
-    recoverFromCache: h.recoverFromCache,
-  }),
-}))
+const fakeAuth = () => ({
+  rpId: "localhost",
+  recoverFromCache: h.recoverFromCache,
+})
 
-const { resolveKeySource } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { resolveKeySource } = await import("../../../src/features/identity/passkeyAccount")
 
 const held = { credentialId: "cred-held" }
 
@@ -22,6 +21,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.recoverFromCache.mockResolvedValue(undefined)
 })
+
+beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 
 describe("resolveKeySource", () => {
   it("the held key answers a visit that names no passkey, or names the held one", async () => {

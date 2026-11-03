@@ -14,9 +14,10 @@ import {
   type IconName,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
-import { deviceState, saveSetting } from "../../platform/storage/deviceKeys"
+import { saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../session/account"
+import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
@@ -73,7 +74,8 @@ export function SettingsScreen() {
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
-  const consent = useStore(deviceState, (s) => s.analyticsConsent)
+  const { database, device } = useSession()
+  const consent = useStore(device, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
     | "feedback"
@@ -150,7 +152,7 @@ export function SettingsScreen() {
             trailing={
               <GradientToggle
                 isOn={consent}
-                onChange={(on) => void saveSetting("analyticsConsent", on)}
+                onChange={(on) => void saveSetting(database, "analyticsConsent", on)}
               />
             }
           />

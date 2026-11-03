@@ -37,7 +37,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/features/registration/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
 }))
@@ -75,6 +76,8 @@ vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
 
 import { sent, signedRecord } from "../../support/backupAdd"
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => openTestSession().registrations.ready)
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../../../src/features/backupPasskey/backupRotationStore"
 )

@@ -1,7 +1,7 @@
 import { withFeePayer, type Database } from "@obsidion/front-core"
 import type { AccountKey } from "@obsidion/passkey-web"
 import type { FeePayerEntry, RecoveryMetadata } from "@obsidion/sdk"
-import { DEVICE_KEYS, pageDatabase, readDeviceKey } from "../storage/deviceKeys"
+import { DEVICE_KEYS, readDeviceKey } from "../storage/deviceKeys"
 import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1
 const MAP_KEY = DEVICE_KEYS.passkeyMap
@@ -283,13 +283,14 @@ function candidatesIn(
 
 /** `stillOwns` is asked inside the write: a hint whose sign-in ended while waiting is not written. */
 export function rememberUsertag(
+  db: Database,
   rpId: string,
   credentialId: string,
   usertag: string,
   stillOwns?: () => boolean,
 ): Promise<void> {
   return editEntry(
-    pageDatabase(),
+    db,
     rpId,
     credentialId,
     (entry) => entry.usertag !== usertag && { ...entry, usertag },

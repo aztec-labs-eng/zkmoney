@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   resolverSender: `0x${"ab".repeat(32)}`,
@@ -82,14 +83,12 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: h.savingsTuple,
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    getSecretKey: async () => {
-      h.onSecretKey()
-      return "0x01"
-    },
-  }),
-}))
+const fakeAuth = () => ({
+  getSecretKey: async () => {
+    h.onSecretKey()
+    return "0x01"
+  },
+})
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({
   webStorage: { getItem: h.getItem },
 }))
@@ -165,7 +164,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [] }
   closeSession()
-  const { milestones } = switchSession({ id: null, prefix: "" }, pageSessionDeps)
+  const { milestones } = switchSession(
+    { id: null, prefix: "" },
+    pageSessionDeps(testPage(fakeAuth())),
+  )
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")

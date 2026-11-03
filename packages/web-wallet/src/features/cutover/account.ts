@@ -4,7 +4,7 @@ import { useResource } from "@obsidion/front-core"
 import { logout } from "../identity/logout"
 import { isLogoutBlockedByRegistration } from "../registration/webRegistration"
 import type { CutoverAccount } from "./parts"
-import { useSession } from "../../session/session"
+import { session, useSession } from "../../session/session"
 
 // The PXE to stop before a sign-out; the mount keeps it current.
 let stopPxe: () => Promise<void> = () => Promise.resolve()
@@ -29,7 +29,7 @@ export function cutoverAccount(): CutoverAccount | undefined {
         tag,
         logout: {
           blocked: () => isLogoutBlockedByRegistration(),
-          run: () => logout(() => stopPxe()),
+          run: () => logout(session(), () => stopPxe()),
         },
       }
     : undefined

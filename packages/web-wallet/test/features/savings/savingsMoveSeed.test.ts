@@ -3,6 +3,7 @@
  * seed through `runBurn`, and follows the seed's fate when the burn never goes out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage } from "../../support/page"
 import {
   SavingsMoveStorage,
   type SavingsMoveRecord,
@@ -24,9 +25,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => undefined }),
-}))
+const fakeAuth = () => ({ getSecretKey: async () => undefined })
 
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
@@ -35,7 +34,7 @@ const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps))
+beforeEach(() => void switchSession(activeNamespace(), pageSessionDeps(testPage(fakeAuth()))))
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 

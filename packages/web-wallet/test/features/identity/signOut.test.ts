@@ -4,27 +4,26 @@
  * user-initiated sign-out also clears the tuple out of other rollups' databases.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const h = vi.hoisted(() => ({ lockOut: vi.fn() }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  peekAuthService: () => ({ lockOut: h.lockOut }),
-}))
-
-const { signOut } = await import("../../../src/features/identity/signOut")
-const {
+import { signOut } from "../../../src/features/identity/signOut"
+import {
   getActiveCredentialId,
   getActiveStorageId,
   readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
   withSessionLock,
-  writeCachedMsk,
-} = await import("../../../src/platform/storage/activeStorage")
-const { closeWalletStore, openWalletStore, walletStorage } = await import(
-  "../../../src/platform/storage/walletStorage"
-)
-const { activeRollup } = await import("../../../src/platform/storage/rollupStorage")
-const { testWalletDbs } = await import("../../support/fakeWalletDb")
+} from "../../../src/platform/storage/activeStorage"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { activeRollup } from "../../../src/platform/storage/rollupStorage"
+import {
+  closeWalletStore,
+  openWalletStore,
+  walletStorage,
+} from "../../../src/platform/storage/walletStorage"
+import { testWalletDbs } from "../../support/fakeWalletDb"
+import { testPage } from "../../support/page"
+
+const deviceDb = testPage().database
+const lockOut = vi.fn()
+const page = { auth: { lockOut }, database: deviceDb }
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
@@ -46,19 +45,21 @@ const otherSessionsCleared = () =>
 describe("signOut", () => {
   beforeEach(async () => {
     localStorage.clear()
-    h.lockOut.mockClear()
+    lockOut.mockClear()
     // A persistent store: only one clears other rollups' sessions.
     await closeWalletStore()
     await openWalletStore(activeRollup(), { persistent: true })
-    await setActiveStorageId("s")
-    await setActiveCredentialId("c")
-    await writeCachedMsk(cache)
+    await writeDeviceKeys(deviceDb, {
+      storageId: "s",
+      credentialId: "c",
+      msk: JSON.stringify(cache),
+    })
   })
 
   it("ends the in-memory session at the call, then drops the cache and the pointers", async () => {
-    const pending = signOut()
+    const pending = signOut(page)
     // The fence is synchronous: nothing reads the key back while the lock is pending.
-    expect(h.lockOut).toHaveBeenCalledTimes(1)
+    expect(lockOut).toHaveBeenCalledTimes(1)
     await pending
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
@@ -67,32 +68,33 @@ describe("signOut", () => {
 
   it("clears the tuple out of every other rollup's database, and nothing else", async () => {
     seedOtherSessions()
-    await signOut()
+    await signOut(page)
     expect(otherSessionsCleared()).toBe(true)
     expect(other().get("webwallet.identity")).toBe("id")
   })
 
   it("keeping the pointers keeps them; the cache still goes, here and elsewhere", async () => {
     seedOtherSessions()
-    await signOut({ keepPointers: true })
+    await signOut(page, { keepPointers: true })
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
     expect(getActiveCredentialId()).toBe("c")
     expect(otherSessionsCleared()).toBe(true)
-    expect(h.lockOut).toHaveBeenCalledTimes(1)
+    expect(lockOut).toHaveBeenCalledTimes(1)
   })
 
   it("clears under the session lock, so a commit landing while it waits goes too", async () => {
     seedOtherSessions()
     let release!: () => void
     const held = withSessionLock(() => new Promise<void>((resolve) => (release = resolve)))
-    const pending = signOut()
+    const pending = signOut(page)
     await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(h.lockOut).toHaveBeenCalledTimes(1)
+    expect(lockOut).toHaveBeenCalledTimes(1)
     expect(other().get("webwallet.msk")).toBe("theirs")
-    await setActiveStorageId("s")
-    await setActiveCredentialId("c")
-    await writeCachedMsk({ ...cache, credentialId: "committed" })
+    await writeDeviceKeys(deviceDb, { storageId: "s", credentialId: "c" })
+    await writeDeviceKeys(deviceDb, {
+      msk: JSON.stringify({ ...cache, credentialId: "committed" }),
+    })
     other().set("webwallet.credentialId", "committed")
     release()
     await held
@@ -105,7 +107,7 @@ describe("signOut", () => {
 
   it("a local-only sign-out leaves other rollups' databases alone", async () => {
     seedOtherSessions()
-    await signOut({ keepPointers: true, localOnly: true })
+    await signOut(page, { keepPointers: true, localOnly: true })
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBe("s")
     expect(other().get("webwallet.msk")).toBe("theirs")
@@ -120,14 +122,14 @@ describe("signOut", () => {
         throw new Error("blocked")
       }
     }
-    await expect(signOut()).rejects.toThrow(/blocked/)
+    await expect(signOut(page)).rejects.toThrow(/blocked/)
     expect(readCachedMsk()).not.toBeNull()
     expect(getActiveStorageId()).toBe("s")
     expect(getActiveCredentialId()).toBe("c")
-    await signOut()
+    await signOut(page)
     expect(readCachedMsk()).toBeNull()
     expect(getActiveStorageId()).toBeNull()
     expect(getActiveCredentialId()).toBeNull()
-    expect(h.lockOut).toHaveBeenCalledTimes(2)
+    expect(lockOut).toHaveBeenCalledTimes(2)
   })
 })

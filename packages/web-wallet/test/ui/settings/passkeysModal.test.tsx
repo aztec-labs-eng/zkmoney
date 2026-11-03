@@ -60,9 +60,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 vi.mock("../../../src/features/registration/generationAddresses", () => ({
   generationAddresses: h.generationAddresses,
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys }),
-}))
+const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
 
 import { credentialIdHash, credentialIdToMetadata } from "@obsidion/front-core"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
@@ -117,7 +115,7 @@ const signsHere = () =>
   rows().map((el) => el.querySelector("[data-pill]")?.textContent === "Signed in with")
 
 beforeEach(() => {
-  openTestSession({ wallet: h.obsidionWallet })
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
   void setIdentity({ address: L2_ADDRESS })
   h.sessionKeys.mockResolvedValue(sessionWith())
   h.generationAddresses.mockReturnValue(h.addressesFor)
@@ -209,7 +207,7 @@ describe("PasskeysModal", () => {
     await mount()
     // The wallet changes under the open modal: a second read starts and the first is stale.
     h.obsidionWallet = {}
-    openTestSession({ wallet: h.obsidionWallet })
+    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
     await act(async () => {
       root.render(<PasskeysModal onClose={onClose} />)
     })

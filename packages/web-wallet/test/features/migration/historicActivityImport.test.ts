@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { testPage } from "../../support/page"
 import {
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   TRANSACTIONS_STORAGE_KEY,
@@ -98,7 +99,7 @@ describe("importHistoricActivityOnce", () => {
 
   it("carries the account's rows from the retired rollup's database into this one, once", async () => {
     await activate("acct1")
-    switchSession(activeNamespace(), pageSessionDeps)
+    switchSession(activeNamespace(), pageSessionDeps(testPage()))
     const old = dbs.db(OLD_ROLLUP).state
     old.set(scoped("acct1", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xA1")]))
     old.set(scoped("acct1", CURSOR), "10")

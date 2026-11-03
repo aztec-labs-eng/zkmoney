@@ -43,7 +43,6 @@ import {
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, type WebWalletConfig } from "../../config/env"
 import { fireOnboardingEvent } from "../../lib/analytics"
-import { pageDatabase } from "../../platform/storage/deviceKeys"
 import { session, useSession } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
@@ -182,8 +181,8 @@ export async function closeRegistration(
 ): Promise<void> {
   const lost = event.type === "replaced" || event.outcome !== "confirmed"
   const identity = loadWalletIdentity()
-  const { registrations, namespace } = session()
-  await pageDatabase().write(async (w) => {
+  const { registrations, namespace, database } = session()
+  await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, event, w.scoped(namespace.prefix))
     if (lost && isIdentityRecord(identity, record)) stageIdentityCleared(w)
   })
@@ -285,7 +284,11 @@ function settleConfirmedTag(record: PendingRegistrationRecord): void {
   if (!isIdentityRecord(loadWalletIdentity(), record)) return
   const credentialId = getActiveCredentialId()
   if (credentialId) {
-    void bestEffort("unknown", rememberUsertag(getConfig().rpId, credentialId, record.tag))
+    const { database } = session()
+    void bestEffort(
+      "unknown",
+      rememberUsertag(database, getConfig().rpId, credentialId, record.tag),
+    )
   }
   clearNameGrant(record.tag)
 }
@@ -565,8 +568,8 @@ export async function abandonPendingRegistration(account?: string): Promise<bool
   // A pending identity must never be presented as owned.
   const retract =
     (!account || isIdentityRecord(identity, record)) && isTagPresentationPending(identity)
-  const { registrations, namespace } = session()
-  await pageDatabase().write(async (w) => {
+  const { registrations, namespace, database } = session()
+  await database.write(async (w) => {
     await registrations.apply(record.sipaAddress, { type: "abandoned" }, w.scoped(namespace.prefix))
     if (retract) stageIdentityCleared(w)
   })

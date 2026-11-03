@@ -14,6 +14,7 @@ import { PhoneUnreachableError } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -32,19 +33,17 @@ const h = vi.hoisted(() => ({
   enterTiers: vi.fn(),
 }))
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    rpId: "localhost",
-    beginRecovery: h.beginRecovery,
-    adoptAccountPasskey: h.adoptAccountPasskey,
-    recoverFromCache: h.recoverFromCache,
-    commitSecret: h.commitSecret,
-    sessionHeld: () => true,
-    sessionAddress: async () => undefined,
-    markRecordsStale: () => {},
-    recordRecoveryMetadata: h.recordRecoveryMetadata,
-  }),
-}))
+const fakeAuth = () => ({
+  rpId: "localhost",
+  beginRecovery: h.beginRecovery,
+  adoptAccountPasskey: h.adoptAccountPasskey,
+  recoverFromCache: h.recoverFromCache,
+  commitSecret: h.commitSecret,
+  sessionHeld: () => true,
+  sessionAddress: async () => undefined,
+  markRecordsStale: () => {},
+  recordRecoveryMetadata: h.recordRecoveryMetadata,
+})
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({
     accountFactory: `0x${"11".repeat(20)}`,
@@ -102,8 +101,9 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   }
 })
 
-const { enterWithPasskey, reusePasskeyAccount, PasskeyMismatchError } = await import(
-  "../../../src/features/onboarding/oxideOnboarding"
+const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
+const { reusePasskeyAccount, PasskeyMismatchError } = await import(
+  "../../../src/features/identity/passkeyAccount"
 )
 const { GateCancelledError, isGateCancelled } = await import(
   "../../../src/features/identity/ceremonyGate"
@@ -292,6 +292,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
   warn.mockRestore()
 })
+
+beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 
 describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("plain entry, key installed: one gate, one prompt, adopted with that key", async () => {

@@ -12,7 +12,8 @@ import {
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
-import { deviceState } from "../../platform/storage/deviceKeys"
+import { DEVICE_KEYS } from "../../platform/storage/deviceKeys"
+import { walletStorage } from "../../platform/storage/walletStorage"
 import { createExternalState } from "../../lib/externalState"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
 import { flowCopy } from "./operationCopy"
@@ -200,7 +201,9 @@ function watchOperations(): void {
   }
   store.onListChanged(refresh)
   store.onLiveChanged(refresh)
-  deviceState.subscribe(refresh)
+  walletStorage.onCommit((ops) => {
+    if (ops.some(([key]) => key === DEVICE_KEYS.storageId)) refresh()
+  })
   void store.load().then(() => {
     refresh()
     loadedState.set(true)
