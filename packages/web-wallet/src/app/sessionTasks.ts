@@ -110,12 +110,16 @@ function views(core: SessionCore) {
   const reads = activityReads(activity, paylinks, core.operations)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
-      rows: rows.records,
-      deposits: sipa.records,
-      loaded: rows.loaded && sipa.loaded,
-      failed: rows.failed || sipa.failed,
-    })),
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
     legacyUnlisted,
   })
   const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)

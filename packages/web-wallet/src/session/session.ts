@@ -234,6 +234,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     operations: createOperations({
       db,
       legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      activity,
     }),
     paylinks: createPaylinks({ db, activity }),
     withdrawals,

@@ -167,7 +167,7 @@ export class ReorgMonitor {
             !!r.txHash &&
             !r.background &&
             !r.finalized &&
-            (r.state === "settled" || (r.state === "failed" && r.cause === "dropped")) &&
+            (r.state === "settled" || r.state === "failed") &&
             (r.endedAt ?? 0) >= since,
         )
       for (const op of ops) push(() => this.reconcileOperation(opStore, op, fetchReceipt, summary))
@@ -304,7 +304,7 @@ export class ReorgMonitor {
   }
 
   /**
-   * A settled operation whose transaction left the chain, or a dropped one the chain now includes,
+   * A settled operation whose transaction left the chain, or a failed one the chain now includes,
    * goes back to `sent`. A final one is marked so no later pass reads it.
    */
   private async reconcileOperation(

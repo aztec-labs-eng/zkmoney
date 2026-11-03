@@ -276,15 +276,19 @@ const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) 
 export function createOperations({
   db,
   legacy,
+  activity,
 }: {
   db: Database
   legacy?: { db: Pick<Database, "get">; scope: string | null }
+  /** Activity's open imports the rows the legacy carry reads hashes from: this one waits for it. */
+  activity?: { ready: Promise<void> }
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
     prefix: PREFIX,
     version: 1,
     id: (r) => r.operationId,
     load: "all",
+    after: activity?.ready,
     async migrate(from, w) {
       if (from !== undefined)
         throw new WalletError("invariant", `operations: unknown version ${from}`)

@@ -224,6 +224,31 @@ describe("switchSession", () => {
       expect(await bellRows(db)).toEqual(["0xold"])
     })
   })
+  it("reads an incoming request paid by this device's send as paid", async () => {
+    const open = sessionOn(a, page().db)
+    await open.requests.add({
+      id: "0xreq",
+      contactTag: "bob",
+      amount: 1,
+      amountAtomic: "1000000",
+      tokenDecimals: 6,
+      asset: "USD",
+      direction: "incoming",
+      status: "pending",
+      createdAt: 1,
+      kind: "contact",
+    })
+    await open.operations.begin({ operationId: "op-pay", flow: "send", summary: "" })
+    const payload = { networkId: "0xnet", token, amountAtomic: "1000000", to: "0xb0b" }
+    await open.operations.apply("op-pay", {
+      type: "transfer",
+      transfer: { kind: "send", payload: { ...payload, requestId: "0xreq" } },
+    })
+    const stop = open.requests.view.subscribe(() => {})
+    await vi.waitFor(() => expect(open.requests.view.get()[0]?.status).toBe("fulfilled"))
+    stop()
+  })
+
   it("holds for Home its window and pending rows, and every link apart from its funding row", async () => {
     const { db } = page()
     const now = Date.now()

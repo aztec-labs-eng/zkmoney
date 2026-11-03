@@ -18,7 +18,7 @@ import { keepOwned, activityTransition, type ActivityEvent } from "./activityTra
 import { legacyRow, legacyRows } from "./activityLegacy"
 import { legacyLinkRows, moveLinksOut } from "./paylinks"
 import type { PaylinkRecord } from "./paylinkTransition"
-import { operationIndex } from "./operations"
+import { operationIndex, operationRows } from "./operations"
 import type { OperationRecord } from "./operationTransition"
 import { memoryStore, type ReadonlyStore } from "./store"
 
@@ -130,7 +130,8 @@ const INDEXES: Record<ActivityIndex, (row: Transaction) => readonly string[]> = 
 
 /**
  * The rows a database no activity store is open on holds, such as a retired rollup's: this store's
- * records with their links folded in, then the legacy blob's, in their own formats.
+ * records with their links folded in, its own transfers' operations as rows, then the legacy
+ * blob's, in their own formats.
  */
 export function storedActivity(db: {
   get(key: string): string | null | undefined
@@ -141,12 +142,15 @@ export function storedActivity(db: {
       const raw = db.get(k)
       return raw === null || raw === undefined ? [] : [decodeRecord(raw) as R]
     })
+  const ops = read<OperationRecord>(OPERATIONS)
   const saved = legacyLinkRows(
     read<Transaction>(PREFIX),
     read<PaylinkRecord>(LINKS),
-    operationIndex(read<OperationRecord>(OPERATIONS)),
+    operationIndex(ops),
   )
-  return [...saved, ...legacyRows((k) => db.get(k))]
+  // This device's own transfers are their operations.
+  const own = operationRows({ records: ops, loaded: true, failed: false }).records
+  return [...saved, ...own, ...legacyRows((k) => db.get(k))]
 }
 
 /**

@@ -25,6 +25,8 @@ import {
 } from "../../src/engine/operationTransition"
 import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import { memoryStore } from "../../src/engine/store"
+import { createActivity } from "../../src/engine/activity"
+import { TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import { seededActivity } from "../utils/activityFixture"
 
 const HASH = `0x${"11".repeat(32)}`
@@ -179,6 +181,35 @@ describe("the operations store: transfers", () => {
     ])
   })
 
+  it("carries a hash from a row activity's first open imports, once that open lands", async () => {
+    const blob = { a: { ...op({ operationId: "a" }), scope: "acct" } }
+    const row = {
+      action: "send",
+      token,
+      timestamp: 1,
+      status: "pending",
+      txHash: HASH,
+      operationId: "a",
+    }
+    const entries = new Map([
+      [OPERATIONS_STORAGE_KEY, JSON.stringify(blob)],
+      [`ns.${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([row])],
+    ])
+    const page = openDatabase(memoryBackend(entries))
+    const db = page.scoped("ns.")
+    let opened!: () => void
+    const ready = new Promise<void>((resolve) => (opened = resolve))
+    const operations = createOperations({
+      db,
+      legacy: { db: page, scope: "acct" },
+      activity: { ready },
+    })
+    const activity = createActivity({ db })
+    await activity.ready
+    opened()
+    expect(await operations.get("a")).toMatchObject({ state: "sent", txHash: HASH })
+  })
+
   it("derives each transfer's row, and the links whose refund this page runs", () => {
     const records = [
       sendOp({ operationId: "s", state: "sent", txHash: "0xAB" }),
@@ -257,19 +288,20 @@ describe("the reorg monitor: operations", () => {
     getTxReceipt: async (txHash: string) => by[txHash] ?? { status: TxStatus.DROPPED },
   })
 
-  it("reopens a settled one the chain dropped and a dropped one it includes, and marks a final one", async () => {
+  it("reopens a settled one the chain dropped and a failed one it includes, and marks a final one", async () => {
     const { operations } = open()
     const now = Date.now()
-    const settle = async (operationId: string, txHash: string, cause?: "dropped") => {
+    const settle = async (operationId: string, txHash: string, failed?: boolean) => {
       await operations.begin(sendOp({ operationId }))
       await operations.apply(operationId, { type: "sent", txHash })
+      // A flow that saw the chain turn its send down fails it with its own message.
       await operations.apply(
         operationId,
-        cause ? { type: "failed", at: now, cause } : { type: "settled", at: now },
+        failed ? { type: "failed", at: now, error: "dropped" } : { type: "settled", at: now },
       )
     }
     await settle("reorged", "0x1")
-    await settle("revived", "0x2", "dropped")
+    await settle("revived", "0x2", true)
     await settle("final", "0x3")
     await settle("kept", "0x4")
     const monitor = new ReorgMonitor({ operationStorage: operations })

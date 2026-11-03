@@ -406,4 +406,25 @@ describe("activity: migration", () => {
       ["0xm", "0xt"],
     ])
   })
+
+  it("reads a retired database's own transfers off their operations", () => {
+    const send = {
+      operationId: "op-s",
+      flow: "send",
+      summary: "",
+      state: "settled",
+      startedAt: 1,
+      txHash: "0xs1",
+      kind: "send",
+      payload: { networkId: "net", token, amountAtomic: "1500000", to: "0xbob" },
+    }
+    const entries = new Map([["acct/operations/op-s", encodeRecord(send)]])
+    const stored = storedActivity({
+      get: (key) => entries.get(key),
+      keys: (prefix) => [...entries.keys()].filter((k) => k.startsWith(prefix)),
+    }) as TokenTransaction[]
+    expect(stored.map((row) => [row.txHash, row.action, row.to])).toEqual([
+      ["0xs1", "send", "0xbob"],
+    ])
+  })
 })

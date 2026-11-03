@@ -540,19 +540,30 @@ describe("shared metadata migration", () => {
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
-  it("names each single-transaction step's operation to the step, and hands it each saved hash", async () => {
-    const { drive, steps, observed } = fixture()
-    const sent = vi.fn(async () => {})
+  it("names each step's operation, and sends nothing until the operation holds the saved hash", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    const held: string[] = []
+    const sent = async (txHash: string) => {
+      // The record holds the hash first; the step waits for the operation's save.
+      expect([stored()?.bootstrapTx, stored()?.subscriptionTx]).toContain(txHash)
+      await Promise.resolve()
+      held.push(txHash)
+    }
     const exclusive: MigrationSendGate = (step) => step("op-step", sent)
     await drive({ start: true, exclusive })
     expect(steps.broadcast).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
+    expect(held).toEqual(["bootstrap-hash"])
     observed.bootstrapStatus = "included"
     observed.bootstrapSpent = true
     observed.metadataSettled = true
     observed.messagesReady = true
     await drive({ promptless: true, exclusive })
-    expect(steps.subscribe).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
-    expect(sent.mock.calls).toEqual([["bootstrap-hash"], ["subscription-hash"]])
+    expect(held).toEqual(["bootstrap-hash", "subscription-hash"])
+    const refused: MigrationSendGate = (step) =>
+      step("op-step", async () => Promise.reject(new Error("not saved")))
+    const again = fixture()
+    const halted = await again.drive({ start: true, exclusive: refused })
+    expect(halted.phase).toBe("needsAttention")
   })
 
   it("waits for the record update without reserving the prover", async () => {
