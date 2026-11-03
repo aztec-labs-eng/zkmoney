@@ -1,9 +1,9 @@
 // @vitest-environment node
 // The link codec's byte checks need one realm, which jsdom splits.
 /**
- * The account's created links and their move out of the activity rows: whichever of the two stores
- * opens first moves every link, in its own write, and the secret is in the new record before the
- * row loses it.
+ * The account's created links and their move out of the activity rows: activity's open moves every
+ * link in its own write, the secret is in the new record before the row loses it, and the paylinks
+ * store opens after it.
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -81,6 +81,9 @@ function seed(rows: Record<string, unknown>[], activityVersion: string | null = 
 const db = (backend: MemoryBackend) => openDatabase(backend).scoped(NS)
 const row = (backend: MemoryBackend, id: string) =>
   decodeRecord(backend.entries.get(`${NS}acct/activity/${id}`)!) as Record<string, unknown>
+/** The session's two stores: activity's open moves the links, and paylinks opens after it. */
+const openStores = (backend: MemoryBackend) =>
+  createPaylinks({ db: db(backend), activity: createActivity({ db: db(backend) }) })
 /** What an activity migration does with the rows it holds. */
 const activityMoves = (backend: MemoryBackend, ids: string[]) =>
   db(backend).write((w) => moveLinksOut(w, ids))
@@ -109,7 +112,7 @@ describe("a link's key", () => {
     await activity.ready
     const other = linkRow({ id: "op-2", operationId: "op-2", paylink: urlOn(2), txHash: "0xtwo" })
     expect(await activity.importHistoricRows([other])).toBe(1)
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     const one = await paylinks.get(linkIdFor(params(1)))
     const two = await paylinks.get(linkIdFor(params(2)))
     expect([one?.paylink, one?.txHash]).toEqual([urlOn(1), "0xone"])
@@ -121,14 +124,14 @@ describe("a link's key", () => {
     const old = { ...linkRow({ paylink: urlOn(1) }), id: linkIdentity("paylinkDirect", SECRET) }
     backend.entries.set(`${NS}acct/paylinks/${old.id}`, encodeRecord(old))
     backend.entries.set(`${NS}acct/meta/paylinks`, "1")
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     const id = linkIdFor(params(1))
     expect((await paylinks.get(id))?.payToEmailSecret).toBe(SECRET)
     expect(await paylinks.get(old.id)).toBeUndefined()
     expect((await paylinks.byHash("0xfund"))?.id).toBe(id)
     const saved = new Map(backend.entries)
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     expect(backend.entries).toEqual(saved)
   })
 })
@@ -144,7 +147,7 @@ describe("linkIdentity", () => {
 describe("createPaylinks: the move out of activity", () => {
   it("files a link with every field, and leaves activity the funding transfer", async () => {
     const backend = seed([linkRow()])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
 
     expect(await paylinks.get(ID)).toEqual({
@@ -200,7 +203,7 @@ describe("createPaylinks: the move out of activity", () => {
     ],
   ])("moves %s under its type's identity", async (_, over, type) => {
     const backend = seed([linkRow(over)])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     const flavor = type === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
     const network = (over as { networkId?: string }).networkId ?? "0xnet"
@@ -220,7 +223,7 @@ describe("createPaylinks: the move out of activity", () => {
     const claim = linkRow({ id: "op-3", action: "Claim", emailPaymentAction: "Claim" })
     const backend = seed([prepared, claim])
     const before = new Map(backend.entries)
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     for (const id of ["op-2", "op-3"])
       expect(backend.entries.get(`${NS}acct/activity/${id}`)).toBe(
         before.get(`${NS}acct/activity/${id}`),
@@ -240,7 +243,7 @@ describe("createPaylinks: the move out of activity", () => {
     const backend = seed([
       linkRow({ payToEmailSecret: undefined, flavor: undefined, paylink: url }),
     ])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(linkId("email", SECRET, "1:1"))).toMatchObject({
       payToEmailSecret: SECRET,
@@ -267,7 +270,7 @@ describe("createPaylinks: the move out of activity", () => {
     delete (legacy as Record<string, unknown>).flavor
     delete (legacy as Record<string, unknown>).to
     backend.entries.set(`${NS}${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([legacy]))
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     const email = linkId("email", SECRET, "1:1")
     expect(await paylinks.get(email)).toMatchObject({ flavor: "email", paylink: url })
@@ -279,7 +282,7 @@ describe("createPaylinks: the move out of activity", () => {
     const backend = seed([failed, { ...kept, status: "failed" }])
     const saved = { operationId: "op-2", flow: "paylink-create", state: "sent", txHash: "0xfund" }
     backend.entries.set(`${NS}acct/operations/op-2`, encodeRecord(saved))
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     const op = decodeRecord(backend.entries.get(`${NS}acct/operations/op-1`)!) as OperationRecord
     expect(op).toMatchObject({ state: "failed", txHash: "0xfund", endedAt: 1_500, readAt: 1_500 })
     expect(decodeRecord(backend.entries.get(`${NS}acct/operations/op-2`)!)).toEqual(saved)
@@ -294,7 +297,7 @@ describe("createPaylinks: the move out of activity", () => {
       claimedAt: 7,
     })
     const backend = seed([linkRow({ claimedAt: undefined }), rebuilt])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toMatchObject({
       operationId: "op-1",
@@ -309,11 +312,13 @@ describe("createPaylinks: the move out of activity", () => {
     const backend = seed([], null)
     const blob = JSON.stringify([{ ...linkRow(), amountAtomic: "25" }])
     backend.entries.set(`${NS}${TRANSACTIONS_STORAGE_KEY}`, blob)
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toMatchObject({ payToEmailSecret: SECRET, txHash: "0xfund" })
     expect(backend.entries.get(`${NS}${TRANSACTIONS_STORAGE_KEY}`)).toBe(blob)
-    expect([...backend.entries.keys()].some((k) => k.includes("acct/activity/"))).toBe(false)
+    const rows = [...backend.entries].filter(([k]) => k.includes("acct/activity/"))
+    expect(rows.length).toBe(1)
+    expect(rows.some(([, raw]) => raw.includes(SECRET))).toBe(false)
   })
 
   it("reads the account blob's rows where no build split them out", async () => {
@@ -322,7 +327,7 @@ describe("createPaylinks: the move out of activity", () => {
       `${NS}${ACCOUNT_STORAGE_KEY}`,
       JSON.stringify({ transactions: [{ ...linkRow(), amountAtomic: "25" }] }),
     )
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toBeDefined()
   })
@@ -330,11 +335,11 @@ describe("createPaylinks: the move out of activity", () => {
   it("moves nothing when the open's write fails, and moves everything on the next open", async () => {
     const backend = seed([linkRow()])
     backend.failing.commits = true
-    await expect(createPaylinks({ db: db(backend) }).ready).rejects.toThrow()
+    await expect(openStores(backend).ready).rejects.toThrow()
     expect(row(backend, "op-1")).toHaveProperty("payToEmailSecret", SECRET)
 
     backend.failing.commits = false
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toBeDefined()
   })
@@ -365,7 +370,7 @@ describe("createPaylinks: the move keeps every copy until it is filed", () => {
     ]
     for (const key of keys) backend.entries.set(key, "")
     backend.entries.set(`${NS}acct/activity.i/hash/0xfund/op-1`, "")
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     for (const key of keys) expect(backend.entries.has(key)).toBe(false)
     expect(backend.entries.has(`${NS}acct/activity.i/hash/0xfund/op-1`)).toBe(true)
     expect(secretInKeys(backend, SECRET)).toBe(false)
@@ -374,7 +379,7 @@ describe("createPaylinks: the move keeps every copy until it is filed", () => {
   it("moves the rows of an activity open still building its indexes", async () => {
     const backend = seed([linkRow()], null)
     backend.entries.set(`${NS}acct/meta/activity.build`, JSON.stringify({ to: 3, phase: "build" }))
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toBeDefined()
     expect(row(backend, "op-1")).not.toHaveProperty("payToEmailSecret")
@@ -382,7 +387,7 @@ describe("createPaylinks: the move keeps every copy until it is filed", () => {
 
   it("carries empty fields as they were", async () => {
     const backend = seed([linkRow({ memo: "" })])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect(await paylinks.get(ID)).toHaveProperty("memo", "")
   })
@@ -390,19 +395,34 @@ describe("createPaylinks: the move keeps every copy until it is filed", () => {
   it("fails the open when the rows cannot be read, and moves nothing", async () => {
     const backend = seed([linkRow()])
     backend.failing.reads = true
-    await expect(createPaylinks({ db: db(backend) }).ready).rejects.toThrow()
+    await expect(openStores(backend).ready).rejects.toThrow()
     backend.failing.reads = false
     expect(row(backend, "op-1")).toHaveProperty("payToEmailSecret", SECRET)
   })
 })
 
-describe("createPaylinks: either store opens first", () => {
-  it("paylinks first: the activity migration then finds nothing to move", async () => {
+describe("createPaylinks: the open order", () => {
+  it("paylinks never reads loaded before activity's move lands", async () => {
     const backend = seed([linkRow()])
-    await createPaylinks({ db: db(backend) }).ready
-    const after = new Map(backend.entries)
+    let opened!: () => void
+    const ready = new Promise<void>((resolve) => (opened = resolve))
+    const paylinks = createPaylinks({ db: db(backend), activity: { ready } })
+    const off = paylinks.view.subscribe(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(paylinks.view.get().loaded).toBe(false)
     await activityMoves(backend, ["op-1"])
-    expect(new Map(backend.entries)).toEqual(after)
+    opened()
+    expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
+    off()
+  })
+
+  it("paylinks fails, never reads empty, when activity's open fails", async () => {
+    const activity = { ready: Promise.reject(new Error("locked")) }
+    const paylinks = createPaylinks({ db: db(seed([linkRow()])), activity })
+    const off = paylinks.view.subscribe(() => {})
+    await expect(paylinks.ready).rejects.toThrow("locked")
+    expect(paylinks.view.get()).toMatchObject({ loaded: false, failed: true })
+    off()
   })
 
   it("activity first: the link is filed and indexed, and paylinks' open keeps it", async () => {
@@ -410,7 +430,7 @@ describe("createPaylinks: either store opens first", () => {
     await activityMoves(backend, ["op-1"])
     expect(row(backend, "op-1")).not.toHaveProperty("payToEmailSecret")
 
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
     expect((await loadRecords(paylinks.query("hash", "0xfund"))).map((l) => l.id)).toEqual([ID])
@@ -421,10 +441,10 @@ describe("createPaylinks: either store opens first", () => {
     const backend = seed([linkRow()])
     await activityMoves(backend, ["op-1"])
     // The page dies here; the next one opens paylinks over what the first committed.
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     const settled = new Map(backend.entries)
     await activityMoves(backend, ["op-1"])
-    await createPaylinks({ db: db(backend) }).ready
+    await openStores(backend).ready
     expect(new Map(backend.entries)).toEqual(settled)
   })
 })
@@ -432,7 +452,7 @@ describe("createPaylinks: either store opens first", () => {
 describe("createPaylinks: records", () => {
   const open = async () => {
     const backend = seed([linkRow()])
-    const paylinks = createPaylinks({ db: db(backend) })
+    const paylinks = openStores(backend)
     await paylinks.ready
     return { backend, paylinks }
   }

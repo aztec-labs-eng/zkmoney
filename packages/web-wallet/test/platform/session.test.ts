@@ -227,7 +227,7 @@ describe("switchSession", () => {
     const { db } = page()
     const now = Date.now()
     const activity = createActivity({ db: db.scoped("a.") })
-    const paylinks = createPaylinks({ db: db.scoped("a.") })
+    const paylinks = createPaylinks({ db: db.scoped("a."), activity })
     const link = async (txHash: string, over: object) => {
       const row = {
         id: txHash,

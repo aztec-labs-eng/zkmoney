@@ -626,7 +626,10 @@ describe("watchNotifications", () => {
 
   it("reports a claim reversal only once the demote is saved, and only once", async () => {
     const backend = memoryBackend()
-    const paylinks = createPaylinks({ db: openDatabase(backend) })
+    const paylinks = createPaylinks({
+      db: openDatabase(backend),
+      activity: { ready: Promise.resolve() },
+    })
     await paylinks.put({
       id: "link",
       networkId: "net",

@@ -39,7 +39,7 @@ export function seededActivity(
   })
   const db = openDatabase(backend)
   const activity = openActivity(db)
-  const paylinks = createPaylinks({ db })
+  const paylinks = createPaylinks({ db, activity })
   const linkOf = async (row: Transaction, w?: Write) => {
     const [byOperation] = row.operationId
       ? await loadRecords(paylinks.query("operation", row.operationId.toLowerCase()))

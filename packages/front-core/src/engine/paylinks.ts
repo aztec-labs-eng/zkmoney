@@ -1,9 +1,7 @@
 import { DEFAULT_CONTRACTS, PaylinkActionEnum, QueueStatus } from "@obsidion/core/constants"
 import { decodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
 import { keccak256, toBytes } from "viem"
-import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 import type { PaylinkTransaction, Transaction } from "../types/transactions"
-import { legacyRow, legacyRows } from "./activityLegacy"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
 import { operationIndex, withOperation, type Funding, type OperationIndex } from "./operations"
@@ -301,33 +299,28 @@ async function rekey(db: Database, w: Write): Promise<void> {
 }
 
 /**
- * The account's created links. The first open moves them out of the activity rows, or out of the
- * legacy blob when activity never opened here: the chain cannot give back a link no transfer
- * announced, nor who claimed one. The blob is read as activity reads it, and never edited.
+ * The account's created links: the chain cannot give back a link no transfer announced, nor who
+ * claimed one. Activity's open moves them out of its rows, or out of the legacy blob, so this
+ * store opens after it: a read never finds it empty before the move lands, and fails with it.
  */
-export function createPaylinks({ db }: { db: Database }): Paylinks {
+export function createPaylinks({
+  db,
+  activity,
+}: {
+  db: Database
+  activity: { ready: Promise<void> }
+}): Paylinks {
   const store = persistentStore<PaylinkRecord, PaylinkIndex>(db, {
     prefix: PREFIX,
     version: 2,
     id: (link) => link.id,
     indexes: INDEXES,
     load: "all",
+    after: activity.ready,
     async migrate(from, w) {
       if (from === 1) return rekey(db, w)
       if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
-      const keys = (await db.range(`${ACTIVITY}/`)).map(([key]) => key.slice(ACTIVITY.length + 1))
-      // Activity's open imports the blob in its first write, so its rows hold the blob's once any do.
-      if (keys.length === 0 && (await w.get("acct/meta/activity")) === undefined) {
-        const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
-        const legacy = new Map([
-          [TRANSACTIONS_STORAGE_KEY, own],
-          [ACCOUNT_STORAGE_KEY, account],
-        ])
-        await file(w, legacyRows((key) => legacy.get(key)).map(legacyRow))
-        return
-      }
-      await moveLinksOut(w, keys)
     },
   })
   return {

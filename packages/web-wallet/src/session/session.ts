@@ -198,6 +198,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
+  const activity = createActivity({ db })
   const zkJwtProofs = createZkJwtProofs({ db })
   const identity = createIdentity({
     db,
@@ -229,12 +230,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    activity: createActivity({ db }),
+    activity,
     operations: createOperations({
       db,
       legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     }),
-    paylinks: createPaylinks({ db }),
+    paylinks: createPaylinks({ db, activity }),
     withdrawals,
     sipaDeposits,
     registrations,
