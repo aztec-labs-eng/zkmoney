@@ -190,14 +190,14 @@ if ! port_in_use 5090; then
 fi
 
 # ── 2. Aztec local network ──────────────────────────────────────────────────
-# The rollup the stack deploys on. Another URL names a node that already runs.
+# The rollup the stack deploys on. Another URL names a node that already runs, such as destinationRollup.sh's :8081.
 export AZTEC_NODE_URL="${AZTEC_NODE_URL:-http://localhost:8080}"
 aztec_up() { curl -sf -m 3 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' 2>/dev/null | grep -q l1ContractAddresses; }
 
 if aztec_up; then
   say "aztec node already on $AZTEC_NODE_URL"
 elif [ "$AZTEC_NODE_URL" != "http://localhost:8080" ]; then
-  echo "No aztec node on $AZTEC_NODE_URL. Start it first."
+  echo "No aztec node on $AZTEC_NODE_URL. Start it first, e.g. packages/tooling/sandbox-env/scripts/destinationRollup.sh."
   exit 1
 else
   say "starting aztec local network (30-60s)"
