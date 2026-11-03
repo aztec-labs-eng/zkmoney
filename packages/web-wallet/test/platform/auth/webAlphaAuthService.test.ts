@@ -479,6 +479,91 @@ describe("WebAlphaAuthService signing steering", () => {
   })
 })
 
+describe("WebAlphaAuthService records the backup flag", () => {
+  const flagOf = async (storage: Database, credentialId: string) =>
+    (await storedEntry(storage, credentialId))?.backupEligible
+  const recordWithout = (
+    service: WebAlphaAuthService,
+    created: Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>,
+  ) =>
+    service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xacct",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+
+  it("a sign-up records what its creation passed: unset for a key, set for a synced passkey", async () => {
+    const key = laptop(KEY)
+    const made = await key.service.createPasskey("@alice")
+    await record(key.service, made, "0xacct")
+    expect(await flagOf(key.storage, made.credentialId)).toBe(false)
+
+    const synced = phone()
+    const other = await synced.service.createPasskey("@alice")
+    await record(synced.service, other, "0xacct")
+    expect(await flagOf(synced.storage, other.credentialId)).toBe(true)
+  })
+
+  it("a record without it learns it from the next prompt, written before or after", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+
+    const before = openDatabase(memoryBackend())
+    const older = freshOver(ceremony, before)
+    await recordWithout(older, created)
+    expect(await flagOf(before, created.credentialId)).toBeUndefined()
+    await older.recoverPasskey({ credentialId: created.credentialId })
+    await flush()
+    expect(await flagOf(before, created.credentialId)).toBe(false)
+
+    const after = openDatabase(memoryBackend())
+    const fresh = freshOver(ceremony, after)
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    await recordWithout(fresh, created)
+    expect(await flagOf(after, created.credentialId)).toBe(false)
+  })
+
+  it("a sign-in record written while the map is busy still carries the prompt's flag", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = gatedDatabase()
+    const fresh = freshOver(ceremony, storage)
+    let release!: () => void
+    storage.gate = () => new Promise<void>((resolve) => (release = resolve))
+    // Another record's write holds the map, so the prompt's own write waits behind it.
+    const busy = fresh.recordRecoveryMetadata({
+      credentialId: "other",
+      l2Address: "0xother",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    await fresh.recoverPasskey({ credentialId: created.credentialId })
+    const written = recordWithout(fresh, created)
+    storage.gate = undefined
+    release()
+    await Promise.all([busy, written])
+    await flush()
+    expect(await flagOf(storage, created.credentialId)).toBe(false)
+  })
+
+  it("a signature teaches a record without it", async () => {
+    const { service, ceremony } = laptop(KEY)
+    const created = await service.createPasskey("@alice")
+    const storage = openDatabase(memoryBackend())
+    const fresh = freshOver(ceremony, storage)
+    await recordWithout(fresh, created)
+    const provider = fresh.providerFor({
+      credentialId: created.credentialId,
+      pubkeyHex: created.pubkey,
+      passkeys: [created.pubkey],
+    })
+    await signWith(provider)
+    await flush()
+    expect(await flagOf(storage, created.credentialId)).toBe(false)
+  })
+})
+
 describe("WebAlphaAuthService learns transports from sign-in", () => {
   const recordWithout = (
     service: WebAlphaAuthService,

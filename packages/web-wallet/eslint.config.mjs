@@ -25,6 +25,7 @@ export default migrated({
     "src/features/migration/residualNotes.ts",
     "src/features/migration/sourceFrozenEscrows.ts",
     "src/features/notifications/notifications.ts",
+    "src/features/backupPasskey/backupReminder.ts",
     "src/session/sessionReload.ts",
     "src/features/registration/webRegistration.ts",
     "src/features/registration/registrationRecovery.ts",
@@ -117,6 +118,7 @@ export default migrated({
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
+    "src/features/backupPasskey/BackupReminderLine/BackupReminderLine.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
     "src/features/contacts/ContactPayScreen/ContactPayScreen.tsx",
@@ -143,6 +145,7 @@ export default migrated({
     "src/ui/AppShell/AppShell.tsx",
     "src/ui/NotificationsBell/NotificationsBell.tsx",
     "src/ui/NotificationsPanel/NotificationsPanel.tsx",
+    "src/ui/PasskeysSheet/PasskeysSheet.tsx",
     "src/ui/activity/ActivityDetailHost/ActivityDetailHost.tsx",
     "src/ui/activity/ActivityRow/ActivityRow.tsx",
     "src/ui/activity/pagedRows/pagedRows.tsx",
@@ -235,5 +238,6 @@ export default migrated({
     "test/support/page.ts",
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
+    "test/features/backupPasskey/backupReminderLine.test.tsx",
   ],
 })
