@@ -69,7 +69,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
     "../../support/depositTokens"
   )
@@ -100,14 +100,15 @@ const l1 = vi.hoisted(() => ({
   }),
   disconnect: vi.fn(),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 // Which surface shows is the question; the funding sheet has its own suite.
 vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: () => <div data-testid="fund-sheet" />,
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { setIdentity } = await import("../../support/identity")
+const noClaim = () => async () => {}
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 
@@ -116,9 +117,12 @@ const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
 const sheet = () => document.querySelector("dialog[aria-label='Deposit address']")
 
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }))
+beforeEach(
+  () =>
+    openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
+)
 afterEach(closeSession)
 
 describe("DepositScreen with the address sheet", () => {
@@ -133,7 +137,7 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -147,7 +151,7 @@ describe("DepositScreen with the address sheet", () => {
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     held.mockResolvedValue(0n)
     capacity.availableAtomic = 40_000n * 10n ** 18n
@@ -162,7 +166,7 @@ describe("DepositScreen with the address sheet", () => {
     check = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
     localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -469,16 +473,18 @@ describe("DepositScreen with the address sheet", () => {
       getBlock.mockClear()
       keys.set({ status: "pending" })
       const open = openTestSession({ wallet: { networkId: "0xnet", node: { getBlock } } })
-      openTestSession({
+      await openTestSession({
         sipaAddresses: createSipaAddresses({
           store: open.sipaDeposits,
           wallet: open.wallet,
           keys: { ...keys.readonly, name: "sipaKeys", demand() {}, retry() {}, close() {} },
           discovery: open.sipaDiscovery,
+          identity: open.identity,
+          railPending: open.railPending,
           wakeBroadcasts: () => {},
           wake: async () => {},
         }),
-      })
+      }).registrations.ready
     })
 
     it("waits for them with no failure, then derives the address", async () => {
