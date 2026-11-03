@@ -120,7 +120,7 @@ vi.mock("../../../../src/features/onboarding/InvitationChrome", () => ({
     </div>
   ),
 }))
-vi.mock("../../../../src/features/onboarding/OnboardingScreen", () => ({
+vi.mock("../../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
     inviteHeader,
     onExit,

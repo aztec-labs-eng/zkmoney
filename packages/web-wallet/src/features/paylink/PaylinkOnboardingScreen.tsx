@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen"
+import { OnboardingScreen, type OnboardingScreenProps } from "../onboarding/OnboardingScreen/OnboardingScreen"
 import { pendingTicketRegistration } from "./ticketContinuation"
 import { usePaylinkKit } from "./usePaylinkDeps"
 import { useAssetDemand } from "../../session/session"

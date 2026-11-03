@@ -11,7 +11,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: { service: true } }),
 }))
-vi.mock("../../../src/features/onboarding/OnboardingScreen", () => ({
+vi.mock("../../../src/features/onboarding/OnboardingScreen/OnboardingScreen", () => ({
   OnboardingScreen: ({
     paylinkKit,
     ticketSignup,

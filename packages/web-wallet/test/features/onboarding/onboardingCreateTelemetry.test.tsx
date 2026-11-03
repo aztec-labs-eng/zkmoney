@@ -22,7 +22,7 @@ import {
   type LaptopCreation,
   type SignUpChoice,
 } from "@obsidion/passkey-web"
-import { OnboardingScreen } from "../../../src/features/onboarding/OnboardingScreen"
+import { OnboardingScreen } from "../../../src/features/onboarding/OnboardingScreen/OnboardingScreen"
 import { LOCAL_REFUSAL_LIMIT, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { getPendingStore } from "../../../src/features/registration/webRegistration"

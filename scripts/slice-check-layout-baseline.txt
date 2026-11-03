@@ -140,7 +140,7 @@ rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.ts
 rank features/operations/operationCopy.ts -> features/paylink/claimWindow.ts
 rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx
 rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendScreen/SendScreen.tsx
-rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen.tsx
+rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts
 rank features/paylink/useClaimLinkFlow.tsx -> features/backupPasskey/backupPasskeyCopy.ts

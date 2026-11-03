@@ -2823,12 +2823,6 @@
   flex-direction: column;
   gap: 4px;
 }
-.ww-deposit-feedback {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
-}
 .ww-deposit-actions {
   display: flex;
   flex-direction: column;
