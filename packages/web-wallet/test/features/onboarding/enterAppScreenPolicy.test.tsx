@@ -1392,7 +1392,7 @@ describe("EnterAppScreen account switch", () => {
     it("replaces the document before a named account reaches the wallet", async () => {
       commits("storage-b", named, true)
       await render()
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
@@ -1426,7 +1426,7 @@ describe("EnterAppScreen account switch", () => {
       await flush()
       await act(async () => land())
       await flush()
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       expect(h.saveIdentity).not.toHaveBeenCalled()
     })
 
@@ -1462,7 +1462,7 @@ describe("EnterAppScreen account switch", () => {
     await seedDevice({ storageId: "storage-b" })
     commits("storage-b", named, true)
     await render()
-    expect(assign).toHaveBeenCalledWith("/enter")
+    expect(assign).toHaveBeenCalledWith("/enter?named=alice")
     expect(h.saveIdentity).not.toHaveBeenCalled()
   })
 })
@@ -1893,7 +1893,7 @@ describe("EnterAppScreen passkey telemetry", () => {
         return ENTERED
       })
       await click("sign-in-show-passkeys")
-      expect(assign).toHaveBeenCalledWith("/enter")
+      expect(assign).toHaveBeenCalledWith("/enter?named=alice")
       const sent = h.fireEvent.mock.calls.findIndex(([name]) => name === "passkey_ceremony")
       expect(events()).toEqual([expect.objectContaining({ outcome: "succeeded" })])
       expect(h.fireEvent.mock.invocationCallOrder[sent]).toBeLessThan(
