@@ -7,7 +7,6 @@ import {
   fundingLanding,
   fundRotation,
   moveDeclined,
-  moveProgress,
   noteRecovery,
   recordMoved,
   RotationFlowError,
@@ -175,7 +174,7 @@ function FundScreen({
           <b>{formatDai(amount - credited)}</b>
         </DepositFact>
         <DepositFact label={fundCopy.approvals}>
-          <b>{fundCopy.approvalsValue(plan.approvals, plan.moves)}</b>
+          <b>{fundCopy.approvalsValue(plan.approvals, plan.moves, plan.refunds)}</b>
         </DepositFact>
         <DepositFact label={fundCopy.takes}>
           <b>{fundCopy.takesValue}</b>
@@ -659,7 +658,11 @@ export function BackupPasskeyPanel({
           record={record}
           approver={approver}
           waiting={
-            wait === "approval" || declinedMove ? moveCopy.line(moveProgress(record)) : undefined
+            wait === "approval" || declinedMove
+              ? moveCopy.line(record)
+              : wait === "link"
+              ? moveCopy.linkExpiring
+              : undefined
           }
         />
       )}

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {
+  backupLinks,
   fundingFits,
-  isOpenCreatorLink,
   isSavingsMoveSettled,
   unreadDeposits,
   useAfter,
   useCachedRecords,
   useStore,
+  withNotes,
   WITHDRAWAL_TERMINAL_PHASES,
   type After,
+  type BackupLinkHold,
   type ChunkFit,
   type PaylinkTransaction,
   type SavingsMoveRecord,
@@ -27,6 +29,7 @@ import {
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { wallClock } from "../../lib/clock"
 import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
@@ -45,27 +48,35 @@ export interface ChainFacts {
   chunk: ChunkFit
   /** A move plan exists over every balance the add moves. */
   plan: boolean
-  /** How many sponsored sends the move takes, at most, Savings' shares included. */
+  /** How many sponsored transfers the move takes, at most, Savings' shares included. */
   moves: number
 }
 
-// The deposit set is read by the move itself; here a balance held in deposits makes the plan an
-// upper bound.
-export function chainFacts(input: {
+/** What the entry reads off the chain, before it knows this device's open paylinks. */
+export interface ChainReads {
   funding: FundingAmount | undefined
-  /** Main Account's, which pays the funding. */
+  /** Main Account's, which pays the funding and takes the paylink refunds. */
   shape: SpendShape
   cap: bigint
   /** The other balances the add moves: Savings' shares. */
   others?: readonly Pick<MoveBalance, "shape" | "cap">[]
-}): ChainFacts {
-  const { funding, shape, cap, others = [] } = input
+}
+
+// The deposit set is read by the move itself; here a balance held in deposits makes the plan an
+// upper bound.
+export function chainFacts(
+  input: ChainReads & {
+    /** The open paylinks' amounts, which land on Main Account's balance before the move. */
+    refunds?: readonly bigint[]
+  },
+): ChainFacts {
+  const { funding, shape, cap, others = [], refunds = [] } = input
   const amount = funding?.amount ?? 0n
   const deposits = unreadDeposits(shape)
   let moves = 0
   let plan = false
   try {
-    moves = moveCount([{ shape, cap }, ...others])
+    moves = moveCount([{ shape: withNotes(shape, refunds), cap }, ...others])
     plan = true
   } catch {
     // No plan over this balance and cap; the entry says so.
@@ -80,10 +91,11 @@ export function chainFacts(input: {
   }
 }
 
-export async function readChainFacts(
+/** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
+export async function readChainReads(
   wallet: ObsidionWallet,
   contractService: ContractService,
-): Promise<ChainFacts> {
+): Promise<ChainReads & { token: string }> {
   const keys = await unlockedSessionKeys(wallet)
   if (!keys) throw new Error("wallet locked")
   const config = getConfig()
@@ -102,24 +114,31 @@ export async function readChainFacts(
     ),
     readMoveBalances(wallet, contractService, keys.account.getAddress()),
   ])
-  return chainFacts({ funding, shape: main!.shape, cap: main!.cap, others })
+  return { funding, ...main!, others }
 }
 
 /**
- * Whether `account` holds an open paylink, kept current with the stored rows. Undefined until this
- * page's rescan has rebuilt every link the account made; `unreadable` while the latest pass failed
- * or deferred a link.
+ * The open paylinks `account` made that the add takes back, and what holds it instead, kept current
+ * with the stored rows. Undefined until this page's rescan has rebuilt every link the account made;
+ * `unreadable` while the latest pass failed or deferred a link.
  */
-function useOpenLink(account: string | undefined): boolean | "unreadable" | undefined {
+function useBackupLinks(
+  account: string | undefined,
+  token: string | undefined,
+): { open: PaylinkTransaction[]; hold?: BackupLinkHold } | "unreadable" | undefined {
   const rescanned = usePaylinksRescanned(account)
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
-  const open =
-    !!account &&
-    rows.records.some((row) => isOpenCreatorLink(row as PaylinkTransaction, account, network))
+  // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
+  const nowSec = Math.floor(useStore(wallClock) / 1000)
+  const links = useMemo(
+    () =>
+      account && token ? backupLinks(rows.records, { account, network, token, nowSec }) : undefined,
+    [rows.records, account, network, token, nowSec],
+  )
   if (rescanned === false || rows.failed) return "unreadable"
-  return rescanned && rows.loaded ? open : undefined
+  return rescanned && rows.loaded ? links : undefined
 }
 
 /** Whether a withdrawal of this wallet's is still on its way. */
@@ -146,7 +165,10 @@ export function savingsMoving(
 export type EntryFacts = ChainFacts & {
   savingsMoving: boolean
   withdrawalInFlight: boolean
-  openLink: boolean
+  /** Open paylinks the add takes back, one sponsored refund each. */
+  links: number
+  /** An open paylink the add waits on instead of taking it back. */
+  linkHold?: BackupLinkHold
   /** Money on an old version still to move, or an upgrade not yet finished here. */
   historicBalance: boolean
 }
@@ -165,13 +187,15 @@ export function useBackupEntryFacts(
   contractService: ContractService | null,
   active: boolean,
 ): { facts: "checking" | "unreadable" | EntryFacts; refresh: () => void } {
-  const [chain, setChain] = useState<"checking" | "unreadable" | ChainFacts>("checking")
+  const [chain, setChain] = useState<"checking" | "unreadable" | (ChainReads & { token: string })>(
+    "checking",
+  )
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
-  const openLink = useOpenLink(identity)
+  const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
   const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
   const replayed = useSavingsMovesReplayed(identity)
@@ -179,7 +203,7 @@ export function useBackupEntryFacts(
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainFacts(wallet, contractService).then(
+    readChainReads(wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -199,15 +223,16 @@ export function useBackupEntryFacts(
     retryMoves()
   }, [retryMoves])
   if (typeof chain === "string") return { facts: chain, refresh }
-  if (openLink === "unreadable" || replayed === false || savingsMoves.failed)
+  if (links === "unreadable" || replayed === false || savingsMoves.failed)
     return { facts: "unreadable", refresh }
   const loaded =
     withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated && replayed !== undefined
-  if (!synced || !loaded || openLink === undefined) return { facts: "checking", refresh }
+  if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
   return {
     facts: {
-      ...chain,
-      openLink,
+      ...chainFacts({ ...chain, refunds: links.open.map((row) => row.amountAtomic) }),
+      links: links.open.length,
+      ...(links.hold && { linkHold: links.hold }),
       savingsMoving: savingsMoving(savingsMoves.records, withdrawals.records),
       withdrawalInFlight: withdrawalInFlight(withdrawals.records),
       historicBalance: holdings.total > 0n || upgrade === "held",

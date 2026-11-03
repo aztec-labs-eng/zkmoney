@@ -2,7 +2,7 @@
  * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
  * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
  * rows land. It also waits for the device to sync and the Savings moves replay to end, and counts
- * Savings' shares in the move.
+ * Savings' shares and the links' refunds in the move.
  */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
@@ -70,6 +70,18 @@ vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
     list: () => [],
     onListChanged: () => () => {},
   }),
+}))
+/** Wall time as the entry reads it, set by each test. */
+let nowMs = NOW * 1000
+const ticks = new Set<() => void>()
+vi.mock("../../../src/lib/clock", () => ({
+  wallClock: {
+    get: () => nowMs,
+    subscribe: (listener: () => void) => {
+      ticks.add(listener)
+      return () => ticks.delete(listener)
+    },
+  },
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -146,13 +158,19 @@ afterEach(async () => {
   moving = [{ token: "0xmain", cap: 5n * DAI }]
   replayed = true
   movesLoaded = true
+  nowMs = NOW * 1000
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+const tickTo = (sec: number) =>
+  act(async () => {
+    nowMs = sec * 1000
+    for (const listener of [...ticks]) listener()
+  })
 let mounts = 0
 /** Mounts the entry again, so it reads what the test set since. */
 const remount = () => act(async () => root.render(<Probe key={++mounts} />))
-const openLink = () => (typeof facts === "object" ? facts.openLink : facts)
+const links = () => (typeof facts === "object" ? facts.links : facts)
 const sync = () =>
   act(async () => {
     session().milestones.mark("firstBalance")
@@ -161,10 +179,10 @@ const sync = () =>
 
 beforeEach(() => setIdentity({ address: ONE_KEY }))
 
-describe("the backup entry's open paylink on a fresh device", () => {
+describe("the backup entry's open paylinks on a fresh device", () => {
   beforeEach(sync)
 
-  it("waits for the rescan, then sees the link it rebuilt after the entry mounted", async () => {
+  it("waits for the rescan, then counts the link it rebuilt after the entry mounted", async () => {
     await settle()
     expect(facts).toBe("checking")
 
@@ -173,19 +191,19 @@ describe("the backup entry's open paylink on a fresh device", () => {
       markPaylinksRescanned(ONE_KEY, true)
     })
     await settle()
-    expect(openLink()).toBe(true)
+    expect(links()).toBe(1)
   })
 
-  it("sees a link that lands after the rescan finished", async () => {
+  it("counts a link that lands after the rescan finished", async () => {
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
 
     await act(async () => {
       await session().activity.importHistoricRows([rebuilt])
     })
     await settle()
-    expect(openLink()).toBe(true)
+    expect(links()).toBe(1)
   })
 
   it("reads unreadable while the latest pass failed, and its retry starts another", async () => {
@@ -199,7 +217,7 @@ describe("the backup entry's open paylink on a fresh device", () => {
     expect(rerun).toHaveBeenCalledOnce()
     await act(async () => markPaylinksRescanned(ONE_KEY, true))
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
     withdraw()
   })
 })
@@ -212,7 +230,7 @@ describe("the backup entry's chain read", () => {
 
     await sync()
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
   })
 
   it("counts the sends that move Savings' shares beside Main Account's", async () => {
@@ -222,6 +240,52 @@ describe("the backup entry's chain read", () => {
     await settle()
     // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
     expect(typeof facts === "object" && facts.moves).toBe(3)
+  })
+
+  it("counts a link's refund into Main Account's move, and holds on a create in flight", async () => {
+    await sync()
+    await act(async () => {
+      await session().activity.importHistoricRows([
+        { ...rebuilt, amountAtomic: (3n * DAI).toString() },
+      ])
+      markPaylinksRescanned(ONE_KEY, true)
+    })
+    await settle()
+    // 3 DAI held and 3 DAI refunded move in two sends under a 5 DAI cap.
+    expect(facts).toMatchObject({ links: 1, moves: 2 })
+    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
+
+    await act(async () => {
+      await session().activity.insertPending({
+        ...rebuilt,
+        id: "create-1",
+        networkId: "0x01",
+        amountAtomic: DAI,
+        txHash: "",
+        status: "pending",
+        payToEmailSecret: `0x${"66".repeat(32)}`,
+      })
+    })
+    await settle()
+    expect(facts).toMatchObject({ links: 1, linkHold: { kind: "creating" } })
+  })
+
+  it("lifts a link's expiry hold once it expires, with the entry still open", async () => {
+    await sync()
+    await act(async () => {
+      // Its cancel window has all but closed, well before its expiry.
+      await session().activity.importHistoricRows([
+        { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
+      ])
+      markPaylinksRescanned(ONE_KEY, true)
+    })
+    await settle()
+    expect(facts).toMatchObject({ links: 0, linkHold: { kind: "expiry", until: NOW + 60 } })
+
+    await tickTo(NOW + 61)
+    await settle()
+    expect(facts).toMatchObject({ links: 1 })
+    expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
   })
 })
 
@@ -245,7 +309,7 @@ describe("the backup entry's Savings moves", () => {
     replayed = true
     await remount()
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
   })
 
   it("reads unreadable while their store could not read storage, and its retry reads again", async () => {
@@ -257,6 +321,6 @@ describe("the backup entry's Savings moves", () => {
     movesLoaded = true
     await act(async () => entry!.refresh())
     await settle()
-    expect(openLink()).toBe(false)
+    expect(links()).toBe(0)
   })
 })

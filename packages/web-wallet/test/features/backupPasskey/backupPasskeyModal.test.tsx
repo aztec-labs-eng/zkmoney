@@ -193,7 +193,7 @@ const FACTS = {
   moves: 2,
   savingsMoving: false,
   withdrawalInFlight: false,
-  openLink: false,
+  links: 0,
   historicBalance: false,
 }
 
@@ -479,6 +479,22 @@ describe("the Passkeys modal's add entry", () => {
     expect(action?.textContent).toBe("Savings")
     await act(async () => action!.click())
     expect(onAction).toHaveBeenCalledWith("savings")
+  })
+
+  it("says the add cancels the open payment links, and counts their refunds against the allowance", async () => {
+    h.facts = { ...FACTS, links: 2 }
+    await mount()
+    expect(entry()?.disabled).toBe(false)
+    expect(container.querySelector('[data-testid="backup-add-links"]')?.textContent).toBe(
+      "Your 2 open payment links will be cancelled. Their funds move with your balance.",
+    )
+    await act(async () => root.unmount())
+    container.remove()
+    // The publish, the funding, two refunds and two moves: one more than five uses.
+    h.allowance = { ...ready, state: { kind: "available", available: 5 } }
+    await mount()
+    expect(entryLine()).toBe("Not enough sponsored transactions left this period")
+    expect(container.querySelector('[data-testid="backup-add-links"]')).toBeNull()
   })
 
   it("says it is checking while a read is pending, and to try again when one failed", async () => {
