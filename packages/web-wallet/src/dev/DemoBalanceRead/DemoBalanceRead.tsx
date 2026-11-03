@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { balanceScope, BalanceStorage } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../demoFixtures"
 
