@@ -127,6 +127,13 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
+// Proposed: new copy for a Savings move held while an add has yet to switch the account.
+export const savingsWaitsCopy = {
+  title: "Finish adding your backup passkey",
+  message:
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+}
+
 export const fundCopy = {
   destination: "Your new account",
   fees: "Fees",
@@ -262,13 +269,18 @@ export const previousAccountActions = {
   retry: panelCopy.tryAgain,
 }
 
-/** What Home's line says about money at the previous account, `amount` as shown, and its action. */
+/**
+ * What Home's line says about money at the previous account and its action. `amount` is Main
+ * Account's as shown, absent when only Savings shares sit there; `savings` adds them.
+ */
 export function previousAccountCopy(
   view: PreviousAccountView,
-  amount: string,
+  amount: string | undefined,
+  savings = false,
 ): { line: string; detail?: string; action?: keyof typeof previousAccountActions } {
-  const arrived = `${amount} arrived at your previous account`
-  const left = `${amount} is still on your previous account`
+  const what = savings ? (amount ? `${amount} and Savings funds` : "Savings funds") : amount ?? ""
+  const arrived = `${what} arrived at your previous account`
+  const left = `${what} ${savings ? "are" : "is"} still on your previous account`
   switch (view) {
     case "moving":
       return { line: "Moving your previous account's balance…" }
@@ -285,7 +297,11 @@ export function previousAccountCopy(
     case "backupSession":
       return { line: arrived, detail: "Sign in with your first passkey to move them." }
     case "refused":
-      return { line: left, detail: "It could not be moved in one go.", action: "retry" }
+      return {
+        line: left,
+        detail: `${savings ? "They" : "It"} could not be moved in one go.`,
+        action: "retry",
+      }
     case "stuck":
       return { line: left, detail: "It can't be moved from the wallet yet." }
     case "failed":

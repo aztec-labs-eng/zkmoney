@@ -1,7 +1,8 @@
 /**
- * The backup entry's open-paylink fact on a fresh device: its links reach storage only once the
- * rescan rebuilds them from chain, after the entry mounted, so the entry waits for that rescan and
- * reads again as rows land.
+ * The backup entry's facts on a fresh device. Its links reach storage only once the rescan rebuilds
+ * them from chain, after the entry mounted, so the entry waits for that rescan and reads again as
+ * rows land. It also waits for the device to sync and the Savings moves replay to end, and counts
+ * Savings' shares in the move.
  */
 import { act } from "react"
 import { testPage, testCore } from "../../support/page"
@@ -42,6 +43,33 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   getFeeTokenBridgeTuple: async () => ({}),
   l1PublicClient: () => ({}),
   requireTupleField: () => "0x",
+}))
+/** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
+let moving = [{ token: "0xmain", cap: 5n * DAI }]
+vi.mock("../../../src/features/backupPasskey/backupMoveTokens", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/features/backupPasskey/backupMoveTokens")
+  >()),
+  readMoveBalances: async () =>
+    moving.map(({ token, cap }) => ({
+      token,
+      cap,
+      shape: { notes: [3n * DAI], depositTotal: 0n, balance: 3n * DAI },
+    })),
+}))
+/** The Savings moves replay's outcome, and whether their store read storage. */
+let replayed: boolean | undefined = true
+let movesLoaded = true
+vi.mock("../../../src/features/savings/savingsTasks", () => ({
+  useSavingsMovesReplayed: () => replayed,
+}))
+vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
+  getSavingsMoveStore: () => ({
+    load: async () => {},
+    isLoaded: () => movesLoaded,
+    list: () => [],
+    onListChanged: () => () => {},
+  }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -115,14 +143,27 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   closeSession()
+  moving = [{ token: "0xmain", cap: 5n * DAI }]
+  replayed = true
+  movesLoaded = true
 })
 
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)))
+let mounts = 0
+/** Mounts the entry again, so it reads what the test set since. */
+const remount = () => act(async () => root.render(<Probe key={++mounts} />))
 const openLink = () => (typeof facts === "object" ? facts.openLink : facts)
+const sync = () =>
+  act(async () => {
+    session().milestones.mark("firstBalance")
+    session().milestones.mark("movesReplayed")
+  })
 
 beforeEach(() => setIdentity({ address: ONE_KEY }))
 
 describe("the backup entry's open paylink on a fresh device", () => {
+  beforeEach(sync)
+
   it("waits for the rescan, then sees the link it rebuilt after the entry mounted", async () => {
     await settle()
     expect(facts).toBe("checking")
@@ -160,5 +201,62 @@ describe("the backup entry's open paylink on a fresh device", () => {
     await settle()
     expect(openLink()).toBe(false)
     withdraw()
+  })
+})
+
+describe("the backup entry's chain read", () => {
+  it("stays on checking until the device has synced", async () => {
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    await settle()
+    expect(facts).toBe("checking")
+
+    await sync()
+    await settle()
+    expect(openLink()).toBe(false)
+  })
+
+  it("counts the sends that move Savings' shares beside Main Account's", async () => {
+    moving = [...moving, { token: "0xsavings", cap: 2n * DAI }]
+    await sync()
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+    await settle()
+    // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
+    expect(typeof facts === "object" && facts.moves).toBe(3)
+  })
+})
+
+describe("the backup entry's Savings moves", () => {
+  beforeEach(async () => {
+    await sync()
+    await act(async () => markPaylinksRescanned(ONE_KEY, true))
+  })
+
+  it("stays on checking until the replay ends, and reads unreadable while it failed", async () => {
+    replayed = undefined
+    await remount()
+    await settle()
+    expect(facts).toBe("checking")
+
+    replayed = false
+    await remount()
+    await settle()
+    expect(facts).toBe("unreadable")
+
+    replayed = true
+    await remount()
+    await settle()
+    expect(openLink()).toBe(false)
+  })
+
+  it("reads unreadable while their store could not read storage, and its retry reads again", async () => {
+    movesLoaded = false
+    await remount()
+    await settle()
+    expect(facts).toBe("unreadable")
+
+    movesLoaded = true
+    await act(async () => entry!.refresh())
+    await settle()
+    expect(openLink()).toBe(false)
   })
 })

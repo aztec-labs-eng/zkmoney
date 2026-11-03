@@ -312,9 +312,9 @@ export function SettingsScreen() {
           onClose={() => setModal(undefined)}
           onAction={(action) => {
             if (action === "sponsorship") setModal("allowance")
-            else if (action === "activity") {
+            else if (action === "activity" || action === "savings") {
               setModal(undefined)
-              navigate("/activity")
+              navigate(`/${action}`)
             } else {
               setModal(undefined)
               openMigrationDialog()

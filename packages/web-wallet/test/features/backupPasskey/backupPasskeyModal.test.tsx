@@ -191,6 +191,7 @@ const FACTS = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 2,
+  savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,
   historicBalance: false,
@@ -467,6 +468,17 @@ describe("the Passkeys modal's add entry", () => {
     expect(action?.textContent).toBe("Sponsored transactions")
     await act(async () => action!.click())
     expect(onAction).toHaveBeenCalledWith("sponsorship")
+  })
+
+  it("sends the user to Savings while a Savings move has yet to land", async () => {
+    h.facts = { ...FACTS, savingsMoving: true }
+    await mount()
+    expect(entry()?.disabled).toBe(true)
+    expect(entryLine()).toBe("Finish your Savings move first")
+    const action = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-action"]')
+    expect(action?.textContent).toBe("Savings")
+    await act(async () => action!.click())
+    expect(onAction).toHaveBeenCalledWith("savings")
   })
 
   it("says it is checking while a read is pending, and to try again when one failed", async () => {
