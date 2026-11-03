@@ -63,6 +63,7 @@ import { interruptedSweep, operationsSettle } from "../features/operations/opera
 import { followProving } from "../features/operations/operations"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { webTicketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
@@ -261,6 +262,16 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
       paylinks.task,
+      webTicketClaim(
+        { wallet, account, token, teeSigner: core.teeSigner, contractService },
+        {
+          auth: deps.auth,
+          zkJwtProofs: core.zkJwtProofs,
+          claims: page.claims,
+          withdrawals,
+          registrations: core.registrations,
+        },
+      ),
     ]
     return { scan, savings, paylinks, tasks }
   }

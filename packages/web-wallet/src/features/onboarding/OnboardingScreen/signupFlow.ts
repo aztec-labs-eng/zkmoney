@@ -206,6 +206,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
     amount: BigInt(marker.amount),
     proverTip: BigInt(marker.proverTip ?? 0),
     ...(marker.speed ? { speed: marker.speed } : {}),
+    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
     ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
   }
 }

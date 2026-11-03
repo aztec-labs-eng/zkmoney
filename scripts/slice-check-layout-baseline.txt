@@ -181,8 +181,8 @@ rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendS
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts
-rank features/paylink/useClaimLinkFlow.tsx -> features/backupPasskey/backupPasskeyCopy.ts
-rank features/paylink/useClaimLinkFlow.tsx -> features/onboarding/steps/ClaimReviewStep.tsx
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts
+rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx
 rank features/requests/shortRequestLink.ts -> features/receive/receiveCode.ts
 rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts

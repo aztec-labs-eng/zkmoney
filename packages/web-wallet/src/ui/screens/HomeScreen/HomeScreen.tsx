@@ -31,7 +31,7 @@ import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
-import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
+import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
@@ -390,21 +390,7 @@ function Home() {
   // opens whatever the claim's state, as the place that reports it.
   const { claims } = useSession()
   const requestedClaim = useStore(claims.state, (s) => s.requested)
-  const [claimAsked, setClaimAsked] = useState(false)
-  useEffect(() => {
-    if (!requestedClaim) return
-    setClaimFragment(claims.take())
-    setClaimAsked(true)
-  }, [requestedClaim, claims])
-  const claim = useClaimLinkFlow(
-    claimFragment,
-    () => {
-      setClaimFragment(null)
-      setClaimAsked(false)
-    },
-    claimAsked,
-    () => setClaimAsked(false),
-  )
+  const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
@@ -711,7 +697,21 @@ function Home() {
         )}
       </div>
 
-      {claim.modal}
+      {shownClaim && (
+        <ClaimLinkSheet
+          key={shownClaim}
+          fragment={shownClaim}
+          requested={requestedClaim !== null}
+          onDone={() => {
+            claims.request(null)
+            setClaimFragment(null)
+          }}
+          onReviewClosed={() => {
+            setClaimFragment(shownClaim)
+            claims.request(null)
+          }}
+        />
+      )}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

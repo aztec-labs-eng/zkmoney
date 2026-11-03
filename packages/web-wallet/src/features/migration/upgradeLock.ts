@@ -186,6 +186,11 @@ export async function checkUpgradeLock(account: string): Promise<void> {
 }
 
 /** The account's lock, and whether this page has read its saved runs yet. The demo is never locked. */
+export function upgradeLockNow(account: string): UpgradeLock & { checked: boolean } {
+  if (isDemoMode()) return { state: "pending", checked: true }
+  return { ...upgradeLock(account), checked: checked.get().has(account.toLowerCase()) }
+}
+
 export function useUpgradeLock(account: string | undefined): UpgradeLock & { checked: boolean } {
   useSyncExternalStore(changes.subscribe, changes.get)
   const read = useSyncExternalStore(checked.subscribe, checked.get)

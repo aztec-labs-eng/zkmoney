@@ -12,6 +12,7 @@ import {
   fundsIn,
   registrationRecoveryNeeded,
   selectSipaDeposit,
+  useResource,
   useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
@@ -24,7 +25,8 @@ import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { getConfig } from "../../../config/env"
-import type { AutoClaimHold } from "../../paylink/claims"
+import { usePolledChainSeconds } from "../../paylink/chainTime"
+import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
 import { decodeLink } from "../../paylink/sponsoredPaylink"
 import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
@@ -62,10 +64,8 @@ function directLink(fragment: string): boolean {
 }
 
 /** What the hero says while Home's own claim of the link waits to start. */
-function holdBody(hold: AutoClaimHold): string {
-  return hold === "preparing"
-    ? copy.hold.preparing
-    : fmt(copy.hold.countdown, { countdown: hold.countdown })
+function holdBody(countdown: string | undefined): string {
+  return countdown === undefined ? copy.hold.preparing : fmt(copy.hold.countdown, { countdown })
 }
 
 /**
@@ -164,6 +164,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const autoGaveUp = stashed !== null && claims.gaveUp.has(stashed)
   const autoHold = stashed === null ? undefined : claims.holds.get(stashed)
+  const opensAt = typeof autoHold === "object" ? autoHold.claimableFrom : undefined
+  const node = useResource(own.wallet)?.node
+  const chainNow = usePolledChainSeconds(opensAt === undefined ? undefined : node)
+  const countdown = useClaimCountdown(claimWaitSeconds(opensAt, chainNow), chainNow, node)
   const linkFunding = claims.funding
   const terms = useRegistrationTerms(record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
@@ -208,7 +212,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       ? copy.ticket.title.renew
       : copy.ticket.title.open
     const body = held
-      ? holdBody(held)
+      ? holdBody(countdown)
       : claimingLink
       ? copy.ticket.body.claiming
       : ticket.state === "submitted"

@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
+  feeField,
   updateRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
@@ -149,6 +150,7 @@ export function bindLinkDeposit(
   link: { fragment: string; amount?: bigint; senderTag?: string },
   proverTip: bigint,
   speed: "standard" | "faster",
+  withdrawalFee: bigint | undefined,
 ): Promise<void> | undefined {
   if (!record.terms) return undefined
   return updateRegistrationTerms(session().registrations, record, {
@@ -159,6 +161,7 @@ export function bindLinkDeposit(
     ...(link.senderTag ? { paylinkSender: link.senderTag } : {}),
     proverTip: proverTip.toString(),
     speed,
+    ...feeField(withdrawalFee),
   })
 }
 
