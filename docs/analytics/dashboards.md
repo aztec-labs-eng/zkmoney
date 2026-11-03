@@ -31,7 +31,7 @@ The wallet's analytics have two streams.
 - **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
-The paylink-web landing beacon, the campaign pings, the hand-off diagnostics and the upgrade counts (`migration_count_*`) also report without consent, with no identifier. The upgrade counts ride the onboarding stream, so they are stored and sent the same way.
+The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
 
 So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
 
@@ -403,7 +403,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `020_migration_count_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `018_in_app_card_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 
@@ -488,22 +488,27 @@ The tables hide groups under 5 devices, except `unknown`, and the entries, depos
 
 ### 9. Upgrade (v5 to v6)
 
-The wallet reports the upgrade in two streams (`packages/web-wallet/src/features/migration/migrationFunnel.ts`). The counts come from every user, whatever the consent answer: the prompt once per tab, each start, each end and each stop, with no identifier, stored at the UTC hour. The consented events add the per-device id, the stage laps, the in-app duration and the restarts. No event carries an amount, address, tag, transaction hash or nullifier, so no event can be matched to a `Migrated` event on L1.
+The wallet reports the upgrade only from consenting browsers (`packages/web-wallet/src/features/migration/migrationFunnel.ts`), so its rates describe consenting users. The value left in each v5 portal, read from L1, is the total. No event carries an amount, address, tag, transaction hash or nullifier. `source` is the old deployments' labels joined with `+` (`v6`, `v6-sky`, `v6+v6-sky`); another label stays in Postgres and does not reach PostHog.
 
 The start, the last stage and the last activity are kept in this browser's wallet store, per account, so an upgrade that ends in a later page load reports its full duration and the page loads it took. An upgrade started in another browser reports nothing here.
 
-Compare the counts with the funnel. If their rates agree, the consented detail stands for everyone; if not, read the rate from the counts and use the consented events only to see where users stop. The completed count can also be checked against the L1 migration count for the same days.
+| Event | Props | Fires |
+| --- | --- | --- |
+| `migration_prompted` | `source`, `action` (`shown` / `upgrade` / `withdraw` / `closed`), `trigger`, `legs` | The offer on screen (once per tab), and each answer to it |
+| `migration_started` | `source`, `batches`, `legs` | The user's first start |
+| `migration_stage` | `stage`, `since_start_ms` | The first entry into each run stage |
+| `migration_step_failed` | `source`, `step`, `kind`, `code` | A run that stopped (once per stop), an error the run shows, or a failed check (once per tab). `step` is the last stage reached; `code` is the stop's reason or the wallet error code |
+| `migration_resumed` | `stage`, `gap_ms` | A start after an earlier one |
+| `migration_completed` | `duration_ms`, `legs`, `sessions` | The upgrade ends |
 
 | Panel | Insight | Events |
 | --- | --- | --- |
-| Upgrade conversion | HogQL table, every user: prompts shown, starts, ends and stops, with started as a percent of shown and completed as a percent of started. Counts, not people | `migration_count_shown`, `_started`, `_completed`, `_failed` |
-| Upgrades by day | HogQL table, every user: the same counts per day | `migration_count_*` |
-| Upgrade stops | Trends, every user, breakdown by `stage` and `code`. `check` is the check that offers the upgrade failing | `migration_count_failed` |
-| Upgrade funnel | Funnel, consenting devices: prompt shown → started → completed, within 14 days | `migration_prompt_shown` → `migration_started` → `migration_completed` |
-| Time to upgrade | Trends, median and p90 of `duration_ms`: from the first start to the end, across page loads | `migration_completed` |
-| Time to each upgrade stage | Trends, median of `since_start_ms`, breakdown by `stage`: from the start to the first entry into each run stage | `migration_stage` |
-| Upgrade prompt exits | Trends, breakdown by `exit`: `withdraw` (Withdraw chosen instead) or `closed` (the approval sheet closed before the start) | `migration_prompt_dismissed` |
-| Upgrade stops and restarts | Trends by `stage`: stops (with `code`), restarts after a stop, and the median `gap_ms` since the upgrade last moved | `migration_needs_attention`, `migration_resumed` |
+| Upgrade funnel | Funnel by `source`: prompt shown → started → completed, within 14 days | `migration_prompted` → `migration_started` → `migration_completed` |
+| Upgrade prompt answers | Trends by `action`, `shown` excluded | `migration_prompted` |
+| Time to upgrade | Trends, median and p90 of `duration_ms`, across page loads | `migration_completed` |
+| Time to each upgrade stage | Trends, median of `since_start_ms` by `stage` | `migration_stage` |
+| Upgrade failures | Trends by `step`, `kind` and `code` | `migration_step_failed` |
+| Upgrade restarts | Trends by `stage`, with the median `gap_ms` | `migration_resumed` |
 
 ### Health (pinned to every dashboard)
 

@@ -64,8 +64,9 @@ import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { fireEvent } from "../../../lib/analytics"
 import {
-  reportMigrationDismissed,
-  reportMigrationPromptShown,
+  migrationSource,
+  reportMigrationError,
+  reportMigrationPrompted,
   reportMigrationStart,
   useMigrationFunnel,
 } from "../migrationFunnel"
@@ -1107,7 +1108,11 @@ export function MigrationDetectionMount() {
         )
       : []
   // The old versions whose funds starting now moves.
-  const legs = registers ? followers.length : upgradeSources.length
+  const legSources = registers ? followers : upgradeSources
+  const legs = legSources.length
+  const funnelSource = migrationSource(legSources.map((tuple) => tuple.version))
+  const runSource =
+    source && oldVersion(source.portal) ? migrationSource([source.version]) : undefined
   // Starting now queues only this version's run, which moves nothing.
   const queuesUpdateOnly = metadataFlow && registers && upgradeSources.length === 1 && !oldRunGoesOn
   const sourceQuote = !(resumeSource && metadataRecord) && executing && quoteOf(executing)
@@ -1412,6 +1417,7 @@ export function MigrationDetectionMount() {
     account,
     record: metadataRecord,
     stop: needsYou,
+    source: runSource ?? funnelSource,
     done: celebrate || state === "none",
   })
 
@@ -1514,7 +1520,11 @@ export function MigrationDetectionMount() {
     }
     const run = new AbortController()
     migrationRun.current = run
-    reportMigrationStart(obsidionAccount.getAddress().toString(), legs)
+    reportMigrationStart(obsidionAccount.getAddress().toString(), {
+      source: funnelSource,
+      batches: summary?.approvals,
+      legs,
+    })
     // The click that started the run opens its first prompt.
     resetApprovals()
     grantApproval()
@@ -1714,6 +1724,7 @@ export function MigrationDetectionMount() {
         !isFlowCancelled(error) &&
         !(error instanceof UpgradeStopped)
       ) {
+        reportMigrationError(obsidionAccount.getAddress().toString(), error, runSource)
         showReportableError(error, "migration:upgrade")
       }
     } finally {
@@ -1874,7 +1885,7 @@ export function MigrationDetectionMount() {
         void onMigrate()
       }}
       onClose={() => {
-        reportMigrationDismissed("closed")
+        if (account) reportMigrationPrompted(account, "closed", { source: funnelSource, legs })
         setSignOpen(false)
         setRequested(false)
         setActionAsked(undefined)
@@ -1906,7 +1917,10 @@ export function MigrationDetectionMount() {
       return (
         <UpgradeLeft
           balance={balance}
-          onStart={() => setSignOpen(true)}
+          onStart={() => {
+            if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+            setSignOpen(true)
+          }}
           overlay={signOpen && sign}
         />
       )
@@ -1917,7 +1931,10 @@ export function MigrationDetectionMount() {
         balance={balance}
         paylinks={paylinks}
         waiting={networkWait}
-        onUpgrade={() => setSignOpen(true)}
+        onUpgrade={() => {
+          if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+          setSignOpen(true)
+        }}
         overlay={
           signOpen
             ? sign
@@ -1949,14 +1966,25 @@ export function MigrationDetectionMount() {
         waiting={networkWait}
         checking={expected}
         onShown={
-          account ? () => reportMigrationPromptShown(account, promptTrigger, legs) : undefined
+          account
+            ? () =>
+                reportMigrationPrompted(account, "shown", {
+                  source: funnelSource,
+                  trigger: promptTrigger,
+                  legs,
+                })
+            : undefined
         }
-        onUpgrade={() => setSignOpen(true)}
+        onUpgrade={() => {
+          if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
+          setSignOpen(true)
+        }}
         onWithdraw={
           updateOnly && withdrawable.length === 0
             ? undefined
             : () => {
-                reportMigrationDismissed("withdraw")
+                if (account)
+                  reportMigrationPrompted(account, "withdraw", { source: funnelSource, legs })
                 navigate("/withdraw")
               }
         }

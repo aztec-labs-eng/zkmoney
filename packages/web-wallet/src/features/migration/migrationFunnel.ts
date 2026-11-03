@@ -1,20 +1,19 @@
 /**
- * Upgrade funnel reporters (ZKM-1730): the prompt, a start, each stage's first entry and the end, or
- * a stop and a restart. Each step goes as a consented event with the device's analytics id, and the
- * prompt, start, end and stop also as identifier-free counts on the onboarding stream, which no
- * consent answer turns off. No event carries an amount, address, tag, hash or nullifier.
+ * Upgrade funnel reporters (ZKM-1730), consented only: the prompt and its answer, a start, each
+ * stage's first entry, a failure, a restart and the end. No event carries an amount, address, tag,
+ * hash or nullifier.
  *
  * The times live in this browser's wallet store, per account, so an upgrade that ends in a later
  * page load reports its true duration and the page loads it took.
  */
 import { useEffect } from "react"
+import { WalletError } from "@obsidion/core/errors"
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
-import { fireEvent, fireOnboardingEvent } from "../../lib/analytics"
+import { fireEvent } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { lap } from "../onboarding/registrationFunnel"
 
-/** The run phases a stage event names. */
 const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",
   broadcasting: "broadcasting",
@@ -38,8 +37,19 @@ export const MIGRATION_STAGES = [
 ] as const
 export type MigrationStage = (typeof MIGRATION_STAGES)[number]
 
+/** Wallet error codes a thrown upgrade error reports as is; any other is `unknown`. */
+export const MIGRATION_ERROR_CODES = [
+  "tx.interrupted",
+  "tx.failed",
+  "sponsorship.paused",
+  "sponsorship.feesTooHigh",
+  "sponsorship.allowanceExhausted",
+  "wallet.notReady",
+  "timeout",
+  "invariant",
+] as const
+
 export const MIGRATION_STOP_CODES = [
-  "approval_needed",
   "wrong_account",
   "reverted",
   "recipient",
@@ -50,14 +60,39 @@ export const MIGRATION_STOP_CODES = [
 ] as const
 export type MigrationStopCode = (typeof MIGRATION_STOP_CODES)[number]
 
+/** Who can fix a failure: the user, a new plan, the chain, fees, the network, the check, or no one known. */
+export const MIGRATION_FAIL_KINDS = [
+  "user",
+  "plan",
+  "chain",
+  "fee",
+  "network",
+  "check",
+  "error",
+] as const
+export type MigrationFailKind = (typeof MIGRATION_FAIL_KINDS)[number]
+
+export const MIGRATION_PROMPT_ACTIONS = ["shown", "upgrade", "withdraw", "closed"] as const
+export type MigrationPromptAction = (typeof MIGRATION_PROMPT_ACTIONS)[number]
+
 const HALT_CODES: Record<NonNullable<MetadataMigrationRecord["halt"]>, MigrationStopCode> = {
   account: "wrong_account",
   reverted: "reverted",
   recipient: "recipient",
 }
 
-/** What the bell reports for an upgrade that waits for the user. */
-export type MigrationStop = "needsAttention" | "needsApproval" | "failed"
+const CODE_KINDS: Record<MigrationStopCode, MigrationFailKind> = {
+  passkey_refused: "user",
+  wrong_account: "plan",
+  recipient: "plan",
+  stale_plan: "plan",
+  reverted: "chain",
+  check_failed: "check",
+  unknown: "error",
+}
+
+/** What the bell reports for an upgrade that stopped. */
+export type MigrationStop = "needsAttention" | "failed"
 
 interface Funnel {
   startedAt?: number
@@ -70,6 +105,11 @@ interface Funnel {
   stages?: MigrationStage[]
   /** The stop last reported, so each is reported once. */
   stop?: string
+}
+
+/** The old deployments' labels, deduplicated, sorted and joined with "+". */
+export function migrationSource(labels: readonly string[]): string | undefined {
+  return labels.length ? [...new Set(labels)].sort().join("+") : undefined
 }
 
 const key = (account: string) => `analytics.migrationFunnel/${account.toLowerCase()}`
@@ -108,32 +148,30 @@ function safely(report: () => void): void {
   }
 }
 
-/** The offer is on screen; once per tab. `legs` counts the old versions whose funds it moves. */
-export function reportMigrationPromptShown(
+/** The offer and each answer to it; `shown` once per tab. */
+export function reportMigrationPrompted(
   account: string,
-  trigger: "auto" | "click",
-  legs: number,
+  action: MigrationPromptAction,
+  props: { source?: string; trigger?: "auto" | "click"; legs: number },
 ): void {
   safely(() => {
-    if (!firstInTab(`migration_prompt_shown:${account.toLowerCase()}`)) return
-    fireEvent("migration_prompt_shown", { trigger, legs })
-    fireOnboardingEvent("migration_count_shown")
+    if (action === "shown" && !firstInTab(`migration_prompted:${account.toLowerCase()}`)) return
+    fireEvent("migration_prompted", { action, ...props })
   })
 }
 
-export function reportMigrationDismissed(exit: "withdraw" | "closed"): void {
-  safely(() => fireEvent("migration_prompt_dismissed", { exit }))
-}
-
 /** The user's own start: the first one starts the upgrade's clock, a later one resumes it. */
-export function reportMigrationStart(account: string, legs: number, now = Date.now()): void {
+export function reportMigrationStart(
+  account: string,
+  props: { source?: string; batches?: number; legs: number },
+  now = Date.now(),
+): void {
   safely(() => {
     const funnel = load(account)
     if (funnel.startedAt === undefined) {
       counted.add(account.toLowerCase())
-      save(account, { startedAt: now, legs, sessions: 1, activeAt: now, stages: [] })
-      fireEvent("migration_started", { legs })
-      fireOnboardingEvent("migration_count_started")
+      save(account, { startedAt: now, legs: props.legs, sessions: 1, activeAt: now, stages: [] })
+      fireEvent("migration_started", props)
       return
     }
     const gap = funnel.activeAt === undefined ? undefined : lap(now - funnel.activeAt)
@@ -182,29 +220,64 @@ export function migrationStopCode(
   record: MetadataMigrationRecord | null | undefined,
 ): MigrationStopCode {
   if (stop === "failed") return "check_failed"
-  if (stop === "needsApproval") return "approval_needed"
   if (record?.halt) return HALT_CODES[record.halt] ?? "unknown"
   if (record?.refused) return "passkey_refused"
   if (record?.stale) return "stale_plan"
   return "unknown"
 }
 
-/** An upgrade that waits for the user, or a check that failed; each stop once. */
+/** The kind of an error the run throws, from its wallet error code. */
+export function migrationErrorKind(error: unknown): MigrationFailKind {
+  if (!(error instanceof WalletError)) return "error"
+  if (error.code.startsWith("sponsorship.")) return "fee"
+  if (error.code.startsWith("tx.")) return "chain"
+  if (error.code === "timeout") return "network"
+  return "error"
+}
+
+function fail(account: string, mark: string, step: MigrationStage, props: object, now: number) {
+  const funnel = load(account)
+  if (funnel.stop === mark) return
+  save(account, { ...funnel, stop: mark, activeAt: now })
+  fireEvent("migration_step_failed", { step, ...props })
+}
+
+/** A run that stopped, once per stop, or a failed check, once per tab. */
 export function reportMigrationStop(
   account: string,
   stop: MigrationStop,
   record: MetadataMigrationRecord | null | undefined,
+  source?: string,
   now = Date.now(),
 ): void {
   safely(() => {
     const code = migrationStopCode(stop, record)
-    const funnel = load(account)
-    const mark = `${stop === "failed" ? "check" : record?.id ?? "run"}:${code}`
-    if (funnel.stop === mark) return
-    const stage: MigrationStage = stop === "failed" ? "check" : funnel.stage ?? "preparing"
-    save(account, { ...funnel, stop: mark, activeAt: now })
-    fireEvent("migration_needs_attention", { stage, code })
-    fireOnboardingEvent("migration_count_failed", { stage, code })
+    const props = { source, kind: CODE_KINDS[code], code }
+    if (stop === "failed") {
+      if (firstInTab(`migration_check_failed:${account.toLowerCase()}`))
+        fireEvent("migration_step_failed", { step: "check", ...props })
+      return
+    }
+    fail(account, `${record?.id ?? "run"}:${code}`, load(account).stage ?? "preparing", props, now)
+  })
+}
+
+/** An error the run throws and shows; every one is reported. */
+export function reportMigrationError(
+  account: string,
+  error: unknown,
+  source?: string,
+  now = Date.now(),
+): void {
+  safely(() => {
+    const step = load(account).stage ?? "preparing"
+    const code =
+      error instanceof WalletError &&
+      (MIGRATION_ERROR_CODES as readonly string[]).includes(error.code)
+        ? error.code
+        : "unknown"
+    const props = { source, kind: migrationErrorKind(error), code }
+    fail(account, `error:${now}`, step, props, now)
   })
 }
 
@@ -219,23 +292,24 @@ export function reportMigrationCompleted(account: string, now = Date.now()): voi
       legs: funnel.legs,
       sessions: funnel.sessions ?? 1,
     })
-    fireOnboardingEvent("migration_count_completed")
   })
 }
 
 /**
  * The mount's view of the upgrade: the run record it shows, what the bell reports as waiting for
- * the user, and whether the upgrade is done.
+ * the user, the run's source, and whether the upgrade is done.
  */
 export function useMigrationFunnel({
   account,
   record,
   stop,
+  source,
   done,
 }: {
   account?: string
   record: MetadataMigrationRecord | null
   stop?: string
+  source?: string
   done: boolean
 }): void {
   const phase = record?.phase
@@ -246,9 +320,9 @@ export function useMigrationFunnel({
     if (account && phase) reportMigrationStage(account, phase)
   }, [account, phase])
   useEffect(() => {
-    if (account && (stop === "needsAttention" || stop === "needsApproval" || stop === "failed"))
-      reportMigrationStop(account, stop, record)
-  }, [account, stop, record])
+    if (account && (stop === "needsAttention" || stop === "failed"))
+      reportMigrationStop(account, stop, record, source)
+  }, [account, stop, record, source])
   useEffect(() => {
     if (account && done) reportMigrationCompleted(account)
   }, [account, done])

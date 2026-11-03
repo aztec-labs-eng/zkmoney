@@ -94,16 +94,13 @@ export type AnalyticsEvent =
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"
   | "backup_passkey_sign_in"
-  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ── The prompt, a start, each
-  // stage's first entry, the end with its in-app duration, a stop with its stage and code, and a
-  // restart after a stop. The counts beside them ride the onboarding stream.
-  | "migration_prompt_shown"
-  | "migration_prompt_dismissed"
+  // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
+  | "migration_prompted"
   | "migration_started"
   | "migration_stage"
-  | "migration_completed"
-  | "migration_needs_attention"
+  | "migration_step_failed"
   | "migration_resumed"
+  | "migration_completed"
 
 /**
  * The onboarding stream (docs/analytics/signup-funnel-events.md): sent on the signup platform
@@ -163,12 +160,6 @@ export type OnboardingEvent =
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"
-  // The upgrade funnel's counts (features/migration/migrationFunnel.ts): the prompt once per tab, a
-  // start, an end, and a stop with its stage and code.
-  | "migration_count_shown"
-  | "migration_count_started"
-  | "migration_count_completed"
-  | "migration_count_failed"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -202,11 +193,10 @@ export function analyticsEnabled(): boolean {
 /**
  * Consent disclosure. Paylink events carry amount ranges and a hashed link identifier (derived from
  * the link's tagging public key), so it may not promise that amounts are never sent — "anonymized
- * link identifier" is the honest phrasing. It names the signup, login and upgrade counts, which no
- * answer turns off.
+ * link identifier" is the honest phrasing. It names the onboarding counts, which no answer turns off.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup, login and upgrade steps are always counted, with no ID. You can update this anytime in settings."
+  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup and login steps are always counted, with no ID. You can update this anytime in settings."
 
 const BASE_ID_KEY = "zkm_bid"
 /** Storage keys of the pre-base independent random ids; unread now, deleted when the base is minted. */
