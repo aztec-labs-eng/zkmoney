@@ -35,6 +35,7 @@ Stop, and report back without implementing, when any of these applies:
 - A source not yet converted enters the engine through `legacyStore`, a temporary adapter that subscribes before it reads and carries its own loaded flag. It is deleted when its source becomes a persistent store.
 - `openSession(deps)` builds a session's stores once per page, and `switchSession(namespace, handoff?)` makes it the page's current session. One context (`useSession`) hands the stores down. There is no `switched` and no `getX()` getter: switching account reloads the page.
 - **Each record type changes state through one transition function.** Every fence (reorg epoch, terminal states, hash before `sent`) lives only there, and every write path calls it.
+- **A domain record extends its operation and never duplicates it.** The operation holds the lifecycle: the phase, the hash saved before `sendTx`, the failure, the start and end, and running on this page. A domain record (a link) keeps only its domain facts plus `operationId`; `DomainRecord<T>` rejects a lifecycle key at compile time. Every reader joins the two through `withOperation`, and every generic surface (the bell, the leave guard, the hand-off, the boot sweep) reads operations alone.
 - Amounts are `bigint` from end to end. No `Number`, `toFixed` or `parseUnits(float)` on an amount.
 - Domain facts come from record fields, never parsed back out of display strings.
 
