@@ -141,6 +141,14 @@ export function currentRegistration(
   )
 }
 
+/** Whether any record, closed ones too, names the link `paylinkId` as the one funding it. */
+export function registrationNamesLink(
+  records: readonly PendingRegistrationRecord[],
+  paylinkId: string,
+): boolean {
+  return records.some((r) => r.terms?.paylinkId === paylinkId)
+}
+
 /** The newest failed record, of one wallet when `l2Address` names it. */
 export function latestFailedRegistration(
   records: readonly PendingRegistrationRecord[],

@@ -7,7 +7,11 @@ import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/engine/registrationR
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { loadRecords } from "../../src/engine/persistentStore"
-import { createRegistrations, type PendingRegistrationRecord } from "../../src/engine/registrations"
+import {
+  createRegistrations,
+  registrationNamesLink,
+  type PendingRegistrationRecord,
+} from "../../src/engine/registrations"
 import {
   createSipaDeposits,
   KEY_SIPA_DEPOSITS,
@@ -480,5 +484,21 @@ describe("createRegistrations writes", () => {
     await expect(store.apply(OPEN, { type: "retried" })).rejects.toMatchObject({
       code: "wallet.notReady",
     })
+  })
+})
+
+describe("registrationNamesLink", () => {
+  const LINK = `0x${"ab".repeat(32)}`
+  const ticket = (phase: PendingRegistrationRecord["phase"]) =>
+    legacyRecord({ phase, terms: { feeWaived: true, paylinkFunded: true, paylinkId: LINK } })
+
+  it("names the link a confirmed signup spent, so its claim is never offered again", () => {
+    expect(registrationNamesLink([ticket("confirmed")], LINK)).toBe(true)
+    expect(registrationNamesLink([ticket("awaiting_deposit")], LINK)).toBe(true)
+  })
+
+  it("names no link the records do not bind", () => {
+    expect(registrationNamesLink([ticket("confirmed")], `0x${"cd".repeat(32)}`)).toBe(false)
+    expect(registrationNamesLink([legacyRecord({ phase: "confirmed" })], LINK)).toBe(false)
   })
 })

@@ -193,6 +193,7 @@ vi.mock("../../../../src/features/paylink/ticketContinuation", () => ({
   ticketSignupContinuation: (f: string, l2: string | undefined, w: unknown) =>
     ticketSignupContinuation(f, l2, w),
   ticketSignupCommitted: () => committed.value,
+  ticketSignupRecorded: () => committed.value,
   onTicketRegistrationsChanged: (listener: () => void) => {
     registrationListeners.add(listener)
     return () => registrationListeners.delete(listener)

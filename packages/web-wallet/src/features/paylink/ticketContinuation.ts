@@ -4,6 +4,7 @@ import {
   fundsIn,
   isTerminalRegistrationPhase,
   loadRecords,
+  registrationNamesLink,
   type PendingRegistrationRecord,
   type RegistrationTerms,
 } from "@obsidion/front-core"
@@ -183,9 +184,17 @@ export function fundingRefusalCopy(err: unknown): string | undefined {
 export const loadRegistrations = async (): Promise<void> =>
   void (await loadRecords(session().registrations.view))
 
-/** The loaded account has a registration whose terms name this link. */
+/** An open registration on this browser names this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null
+}
+
+/** Some registration on this browser, a closed one too, names this link: a signup took it. */
+export function ticketSignupRecorded(fragment: string): boolean {
+  const paylinkId = identityOf(fragment)
+  return (
+    !!paylinkId && registrationNamesLink(loadedRegistrations(session().registrations), paylinkId)
+  )
 }
 
 /**

@@ -147,6 +147,9 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(titles).toContain(`@${handle} is registered`)
     expect(titles.filter((t) => /withdraw/i.test(t))).toEqual([])
     await expect(visitor.getByTestId("secure-name-notice")).toHaveCount(0)
+    // The signup spent the link: Home offers no claim of it, however late it looks.
+    await visitor.waitForTimeout(5_000)
+    await expect(visitor.getByRole("dialog", { name: "Claim your payment" })).toHaveCount(0)
     // The link's payment, less the slice that funded the name.
     await expect
       .poll(
