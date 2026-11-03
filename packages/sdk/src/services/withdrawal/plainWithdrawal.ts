@@ -22,11 +22,14 @@ import {
   getBroadcasterArtifact,
 } from "@obsidion/contracts"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type { MultiStepFeature } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import type { Address, PublicClient } from "viem"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { PlainWithdrawalContext, WithdrawOperation } from "../../oxide/withdrawal/plainWithdrawal.js"
 import { swapOutputForRoute, type SwapOnWithdrawPlan } from "../../oxide/escrow/swapOnWithdraw.js"
+import { assertRouteOnFeature } from "../../oxide/positions/vaultDeployment.js"
 import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 export type WithdrawalDeployment = Pick<
@@ -63,10 +66,17 @@ export interface WithdrawalOptions {
     executor?: Address
     withdrawalFee: bigint
   }
+  /**
+   * A vault move: the burn pays the manifest's `MultiStepExecutor`, which `recipient` must name,
+   * under a route through the manifest's adapters. Nothing else rides the burn tx.
+   */
+  multiStep?: { feature: MultiStepFeature; userPayload: Buffer }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
+  /** The executor the burn pays. */
+  executor: EthAddress
   plainWithdrawal: PlainWithdrawalContext
   /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
@@ -79,7 +89,7 @@ export interface PlannedPayout {
 }
 
 export interface PlannedWithdrawal
-  extends Omit<PlannedPayout, "userPayload" | "finalizationRequest" | "memo"> {
+  extends Omit<PlannedPayout, "executor" | "userPayload" | "finalizationRequest" | "memo"> {
   operation: WithdrawOperation
 }
 
@@ -99,7 +109,8 @@ export interface PlannedBurn {
 /**
  * Plan a burn of `amount` from `from` to `recipient`. The burn settles into the deployment's plain
  * withdrawal executor, and the same tx broadcasts its finalization request. A swap or escrow
- * withdrawal pays the escrow `recipient` names and broadcasts the escrow's run too.
+ * withdrawal pays the escrow `recipient` names and broadcasts the escrow's run too. A vault move
+ * pays the `MultiStepExecutor`, whose route needs no broadcast of its own.
  */
 export async function planPayout(
   wallet: ObsidionWallet,
@@ -115,6 +126,17 @@ export async function planPayout(
   if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
     throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
   }
+  if (options.multiStep) {
+    if (options.escrow || options.swap) throw new Error("A vault move runs no escrow")
+    const { feature, userPayload } = options.multiStep
+    assertRouteOnFeature(
+      {
+        executor: burn.recipient.toString() as Address,
+        payload: decodeMultiStepPayload(userPayload),
+      },
+      feature,
+    )
+  }
   const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)
   const dai = EthAddress.fromString(tuple.token)
   const [broadcaster, fee] = await Promise.all([
@@ -125,6 +147,17 @@ export async function planPayout(
   const portal = EthAddress.fromString(tuple.portal)
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
   const plainWithdrawal = { executor, fee }
+
+  if (options.multiStep) {
+    return {
+      executor: burn.recipient,
+      plainWithdrawal,
+      userPayload: options.multiStep.userPayload,
+      finalizationRequest,
+      memo: Buffer.alloc(0),
+      broadcasts: [],
+    }
+  }
 
   if (options.escrow) {
     const { escrow, userPayload, l1Operation: run, broadcaster: runner, sky } = options.escrow
@@ -142,6 +175,7 @@ export async function planPayout(
         ? broadcaster
         : await registerBroadcaster(wallet, service, runner)
     return {
+      executor,
       plainWithdrawal,
       userPayload,
       finalizationRequest,
@@ -152,6 +186,7 @@ export async function planPayout(
 
   if (!options.swap) {
     return {
+      executor,
       plainWithdrawal,
       userPayload: plainUserPayload(burn.recipient),
       finalizationRequest,
@@ -190,6 +225,7 @@ export async function planPayout(
   // A factory with another `Args` layout could never deploy the escrow, and the burned DAI would be lost.
   await assertSwapEscrowDeployable(options.l1, built)
   return {
+    executor,
     plainWithdrawal,
     userPayload: built.operation.userPayload,
     finalizationRequest,
@@ -217,7 +253,7 @@ export function nestedWithdrawal(
   return {
     kind: "withdraw",
     from: burn.from,
-    executor: payout.plainWithdrawal.executor,
+    executor: payout.executor,
     userPayload: payout.userPayload,
     amount: burn.amount,
     proverTip: burn.proverTip,
@@ -234,18 +270,13 @@ export async function planWithdrawal(
   burn: PlannedBurn & { authwitNonce?: Fr },
   options: WithdrawalOptions,
 ): Promise<PlannedWithdrawal> {
-  const { plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } = await planPayout(
-    wallet,
-    service,
-    token,
-    burn,
-    options,
-  )
+  const { executor, plainWithdrawal, userPayload, finalizationRequest, memo, broadcasts } =
+    await planPayout(wallet, service, token, burn, options)
   return {
     operation: {
       kind: "withdraw",
       from: burn.from,
-      executor: plainWithdrawal.executor,
+      executor,
       userPayload,
       amount: burn.amount,
       proverTip: burn.proverTip ?? 0n,

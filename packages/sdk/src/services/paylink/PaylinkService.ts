@@ -623,7 +623,7 @@ export class PaylinkService extends ServiceBase {
     const interaction = escrow.methods.claim_to_l1!(
       ...(await paylinkL1ClaimArgs(
         paylinkType,
-        { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+        { executor: payout.executor, userPayload: payout.userPayload },
         args.proverTip,
         args.zkProof,
       )),
@@ -1626,7 +1626,7 @@ export class PaylinkService extends ServiceBase {
     )
     const claimArgs = await paylinkL1ClaimArgs(
       claimParams.paylinkType,
-      { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+      { executor: payout.executor, userPayload: payout.userPayload },
       args.proverTip,
       options?.zkProof ?? args.zkProof,
     )
@@ -1692,7 +1692,7 @@ export class PaylinkService extends ServiceBase {
     const interaction = escrow.methods.claim_with_withdrawal!(
       user,
       withdraw.amount,
-      payout.plainWithdrawal.executor,
+      payout.executor,
       getUserPayloadHash(payout.userPayload),
       withdraw.proverTip,
       meta,

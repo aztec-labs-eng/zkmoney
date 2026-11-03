@@ -121,7 +121,7 @@ export async function exitPaylinkWithVoucher(
   const claimArgs = [
     ...(await paylinkL1ClaimArgs(
       params.paylinkType,
-      { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+      { executor: payout.executor, userPayload: payout.userPayload },
       proverTip,
       args.zkProof,
     )),

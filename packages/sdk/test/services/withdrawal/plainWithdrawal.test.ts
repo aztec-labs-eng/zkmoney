@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -9,6 +10,8 @@ import {
   plainUserPayload,
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
+import { buildVaultMove } from "../../../src/oxide/positions/vaultRoute.js"
+import { EXECUTOR, FEATURE, USDS_VAULT } from "../../oxide/positions/vaultFixtures.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -59,5 +62,37 @@ describe("planPayout", () => {
         }),
       ).rejects.toThrow("no plain withdrawal executor or broadcaster")
     }
+  })
+})
+
+describe("planPayout of a vault move", () => {
+  const { userPayload } = buildVaultMove(USDS_VAULT, {
+    direction: "in",
+    minOut: 1n,
+    recipientCommitment: `0x${"01".repeat(32)}`,
+    relayerTip: 1n,
+    recovery: { salt: new Fr(1n), account: `0x${"42".repeat(20)}` },
+  })
+  const multiStep = { feature: FEATURE, userPayload }
+  const toExecutor = { ...burn, recipient: EthAddress.fromString(EXECUTOR) }
+
+  it("refuses, before registering anything, a move the manifest's executor does not run", async () => {
+    await expect(
+      planPayout(wallet, service, token, burn, { ...options, multiStep }),
+    ).rejects.toThrow("not the manifest's")
+    const foreign = { ...FEATURE, erc4626Adapter: `0x${"99".repeat(20)}` }
+    await expect(
+      planPayout(wallet, service, token, toExecutor, {
+        ...options,
+        multiStep: { feature: foreign, userPayload },
+      }),
+    ).rejects.toThrow("which the manifest does not name")
+  })
+
+  it("refuses a move that also names an escrow", async () => {
+    const swap = {} as NonNullable<WithdrawalOptions["swap"]>
+    await expect(
+      planPayout(wallet, service, token, toExecutor, { ...options, multiStep, swap }),
+    ).rejects.toThrow("runs no escrow")
   })
 })
