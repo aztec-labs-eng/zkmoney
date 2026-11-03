@@ -1,0 +1,137 @@
+{
+  "profileId": "staging-v6",
+  "network": "testnet",
+  "publishedAt": "2026-11-03T13:56:35Z",
+  "shared": {
+    "l1ChainId": 11155111,
+    "xmtpEnv": "dev",
+    "rollupVersion": "679261766",
+    "previousGenerationProfile": "https://d2lddbj2cev3yh.cloudfront.net/profiles/v5/0.33.0.json"
+  },
+  "current": "0.8.0",
+  "versions": {
+    "0.8.0": {
+      "schemaVersion": "1",
+      "gitSha": "4c1f98f05d720438683f49106a7d7f3a27d4efa3",
+      "deployedAt": "2026-11-03T13:56:25Z",
+      "nodeUrl": "https://testnet-v6.rpc2.aztec-labs.com",
+      "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+      "accountServiceUrl": "https://account.staging.zk.money",
+      "paylinkDomain": "https://paylink.staging.zk.money",
+      "zkmoneyApiUrl": "https://api.staging.zk.money",
+      "oxide": {
+        "manifestUrl": "https://v6-stg.staging.oxide.zk.money/v6/v6-staging/releases.json",
+        "portal": "0x1e0CdF24D1a3668EB2e1d066D8a8C9d527d44Def",
+        "expectedGitSha": "52d07e3fb2a067f3efdbde7b577faee6b86677b0"
+      },
+      "assets": [
+        {
+          "symbol": "DAI",
+          "portal": "0x1e0CdF24D1a3668EB2e1d066D8a8C9d527d44Def",
+          "expectedGitSha": "52d07e3fb2a067f3efdbde7b577faee6b86677b0"
+        }
+      ],
+      "positions": [
+        {
+          "featureId": "fea-sky-v6",
+          "vault": "0xa080c6e954dc90f64ba6bfeea9033e8bdf29e16e",
+          "portal": "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0",
+          "name": "Sky Savings",
+          "riskText": "Funds in Sky Savings carry the risk of the Sky protocol's contracts."
+        }
+      ],
+      "contracts": {
+        "paylinkDirect": {
+          "classId": "0x0a50799bbccaa0d0b8196faf0381804d4d6d11498b95b803faf5b2eb42d4580a"
+        },
+        "paylinkEmail": {
+          "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
+        },
+        "obsidionAccountAlpha": {
+          "classId": "0x03461842e6b1ea47d624dd2b09496d72b047f8809f1dc16aa658df76781ecd84"
+        },
+        "linkLocator": {
+          "classId": "0x2f64572c012c76450cdf752ab9aca56219b9331efb1747685ae48ab455af620e"
+        },
+        "adminAccount": {
+          "address": "0x0b5a320eb185195712b0a01891e0432fb1f4adb17f24ed18d4d1b6112f72ff7c",
+          "classId": "0x222287bfcd04411264393983dd8d01ca5ea9ae305d1a10a1e6d8deef7f17659b"
+        },
+        "sponsorFPC": {
+          "address": "0x047c55a0a621e043a92c126ea905181cf6dfef6a9bfde69d7348b27a9ff81165",
+          "classId": "0x2f5af673b5eb7214d73a54e08bc5d985f9373b21506416301d9fd6da289e7c85"
+        },
+        "oidcKeyRegistry": {
+          "address": "0x207c10d711830699f8dd541b801ff6e6a6c55521086815bb514f5c998ee3cdd6",
+          "classId": "0x28572b4e14e21898a92e905f08402b771e15a458ccc325ebdafb0ed034aa6d8a"
+        },
+        "claimFpc": {
+          "address": "0x0091b0fffe6cd827be3856cb239b1f948865163417a024ab1152ed4ca8f015fd",
+          "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+          "meta": {
+            "configHash": "0xa17beae2ec7fa39ec97e6b0a067733fed33a809e2cebc0423c71eedce6d587fb",
+            "policyManifest": {
+              "version": 2,
+              "depth": 6,
+              "rails": [
+                {
+                  "name": "registration-broadcast",
+                  "gate": "nameClaim",
+                  "policy": {
+                    "root": "0x2b94465e4a2484afcc17bfe4ec494a56a52405eccde009331db9e0b8a031de94",
+                    "entries": [
+                      {
+                        "kind": 4,
+                        "target": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "selector": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "maxFee": "24660000000000000000"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "registered",
+                  "gate": "registration",
+                  "policy": {
+                    "root": "0x2b94465e4a2484afcc17bfe4ec494a56a52405eccde009331db9e0b8a031de94",
+                    "entries": [
+                      {
+                        "kind": 4,
+                        "target": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "selector": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "maxFee": "24660000000000000000"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "name": "voucher",
+                  "gate": "none",
+                  "policy": {
+                    "root": "0x2b94465e4a2484afcc17bfe4ec494a56a52405eccde009331db9e0b8a031de94",
+                    "entries": [
+                      {
+                        "kind": 4,
+                        "target": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "selector": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                        "maxFee": "24660000000000000000"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "passwordFPC": {
+          "address": "0x0b3581e175f484af9b9fbfa46470f2858c46bdf5383d8ac8f24639787a4053f3",
+          "classId": "0x15bfb34047d8023fd35a969d6fbaadde4f35f66b3483a2745a99a70ff0155b7c"
+        }
+      },
+      "vkeys": {
+        "zkJwtVkeyHash": "0x22b90b825bbda7021efbbd846741127975d7d92fcaff6dd90d251fb66c59b905"
+      },
+      "artifactManifestSha256": "4cad3900d24e0a6c863e2506704d62aeeb1cc8b01c32bcf3b1ebb9df59581725"
+    }
+  }
+}

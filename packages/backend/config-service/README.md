@@ -33,8 +33,8 @@ The committed documents omit `publishedAt` freshness and the top-level (document
 pnpm start                     # dev server (localhost:8083): /health, /profiles/<id>.json, /oxide/sandbox.json
 pnpm validate [paths…]         # strict-validate profile documents (defaults to profiles/)
 pnpm test                      # vitest suite (shipped documents, real server boot, publish plan)
-pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> [--distribution <id>] [--dry-run] [--no-stamp]
-pnpm publish:profile -- --profile /tmp/staging-v5.json --generation v5 --bucket <b> --artifact-manifest artifacts/0.5.1.json [--artifact-blob artifacts/<sha>.json] [--dry-run]
+pnpm publish:profile -- --profile profiles/staging-v6.json --generation v6 --bucket <b> [--distribution <id>] [--dry-run] [--no-stamp]
+pnpm publish:profile -- --profile /tmp/staging-v6.json --generation v6 --bucket <b> --artifact-manifest artifacts/0.5.1.json [--artifact-blob artifacts/<sha>.json] [--dry-run]
 pnpm migrate:legacy-artifacts -- --bucket <b> --generation v5 --artifact-manifest artifacts/0.5.1.json --dry-run
 ```
 

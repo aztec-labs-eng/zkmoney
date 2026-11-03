@@ -1,0 +1,198 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  multiStepFeature,
+  pinnedOxideDeployment,
+  positionFeatures,
+} from "../../dist/oxide/index.js"
+
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const VAULT = "0x00000000000000000000000000000000000000b1"
+const WETH = "0x00000000000000000000000000000000000000e7"
+const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
+const VAULT_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
+const WETH_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458"
+const FACTORY = "0x00000000000000000000000000000000000000fa"
+const EXECUTOR = {
+  multiStepExecutor: "0x00000000000000000000000000000000000000e1",
+  erc4626Adapter: "0x00000000000000000000000000000000000000e2",
+  portalDepositAdapter: "0x00000000000000000000000000000000000000e3",
+  skyConverterAdapter: "0x00000000000000000000000000000000000000e4",
+}
+const l2 = (byte) => `0x${byte.repeat(32)}`
+
+const bridge = (id, token, underlying, portal, byte) => ({
+  bridgeId: id,
+  token,
+  underlying,
+  portal,
+  l2Token: l2(byte),
+  plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
+})
+
+const vaultFeature = (overrides = {}) => ({
+  project: "position",
+  bridges: { main: "brg-dai-v6", position: "brg-vault-v6" },
+  contracts: {},
+  variables: { conversion: "DaiUsds" },
+  ...overrides,
+})
+
+const multiStep = (contracts = EXECUTOR) => ({ project: "multi_step", bridges: {}, contracts })
+
+const manifest = (features) => ({
+  schemaVersion: "5",
+  deployments: [
+    {
+      label: "v6.0.0",
+      gitSha: "c92f24e54e11222d5255e653d673851122cbbf04",
+      deployedAt: "2026-10-13T20:24:20.754Z",
+      updatedAt: "2026-10-14T20:24:20.754Z",
+      chainId: "1",
+      rollupVersion: "2934756905",
+      enclaveUrl: "https://enclave.example/rpc",
+      feeToken: DAI,
+      bridges: [
+        bridge("brg-dai-v6", DAI, DAI, DAI_PORTAL, "a1"),
+        bridge("brg-vault-v6", DAI, VAULT, VAULT_PORTAL, "b2"),
+        bridge("brg-weth-v6", WETH, WETH, WETH_PORTAL, "c3"),
+      ],
+      features: {
+        "fea-swap-v6": {
+          project: "swap",
+          bridges: { usdc: "brg-dai-v6" },
+          contracts: { swapEscrowFactory: FACTORY },
+        },
+        ...features,
+      },
+    },
+  ],
+})
+
+const deployment = (features) =>
+  pinnedOxideDeployment(manifest(features), { portal: DAI_PORTAL }).deployment
+
+const read = (features) =>
+  positionFeatures(deployment({ "fea-multistep-v6": multiStep(), ...features }))
+
+test("vault and token positions read their bridges and conversion; contracts are ignored", () => {
+  const { positions, rejected } = read({
+    "fea-vault-morpho-v6": vaultFeature(),
+    "fea-token-weth-v6": vaultFeature({
+      bridges: { main: "brg-dai-v6", position: "brg-weth-v6" },
+      contracts: { positionEscrowFactory: FACTORY },
+      variables: { conversion: "UniswapV3" },
+    }),
+  })
+
+  assert.deepEqual(rejected, [])
+  assert.deepEqual(
+    positions.map((p) => [
+      p.id,
+      p.kind,
+      p.conversion,
+      p.main.portal,
+      p.position.portal,
+      p.position.underlying,
+    ]),
+    [
+      ["fea-vault-morpho-v6", "vault", "DaiUsds", DAI_PORTAL, VAULT_PORTAL, VAULT],
+      ["fea-token-weth-v6", "token", "UniswapV3", DAI_PORTAL, WETH_PORTAL, WETH],
+    ],
+  )
+})
+
+test("a malformed position is rejected with its reason beside a good one", () => {
+  const cases = [
+    [
+      "fea-vault-a-v6",
+      vaultFeature({ bridges: { main: "brg-dai-v6" } }),
+      "missing-role",
+      "position",
+    ],
+    [
+      "fea-vault-a-v6",
+      vaultFeature({ bridges: { main: "brg-dai-v6", position: "brg-vault-v5" } }),
+      "unknown-bridge",
+      "position brg-vault-v5",
+    ],
+    ["fea-lend-a-v6", vaultFeature(), "unknown-kind", "fea-lend-a-v6"],
+  ]
+  for (const [id, bad, problem, detail] of cases) {
+    const { positions, rejected } = read({ [id]: bad, "fea-vault-good-v6": vaultFeature() })
+
+    assert.deepEqual(
+      positions.map((p) => p.id),
+      ["fea-vault-good-v6"],
+    )
+    assert.deepEqual(rejected, [{ id, problem, detail }])
+  }
+})
+
+test("a conversion outside the contract's set is rejected", () => {
+  const { positions, rejected } = read({
+    "fea-vault-a-v6": vaultFeature({ variables: { conversion: "Curve" } }),
+  })
+
+  assert.deepEqual(positions, [])
+  assert.deepEqual(rejected, [
+    { id: "fea-vault-a-v6", problem: "unknown-conversion", detail: "Curve" },
+  ])
+})
+
+test("a vault needs the executor feature; a token position reads without it", () => {
+  const { positions, rejected } = positionFeatures(
+    deployment({
+      "fea-vault-a-v6": vaultFeature(),
+      "fea-token-weth-v6": vaultFeature({
+        bridges: { main: "brg-dai-v6", position: "brg-weth-v6" },
+      }),
+    }),
+  )
+
+  assert.deepEqual(
+    positions.map((p) => p.id),
+    ["fea-token-weth-v6"],
+  )
+  assert.deepEqual(rejected, [
+    { id: "fea-vault-a-v6", problem: "missing-executor", detail: "multi_step" },
+  ])
+})
+
+test("the executor feature reads its executor and adapters", () => {
+  assert.deepEqual(multiStepFeature(deployment({ "fea-multistep-v6": multiStep() })), {
+    executor: { id: "fea-multistep-v6", ...EXECUTOR },
+    rejected: [],
+  })
+})
+
+test("an executor feature missing a contract is rejected, and so are the vaults it serves", () => {
+  const partial = { ...EXECUTOR }
+  delete partial.skyConverterAdapter
+  const features = { "fea-multistep-v6": multiStep(partial), "fea-vault-a-v6": vaultFeature() }
+
+  assert.deepEqual(multiStepFeature(deployment(features)), {
+    executor: undefined,
+    rejected: [
+      { id: "fea-multistep-v6", problem: "unusable-address", detail: "skyConverterAdapter" },
+    ],
+  })
+  assert.deepEqual(positionFeatures(deployment(features)).rejected, [
+    { id: "fea-vault-a-v6", problem: "missing-executor", detail: "multi_step" },
+  ])
+})
+
+test("two executor features reject both", () => {
+  const { executor, rejected } = multiStepFeature(
+    deployment({ "fea-multistep-v6": multiStep(), "fea-multistep-v7": multiStep() }),
+  )
+
+  assert.equal(executor, undefined)
+  assert.deepEqual(
+    rejected.map((r) => [r.id, r.problem]),
+    [
+      ["fea-multistep-v6", "duplicate-feature"],
+      ["fea-multistep-v7", "duplicate-feature"],
+    ],
+  )
+})

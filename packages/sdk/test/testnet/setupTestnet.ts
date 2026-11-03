@@ -112,7 +112,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
   const profilePath =
     process.env.TESTNET_PROFILE_PATH ??
-    resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v5.json")
+    resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v6.json")
   const oxideManifestUrl = process.env.OXIDE_MANIFEST_URL
   const oxidePortal = process.env.OXIDE_PORTAL
   if (!oxideManifestUrl || !oxidePortal) {

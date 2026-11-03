@@ -25,12 +25,14 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
+import { L1_ADDRESS, isAllZeroHex, isWellFormedNonZeroL1Address } from "./address.js"
 
 export { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "./l1RpcSimulation.js"
+export { isAllZeroHex } from "./address.js"
 export * from "./deployment.js"
+export * from "./positions.js"
 
-// L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
-const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+// L2 (Aztec field) addresses are 32 bytes.
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
@@ -49,22 +51,12 @@ function requirePattern(value: unknown, pattern: RegExp, field: string): string 
   return value
 }
 
-/** True for `0x0`, `0x00…0` — any all-zero hex string. */
-export function isAllZeroHex(value: string): boolean {
-  return /^0x0+$/i.test(value)
-}
-
 /** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
 export function requireNonZeroL1Address(value: unknown, field: string): string {
   const v = requirePattern(value, L1_ADDRESS, field)
   if (isAllZeroHex(v))
     throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
   return v
-}
-
-/** Non-throwing form of {@link requireNonZeroL1Address}, for a field a caller skips rather than rejects. */
-function isWellFormedNonZeroL1Address(value: unknown): value is string {
-  return typeof value === "string" && L1_ADDRESS.test(value) && !isAllZeroHex(value)
 }
 
 /** L2 address that is well-formed AND not the zero address. */

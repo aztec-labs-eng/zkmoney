@@ -21,7 +21,7 @@ import {
  * them as a byte copy of the one `current` names. Bucket, distribution and generation arrive as flags or env;
  * deliberately no environment-name switch anywhere, so one invocation shape serves every tier.
  *
- *   pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> --distribution <id> [--dry-run] [--no-stamp]
+ *   pnpm publish:profile -- --profile profiles/staging-v6.json --generation v6 --bucket <b> --distribution <id> [--dry-run] [--no-stamp]
  *
  * A version object already in the store is left alone when its bytes match ours and refused when they differ:
  * versions are immutable, so a changed one is a new key. Feeding a legacy multi-version document through here with
