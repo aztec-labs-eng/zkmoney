@@ -12,7 +12,9 @@ import {
   createIdentity,
   type AccountRecord,
   createActivity,
+  balanceScope,
   createBalances,
+  createPositions,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -28,6 +30,8 @@ import {
   withdrawalTracker,
   type AccountResource,
   type Balances,
+  type PositionCatalog,
+  type PositionsRegistry,
   type BalanceSource,
   type BalanceStorage,
   type CatchUp,
@@ -104,6 +108,8 @@ export interface SessionDeps {
   wallet: Resource<ObsidionWallet>
   /** The page's, over `wallet`. */
   contractService: Resource<ContractService>
+  /** The page's. */
+  positionCatalog: Resource<PositionCatalog>
   visible: ReadonlyStore<boolean>
   network: Network
   /** Keys the scan's cursor to a non-default node endpoint. */
@@ -264,6 +270,22 @@ export function openSession(deps: SessionDeps) {
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
+  const balancesOf = () =>
+    (balances ??= createBalances(
+      signIn?.balances ?? NO_BALANCES,
+      {
+        network: deps.network,
+        account: accountRecord?.view ?? NOTHING_STORED,
+        tokens: signIn?.tokens.rows ?? NO_ROWS,
+        activeToken: token
+          ? derived([token], (s) =>
+              s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
+            )
+          : memoryStore(null).readonly,
+      },
+      milestones.sync,
+    ))
+  let positions: ReadonlyStore<PositionsRegistry | undefined> | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
   const runtime = startRuntime([tracker, ...features.tasks], {
@@ -318,20 +340,20 @@ export function openSession(deps: SessionDeps) {
     teeSigner,
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
-      return (balances ??= createBalances(
-        signIn?.balances ?? NO_BALANCES,
-        {
-          network: deps.network,
-          account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: signIn?.tokens.rows ?? NO_ROWS,
-          activeToken: token
-            ? derived([token], (s) =>
-                s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,
-              )
-            : memoryStore(null).readonly,
-        },
-        milestones.sync,
-      ))
+      return balancesOf()
+    },
+    /** The positions the wallet shows; undefined until the page's catalog is read. */
+    get positions() {
+      deps.positionCatalog.demand()
+      return (positions ??= createPositions({
+        catalog: derived([deps.positionCatalog], (state) =>
+          state.status === "ready" ? state.value : undefined,
+        ),
+        balances: balancesOf().records,
+        scope: derived([accountRecord?.view ?? NOTHING_STORED], (row) =>
+          row.value ? balanceScope(deps.network, row.value.completeAddress) : null,
+        ),
+      }))
     },
     get requests() {
       return features.views().requests

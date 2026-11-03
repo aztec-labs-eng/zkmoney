@@ -8,7 +8,12 @@ import {
   SERVICE_PORTS,
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
-import { feeTokenBridge, oxideManifestGroups, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  featureBridge,
+  feeTokenBridge,
+  oxideManifestGroups,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -228,6 +233,21 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
+  // Sky Savings is the sandbox's one position: its feature binds the sUSDS bridge as `sUsds`.
+  const positions = (deployment.features ?? []).flatMap((feature) => {
+    const savings = feature.project === "sky" && featureBridge(deployment, feature, "sUsds")
+    if (!savings) return []
+    return [
+      {
+        featureId: feature.id,
+        vault: savings.underlying,
+        portal: savings.portal,
+        name: "Sky Savings",
+        riskText: "Funds in Sky Savings carry the risk of the Sky protocol's contracts.",
+      },
+    ]
+  })
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -267,6 +287,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
           ...(expectedGitSha ? { expectedGitSha } : {}),
         },
         assets,
+        ...(positions.length ? { positions } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },

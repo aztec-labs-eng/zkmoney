@@ -11,10 +11,15 @@ const SKY_EXECUTOR = `0x${"5e".repeat(20)}`
 const OLDER_SKY_EXECUTOR = `0x${"0e".repeat(20)}`
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  resolveSkySavings: async () => ({
-    deployments: { main: MAIN, savings: SAVINGS, skyExecutor: SKY_EXECUTOR },
-    factory: {},
-  }),
+  deploymentPositions: () => [
+    {
+      kind: "sky",
+      sky: {
+        deployments: { main: MAIN, savings: SAVINGS, skyExecutor: SKY_EXECUTOR },
+        factory: {},
+      },
+    },
+  ],
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   getOxideDeployment: async () => ({ deployment: {} }),

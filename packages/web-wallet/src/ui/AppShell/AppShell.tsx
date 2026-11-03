@@ -38,7 +38,7 @@ import {
 import { ensClient } from "../../lib/ens"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
-import { useSavingsAvailable } from "../../features/savings/savingsGateway"
+import { savingsShown } from "../../features/savings/savingsGateway"
 import { UpgradeKeepOpenBanner } from "../../features/migration/UpgradeIntro"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
@@ -183,7 +183,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useResource(useSession().account) || isDemoMode()
-  const savings = useSavingsAvailable()
+  const savings = useStore(session.positions, savingsShown)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&

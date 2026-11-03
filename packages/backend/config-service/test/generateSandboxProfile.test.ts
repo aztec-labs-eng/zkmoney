@@ -485,6 +485,17 @@ describe("assets", () => {
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
+  it("lists the Sky feature's sUSDS bridge as the one position", async () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [{ ...sky!, bridgeId: "brg-susds-v4" }, dai!]
+    const version = liveVersion(await build({ manifest, readSymbol }))
+    expect(version.positions).toEqual([
+      expect.objectContaining({ featureId: "fea-sky-v4", vault: SUSDS, portal: SKY_PORTAL }),
+    ])
+  })
+
   it("leaves out the bridges of another deployment", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments

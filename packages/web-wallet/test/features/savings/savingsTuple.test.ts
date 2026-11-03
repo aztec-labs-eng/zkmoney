@@ -86,10 +86,7 @@ describe("getSavingsTuple", () => {
 
   it("is nothing where the feature pairs Savings with another bridge than Main", async () => {
     state.manifest = manifest(sky({ sUsds: "brg-susds-sandbox", dai: "brg-susds-sandbox" }))
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await expect(getSavingsTuple(getConfig())).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("not the pinned portal"))
-    warn.mockRestore()
   })
 })
 

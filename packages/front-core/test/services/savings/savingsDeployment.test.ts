@@ -4,7 +4,7 @@ import {
   SkyFactoryMismatchError,
   assertSkyFactoryPortals,
   readSkyFactoryPortals,
-  resolveSkySavings,
+  featureSkySavings,
   savingsSourceExecutor,
   skyBridgesOfFactory,
 } from "../../../src/core/services/savings/savingsDeployment"
@@ -96,48 +96,22 @@ const factoryClient = () => ({
   ),
 })
 
-describe("resolveSkySavings", () => {
-  it("pairs the bridges the Sky feature binds by role, with its factory and executor, and reads nothing", async () => {
-    const client = factoryClient()
+const skyOf = (doc: unknown) => {
+  const deployment = deploymentOf(doc)
+  return featureSkySavings(deployment, deployment.features![0]!)
+}
 
-    const sky = await resolveSkySavings(client, deploymentOf(manifest({ features: SKY_FEATURE })))
+describe("featureSkySavings", () => {
+  it("pairs the bridges the Sky feature binds by role, with its factory and executor", () => {
+    const sky = skyOf(manifest({ features: SKY_FEATURE }))
 
     expect(sky?.deployments.main.portal).toBe(MAIN_PORTAL)
     expect(sky?.deployments.savings.portal).toBe(SAVINGS_PORTAL)
     expect(sky?.deployments.skyExecutor).toBe(SKY_EXECUTOR)
     expect(sky?.factory).toEqual({ address: FACTORY, dai: DAI, sUsds: SUSDS })
-    expect(client.readContract).not.toHaveBeenCalled()
   })
 
-  it("prefers the feature over a factory published beside the deployment's fields", async () => {
-    const doc = manifest({ features: SKY_FEATURE, skyEscrowFactory: l1("0f") })
-
-    const sky = await resolveSkySavings(factoryClient(), deploymentOf(doc))
-
-    expect(sky?.factory.address).toBe(FACTORY)
-  })
-
-  it("falls back to the deployment's factory, pairing the bridges of the portals it deposits into", async () => {
-    const client = factoryClient()
-
-    const sky = await resolveSkySavings(
-      client,
-      deploymentOf(manifest({ skyEscrowFactory: FACTORY })),
-    )
-
-    expect(sky?.deployments.main.portal).toBe(MAIN_PORTAL)
-    expect(sky?.deployments.savings.portal).toBe(SAVINGS_PORTAL)
-    expect(sky?.deployments.skyExecutor).toBe(sky?.deployments.savings.plainWithdrawalExecutor)
-    expect(sky?.factory).toEqual({ address: FACTORY, dai: DAI, sUsds: SUSDS })
-  })
-
-  it("finds no Savings on a deployment that names neither", async () => {
-    await expect(
-      resolveSkySavings(factoryClient(), deploymentOf(manifest({}))),
-    ).resolves.toBeUndefined()
-  })
-
-  it("finds no Savings, and says why, on a feature that binds no DAI bridge of the deployment", async () => {
+  it("finds no Savings, and says why, on a feature that binds no DAI bridge of the deployment", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const feature = {
       "fea-sky-sandbox": {
@@ -146,14 +120,12 @@ describe("resolveSkySavings", () => {
       },
     }
 
-    await expect(
-      resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: feature }))),
-    ).resolves.toBeUndefined()
+    expect(skyOf(manifest({ features: feature }))).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no usable dai bridge/))
     warn.mockRestore()
   })
 
-  it("finds no Savings on a feature that lists no usable executor", async () => {
+  it("finds no Savings on a feature that lists no usable executor", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const feature = {
       "fea-sky-sandbox": {
@@ -162,51 +134,15 @@ describe("resolveSkySavings", () => {
       },
     }
 
-    await expect(
-      resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: feature }))),
-    ).resolves.toBeUndefined()
+    expect(skyOf(manifest({ features: feature }))).toBeUndefined()
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no usable skyWithdrawalExecutor/))
     warn.mockRestore()
-  })
-
-  it("finds a schema v4 fallback's Savings bridge in the manifest's other deployments", async () => {
-    const doc = v4Manifest()
-
-    const sky = await resolveSkySavings(factoryClient(), deploymentOf(doc), async () =>
-      oxideManifestDeployments(doc),
-    )
-
-    expect(sky?.deployments.main.portal).toBe(MAIN_PORTAL)
-    expect(sky?.deployments.savings.portal).toBe(SAVINGS_PORTAL)
-    expect(sky?.factory).toEqual({ address: FACTORY, dai: DAI, sUsds: SUSDS })
-  })
-
-  it("finds no Savings where the fallback factory deposits into no listed portal", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const client = { readContract: vi.fn(async () => l1("77")) }
-
-    await expect(
-      resolveSkySavings(client, deploymentOf(manifest({ skyEscrowFactory: FACTORY }))),
-    ).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not portals of the manifest/))
-    warn.mockRestore()
-  })
-
-  it("fails a fallback whose factory cannot be read, so the read is tried again", async () => {
-    const client = { readContract: vi.fn(async () => Promise.reject(new Error("rpc down"))) }
-
-    await expect(
-      resolveSkySavings(client, deploymentOf(manifest({ skyEscrowFactory: FACTORY }))),
-    ).rejects.toThrow("rpc down")
   })
 })
 
 describe("savingsSourceExecutor", () => {
   it("is Main's plain executor for a move in and the Sky executor for a move out", async () => {
-    const sky = await resolveSkySavings(
-      factoryClient(),
-      deploymentOf(manifest({ features: SKY_FEATURE })),
-    )
+    const sky = skyOf(manifest({ features: SKY_FEATURE }))
     const deployments = sky!.deployments
 
     expect(savingsSourceExecutor(deployments, "in")).toBe(deployments.main.plainWithdrawalExecutor)
@@ -261,8 +197,7 @@ describe("the Sky escrow factory's portals", () => {
       },
     ),
   })
-  const savingsOf = async () =>
-    (await resolveSkySavings(factoryClient(), deploymentOf(manifest({ features: SKY_FEATURE }))))!
+  const savingsOf = async () => skyOf(manifest({ features: SKY_FEATURE }))!
 
   it("pass when the factory moves between the feature's DAI and sUSDS bridges, in any case", async () => {
     const sky = await savingsOf()
