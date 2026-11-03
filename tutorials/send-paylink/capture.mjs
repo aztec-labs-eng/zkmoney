@@ -1,6 +1,6 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { captureTutorial } from "../_kit/lib/capture.mjs"
+import { captureTutorial, PAYLINK_INFO_SEEN } from "../_kit/lib/capture.mjs"
 
 /**
  * Send money via paylink: home → Send → Send via paylink → amount + note →
@@ -33,6 +33,7 @@ const hideToasts = {
 
 await captureTutorial(dir, {
   scenario: "activity",
+  localStorage: PAYLINK_INFO_SEEN,
   bootstrap: "/?demo=activity&flowFixture=success",
   variant: mobile ? "mobile" : null,
   viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 },

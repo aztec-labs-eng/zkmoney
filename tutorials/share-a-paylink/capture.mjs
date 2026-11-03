@@ -1,6 +1,6 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { captureTutorial } from "../_kit/lib/capture.mjs"
+import { captureTutorial, PAYLINK_INFO_SEEN } from "../_kit/lib/capture.mjs"
 
 /**
  * "Share a paylink." — two phones, one link. The sender builds a $100 paylink
@@ -50,6 +50,7 @@ const DOMAIN_INFO = {
 if (!only || only === "sender") {
   await captureTutorial(dir, {
     scenario: "funded",
+    localStorage: PAYLINK_INFO_SEEN,
     // The funded scenario opens on $10; the fixture balance covers the $100 link.
     bootstrap: "/?demo=funded&flowFixture=success&balanceFixture=250",
     variant: "sender",

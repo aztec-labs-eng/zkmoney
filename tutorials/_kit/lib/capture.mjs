@@ -22,7 +22,7 @@ const scenarioNames = Object.keys(
   JSON.parse(await readFile(path.join(WALLET, "src/dev/demoScenarios.json"), "utf8")),
 )
 
-const freePort = () =>
+export const freePort = () =>
   new Promise((resolve, reject) => {
     const probe = listen()
     probe.once("error", reject)
@@ -51,6 +51,9 @@ const freePort = () =>
  *   shots[-<variant>]/NN-<id>.jpg one proof per beat (committed)
  *   shots[-<variant>]/report.json capture report: commit, guard verdict, console errors
  */
+/** Skips the paylink explainer a new browser shows before the first link's amount form. */
+export const PAYLINK_INFO_SEEN = { "webwallet.hide-paylink-info": "true" }
+
 export async function captureTutorial(dir, plan) {
   const scenario = plan.scenario ?? "activity"
   if (!scenarioNames.includes(scenario)) {
@@ -105,6 +108,12 @@ export async function captureTutorial(dir, plan) {
       serviceWorkers: "block",
       ...(plan.contextOptions ?? {}),
     })
+    // Device flags a fresh browser lacks, such as a first-use sheet already dismissed.
+    if (plan.localStorage) {
+      await context.addInitScript((items) => {
+        for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value)
+      }, plan.localStorage)
+    }
     // Every origin the capture serves needs local-network access — Chromium
     // otherwise blocks vite's HMR websocket on a dev-server segment.
     for (const allowed of [base.origin, ...(plan.allowedOrigins ?? [])]) {

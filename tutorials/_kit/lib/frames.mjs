@@ -14,7 +14,7 @@ async function main() {
   const variant = args.includes("--variant") ? args[args.indexOf("--variant") + 1] : null
   const suffix = variant ? `-${variant}` : ""
   const video = path.join(dir, `${path.basename(dir)}${suffix}.mp4`)
-  const every = Number(args[args.indexOf("--every") + 1] || 3)
+  const every = args.includes("--every") ? Number(args[args.indexOf("--every") + 1]) : 3
   const at = args.includes("--at") ? args[args.indexOf("--at") + 1].split(",").map(Number) : []
   const outDir = path.join(dir, `review${suffix}`)
   await mkdir(outDir, { recursive: true })

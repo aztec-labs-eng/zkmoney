@@ -1,6 +1,6 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { captureTutorial } from "../_kit/lib/capture.mjs"
+import { captureTutorial, PAYLINK_INFO_SEEN } from "../_kit/lib/capture.mjs"
 
 const dir = path.dirname(fileURLToPath(import.meta.url))
 const wait = (ms = 1100) => ({ action: "wait", ms })
@@ -17,6 +17,7 @@ const clean = { action: "eval", fn: () => {
 
 await captureTutorial(dir, {
   scenario: "funded",
+  localStorage: PAYLINK_INFO_SEEN,
   bootstrap: "/?demo=funded&flowFixture=success&balanceFixture=250&handle=demosender",
   viewport: { width: 1920, height: 1080 },
   deviceScaleFactor: 2,

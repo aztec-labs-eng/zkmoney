@@ -1,6 +1,6 @@
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { captureTutorial } from "../_kit/lib/capture.mjs"
+import { captureTutorial, PAYLINK_INFO_SEEN } from "../_kit/lib/capture.mjs"
 
 /**
  * Getting started: claim a tag, deposit money to the fresh L1 address, send a paylink.
@@ -18,6 +18,7 @@ const mobile = process.argv.includes("--mobile")
 
 await captureTutorial(dir, {
   scenario: "onboarding",
+  localStorage: PAYLINK_INFO_SEEN,
   bootstrap: "/claim?demo=onboarding",
   variant: mobile ? "mobile" : null,
   viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 },

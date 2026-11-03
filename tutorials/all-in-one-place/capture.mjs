@@ -19,7 +19,7 @@ const { loadChromium, localBaseUrl, urlAtOrigin, installCaptureGuard, verificati
 const { locatorFor, settle, FIXTURE_TIME } = await import(
   pathToFileURL(path.join(UICAP, "plan.mjs")),
 )
-const { freePort } = await import(pathToFileURL(path.join(REPO, "tutorials/_kit/lib/devserver.mjs")))
+const { freePort } = await import(pathToFileURL(path.join(REPO, "tutorials/_kit/lib/capture.mjs")))
 
 const SCENARIO = "activity"
 /* 1.6:1, the aspect the film's window frame is cut to. */

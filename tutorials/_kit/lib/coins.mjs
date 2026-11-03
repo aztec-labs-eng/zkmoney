@@ -5,7 +5,7 @@ import { pathToFileURL, fileURLToPath } from "node:url"
 const KIT_LIB = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(KIT_LIB, "../../..")
 export const COIN = path.join(REPO, "tutorials/im-back/coin.png")
-const PILE = path.join(REPO, "packages/launch-campaign-web/src/assets/coins-ring.webp")
+const PILE = path.join(REPO, "tutorials/_kit/assets/coins-ring.webp")
 
 const mulberry32 = (seed) => () => {
   seed |= 0

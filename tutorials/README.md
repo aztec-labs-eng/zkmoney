@@ -77,7 +77,6 @@ Every action a caption names is a real click/fill the capture performed — beat
 | [close-the-diary](./close-the-diary/) | 34-second public-diary concept film for X | Motion design + wallet still | Fictional ledger + existing funded demo screenshot | `film.html`, `render.mjs` |
 | [main-character](./main-character/) | Playful 44-second product promo: tag, funding, and paylinks | web-wallet montage | Existing `onboarding` + `funded` captures; simulated outcomes | `capture.mjs`, `spec.js`, `render.mjs` |
 | [onboard-fund-paylink](./onboard-fund-paylink/) | Claim a tag, deposit money to the fresh L1 address, send a paylink | web-wallet | `onboarding` + `funded` + `flowFixture=success` | `capture.mjs`, `spec.js` |
-| [create-account](./create-account/) | Create a zk.money account: tag, passkey, first L1 deposit | web-wallet | `onboarding` + `funded` | `capture.mjs`, `spec.js` |
 | [add-contact-pay](./add-contact-pay/) | Search a @tag, add the contact, send them money | web-wallet | `contact-search` + `flowFixture=success` | `capture.mjs`, `spec.js` |
 | [claim-payment](./claim-payment/) | Claim a payment link while signed in: Accept → notifications → receipt | web-wallet | `activity` + `flowFixture=success` + `flowEntry=visitor` | `capture.mjs`, `spec.js` |
 | [onboard-via-paylink](./onboard-via-paylink/) | Open a paylink with no account — sign up inside it, claim on landing | web-wallet | `onboarding` + `funded` + `flowFixture` + `flowEntry=visitor` | `capture.mjs`, `spec.js` |
