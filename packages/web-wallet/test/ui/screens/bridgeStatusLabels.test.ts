@@ -10,7 +10,7 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { depositRowStatusLabel } from "../../../src/ui/screens/activityView"
+import { depositRowAmount, depositRowStatusLabel } from "../../../src/ui/screens/activityView"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
@@ -72,6 +72,19 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
     expect(depositStatus(deposit("pendingClaim")).label).toBe("Crediting")
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
+  })
+})
+
+describe("depositRowAmount", () => {
+  it("adds back the price a tag purchase row lists, so the two rows net what landed", () => {
+    const E16 = 10n ** 16n
+    const registered = {
+      ...deposit("claimed"),
+      netAmount: (75n * E16).toString(),
+      fee: (425n * E16).toString(),
+    }
+    expect(depositRowAmount(registered, false)).toBe("+$0.75")
+    expect(depositRowAmount(registered, false, 18, 375n * E16)).toBe("+$4.50")
   })
 })
 

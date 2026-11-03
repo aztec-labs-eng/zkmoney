@@ -344,7 +344,12 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? arriving.net !== undefined
             ? `+${usdFigure(formatUnits(arriving.net, DEFAULT_DECIMALS))}`
             : ""
-          : depositRowAmount(record, !!offer, host.depositDecimals(record.tokenAddress))
+          : depositRowAmount(
+              record,
+              !!offer,
+              host.depositDecimals(record.tokenAddress),
+              item.tagPrice,
+            )
       }
       statusLabel={arriving ? copy.status.pending : depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"

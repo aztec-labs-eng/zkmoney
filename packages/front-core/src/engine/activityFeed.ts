@@ -196,6 +196,11 @@ export type FeedItem = Base &
         processing?: SipaProcessingState
         intent: "deposit" | "registration" | "migration"
         tag?: string
+        /**
+         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
+         * what landed, so the two rows net what the balance gained.
+         */
+        tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
@@ -607,6 +612,7 @@ function depositItems(
       processing,
       intent: tag ? "registration" : burn || isAccountMoveSipa(record) ? "migration" : "deposit",
       tag,
+      ...(purchase.length ? { tagPrice: price } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
