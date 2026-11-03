@@ -24,8 +24,6 @@ export default {
   toggleBalance: "Toggle balance visibility",
   syncing: "Syncing deposits",
   syncingProgress: "Syncing deposits - {percent}%",
-  // Proposed copy, pending review.
-  updating: "Updating…",
   apy: "{apy} APY",
   apyTitle: "Current APY. The rate is variable and set by Sky.",
   earnedTitle: "What your Savings balance is worth above what it cost you, at today's share price.",

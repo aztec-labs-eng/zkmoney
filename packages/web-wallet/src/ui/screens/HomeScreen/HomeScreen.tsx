@@ -518,14 +518,6 @@ function Home() {
                 labelFontSize={12}
               />
             )}
-            {updating && (
-              <LiquidGlassPill
-                label={copy.updating}
-                customIcon={<Spinner size={12} color="currentColor" />}
-                iconLeading
-                labelFontSize={12}
-              />
-            )}
             {customEndpoints && (
               <CustomEndpointsPill
                 label={customEndpoints}
