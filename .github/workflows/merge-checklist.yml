@@ -1,0 +1,30 @@
+# Blocks the merge while the PR description's "Before merging" checklist has an open item. Make the
+# "Merge checklist" job a required status check in the branch's protection rules or ruleset.
+name: Merge checklist
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  # Lets the check tick the boxes of items whose condition now holds. On a fork's PR the token is
+  # read-only; the check then warns and still passes or fails on the conditions.
+  pull-requests: write
+
+concurrency:
+  group: merge-checklist-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge-checklist:
+    name: Merge checklist
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/merge-checklist.mjs sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
