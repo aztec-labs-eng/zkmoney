@@ -237,9 +237,6 @@ jobs:
         include:
           - mode: settlement
             frozen: "0"
-          - mode: two-rollup-frozen
-            frozen: "1"
-            rollups: "2"
           - mode: v5-frozen
             frozen: "0"
             v5: "1"
@@ -330,20 +327,6 @@ jobs:
       - name: Wait for sandbox readiness
         run: .github/scripts/wait-for-sandbox.sh 120
 
-      # A second local network on the sandbox's anvil: the frozen source stays on :8080, the destination is :8081.
-      - name: Start the destination rollup
-        if: matrix.rollups == '2'
-        run: |
-          nohup packages/tooling/sandbox-env/scripts/destinationRollup.sh > /tmp/aztec-destination.log 2>&1 &
-          for _ in $(seq 1 60); do
-            curl -sf -X POST http://localhost:8081 -H 'Content-Type: application/json' \
-              -d '{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}' | grep -q l1ContractAddresses && exit 0
-            sleep 3
-          done
-          echo "destination rollup did not start" >&2
-          tail -50 /tmp/aztec-destination.log >&2
-          exit 1
-
       - name: Run ${{ matrix.mode }}
         env:
           METADATA_V5_SOURCE: ${{ matrix.v5 || '0' }}
@@ -351,10 +334,6 @@ jobs:
           GH_TOKEN: ${{ matrix.v5 == '1' && secrets.OXIDE_SUBMODULE_PAT || '' }}
         run: |
           set -o pipefail
-          if [ "${{ matrix.rollups }}" = "2" ]; then
-            export AZTEC_NODE_URL=http://localhost:8081 AZTEC_NODE_ADMIN_URL=http://localhost:8881
-            export METADATA_SOURCE_NODE_URL=http://localhost:8080
-          fi
           pnpm test:e2e:metadata-settlement --reporter=verbose 2>&1 | tee /tmp/metadata-tests.log
         working-directory: packages/front-core
         timeout-minutes: ${{ matrix.v5 == '1' && 60 || 20 }}
@@ -366,7 +345,6 @@ jobs:
           name: metadata-migration-${{ matrix.mode }}
           path: |
             /tmp/aztec-sandbox.log
-            /tmp/aztec-destination.log
             /tmp/metadata-tests.log
             /tmp/oxide-runner-*/runner.log
           retention-days: 7

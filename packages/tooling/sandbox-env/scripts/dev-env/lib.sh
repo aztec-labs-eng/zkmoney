@@ -33,9 +33,8 @@ start_resolver_service() (
   cd "$SANDBOX_ENV_DIR/resolver-service" && ./run.sh
 )
 
-# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture; 8081 and
-# 8881 are the second rollup destinationRollup.sh starts.
-SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
+# Every backend/chain port the sandbox stack binds. 5097 serves the sanctions-list fixture.
+SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097)
 
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
