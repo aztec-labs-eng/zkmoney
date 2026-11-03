@@ -320,6 +320,17 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(h.claims().gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
   })
 
+  it("hands back the deposit of a link read closed while a claim ran, once that claim fails", async () => {
+    readEarlier()
+    const h = await sheet({}, ticket({ paylinkDeposit: true }))
+    h.reads.answer(fresh())
+    expect(h.flow.claim(false, Promise.resolve(), false)).toBe(true)
+    h.reads.answer(fresh({ status: "claimed" }))
+    expect(h.released).toEqual([])
+    h.claim.end(new Error("refused"))
+    await vi.waitFor(() => expect(h.released).toEqual([SIPA]))
+  })
+
   it("keeps a registration whose burn is on its way", async () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))

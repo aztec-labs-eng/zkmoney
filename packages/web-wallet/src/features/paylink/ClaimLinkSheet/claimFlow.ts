@@ -342,6 +342,7 @@ export function openClaimFlow(
         own.withdrawals.list.subscribe(react),
         own.registrations.view.subscribe(react),
         own.claims.state.subscribe(followAuto),
+        own.claims.state.subscribe(react),
       ]
       watch()
       react()
