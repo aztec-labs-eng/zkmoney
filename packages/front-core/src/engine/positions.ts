@@ -3,12 +3,16 @@
 
 import {
   featureBridge,
+  multiStepFeature,
   positionFeatures,
+  type MultiStepFeature,
   type OxideBridge,
   type OxideDeployment,
   type OxideFeature,
   type PositionConversion,
   type PositionFeature,
+  type PositionFeatures,
+  type RejectedPositionFeature,
   type PositionKind,
 } from "@obsidion/core/oxide"
 import type { Failure } from "@obsidion/core/errors"
@@ -41,15 +45,16 @@ interface PositionBase {
   /** Main's bridge, the pinned one. */
   main: OxideBridge
   position: OxideBridge
-  /** The escrow factory a move between the two burns into. */
-  factory: string
   /** Absent on a held position the profile does not list. */
   display?: PositionDisplay
   /** Users can only move out. */
   exitOnly: boolean
 }
 
-/** `sky` is Sky Savings, on its own feature; the others are `position` features. */
+/**
+ * `sky` is Sky Savings, on its own feature with its own escrow factory; the others are `position`
+ * features, whose vault moves route through the deployment's `multi_step` executor.
+ */
 export type Position =
   | (PositionBase & { kind: "sky"; sky: SkySavings })
   | (PositionBase & { kind: PositionKind; conversion: PositionConversion })
@@ -66,12 +71,15 @@ export interface PositionCatalog {
   listed: readonly Position[]
   /** Listed entries left out. */
   errors: readonly PositionConfigError[]
+  /** The deployment's one `multi_step` executor every vault move routes through. */
+  executor: MultiStepFeature | undefined
 }
 
 export interface PositionsRegistry {
   /** The listed positions, then held ones the profile does not list. */
   positions: readonly Position[]
   errors: readonly PositionConfigError[]
+  executor: MultiStepFeature | undefined
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -87,18 +95,31 @@ function skyPosition(deployment: OxideDeployment, feature: OxideFeature): Positi
     featureId,
     main,
     position,
-    factory: sky.factory.address,
     sky,
     exitOnly: false,
   }
 }
 
-const featurePosition = ({ id, positionEscrowFactory, ...feature }: PositionFeature): Position => ({
+const featurePosition = ({ id, ...feature }: PositionFeature): Position => ({
   ...feature,
   featureId: id,
-  factory: positionEscrowFactory,
   exitOnly: false,
 })
+
+function readPositions(deployment: OxideDeployment, features: PositionFeatures): Position[] {
+  const read = new Map(features.positions.map((p) => [p.id, p]))
+  return (deployment.features ?? []).flatMap((feature) => {
+    const listed = read.get(feature.id)
+    const position =
+      feature.project === SKY_PROJECT
+        ? skyPosition(deployment, feature)
+        : listed && featurePosition(listed)
+    return position ? [position] : []
+  })
+}
+
+const mainIs = (position: Position, pinned: Pick<OxideBridge, "portal">) =>
+  sameAddress(position.main.portal, pinned.portal)
 
 /**
  * The positions of `deployment` whose Main is `pinned`, in manifest order. A malformed feature is
@@ -108,15 +129,23 @@ export function deploymentPositions(
   deployment: OxideDeployment,
   pinned: Pick<OxideBridge, "portal">,
 ): Position[] {
-  const read = new Map(positionFeatures(deployment).positions.map((p) => [p.id, p]))
-  return (deployment.features ?? []).flatMap((feature) => {
-    const listed = read.get(feature.id)
-    const position =
-      feature.project === SKY_PROJECT
-        ? skyPosition(deployment, feature)
-        : listed && featurePosition(listed)
-    return position && sameAddress(position.main.portal, pinned.portal) ? [position] : []
-  })
+  return readPositions(deployment, positionFeatures(deployment)).filter((p) => mainIs(p, pinned))
+}
+
+const describe = ({ problem, detail }: Omit<RejectedPositionFeature, "id">) =>
+  `${problem} ${detail}`
+
+/** Why a listed entry has no position: its feature's rejection, or a Main other than `pinned`. */
+function whyUnlisted(
+  featureId: string,
+  rejected: readonly RejectedPositionFeature[],
+  read: readonly Position[],
+  pinned: Pick<OxideBridge, "portal">,
+): string | undefined {
+  const why = rejected.find((r) => r.id === featureId)
+  if (why) return describe(why)
+  const elsewhere = read.find((p) => p.featureId === featureId)
+  return elsewhere && `main ${elsewhere.main.portal}, pinned ${pinned.portal}`
 }
 
 function mismatch(listing: PositionListing, position: Position): string | undefined {
@@ -133,28 +162,31 @@ export function positionCatalog(
   pinned: Pick<OxideBridge, "portal">,
   listings: readonly PositionListing[],
 ): PositionCatalog {
-  const all = deploymentPositions(deployment, pinned)
-  const rejected = positionFeatures(deployment).rejected
+  const features = positionFeatures(deployment)
+  const read = readPositions(deployment, features)
+  const all = read.filter((p) => mainIs(p, pinned))
+  const multiStep = multiStepFeature(deployment)
+  // A vault rejected for its executor names what is wrong with the `multi_step` feature.
+  const executorProblem = multiStep.rejected.map(describe).join("; ")
+  const rejected = features.rejected.map((r) =>
+    r.problem === "missing-executor" && executorProblem ? { ...r, detail: executorProblem } : r,
+  )
   const listed: Position[] = []
   const errors: PositionConfigError[] = []
   for (const listing of listings) {
     const { featureId, exitOnly, name, curator, riskText } = listing
     const position = all.find((p) => p.featureId === featureId)
     const wrong = position && mismatch(listing, position)
-    const why = rejected.find((r) => r.id === featureId)
-    if (!position)
-      errors.push({
-        featureId,
-        code: "position.unlisted",
-        ...(why ? { detail: `${why.problem} ${why.detail}` } : {}),
-      })
-    else if (wrong) errors.push({ featureId, code: "position.mismatch", detail: wrong })
+    if (!position) {
+      const detail = whyUnlisted(featureId, rejected, read, pinned)
+      errors.push({ featureId, code: "position.unlisted", ...(detail ? { detail } : {}) })
+    } else if (wrong) errors.push({ featureId, code: "position.mismatch", detail: wrong })
     else {
       const display = curator === undefined ? { name, riskText } : { name, curator, riskText }
       listed.push({ ...position, display, exitOnly: !!exitOnly })
     }
   }
-  return { all, listed, errors }
+  return { all, listed, errors, executor: multiStep.executor }
 }
 
 /** The listed positions, then every other one `held` names, as exit-only. */
@@ -167,6 +199,7 @@ export function selectPositions(
   return {
     positions: [...catalog.listed, ...kept.map((p) => ({ ...p, exitOnly: true }))],
     errors: catalog.errors,
+    executor: catalog.executor,
   }
 }
 
@@ -182,6 +215,7 @@ const sameRegistry = (a: PositionsRegistry | undefined, b: PositionsRegistry | u
   (!!a &&
     !!b &&
     a.errors === b.errors &&
+    a.executor === b.executor &&
     a.positions.length === b.positions.length &&
     a.positions.every((p, i) => samePosition(p, b.positions[i]!)))
 

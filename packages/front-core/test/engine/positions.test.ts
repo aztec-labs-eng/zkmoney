@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  MULTI_STEP_CONTRACTS,
+  MULTI_STEP_PROJECT,
+  pinnedOxideDeployment,
+  type OxideFeature,
+} from "@obsidion/core/oxide"
 import {
   createPositions,
   memoryStore,
@@ -17,7 +22,6 @@ const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
 const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458"
 const SKY_FACTORY = "0x00000000000000000000000000000000000000fa"
-const VAULT_FACTORY = "0x00000000000000000000000000000000000000fb"
 const l2 = (byte: string) => `0x${byte.repeat(32)}`
 const SUSDS_L2 = l2("b2")
 const VAULT_L2 = l2("c3")
@@ -65,10 +69,20 @@ const deployment = (sky: Record<string, string> = { dai: "brg-dai-v6", sUsds: "b
                 skyWithdrawalExecutor: `0x${"5e".repeat(20)}`,
               },
             },
+            "fea-multistep-v6": {
+              project: "multi_step",
+              bridges: {},
+              contracts: {
+                multiStepExecutor: `0x${"e1".repeat(20)}`,
+                erc4626Adapter: `0x${"e2".repeat(20)}`,
+                portalDepositAdapter: `0x${"e3".repeat(20)}`,
+                skyConverterAdapter: `0x${"e4".repeat(20)}`,
+              },
+            },
             "fea-vault-morpho-v6": {
               project: "position",
               bridges: { main: "brg-dai-v6", position: "brg-vault-v6" },
-              contracts: { positionEscrowFactory: VAULT_FACTORY },
+              contracts: {},
               variables: { conversion: "DaiUsds" },
             },
           },
@@ -100,13 +114,13 @@ const catalogOf = (listings: PositionListing[], d = deployment()) =>
 const nothingHeld = () => false
 
 describe("positionCatalog", () => {
-  it("shows the listed positions in profile order, each with its kind, bridges, factory and words", () => {
+  it("shows the listed positions in profile order, each with its kind, bridges and words", () => {
     const { positions, errors } = selectPositions(catalogOf([MORPHO, SKY]), nothingHeld)
 
     expect(errors).toEqual([])
-    expect(positions.map((p) => [p.featureId, p.kind, p.factory, p.exitOnly])).toEqual([
-      ["fea-vault-morpho-v6", "vault", VAULT_FACTORY, false],
-      ["fea-sky-v6", "sky", SKY_FACTORY, false],
+    expect(positions.map((p) => [p.featureId, p.kind, p.exitOnly])).toEqual([
+      ["fea-vault-morpho-v6", "vault", false],
+      ["fea-sky-v6", "sky", false],
     ])
     expect(positions[0]).toMatchObject({
       main: { portal: DAI_PORTAL },
@@ -124,7 +138,7 @@ describe("positionCatalog", () => {
   })
 
   it("shows nothing the profile does not list", () => {
-    expect(selectPositions(catalogOf([]), nothingHeld)).toEqual({ positions: [], errors: [] })
+    expect(selectPositions(catalogOf([]), nothingHeld)).toMatchObject({ positions: [], errors: [] })
     expect(catalogOf([]).all.map((p) => p.featureId)).toEqual(["fea-sky-v6", "fea-vault-morpho-v6"])
   })
 
@@ -174,17 +188,64 @@ describe("positionCatalog", () => {
     ])
   })
 
-  it("keeps a position whose Main is another bridge than the pinned one out", () => {
+  it("keeps a position whose Main is another bridge than the pinned one out, and says so", () => {
     const catalog = catalogOf([SKY], deployment({ dai: "brg-vault-v6", sUsds: "brg-susds-v6" }))
 
     expect(catalog.all.map((p) => p.featureId)).toEqual(["fea-vault-morpho-v6"])
-    expect(catalog.errors).toEqual([{ featureId: "fea-sky-v6", code: "position.unlisted" }])
+    expect(catalog.errors).toMatchObject([{ featureId: "fea-sky-v6", code: "position.unlisted" }])
+    expect(catalog.errors[0]?.detail).toContain(VAULT_PORTAL)
+    expect(catalog.errors[0]?.detail).toContain(DAI_PORTAL)
   })
 
   it("marks a position exit-only where the profile does", () => {
     const { positions } = selectPositions(catalogOf([{ ...SKY, exitOnly: true }]), nothingHeld)
 
     expect(positions.map((p) => p.exitOnly)).toEqual([true])
+  })
+})
+
+describe("the multi_step executor", () => {
+  const changed = (change: (features: readonly OxideFeature[]) => OxideFeature[]) => {
+    const d = deployment()
+    return { ...d, features: change(d.features!) }
+  }
+
+  it("is exposed on the catalog and handed on unchanged by the registry", () => {
+    const catalog = catalogOf([MORPHO])
+
+    expect(catalog.executor).toMatchObject({ id: "fea-multistep-v6" })
+    expect(selectPositions(catalog, nothingHeld).executor).toBe(catalog.executor)
+  })
+
+  it("missing, makes a listed vault a config error instead of a position", () => {
+    const catalog = catalogOf(
+      [MORPHO, SKY],
+      changed((features) => features.filter((f) => f.project !== MULTI_STEP_PROJECT)),
+    )
+
+    expect(catalog.executor).toBeUndefined()
+    expect(catalog.listed.map((p) => p.featureId)).toEqual([SKY.featureId])
+    expect(catalog.errors).toMatchObject([
+      { featureId: MORPHO.featureId, code: "position.unlisted" },
+    ])
+    expect(catalog.errors[0]?.detail).toContain(MULTI_STEP_PROJECT)
+  })
+
+  it("unusable, names the contract at fault in the vault's error", () => {
+    const broken = MULTI_STEP_CONTRACTS[1]!
+    const catalog = catalogOf(
+      [MORPHO],
+      changed((features) =>
+        features.map((f) =>
+          f.project === MULTI_STEP_PROJECT
+            ? { ...f, contracts: { ...f.contracts, [broken]: `0x${"0".repeat(40)}` } }
+            : f,
+        ),
+      ),
+    )
+
+    expect(catalog.listed).toEqual([])
+    expect(catalog.errors[0]?.detail).toContain(broken)
   })
 })
 
