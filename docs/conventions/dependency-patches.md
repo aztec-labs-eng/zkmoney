@@ -12,7 +12,8 @@ applying, and an owner who closes the gap. This page records each of them.
 
 Every patch is keyed to one exact version. A version bump leaves the patch behind, and the tests
 named below fail until it is redone or removed. Patches that exist for tests change nothing unless
-a test-only switch is set, so the shipped wallet behaves as the unpatched package does.
+a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
+unpatched package does. The PXE's expiration rule is the exception, as its section says.
 
 ## `@aztec-labs/aztec@6.0.0`
 
@@ -29,24 +30,28 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Upstream**: [aztec-node#602](https://github.com/aztec-labs-eng/aztec-node/pull/602).
 - **Removal**: drop the hunk when the pinned PXE release includes #602.
 
-### Simulated kernels for a light node
+### Kernelless proving when proving is off
 
-- **What**: with proving off and `PXE_SIMULATED_KERNELS` (Node) or `__PXE_SIMULATED_KERNELS` (a
-  page) set, the PXE takes the kernels' outputs from its simulator instead of running the kernel
-  circuits, and still makes the checks only the kernels make: gas against limits, a static call's
-  side effects, key validation requests and a fee payer. In the same mode the simulator takes the
-  transaction's expiration as the kernels do, the minimum over every call.
-- **Why**: the SDK's light node and the web wallet's in-process E2E world check no proofs, and the
-  kernel circuits are most of a transaction's CPU time. Without this a chain suite or an E2E test
-  spends minutes proving.
-- **Gate**: off unless one of the two switches is set; the light node's vitest config and the E2E
-  world set them.
-- **Test**: every SDK light-node suite and every web wallet E2E test runs with the switch, and
+- **What**: with proving off (`proverEnabled` false, from the PXE config or the node's
+  `realProofs`), `#proveTx` proves kernelless. The kernels' outputs come from the simulator, as
+  `#simulateTx` takes them with `skipKernels`, and the proof is the random one the kernel prover
+  returns with fake proofs. The PXE still makes the checks only the kernels make: gas against
+  limits, a static call's side effects, key validation requests and a fee payer. The simulator also
+  takes a transaction's expiration as the private kernels do: the minimum over every call, 0
+  included (`private_kernel_batch_validator.nr`). Unpatched, it skips a call's 0.
+- **Why**: proving off means no proof is checked, so the kernel circuits' witness generation is
+  most of a transaction's CPU time for nothing. A chain suite or an E2E test would spend minutes on
+  it.
+- **Gate**: `proverEnabled`. Every production build proves: the web wallet proves unless
+  `VITE_PROVER_ENABLED=false`, which only CI and E2E builds set, and the backend tools turn it off
+  only on the sandbox network.
+  The expiration rule has no gate: a production simulation takes it too, so a call that sets 0
+  fails its simulation as the kernels would fail its proof.
+- **Test**: every SDK light-node suite and every web wallet E2E test runs with proving off, and
   `test/paylink/email/failures.sandbox.test.ts` covers the expiration rule.
-- **Upstream**: an issue asking for a PXE option that takes simulated kernel outputs when proving
-  is off.
-- **Owner and removal**: the in-process test world's owner. Drop the hunks when the PXE has the
-  option.
+- **Upstream**: none filed.
+- **Owner and removal**: the in-process test world's owner. Drop the hunks when the PXE proves
+  kernelless with proving off and its simulator takes the expiration as the kernels do.
 
 ## `@aztec-labs/kv-store@6.0.0`
 

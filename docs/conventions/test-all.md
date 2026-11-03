@@ -48,9 +48,9 @@ What every change to the build or the tests holds to. A change that breaks one s
   `beforeAll`, not inside the first test.
 - **Passing logs are clean.** A panic, a swallowed error or a recurring warning in a passing run is a
   bug in the test or the code, fixed where it starts, not filtered.
-- **Test seams are inert in production.** Code that tests reach into (cadence's test world, the PXE's
-  simulated kernels, env-named state directories) behaves exactly as before unless a test sets it, and
-  a change to test infrastructure changes no production behaviour.
+- **Test seams are inert in production.** Code that tests reach into (cadence's test world,
+  env-named state directories) behaves exactly as before unless a test sets it, and a change to test
+  infrastructure changes no production behaviour.
 - **The same commands everywhere.** `scripts/test-all.sh` here and `./ci.sh fast|full` on an instance
   run the commands CI3 runs, so a CI failure reproduces on a developer's machine.
 - **The light model is checked against the real thing.** Under `ci-full`, light suites also run
@@ -133,14 +133,14 @@ would rewrite.
 
 ## Each test's own chain
 
-- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no
-  p2p and no sequencer. A transaction is executed and sealed into a block of its own, and the
-  PXE takes the kernels' outputs from its simulator instead of proving. Its L1 is an L1 sim
-  restored from a snapshot of Aztec's L1 contracts as the local network deploys them
+- **The light node** (`packages/sdk/test/lightnode`) is an Aztec node in the test's process: no p2p
+  and no sequencer. A transaction is executed and sealed into a block of its own. Its PXE runs with
+  proving off, so it proves kernelless: the kernels' outputs come from its simulator. Its L1 is an
+  L1 sim restored from a snapshot of Aztec's L1 contracts as the local network deploys them
   (`fixtures/aztec-l1.json`). The snapshot holds two such deployments, each with its own registry,
-  as two local networks on one anvil: a migration test starts a second light node on the other
-  one (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a
-  child process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
+  as two local networks on one anvil: a migration test starts a second light node on the other one
+  (`otherRollup`), and the others never see it. The metadata settlement suite's relayer is a child
+  process, so that suite's node and L1 also listen on local ports (`LIGHT_NODE_HTTP`).
 - **The L1 sim** (`@obsidion/l1-sim`) is an `@ethereumjs/vm` chain behind an EIP-1193 provider or
   a local JSON-RPC URL. It mines each transaction as it arrives, or with automine off pools it for
   the next mine as anvil does, and answers anvil's cheat codes.

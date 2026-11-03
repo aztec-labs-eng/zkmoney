@@ -10,7 +10,7 @@ export default mergeConfig(
     test: {
       globalSetup: [fileURLToPath(new URL("../sdk/test/lightnode/snapshot-dir.ts", import.meta.url))],
       setupFiles: [fileURLToPath(new URL("../sdk/test/lightnode/setup.ts", import.meta.url))],
-      env: { LIGHT_NODE: "1", PXE_SIMULATED_KERNELS: "1" },
+      env: { LIGHT_NODE: "1" },
     },
   }),
 )
