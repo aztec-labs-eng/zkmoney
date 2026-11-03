@@ -6,8 +6,6 @@ import {
   UpgradeActivity,
   bestEffort,
   derived,
-  linkRows,
-  memoryStore,
   onRefundInFlightChanged,
   OPEN,
   PENDING,
@@ -20,6 +18,7 @@ import {
   type FeedSources,
   type Loaded,
   type OldVersionWithdrawal,
+  type Operations,
   type PaylinkRecord,
   type Paylinks,
   type ReadonlyStore,
@@ -65,42 +64,20 @@ export const oldVersionWithdrawalRecords = () =>
 
 /**
  * What Home reads beside its window: every pending row, every row that pays a request, and the
- * links still in escrow, as records and as rows with those pending among them.
+ * links still in escrow.
  */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
-  open: ReadonlyStore<RecordSet<Transaction>>
-  openLinks: ReadonlyStore<RecordSet<PaylinkRecord>>
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>
   paying: ReadonlyStore<RecordSet<Transaction>>
 }
 
 export function activityReads(activity: Activity, paylinks: Paylinks): ActivityReads {
-  const pending = activity.query("pending", PENDING)
-  const openLinks = paylinks.query("open", OPEN)
   return {
-    pending,
-    open: withLinks(pending, paylinks.view, openLinks),
-    openLinks,
+    pending: activity.query("pending", PENDING),
+    open: paylinks.query("open", OPEN),
     paying: activity.query("request", {}),
   }
-}
-
-const NO_LINKS = memoryStore<RecordSet<PaylinkRecord>>({
-  records: [],
-  loaded: true,
-  failed: false,
-}).readonly
-
-/**
- * `rows` with each link of `links` shown on its funding row, and each of `listed` with no row among
- * them added.
- */
-export function withLinks(
-  rows: ReadonlyStore<RecordSet<Transaction>>,
-  links: ReadonlyStore<RecordSet<PaylinkRecord>>,
-  listed: ReadonlyStore<RecordSet<PaylinkRecord>> = NO_LINKS,
-): ReadonlyStore<RecordSet<Transaction>> {
-  return derived([rows, links, listed] as const, linkRows)
 }
 
 /** Several reads as one, each record once: loaded once all are, failed if any is. */
@@ -116,12 +93,14 @@ export function mergedRows<R extends { id: string } = Transaction>(
 
 export type FeedBase = Omit<FeedSources, "rows">
 
-/** What every feed reads beside its rows. */
+/** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
   requests: Requests,
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
+  paylinks: Pick<Paylinks, "view">,
+  operations: Pick<Operations, "view">,
 ): ReadonlyStore<FeedBase> {
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
     get: refundsInFlight,
@@ -129,6 +108,8 @@ export function feedBase(
   }
   return derived(
     [
+      paylinks.view,
+      operations.view,
       requests.view,
       requests.loaded,
       sipaDeposits.view,
@@ -142,6 +123,8 @@ export function feedBase(
       wallClock,
     ] as const,
     (
+      links,
+      ops,
       requests,
       requestsLoaded,
       deposits,
@@ -154,6 +137,8 @@ export function feedBase(
       catching,
       now,
     ) => ({
+      links,
+      operations: ops,
       requests,
       requestsLoaded,
       deposits,

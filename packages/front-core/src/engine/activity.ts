@@ -16,8 +16,10 @@ import {
 import { WalletError, type Failure } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import { legacyRow, legacyRows } from "./activityLegacy"
-import { linkRows, moveLinksOut } from "./paylinks"
+import { legacyLinkRows, moveLinksOut } from "./paylinks"
 import type { PaylinkRecord } from "./paylinkTransition"
+import { operationIndex } from "./operations"
+import type { OperationRecord } from "./operationTransition"
 import { memoryStore, type ReadonlyStore } from "./store"
 
 /** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
@@ -117,6 +119,7 @@ const lower = (value: string) => value.toLowerCase()
 
 const PREFIX = "acct/activity"
 const LINKS = "acct/paylinks"
+const OPERATIONS = "acct/operations"
 
 /** Index values: present, lowercase, and free of the key separator. */
 function values(...raw: (string | undefined | null | false)[]): string[] {
@@ -153,9 +156,12 @@ export function storedActivity(db: {
       const raw = db.get(k)
       return raw === null || raw === undefined ? [] : [decodeRecord(raw) as R]
     })
-  const links = { records: read<PaylinkRecord>(LINKS), loaded: true, failed: false }
-  const saved = linkRows({ records: read<Transaction>(PREFIX), loaded: true, failed: false }, links)
-  return [...saved.records, ...legacyRows((k) => db.get(k))]
+  const saved = legacyLinkRows(
+    read<Transaction>(PREFIX),
+    read<PaylinkRecord>(LINKS),
+    operationIndex(read<OperationRecord>(OPERATIONS)),
+  )
+  return [...saved, ...legacyRows((k) => db.get(k))]
 }
 
 /**

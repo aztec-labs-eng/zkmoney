@@ -13,7 +13,6 @@ import {
   bestEffort,
   deriveBootstrapKey,
   isDust,
-  linkRow,
   loadRecords,
   movePreviousBalance,
   observeWatch,
@@ -505,7 +504,7 @@ export class PreviousAccountWatcher {
           return undefined
         })
       : undefined
-    const refunding = !!links?.some((link) => refundOnItsWay(linkRow(link), address))
+    const refunding = !!links?.some((link) => refundOnItsWay(link, address))
     const observation = {
       completed: passCompleted && complete && !!links && !!records,
       held: read.some(holds) || recordHolds || refunding,

@@ -7,6 +7,7 @@ import { session } from "../../../src/session/session"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
+import type { OperationHandle } from "../../../src/features/operations/operations"
 import { fixtureState, inOperation, operation, pause } from "./control"
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
@@ -38,8 +39,8 @@ function requireRow(matched: boolean, operation: string): void {
 /** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
-  const rows = await linkedActivity(session().activity, session().paylinks)
-  return rows.filter((row) => row.operationId?.startsWith("capture-paylink-")).map((tx) => {
+  const rows = await linkedActivity(session().activity, session().paylinks, session().operations)
+  return rows.filter((row) => row.operationId?.startsWith("capture-")).map((tx) => {
     const row = tx as PaylinkTransaction
     return { operationId: row.operationId, kind: row.kind, status: row.status, txHash: row.txHash, amount: row.token?.amount, paylink: row.paylink, secret: row.payToEmailSecret }
   })
@@ -55,17 +56,20 @@ export const createSponsoredLink: typeof actual.createSponsoredLink = (...args) 
     ? inOperation(
         "paylink-create",
         `$${args[1]} paylink`,
-        () => fakeCreate(...args),
+        (op) => fakeCreate(op, ...args),
         (link) => link.txHash,
       )
     : actual.createSponsoredLink(...args)
-const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
+const fakeCreate = async (
+  op: OperationHandle,
+  ...args: Parameters<typeof actual.createSponsoredLink>
+) => {
   const [deps, amount, onStage, opts] = args
   onStage?.("building")
   const fragments = demoClaimFragments()
   const fragment = opts?.email ? fragments.email : fragments.direct
   const params = decodePaylinkInline(fragment)
-  const { store, id, txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
+  const { txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
   // Synthetic fields for rendering; no escrow or funding transaction is created.
   const prepared = { ...params, secret: Fr.fromString(txHash) }
   const link = {
@@ -76,34 +80,29 @@ const fakeCreate: typeof actual.createSponsoredLink = async (...args) => {
   }
   const now = Math.floor(Date.now() / 1000)
   const untilClaimable = now + (opts?.expiryDays ?? 30) * 86_400
-  await store.insertPending(pendingLinkRow(id, {
-    action: PaylinkActionEnum.PAY, flavor: link.flavor, kind: "paylink-create", to: opts?.email,
-    token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
+  const draft = {
+    timestamp: Date.now(), operationId: op.operationId, networkId: ROLLUP, flavor: link.flavor, kind: "paylink-create" as const,
+    to: opts?.email, token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
     obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
-  }))
-  try {
-    await operation("paylink-create", onStage, true, {
-      operationId: id,
-      txHash,
-      onPrepared: async () => {
-        await actual.savePreparedLink(session(), id, {
-          payToEmailSecret: prepared.secret.toString(),
-          paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
-          untilClaimable, refundableUntil: untilClaimable,
-        })
-        opts?.onLink?.(link)
-      },
-    })
-    const settledLink = { ...link, txHash }
-    await actual.saveLinkTxHash(session(), id)(txHash)
-    await actual.finishPaylinkRow(session(), id, txHash, settledLink.url)
-    return settledLink
-  } catch (error) {
-    await store.fail(id, { code: "tx.failed" })
-    throw error
   }
+  await operation("paylink-create", onStage, true, {
+    operationId: op.operationId,
+    txHash,
+    onPrepared: async () => {
+      await actual.savePreparedLink(session(), draft, {
+        payToEmailSecret: prepared.secret.toString(),
+        paylink: link.url, fallbackSecret: field("1d"), fromClaimable: now + 300,
+        untilClaimable, refundableUntil: untilClaimable,
+      })
+      opts?.onLink?.(link)
+    },
+    onTxHash: actual.saveLinkTxHash(session(), op.operationId),
+  })
+  const settledLink = { ...link, txHash }
+  await actual.fundLink(session(), op.operationId, settledLink.url)
+  return settledLink
 }
 export const claimSponsoredLink: typeof actual.claimSponsoredLink = (...args) =>
   fixtureState()

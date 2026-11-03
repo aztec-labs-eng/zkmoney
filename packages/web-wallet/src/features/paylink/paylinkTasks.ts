@@ -9,6 +9,7 @@ import {
   task,
   within,
   type Activity,
+  type Operations,
   type Paylinks,
   type After,
   type Database,
@@ -101,6 +102,7 @@ export function paylinkSweep(
 export interface ChainPassDeps {
   activity: Activity
   paylinks: Paylinks
+  operations: Pick<Operations, "view">
   db: Database
   /** The cached master secret; undefined while the account is locked, which skips the rebuild. */
   secretKey(): Promise<Fr | undefined>
@@ -145,6 +147,7 @@ export const chainPass =
           {
             checkSpent: checkSpentViaPaylinkService(paylinkService),
             links: deps.paylinks,
+            operations: deps.operations,
             activity: deps.activity,
           },
           wallet.networkId,

@@ -73,7 +73,7 @@ export async function markRefundedSourceLinks(o: {
     paylinkRows: () =>
       sourceLinkRows({
         ...o,
-        rows: () => linkedActivity(session().activity, session().paylinks),
+        rows: () => linkedActivity(session().activity, session().paylinks, session().operations),
       }),
   })
   if (!refunded.length) return
@@ -126,6 +126,6 @@ export async function sourceLinkRows(o: {
  */
 async function browserRows(): Promise<Transaction[]> {
   const others = await webStorage.readOtherDatabases(storedActivity)
-  const own = await linkedActivity(session().activity, session().paylinks)
+  const own = await linkedActivity(session().activity, session().paylinks, session().operations)
   return [...own, ...(others.flat() as Transaction[])]
 }

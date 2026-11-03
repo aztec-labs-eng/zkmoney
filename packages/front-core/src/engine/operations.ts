@@ -1,6 +1,7 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../core/services/transactions/trackSubmission"
+import type { TransactionStatus } from "../types/transactions"
 import type { Database, Write } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import {
@@ -50,7 +51,7 @@ export interface Operations {
    * Ends every `local` record that started by `activeSince`: one tab runs the wallet and starts
    * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
    * proving or was handed off fails; any other lost nothing and goes. A resumable one waits for its
-   * owner. Ended records past retention go too. One write.
+   * owner. Ended records past retention go too, except a failure with a hash. One write.
    */
   sweep(activeSince: number, now?: number): Promise<void>
   /**
@@ -118,6 +119,50 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
     delete record.scope
     return [record]
   })
+}
+
+/** A record's funding: its operation's state, or as the record's own hash shows it. */
+export type Funding = OperationRecord["state"] | "unsent"
+
+/** Operations by id and by hash, for {@link withOperation}. */
+export interface OperationIndex {
+  byId: ReadonlyMap<string, OperationRecord>
+  byHash: ReadonlyMap<string, OperationRecord>
+}
+
+export function operationIndex(records: readonly OperationRecord[]): OperationIndex {
+  const byId = new Map<string, OperationRecord>()
+  const byHash = new Map<string, OperationRecord>()
+  for (const r of records) {
+    byId.set(r.operationId, r)
+    if (r.txHash) byHash.set(r.txHash.toLowerCase(), r)
+  }
+  return { byId, byHash }
+}
+
+/** A funding as a row's status: one never sent reads failed. */
+export const FUNDING_STATUS: Record<Funding, TransactionStatus> = {
+  unsent: "failed",
+  local: "pending",
+  sent: "pending",
+  settled: "success",
+  failed: "failed",
+}
+
+/**
+ * The one join of a domain record to its operation, by `operationId`, else by hash. A record no
+ * operation here ran (rebuilt from chain, made on another device) is funded once it holds a hash.
+ */
+export function withOperation<R extends { operationId?: string; txHash?: string }>(
+  record: R,
+  index: OperationIndex,
+): { record: R; op?: OperationRecord; funding: Funding } {
+  const op =
+    (record.operationId && index.byId.get(record.operationId)) ||
+    (record.txHash && index.byHash.get(record.txHash.toLowerCase())) ||
+    undefined
+  if (op) return { record, op, funding: op.state }
+  return { record, funding: record.txHash ? "settled" : "unsent" }
 }
 
 const listed = (r: OperationRecord) => !r.background
@@ -201,7 +246,8 @@ export function createOperations({
       await db.write(async (w) => {
         for (const r of records) {
           if (r.endedAt !== undefined && now - r.endedAt > ENDED_RETENTION_MS) {
-            await store.remove(r.operationId, w)
+            // A failure with a hash is the one record that its transfer never landed.
+            if (!(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
             if (r.provingStartedAt === undefined && r.handedOffAt === undefined)
               await store.remove(r.operationId, w)

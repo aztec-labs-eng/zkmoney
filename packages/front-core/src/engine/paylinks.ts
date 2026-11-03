@@ -6,6 +6,8 @@ import type { PaylinkTransaction, Transaction } from "../types/transactions"
 import { legacyRow, legacyRows } from "./activityLegacy"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
+import { operationIndex, withOperation, type Funding, type OperationIndex } from "./operations"
+import type { OperationRecord } from "./operationTransition"
 import { paylinkTransition, type PaylinkEvent, type PaylinkRecord } from "./paylinkTransition"
 import {
   decodeRecord,
@@ -203,8 +205,8 @@ export interface Paylinks {
   get(id: string, w?: Write): Promise<PaylinkRecord | undefined>
   /** The link funded, or refunded, by this transaction. */
   byHash(txHash: string, w?: Write): Promise<PaylinkRecord | undefined>
-  /** Drops a link no transaction funded. */
-  remove(id: string, w?: Write): Promise<void>
+  /** Drops a link no transaction funded, in the write that reads its hash. */
+  remove(id: string, w: Write): Promise<void>
   /** Files a link made or rebuilt here; one already filed keeps what it holds. */
   put(link: PaylinkRecord, w?: Write): Promise<void>
   /** Applies `event` through `paylinkTransition`; resolves to the new record, or undefined. */
@@ -264,12 +266,16 @@ export function createPaylinks({ db }: { db: Database }): Paylinks {
   }
 }
 
-/** The status a link with no funding row among those read shows: sent, or never sent. */
-const SENT = { status: "success", detailedStatus: QueueStatus.SUCCESS, progress: 100 } as const
-const UNSENT = { status: "failed", detailedStatus: QueueStatus.FAILED, progress: 100 } as const
+const STATUS: Record<Funding, Pick<Transaction, "status" | "detailedStatus">> = {
+  unsent: { status: "failed", detailedStatus: QueueStatus.FAILED },
+  local: { status: "pending", detailedStatus: QueueStatus.PENDING },
+  sent: { status: "pending", detailedStatus: QueueStatus.MINING },
+  settled: { status: "success", detailedStatus: QueueStatus.SUCCESS },
+  failed: { status: "failed", detailedStatus: QueueStatus.FAILED },
+}
 
-/** The funding transfer's fields a link's row shows. */
-const STATUS = [
+/** The funding row's fields a link's row shows in that format. */
+const ROW_FIELDS = [
   "status",
   "detailedStatus",
   "progress",
@@ -281,61 +287,50 @@ const STATUS = [
   "blockHash",
 ] as const
 
-/** The link as a history row: its record, with the status of its funding transfer `funding`. */
-export function linkRow(link: PaylinkRecord, funding?: Transaction): PaylinkTransaction {
-  const status = funding
-    ? Object.fromEntries(STATUS.flatMap((f) => (funding[f] === undefined ? [] : [[f, funding[f]]])))
-    : link.txHash
-    ? SENT
-    : UNSENT
-  return {
-    ...link,
-    ...status,
-    id: funding?.id ?? (link.txHash ? link.txHash.toLowerCase() : link.id),
-    txHash: link.txHash ?? funding?.txHash ?? "",
-    action: PaylinkActionEnum.PAY,
-    emailPaymentAction: PaylinkActionEnum.PAY,
-  } as PaylinkTransaction
-}
-
 /**
- * `rows` with each link's funding row, matched by operation or hash, shown as the link's row, and
- * each of `listed` with no funding row among them added. Loaded once all three are.
+ * `rows` in the format older builds kept, which other rollups' readers take: each link as its
+ * funding row, its status from its operation, else from its funding row among `rows`.
  */
-export function linkRows(
-  rows: RecordSet<Transaction>,
-  links: RecordSet<PaylinkRecord>,
-  listed?: RecordSet<PaylinkRecord>,
-): RecordSet<Transaction> {
-  const byOperation = new Map<string, PaylinkRecord>()
-  const byHash = new Map<string, PaylinkRecord>()
-  for (const link of links.records) {
-    if (link.operationId) byOperation.set(link.operationId, link)
-    if (link.txHash) byHash.set(link.txHash.toLowerCase(), link)
+export function legacyLinkRows(
+  rows: readonly Transaction[],
+  links: readonly PaylinkRecord[],
+  ops: OperationIndex,
+): Transaction[] {
+  const byHash = new Map(links.flatMap((l) => (l.txHash ? [[l.txHash.toLowerCase(), l]] : [])))
+  const shown = new Set<string>()
+  const linked = (link: PaylinkRecord, row?: Transaction): Transaction => {
+    shown.add(link.id)
+    const { op, funding } = withOperation(link, ops)
+    const kept = row
+      ? Object.fromEntries(ROW_FIELDS.flatMap((f) => (row[f] === undefined ? [] : [[f, row[f]]])))
+      : {}
+    const status = op || !row ? { ...kept, ...STATUS[funding], progress: 100 } : kept
+    return {
+      ...link,
+      ...status,
+      id: row?.id ?? (link.txHash ? link.txHash.toLowerCase() : link.id),
+      txHash: link.txHash ?? "",
+      action: PaylinkActionEnum.PAY,
+      emailPaymentAction: PaylinkActionEnum.PAY,
+    } as PaylinkTransaction
   }
-  const joined = new Set<string>()
-  const records = rows.records.map((row) => {
-    const link =
-      (row.operationId && byOperation.get(row.operationId)) ||
-      (row.txHash && byHash.get(row.txHash.toLowerCase()))
-    if (!link) return row
-    joined.add(link.id)
-    return linkRow(link, row)
+  const out = rows.map((row) => {
+    const link = row.txHash ? byHash.get(row.txHash.toLowerCase()) : undefined
+    return link && !shown.has(link.id) ? linked(link, row) : row
   })
-  for (const link of listed?.records ?? []) if (!joined.has(link.id)) records.push(linkRow(link))
-  return {
-    records,
-    loaded: rows.loaded && links.loaded && (listed?.loaded ?? true),
-    failed: rows.failed || links.failed || (listed?.failed ?? false),
-  }
+  return [...out, ...links.filter((link) => !shown.has(link.id)).map((link) => linked(link))]
 }
 
-/** Every activity row with every link folded in, read once. */
+/** Every activity row with every link folded in, in {@link legacyLinkRows}' format, read once. */
 export async function linkedActivity(
   activity: { all(): Promise<readonly Transaction[]> },
   paylinks: Pick<Paylinks, "view">,
+  operations: { view: ReadonlyStore<RecordSet<OperationRecord>> },
 ): Promise<Transaction[]> {
-  const [rows, links] = await Promise.all([activity.all(), loadRecords(paylinks.view)])
-  const all = { records: links, loaded: true, failed: false }
-  return [...linkRows({ records: rows, loaded: true, failed: false }, all, all).records]
+  const [rows, links, ops] = await Promise.all([
+    activity.all(),
+    loadRecords(paylinks.view),
+    loadRecords(operations.view),
+  ])
+  return legacyLinkRows(rows, links, operationIndex(ops))
 }

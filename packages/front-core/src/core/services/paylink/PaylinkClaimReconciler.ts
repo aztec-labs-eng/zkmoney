@@ -2,6 +2,8 @@ import type { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import type { Activity } from "../../../engine/activity"
+import { FUNDING_STATUS, operationIndex, withOperation } from "../../../engine/operations"
+import type { Operations } from "../../../engine/operations"
 import type { Paylinks } from "../../../engine/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import { loadRecords } from "../../../engine/persistentStore"
@@ -28,7 +30,9 @@ export interface LinkSweepDeps {
   /** One batched read per pass. */
   checkSpent: CheckSpent
   links: Pick<Paylinks, "view" | "apply">
-  /** The refunds' own rows, whose outcome settles their links. */
+  /** The refunds' operations, whose outcome settles their links. */
+  operations: Pick<Operations, "view">
+  /** A refund's row where an older build kept one. */
   activity: Pick<Activity, "byHash">
 }
 
@@ -92,16 +96,20 @@ export async function sweepLinks(
   networkId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const links = await loadRecords(deps.links.view)
+  const [links, ops] = await Promise.all([
+    loadRecords(deps.links.view),
+    loadRecords(deps.operations.view).then(operationIndex),
+  ])
   for (const link of links) {
-    if (!link.refundTxHash || link.isRefunded || link.isMigrated) continue
-    const refund = await deps.activity.byHash(link.refundTxHash)
-    if (!refund || refund.status === "pending") continue
     const { refundTxHash } = link
+    if (!refundTxHash || link.isRefunded || link.isMigrated) continue
+    const { op, funding } = withOperation({ txHash: refundTxHash }, ops)
+    const status = op ? FUNDING_STATUS[funding] : (await deps.activity.byHash(refundTxHash))?.status
+    if (!status || status === "pending") continue
     if (signal?.aborted) return
     await deps.links.apply(
       link.id,
-      refund.status === "success"
+      status === "success"
         ? { type: "refunded", refundTxHash }
         : { type: "refundDropped", refundTxHash },
     )

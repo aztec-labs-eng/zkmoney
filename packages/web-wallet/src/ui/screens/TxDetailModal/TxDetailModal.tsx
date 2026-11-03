@@ -129,17 +129,19 @@ export function TxDetailModal({
   // never read differently.
   const linkView = row.paylinkRow
     ? paylinkRowView(row.paylinkRow, {
+        status: row.status,
+        create: true,
         linkStatus,
         offer:
           linkStatus && chainNow != null
-            ? creatorLinkAction(row.paylinkRow, {
+            ? creatorLinkAction(row.paylinkRow, row.status, {
                 nowSec: chainNow,
                 liveStatus: linkStatus,
                 account: deps?.account.getAddress().toString(),
               })
             : null,
         refundStatus: row.refundStatus,
-        refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret ?? ""),
+        refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret),
         retired: isOtherRollupLink(row.paylinkRow, networkId),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })

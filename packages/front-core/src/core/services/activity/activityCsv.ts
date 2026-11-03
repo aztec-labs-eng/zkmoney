@@ -11,6 +11,7 @@ import { formatUnits } from "viem"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
+import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
 import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
@@ -85,7 +86,10 @@ export interface ActivityCsvToken {
 
 export interface ActivityCsvSources {
   walletToken: ActivityCsvToken
+  /** Transfers; a listed link's funding transfer is left out, as the link reports it. */
   transactions: readonly Transaction[]
+  /** Created links, with their funding's state. */
+  links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
   requests: readonly PaymentRequest[]
 }
@@ -268,7 +272,16 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     ]),
     requestAddresses: requestLinkedSipaAddresses(sources.requests),
   }
-  const txRows = sources.transactions.flatMap((tx) => {
+  const funded = new Set(
+    (sources.links ?? []).flatMap(({ link }) => (link.txHash ? [link.txHash.toLowerCase()] : [])),
+  )
+  const transfers = sources.transactions.filter(
+    (tx) => !tx.txHash || !funded.has(tx.txHash.toLowerCase()),
+  )
+  const links = (sources.links ?? []).map(
+    ({ link, status }) => ({ ...link, status, action: PaylinkActionEnum.PAY } as Transaction),
+  )
+  const txRows = [...transfers, ...links].flatMap((tx) => {
     const row = TRANSACTION_ACTION[tx.action]
     return row && TRANSACTION_SETTLED[tx.status] ? [row(tx, sources.walletToken)] : []
   })

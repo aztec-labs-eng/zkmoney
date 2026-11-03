@@ -1,18 +1,19 @@
 import type { PaylinkTransaction } from "../types/transactions"
+import type { DomainRecord } from "./operationTransition"
 
 type RefundKind = NonNullable<PaylinkTransaction["refundKind"]>
 
 /**
  * A link this account created, keyed by `linkIdentity(type, secret)` so no key holds the secret.
- * Its funding transfer is the activity row or operation that `operationId` and `txHash` name; the
- * record holds the link's own lifecycle and never the transfer's status.
+ * It holds the escrow's facts and its claim and refund lifecycle; whether its funding went out is
+ * its operation's, read through `withOperation`.
  */
-export type PaylinkRecord = {
+export type PaylinkRecord = DomainRecord<{
   id: string
   /** When the link was made. */
   timestamp: number
   operationId?: string
-  /** The funding transfer's hash, saved before the node takes it. */
+  /** The escrow's funding hash, saved before the node takes it: the note, rescan and refund key. */
   txHash?: string
   networkId?: string
   kind?: PaylinkTransaction["kind"]
@@ -41,7 +42,7 @@ export type PaylinkRecord = {
   isMigrated?: boolean
   /** Bumped by each reorg that unspends the link; stale claim writes carry an older one. */
   reorgEpoch?: number
-}
+}>
 
 /**
  * What changes a link. The create flow writes `sent` and `funded`; the sweep writes `claimed` and
