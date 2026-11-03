@@ -147,8 +147,6 @@ beforeEach(async () => {
       recheck: wake,
     },
   })
-  const { activity } = open
-  for (const row of await activity.all()) await activity.remove(row.id)
   facts = undefined
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -192,7 +190,7 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     expect(facts).toBe("checking")
 
     await act(async () => {
-      await session().activity.importHistoricRows([rebuilt])
+      await session().transfers.importHistoricRows([rebuilt])
       markPaylinksRescanned(true)
     })
     await settle()
@@ -205,7 +203,7 @@ describe("the backup entry's open paylinks on a fresh device", () => {
     expect(links()).toBe(0)
 
     await act(async () => {
-      await session().activity.importHistoricRows([rebuilt])
+      await session().transfers.importHistoricRows([rebuilt])
     })
     await settle()
     expect(links()).toBe(1)
@@ -247,7 +245,7 @@ describe("the backup entry's chain read", () => {
   it("counts a link's refund into Main Account's move, and holds on a create in flight", async () => {
     await sync()
     await act(async () => {
-      await session().activity.importHistoricRows([
+      await session().transfers.importHistoricRows([
         { ...rebuilt, amountAtomic: (3n * DAI).toString() },
       ])
       markPaylinksRescanned(true)
@@ -277,7 +275,7 @@ describe("the backup entry's chain read", () => {
     await sync()
     await act(async () => {
       // Its cancel window has all but closed, well before its expiry.
-      await session().activity.importHistoricRows([
+      await session().transfers.importHistoricRows([
         { ...rebuilt, refundableUntil: NOW + 10, untilClaimable: NOW + 60 },
       ])
       markPaylinksRescanned(true)
