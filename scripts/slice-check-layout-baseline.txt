@@ -4,6 +4,7 @@ cycle features/backupPasskey -> features/deposit
 cycle features/backupPasskey -> features/migration
 cycle features/backupPasskey -> features/operations
 cycle features/backupPasskey -> features/paylink
+cycle features/backupPasskey -> features/savings
 cycle features/backupPasskey -> features/withdraw
 cycle features/broadcasts -> features/backupPasskey
 cycle features/broadcasts -> features/deposit
