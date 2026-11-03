@@ -12,6 +12,7 @@
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
 #   deps ─┬─ contracts ── web-deps ─┬─ unit-tests (also waits for desktop-deps)
+#         │                         ├─ app-builds
 #         │                         └─ e2e-runtime ─┬─ chain-tests
 #         │                                         ├─ e2e-world ── wallet-dist ── e2e-tests
 #         │                                         └─ v5-deps ── v5-tests (full only)
@@ -55,11 +56,11 @@ endef
 # BOOTSTRAP TARGETS
 #==============================================================================
 
-fast: unit-tests chain-tests e2e-tests
+fast: unit-tests chain-tests e2e-tests app-builds
 
 full: fast v5-tests
 
-build: web-deps desktop-deps e2e-runtime e2e-world wallet-dist
+build: web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
 
 #==============================================================================
 # BUILD STEPS
@@ -79,6 +80,10 @@ contracts: deps
 # The web wallet's dependency closure, pnpm build:web-deps.
 web-deps: contracts
 	$(call build,$@,web_deps)
+
+# The other web apps' production builds: auth-web, desktop-download-web, paylink-web, web-bench and web-faucet.
+app-builds: web-deps
+	$(call build,$@,app_builds)
 
 # @oxide/noir-contracts.js and the resolver's and relayer's runtime copies.
 e2e-runtime: web-deps
@@ -116,5 +121,5 @@ e2e-tests: wallet-dist
 v5-tests: v5-deps
 	$(call test,$@,v5)
 
-.PHONY: fast full build deps desktop-deps contracts web-deps e2e-runtime e2e-world wallet-dist v5-deps unit-tests \
-	chain-tests e2e-tests v5-tests
+.PHONY: fast full build deps desktop-deps contracts web-deps app-builds e2e-runtime e2e-world wallet-dist v5-deps \
+	unit-tests chain-tests e2e-tests v5-tests

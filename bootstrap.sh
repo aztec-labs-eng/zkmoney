@@ -102,12 +102,13 @@ function hash_of {
 # Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
-  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH
+  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH APP_BUILDS_HASH
   DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
   E2E_HASH=$(hash_of e2e_world_patterns)
   WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
   V5_DEPS_HASH=$(hash_of v5_deps_patterns)
+  APP_BUILDS_HASH=$(hash_of app_builds_patterns)
 }
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
@@ -252,6 +253,25 @@ function e2e_world_outputs {
 }
 function e2e_world {
   cached e2e-world "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_world e2e_world_outputs
+}
+
+# The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
+# deploy.
+app_dirs=(packages/auth-web packages/desktop-download-web packages/paylink-web packages/web-bench packages/web-faucet)
+function app_builds_patterns {
+  web_deps_patterns
+  printf '^%s/\n' "${app_dirs[@]}"
+  printf '%s\n' "${not_inputs[@]}"
+}
+function build_app_builds {
+  local d
+  for d in "${app_dirs[@]}"; do (cd "$d" && pnpm run build); done
+}
+function app_builds_outputs {
+  printf '%s/dist\n' "${app_dirs[@]}"
+}
+function app_builds {
+  cached app-builds "${APP_BUILDS_HASH:-$(hash_of app_builds_patterns)}" build_app_builds app_builds_outputs
 }
 
 # The v5 migration suite's inputs (ci-full), fetched here because its isolated container gets no token: the published
