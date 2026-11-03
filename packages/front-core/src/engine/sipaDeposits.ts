@@ -555,7 +555,13 @@ export interface SipaDepositsDeps {
   }
   /** Whether the namespace is an account's: a page with no account takes no registration seed. */
   account: boolean
+  /** Hears a registration address show its first funds, once the write that shows them commits. */
+  funded?(): void
 }
+
+/** The address holds funds, or a sweep took them. */
+const showsFunds = (r: SipaDeposit | undefined) =>
+  /[1-9]/.test(r?.heldBalance ?? "") || (r?.sweeps?.length ?? 0) > 0
 
 /**
  * The account's SIPA deposits, one record each, keyed by lowercase address. A record changes only
@@ -654,6 +660,16 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     },
     load: "all",
   })
+  /** Keys of registration records a staged write takes to their first funds. */
+  const firstFunds = new Set<string>()
+  const { funded } = deps
+  if (funded)
+    db.onCommit((ops) => {
+      for (const [key, raw] of ops) {
+        if (!firstFunds.delete(key) || raw === null) continue
+        if (showsFunds(decodeRecord(raw) as SipaDeposit)) funded()
+      }
+    })
   const writing = async <T>(w: Write | undefined, fn: (w: Write) => Promise<T>): Promise<T> => {
     if (w) return fn(w)
     await store.ready
@@ -674,6 +690,8 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
         const next = sipaDepositTransition(record, event, now)
         if (next === null) await store.remove(id, w)
         if (!next) continue
+        if (next.intent === "registration" && !showsFunds(record) && showsFunds(next))
+          firstFunds.add(`${PREFIX}/${id}`)
         await store.put(next, w)
         changed.push(next)
       }

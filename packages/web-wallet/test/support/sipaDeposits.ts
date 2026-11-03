@@ -7,7 +7,7 @@ import {
   type SipaDepositFields,
   type SipaObservation,
 } from "@obsidion/front-core"
-import { openedSession } from "../../src/platform/session"
+import { openedSession } from "../../src/session/session"
 import { openTestSession } from "./session"
 
 /** The open session's deposit store; opens the namespace's session when none is. */
@@ -46,3 +46,20 @@ export async function forceSipaDeposit(address: string, patch: Partial<SipaDepos
 /** The session's loaded record at `address`, read as the views read it. */
 export const viewedSipaDeposit = (address: string) =>
   selectSipaDeposit(testSipaDeposits().view.get(), address) ?? null
+
+/** `sipa`'s record holds `amount`, in fee-token units; one is seeded when absent. */
+export async function holdAtSipa(sipa: string, amount: bigint): Promise<void> {
+  const seen = { observedFrom: "1", heldBalance: amount.toString() }
+  if (await testSipaDeposits().get(sipa)) {
+    await patchSipaDeposit(sipa, seen)
+    return
+  }
+  await seedSipaDeposit({
+    sipaAddress: sipa as SipaDeposit["sipaAddress"],
+    phase: "resolved",
+    networkId: "0xnet",
+    amount: "0",
+    startTime: Date.now(),
+    ...seen,
+  } as never)
+}

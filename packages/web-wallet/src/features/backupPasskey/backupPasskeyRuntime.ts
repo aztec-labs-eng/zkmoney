@@ -1,8 +1,8 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AUTH_TYPE } from "@obsidion/sdk"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  AccountStorage,
   deriveBootstrapKey,
   deriveStealthKey,
   observeSipas,
@@ -59,21 +59,20 @@ import {
   oxideEnvFor,
   requireTupleField,
 } from "../../config/oxideTuple"
+import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { activeTabSince } from "../../platform/activeTabSince"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { getActiveCredentialId } from "../../platform/storage/activeStorage"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
-import { readStrandedToken, type StrandedToken } from "../deposit/sipaRecovery"
+import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { generationFactories, loadOxideGenerations } from "../onboarding/oxideGenerations"
-import { RAIL_REGISTERED } from "../onboarding/rails"
-import { unlockedSessionKeys } from "../onboarding/registrationResume"
+import { claimSponsorContext } from "../registration/claimSponsorship"
+import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
+import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap, teeSignerOfToken } from "../token/oxideToken"
@@ -92,7 +91,7 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
-import { session as openedStores } from "../../platform/session"
+import { session as openedStores, signedInAccount } from "../../session/session"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
 const WALLET_LIFE = crypto.randomUUID()
@@ -173,9 +172,9 @@ export async function buildBackupAddDeps(input: {
   owner: Address
   choice?: BackupAddChoice
 }): Promise<BackupAddDeps> {
-  const auth = getAuthService()
+  const { auth, identity } = openedStores()
   const { keys } = await sessionRootKey(input.wallet)
-  const userName = backupUserName(loadWalletIdentity()?.handle, input.owner)
+  const userName = backupUserName(identity.get().value?.handle, input.owner)
   return {
     owner: input.owner,
     masterKey: () => new Uint8Array(keys.secretKey.toBuffer()),
@@ -249,8 +248,9 @@ export async function buildBackupFlowDeps(input: {
   const { wallet, owner } = input
   const config = getConfig()
   const client = l1PublicClient(config)
-  const auth = getAuthService()
-  const credentialId = getActiveCredentialId()
+  const own = openedStores()
+  const { auth, device } = own
+  const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
   const session = await sessionRootKey(wallet)
   const { keys, rootPubkeyHex } = session
@@ -484,7 +484,7 @@ export async function buildBackupFlowDeps(input: {
     prepare: async (record) => {
       const envelopeHex = record.backup.envelopeHex
       if (!envelopeHex) throw new Error("the backup's envelope has left the record")
-      const identity = loadWalletIdentity()
+      const identity = own.identity.get().value
       if (!identity) throw new Error("no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
@@ -559,7 +559,7 @@ export async function buildBackupFlowDeps(input: {
       const { sipaAddress } = await seedRotationDeposit(await depositInput(record))
       return readStrandedToken(sipaAddress, tuple.token, wallet.networkId).catch((err: unknown) => {
         if (err instanceof EmptyDepositError) throw err
-        throw new DepositReadError(err instanceof Error ? err.message : String(err))
+        throw new DepositReadError(errorMessage(err))
       })
     },
     republish: async (record) => {
@@ -638,23 +638,28 @@ export async function buildBackupFlowDeps(input: {
           commit: async (authProvider) => {
             const generation = await auth.commitSecret(
               { secretKey: keys.secretKey, authProvider },
-              () => getActiveCredentialId() === credentialId,
+              () => device.get().credentialId === credentialId,
             )
             if (generation === false) throw new SessionChangedError()
             return () => auth.sessionHeld(generation)
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = AccountStorage.get()
-            const stored = await accounts.getAccount()
-            await accounts.addWebauthnAccount(
-              stored?.name ?? "Account 1",
-              account.getCompleteAddress().toString(),
-              stored?.signKeyConfig.webauthnData ?? { credentialId, pubkey: rootPubkeyHex },
-            )
-            const identity = loadWalletIdentity()
+            const accounts = signedInAccount()
+            const stored = await accounts.get()
+            await accounts.save({
+              completeAddress: account.getCompleteAddress().toString(),
+              signKeyConfig: {
+                type: AUTH_TYPE.WEB_AUTHN,
+                webauthnData: stored?.signKeyConfig.webauthnData ?? {
+                  credentialId,
+                  pubkey: rootPubkeyHex,
+                },
+              },
+            })
+            const identity = own.identity.get().value
             if (identity)
-              await saveWalletIdentity({ ...identity, address: account.getAddress().toString() })
+              await saveIdentity(own, { ...identity, address: account.getAddress().toString() })
             // New on this version: nothing older to upgrade.
             markCreatedHere(account.getAddress().toString())
           },

@@ -29,6 +29,8 @@ import {
   WalletError,
   watchJob,
   type After,
+  type IdentityView,
+  type ReadonlyStore,
   type Resource,
   type SipaDeposit,
   type SipaDepositFields,
@@ -37,11 +39,11 @@ import {
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { RegistrationPendingError } from "../onboarding/registrationRail"
-import { registrationPending } from "../onboarding/sponsoredRailReadiness"
+import { RegistrationPendingError } from "../registration/registrationRail"
+import type { RailPending } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, type SipaDiscovery, type SipaKeys } from "./sipaRail"
+import type { DepositAddress } from "../sipa/depositTarget"
 
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =
@@ -53,23 +55,6 @@ export type DepositStage =
   | "awaiting-browser"
   | "confirming"
   | "done"
-
-export interface DepositAddress {
-  /** The L1 SIPA address a sender funds. */
-  address: Address
-  /** The wallet's name, e.g. "alice.sandbox.oxide" — display only; nothing derives from it. */
-  name: string
-  /**
-   * Settles once the address's broadcast, owed when it was handed out, landed. Absent when the
-   * address is known published. Funds sent before it settles are not lost — they sit at the
-   * counterfactual address until the relayer is told about it — but they are not swept either.
-   * Throws `RegistrationPendingError` while no rail can pay for the broadcast, and the attempt's
-   * error once one fails; the broadcast stays owed either way.
-   */
-  publish?: () => Promise<void>
-  /** How it was handed out: a landed pool entry, a pool fill still proving, or a derivation. */
-  source?: "pool" | "filling" | "derived"
-}
 
 /**
  * How many broadcast addresses the pool keeps ready. Each fill burns one sponsored-broadcast slot
@@ -219,6 +204,10 @@ export interface SipaAddressesDeps {
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
   discovery: Resource<SipaDiscovery>
+  /** Whose pooled addresses a hand-out takes. */
+  identity: ReadonlyStore<IdentityView>
+  /** Why the account cannot ride the sponsored rail yet. */
+  railPending: ReadonlyStore<RailPending>
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
@@ -348,7 +337,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (job.state === "landed") return null
       if (job.state !== "queued") return undefined
       if (job.wait === "registration")
-        return new RegistrationPendingError(registrationPending.get() || { pending: "message" })
+        return new RegistrationPendingError(deps.railPending.get() || { pending: "message" })
       if (job.failures > failures)
         return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
       return undefined
@@ -385,7 +374,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     ): Promise<DepositAddress> {
       const tuple = await getOxideTuple(getConfig())
       const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
-      const account = loadWalletIdentity()?.address
+      const account = deps.identity.get().value?.address
       const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
       if (pooled) {
         void deps.wake(pool)
@@ -417,7 +406,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
      * pooled one, else null. Never derives, so never asks for the passkey.
      */
     async readyAddress(maxAgeMs: number): Promise<{ address: Address; day: number } | null> {
-      const account = loadWalletIdentity()?.address
+      const account = deps.identity.get().value?.address
       if (!account) return null
       const tuple = await getOxideTuple(getConfig())
       const pooled = await handOutPooled(account, tuple, maxAgeMs, false)

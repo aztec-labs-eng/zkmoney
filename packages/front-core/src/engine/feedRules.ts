@@ -24,7 +24,7 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
 } from "./sipaDeposits"
-import type { PendingRegistrationRecord } from "../core/services/registration/PendingRegistrationStore"
+import type { PendingRegistrationRecord } from "./registrationRecord"
 import { recoveryState, type RecoveryState } from "../core/rotation/backupRotationFlow"
 import type {
   BackupRotationPhase,

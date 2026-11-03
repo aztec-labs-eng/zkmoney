@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
-// (docs/proposals/web-wallet-refactor-preamble.md). Usage: node scripts/slice-check.mjs [base]
+// (docs/proposals/web-wallet-refactor-preamble.md). Usage:
+//   node scripts/slice-check.mjs [base] [--write-layout-baseline]
 // A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
+// The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
+// list; `--write-layout-baseline` rewrites the baseline from HEAD.
 import { execFileSync } from "node:child_process"
+import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
-const base = process.argv[2] ?? "origin/main"
+const writeBaseline = process.argv.includes("--write-layout-baseline")
+const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
@@ -39,14 +44,17 @@ const RULES = [
     match:
       /(toThrow|toBe|toEqual|toContain|toMatch|toHaveTextContent)\(\s*["'`][^"'`]*\s[^"'`]*["'`]/,
   },
-  // An edit to a mock the base already had is not a new one: the same module, or where git moved it.
+  // An edit to a mock the base already had is not a new one: the same module, where git moved it,
+  // or a module that took code from one the test already mocked.
   {
     name: "vi-mock",
     applies: isTest,
     match: /\bvi\.mock\(/,
     edit: (f, text, next) => {
       const spec = mockSpec(text, next)
-      return spec !== undefined && removedMocks.has(`${f} ${resolveMock(spec, f, headFiles)}`)
+      if (spec === undefined) return false
+      const target = resolveMock(spec, f, headFiles)
+      return removedMocks.has(`${f} ${target}`) || tookMockedCode(f, target)
     },
   },
   { name: "timer-in-view", applies: isView, match: /\b(setInterval|setTimeout)\(/ },
@@ -65,7 +73,7 @@ try {
 
 const diff = execFileSync(
   "git",
-  ["diff", "-U0", "--diff-filter=AMR", `${base}...HEAD`, "--", ...SCOPE],
+  ["diff", "-U0", "--diff-filter=AMRD", `${base}...HEAD`, "--", ...SCOPE],
   {
     encoding: "utf8",
     maxBuffer: 1 << 28,
@@ -73,18 +81,21 @@ const diff = execFileSync(
 )
 
 // A mock specifier resolves to a repo path at its revision: the base for a removed line, HEAD for
-// an added one. A removed mock's module maps through git's renames to where HEAD keeps it.
+// an added one. A removed mock's module maps through git's renames to where HEAD keeps it, commit by
+// commit, so a pure move stays a move after a later commit rewrites the file.
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 })
 const mergeBase = git("merge-base", base, "HEAD").trim()
 const tree = (rev) => new Set(git("ls-tree", "-r", "--name-only", rev).split("\n"))
 const baseFiles = tree(mergeBase)
 const headFiles = tree("HEAD")
-const renames = new Map(
-  git("diff", "-M", "--name-status", `${base}...HEAD`)
-    .split("\n")
-    .filter((row) => row.startsWith("R"))
-    .map((row) => row.split("\t").slice(1)),
-)
+const renames = new Map()
+for (const row of git("log", "--reverse", "-M", "--name-status", "--format=", `${mergeBase}..HEAD`)
+  .split("\n")
+  .filter((row) => row.startsWith("R"))) {
+  const [from, to] = row.split("\t").slice(1)
+  for (const [origin, moved] of renames) if (moved === from) renames.set(origin, to)
+  if (!renames.has(from)) renames.set(from, to)
+}
 const EXT = ["", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.tsx"]
 function resolveMock(spec, file, files) {
   if (!spec.startsWith(".")) return spec
@@ -93,6 +104,9 @@ function resolveMock(spec, file, files) {
 }
 
 const added = []
+const removedLines = new Map()
+const addedLines = new Map()
+const linesOf = (map, key) => map.get(key) ?? map.set(key, new Set()).get(key)
 const removedMocks = new Set()
 let oldFile = null
 let file = null
@@ -113,10 +127,34 @@ for (const row of diff.split("\n")) {
   else if (row.startsWith("+++ "))
     file = /\.tsx?$/.test(row) ? row.slice(4).replace(/^b\//, "") : null
   else if (row.startsWith("@@")) line = Number(/\+(\d+)/.exec(row)[1])
-  else if (file && row.startsWith("-")) removed.push(row.slice(1))
+  else if (row.startsWith("-")) {
+    linesOf(removedLines, oldFile).add(row.slice(1).trim())
+    if (file) removed.push(row.slice(1))
+  }
   else if (file && row.startsWith("+")) added.push({ file, line: line++, text: row.slice(1) })
 }
 flushRemoved()
+for (const { file, text } of added) linesOf(addedLines, file).add(text.trim())
+
+// A module took code from another when at least three substantial lines left one and reached it.
+const moved = (from, to) => {
+  const reached = addedLines.get(to)
+  if (!reached) return false
+  let shared = 0
+  for (const text of removedLines.get(from) ?? [])
+    if (text.length >= 20 && reached.has(text) && ++shared >= 3) return true
+  return false
+}
+const baseOf = new Map([...renames].map(([from, to]) => [to, from]))
+// Whether `target` took code from a module `file` already mocked at the base.
+function tookMockedCode(file, target) {
+  const before = baseOf.get(file) ?? file
+  if (!baseFiles.has(before)) return false
+  const text = git("show", `${mergeBase}:${before}`)
+  return [...text.matchAll(/\bvi\.mock\(\s*["'`]([^"'`]+)["'`]/g)].some(([, spec]) =>
+    moved(resolveMock(spec, before, baseFiles), target),
+  )
+}
 
 const hits = []
 for (const [i, { file, line, text }] of added.entries()) {
@@ -129,6 +167,102 @@ for (const [i, { file, line, text }] of added.entries()) {
       hits.push(`${file}:${line} ${rule.name} ${text.trim()}`)
   }
 }
+
+// Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
+// feature and nothing from app/, platform/ imports only platform/, and no import joins two features
+// into a cycle.
+const SRC = "packages/web-wallet/src"
+const LAYOUT_BASELINE = "scripts/slice-check-layout-baseline.txt"
+const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
+const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
+if (!order) throw new Error(`slice-check: no "The order:" feature list in ${PREAMBLE}`)
+const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
+
+const srcFiles = [...headFiles].filter(
+  (f) => f.startsWith(`${SRC}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts"),
+)
+const contents = (() => {
+  const out = execFileSync("git", ["cat-file", "--batch"], {
+    input: srcFiles.map((f) => `HEAD:${f}`).join("\n") + "\n",
+    maxBuffer: 1 << 28,
+  })
+  const texts = new Map()
+  let at = 0
+  for (const f of srcFiles) {
+    const eol = out.indexOf(10, at)
+    const size = Number(out.subarray(at, eol).toString().split(" ")[2])
+    texts.set(f, out.subarray(eol + 1, eol + 1 + size).toString("utf8"))
+    at = eol + 1 + size + 1
+  }
+  return texts
+})()
+const areaOf = (file) => {
+  const parts = path.posix.relative(SRC, file).split("/")
+  if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
+  return parts.length === 1 ? "(root)" : parts[0]
+}
+const featureOf = (area) => (area.startsWith("features/") ? area.slice(9) : undefined)
+const IMPORT =
+  /(?:import|export)\s[^'"]*?from\s*["'](\.[^"']+)["']|import\(\s*["'](\.[^"']+)["']\s*\)|import\s+["'](\.[^"']+)["']/g
+const layout = new Set()
+const featureEdges = new Map()
+const unranked = new Set()
+for (const [file, text] of contents) {
+  const from = areaOf(file)
+  for (const m of text.matchAll(IMPORT)) {
+    const target = resolveMock(m[1] ?? m[2] ?? m[3], file, headFiles)
+    if (!target.startsWith(`${SRC}/`)) continue
+    const to = areaOf(target)
+    if (from === to) continue
+    const edge = `${path.posix.relative(SRC, file)} -> ${path.posix.relative(SRC, target)}`
+    const [a, b] = [featureOf(from), featureOf(to)]
+    for (const name of [a, b]) if (name && !rank.has(name)) unranked.add(name)
+    if (a && b && rank.has(a) && rank.has(b)) {
+      if (rank.get(b) > rank.get(a)) layout.add(`rank ${edge}`)
+      if (!featureEdges.has(a)) featureEdges.set(a, new Set())
+      featureEdges.get(a).add(b)
+    }
+    if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
+    if (from === "platform") layout.add(`platform ${edge}`)
+  }
+}
+// Tarjan's strongly connected components over the feature graph: an edge inside one is a cycle.
+const component = new Map()
+{
+  let index = 0
+  const stack = []
+  const meta = new Map()
+  const visit = (v) => {
+    meta.set(v, { index, low: index, onStack: true })
+    index++
+    stack.push(v)
+    for (const w of featureEdges.get(v) ?? []) {
+      if (!meta.has(w)) {
+        visit(w)
+        meta.get(v).low = Math.min(meta.get(v).low, meta.get(w).low)
+      } else if (meta.get(w).onStack) meta.get(v).low = Math.min(meta.get(v).low, meta.get(w).index)
+    }
+    if (meta.get(v).low !== meta.get(v).index) return
+    for (let w; w !== v; ) {
+      w = stack.pop()
+      meta.get(w).onStack = false
+      component.set(w, v)
+    }
+  }
+  for (const v of featureEdges.keys()) if (!meta.has(v)) visit(v)
+}
+for (const [a, targets] of featureEdges)
+  for (const b of targets)
+    if (component.get(a) === component.get(b)) layout.add(`cycle features/${a} -> features/${b}`)
+
+if (writeBaseline) writeFileSync(LAYOUT_BASELINE, [...layout].sort().join("\n") + "\n")
+const baseline = new Set(readFileSync(LAYOUT_BASELINE, "utf8").split("\n").filter(Boolean))
+for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked not in ${PREAMBLE}`)
+for (const entry of [...layout].sort())
+  if (!baseline.has(entry)) hits.push(`${SRC} layout-${entry}`)
+const gone = [...baseline].filter((entry) => !layout.has(entry)).length
+if (gone > 0)
+  console.log(`slice-check: ${gone} layout baseline entries no longer occur; prune them with --write-layout-baseline`)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)
