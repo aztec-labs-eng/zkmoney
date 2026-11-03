@@ -197,6 +197,17 @@ export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<vo
   }
 }
 
+const isKey = (key: string | undefined): key is string => !!key
+
+/** The hashes and operation ids of `links`' funding transfers. */
+export const fundingKeys = (links: readonly PaylinkRecord[]): ReadonlySet<string> =>
+  new Set(links.flatMap((l) => [l.txHash && l.txHash.toLowerCase(), l.operationId].filter(isKey)))
+
+/** Whether `tx` is the funding transfer of a link `funded` names, by hash or by operation. */
+export const isLinkFunding = (tx: Transaction, funded: ReadonlySet<string>) =>
+  (!!tx.txHash && funded.has(tx.txHash.toLowerCase())) ||
+  (!!tx.operationId && funded.has(tx.operationId))
+
 export interface Paylinks {
   readonly ready: Promise<void>
   /** Every link: a feed joins them to whichever rows it lists. */

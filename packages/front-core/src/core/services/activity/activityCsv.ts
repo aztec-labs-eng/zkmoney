@@ -12,6 +12,7 @@ import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
+import { fundingKeys, isLinkFunding } from "../../../engine/paylinks"
 import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
 import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
@@ -272,12 +273,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     ]),
     requestAddresses: requestLinkedSipaAddresses(sources.requests),
   }
-  const funded = new Set(
-    (sources.links ?? []).flatMap(({ link }) => (link.txHash ? [link.txHash.toLowerCase()] : [])),
-  )
-  const transfers = sources.transactions.filter(
-    (tx) => !tx.txHash || !funded.has(tx.txHash.toLowerCase()),
-  )
+  const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
+  const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
   const links = (sources.links ?? []).map(
     ({ link, status }) => ({ ...link, status, action: PaylinkActionEnum.PAY } as Transaction),
   )

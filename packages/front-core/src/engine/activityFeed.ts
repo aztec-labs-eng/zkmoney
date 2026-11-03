@@ -57,6 +57,7 @@ import { FUNDING_STATUS, operationIndex, withOperation } from "./operations"
 import type { Funding, OperationIndex } from "./operations"
 import type { OperationRecord } from "./operationTransition"
 import type { PaylinkRecord } from "./paylinkTransition"
+import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
@@ -419,7 +420,7 @@ function txItems(
   )
   return rows
     .filter(isVisible)
-    .filter((tx) => !tx.txHash || !funded.has(lower(tx.txHash)))
+    .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
@@ -818,7 +819,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     rows.flatMap((tx) => (tx.txHash ? [[lower(tx.txHash), tx.status] as const] : [])),
   )
   // A listed link's funding transfer shows as the link.
-  const funded = new Set(links.flatMap((l) => (l.txHash ? [lower(l.txHash)] : [])))
+  const funded = fundingKeys(links)
   const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now),

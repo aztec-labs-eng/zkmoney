@@ -126,6 +126,15 @@ describe("a link in the feed", () => {
     expect(feed({ operations: set([], { failed: true }) }).hydrated).toBe(false)
   })
 
+  it("hides an older build's unsent funding row, matched by its operation", () => {
+    const unsent = { ...link, txHash: undefined }
+    const row = { ...funding("pending"), id: "op", operationId: "op", txHash: "" }
+    const f = feed({ rows: set([row]), links: set([unsent]), operations: set([]) })
+    expect(f.items.map((i) => i.kind)).toEqual(["link"])
+    const rows = buildActivityCsvRows({ ...f.csv, walletToken: { symbol: "D", decimals: 6 } })
+    expect(rows).toEqual([])
+  })
+
   it("is one export row, its funding transfer left out", () => {
     const { csv } = feed({ rows: set([funding("success")]) })
     const rows = buildActivityCsvRows({ ...csv, walletToken: { symbol: "D", decimals: 6 } })
