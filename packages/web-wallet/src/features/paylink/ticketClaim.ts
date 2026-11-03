@@ -103,9 +103,12 @@ export function ticketClaim(
       if (running.has(fragment) || autoEnded.has(fragment)) return
       const loaded = Promise.all([own.withdrawals.ready, loadRecords(own.registrations.view)])
       await within(loaded, "ticket claim records", { signal })
+      // Until the burns load, a signup's own burn is missing and its claim reads as still owed.
+      if (!own.withdrawals.list.get().hydrated) return
       const address = account.getAddress().toString()
-      const burns = own.withdrawals.list.get().records
-      const activation = ticketSignupContinuation(fragment, address, burns)?.activation.state
+      const burns = () => own.withdrawals.list.get().records
+      const signup = () => ticketSignupContinuation(fragment, address, burns())?.activation.state
+      const activation = signup()
       const link = linkOf(fragment)
       const ready = activation === "ready" && link !== null
       const chainNow = ready
@@ -114,14 +117,14 @@ export function ticketClaim(
             within(io.chainSeconds(wallet.node), "chain time", { signal }),
           )
         : undefined
-      const open = ready && (await io.open(address))
+      const open = ready && (await within(io.open(address), "claim verdict", { signal }))
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind === "hold") return claims.hold(fragment, gate.hold)
       claims.hold(fragment, undefined)
       if (gate.kind === "tap") return claims.gaveUp(fragment)
       if (gate.kind === "idle" || !link) return
-      // Read again after the waits: another surface may have started the claim, or the run ended.
-      if (signal.aborted || claims.state.get().running.has(fragment)) return
+      // Read again after the waits: the run may have ended, or another surface claimed the link.
+      if (signal.aborted || claims.state.get().running.has(fragment) || signup() !== "ready") return
       claims.startAuto(fragment)
       const rollupAddress = wallet.networkId
       const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }

@@ -5,7 +5,13 @@
  * lifecycle, and how each end of a claim leaves the page's claims.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { startRuntime, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
+import {
+  memoryStore,
+  startRuntime,
+  TxInFlightError,
+  type RegistrationTerms,
+  type Withdrawals,
+} from "@obsidion/front-core"
 import { createClaims } from "../../../../src/features/paylink/claims"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
@@ -18,7 +24,12 @@ import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
 import { closeSession, session } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
-import { L2_ADDRESS, pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import {
+  L2_ADDRESS,
+  SIPA,
+  pendingRecord,
+  seedRegistration,
+} from "../../../support/registrationFixtures"
 import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
 
@@ -96,7 +107,11 @@ afterEach(() => {
 })
 
 /** The task over the test session, a stashed link this tab read, and a signup ready for it. */
-async function harness(io: Partial<typeof TICKET_CLAIM_IO> = {}, read: Partial<PaymentLink> = {}) {
+async function harness(
+  io: Partial<typeof TICKET_CLAIM_IO> = {},
+  read: Partial<PaymentLink> = {},
+  withdrawals: Pick<Withdrawals, "ready" | "list"> = session().withdrawals,
+) {
   stashClaimLink(PAYLINK_FRAGMENT)
   readEarlier(read)
   await seedRegistration(pendingRecord({ terms: ticket }))
@@ -126,7 +141,7 @@ async function harness(io: Partial<typeof TICKET_CLAIM_IO> = {}, read: Partial<P
         auth: own.auth,
         zkJwtProofs: own.zkJwtProofs,
         claims,
-        withdrawals: own.withdrawals,
+        withdrawals: withdrawals as Withdrawals,
         registrations: own.registrations,
       },
       {
@@ -204,6 +219,55 @@ it("starts no claim of a link another surface started while the pass waited", as
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+})
+
+it("starts no claim of a link another surface sent while the pass waited", async () => {
+  vi.useFakeTimers()
+  const h = await harness({
+    open: async () => {
+      await session().withdrawals.create({
+        networkId: "0xnet",
+        localId: "w1",
+        recipient: SIPA,
+        recipientProvenance: "saved-recipient",
+        amount: "5",
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "submitting",
+        startTime: 1,
+      })
+      return true
+    },
+  })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+})
+
+it("lets go of a claim verdict that never answers once its run is let go", async () => {
+  vi.useFakeTimers()
+  let verdicts = 0
+  const h = await harness({
+    open: () => (verdicts++ === 0 ? new Promise<boolean>(() => {}) : Promise.resolve(true)),
+  })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  h.lose()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(1)
+})
+
+it("claims nothing before the burns load", async () => {
+  vi.useFakeTimers()
+  const list = memoryStore({ hydrated: false, records: [] })
+  const h = await harness({}, {}, { ready: Promise.resolve(), list } as never)
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(10_000)
   expect(h.calls.claims).toBe(0)
 })
 
