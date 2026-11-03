@@ -88,15 +88,23 @@ describe("logout", () => {
     expect(assign).not.toHaveBeenCalled()
   })
 
-  it("reports a PXE shutdown failure and does not reload into a locked store", async () => {
+  it("holds the signed-out page on a PXE shutdown failure, and its retry finishes the exit", async () => {
+    await writeDeviceKeys(deviceDb, { storageId: "aaa", msk: CACHE })
     const failure = new Error("PXE did not stop")
     stopPxe.mockRejectedValueOnce(failure)
 
     await logout(page, stopPxe)
 
+    expect(committed().storageId).toBeNull()
+    expect(page.leaving.get()).toBe(true)
     expect(reports).toEqual([
       expect.objectContaining({ context: "identity:logout", detail: failure.stack }),
     ])
     expect(assign).not.toHaveBeenCalled()
+
+    reports[0]!.retry!.run()
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/claim"))
+    expect(stopPxe).toHaveBeenCalledTimes(2)
+    expect(page.leaving.get()).toBe(true)
   })
 })
