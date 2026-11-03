@@ -18,7 +18,7 @@ const stillsOnly = process.argv.includes("--stills")
 const reviewTimes = [1.6, 7.7, 9.8, 12.3, 14.3, 17.7, 21.6, 25.4, 31.5]
 await mkdir(path.join(dir, ".frames"), { recursive: true })
 let html = (await readFile(path.join(dir, "film.html"), "utf8"))
-  .replace("../font.ttf", `data:font/ttf;base64,${(await readFile(path.join(dir, "font.ttf"))).toString("base64")}`)
+  .replace("../font.ttf", `data:font/ttf;base64,${(await readFile(path.resolve(dir, "../../packages/web-wallet/public/fonts/Sen-VariableFont.ttf"))).toString("base64")}`)
   .replace("../wallet.jpg", `data:image/jpeg;base64,${(await readFile(path.join(dir, "wallet.jpg"))).toString("base64")}`)
 if (xFormat) html = html.replace("</script>", `${await readFile(path.join(dir, "x-layout.js"), "utf8")}\n</script>`)
 const browser = await loadChromium(path.resolve(dir, "../..")).launch({ headless: true })

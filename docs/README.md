@@ -97,6 +97,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
 | `contributor` | [`conventions/noir-nix-build.md`](conventions/noir-nix-build.md) | `ENABLE_NIX=1`: the Noir contracts compiled with Nix in Docker and cached in the Nix store and, with `NIMBUS_CACHE` set, Nimbus on development machines, never in CI or deployments; the per-package cache key, parity with the host build, timings and updating the locks. |
+| `contributor` | [`tutorials/feature-video-prompt.md`](tutorials/feature-video-prompt.md) | The agent prompt for a feature tutorial video, built with the `tutorials/` capture and film kit. |
 
 ## Historical retired bridge stack
 

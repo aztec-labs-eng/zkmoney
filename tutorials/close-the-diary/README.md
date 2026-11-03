@@ -23,7 +23,7 @@ The privacy boundary follows https://docs.zk.money/docs/privacy, checked during 
 
 ## Rebuild
 
-Run `node tutorials/close-the-diary/render.mjs` from the repository root. It uses the existing Playwright loader, ffmpeg helpers, and `tutorials/main-character/music.mjs`. `film.html` owns deterministic canvas animation; screenshots are sampled at explicit frame times rather than wall-clock timing. `font.ttf` is the repository's Sen font. Transient files live in `.frames/`; representative review frames and output metadata live in `shots/`.
+Run `node tutorials/close-the-diary/render.mjs` from the repository root. It uses the existing Playwright loader, ffmpeg helpers, and `tutorials/main-character/music.mjs`. `film.html` owns deterministic canvas animation; screenshots are sampled at explicit frame times rather than wall-clock timing. It reads the wallet's Sen font from `packages/web-wallet/public/fonts`. Transient files live in `.frames/`; representative review frames and output metadata live in `shots/`.
 
 Use `node tutorials/close-the-diary/render.mjs --stills` for layout review without encoding the film. The renderer samples nine review points, including the moving cover. The diary uses projected textures with overlapping triangle clips to avoid visible mesh seams. The source palette is `packages/design-system/src/styles/styles.css`, including Sen, `--purple-500`, `--blue-500`, and dark surfaces.
 

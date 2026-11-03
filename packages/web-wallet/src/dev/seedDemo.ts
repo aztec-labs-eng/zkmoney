@@ -102,7 +102,11 @@ async function seedIdentity(rpId: string): Promise<void> {
       webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
     },
   })
-  await saveWalletIdentity({ handle: demoHandle(), address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveWalletIdentity({
+    handle: demoHandle(),
+    address: DEMO_L2_ADDRESS,
+    claimedAt: Date.now(),
+  })
 }
 
 /** `?handle=<tag>` renames the demo identity so captures can stage a second, named wallet. */

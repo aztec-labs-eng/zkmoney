@@ -84,7 +84,7 @@ Then try the feature yourself once, off camera, end to end, and note what visibl
 - 3840×2160, 60 fps, 16:9, H.264 High, AAC 48 kHz.
 - Open on the zk.money mark and a short title with a one-line subtitle. Never write "zk.money tutorial" on the title card.
 - End on the outro card with a short takeaway line.
-- Use the product's own palette, not invented brand colours: canvas `#181818`, deep surface `#070707`, primary text `#FDFDFD`, secondary `#BFC2D7`, and the brand gradient `#A000FF → #0099FF`. Typefaces are Inter and Sen. Dark only — there is no light theme.
+- Use the product's own palette, not invented brand colors: canvas `#181818`, deep surface `#070707`, primary text `#FDFDFD`, secondary `#BFC2D7`, and the brand gradient `#A000FF → #0099FF`. Typefaces are Inter and Sen. Dark only — there is no light theme.
 
 **Pacing**
 

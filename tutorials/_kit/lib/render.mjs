@@ -157,7 +157,7 @@ export async function buildTutorial(dir, variant = null) {
       args.push("-i", png(name))
     }
 
-    // Base chain: fps → optional zoom crop → 4K normalise.
+    // Base chain: fps → optional zoom crop → 4K normalize.
     let crop = null
     if (seg.zoom > 1) {
       const cw = Math.round(out.w / seg.zoom)

@@ -1,13 +1,12 @@
 import * as actual from "../../../src/features/withdraw/freshAddressGateway"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { formatUnits, parseUnits } from "viem"
-import { DEMO_FPC_FUNDING_CUT } from "../../../src/dev/fakeL1Rpc"
-import { currentDeployment, getWithdrawalStore } from "../../../src/features/withdraw/withdrawGateway"
-import { fixtureState, inOperation, operation } from "./control"
-import { TX_HASH, SIPA } from "./data"
+import { DEMO_WITHDRAWAL_FEE } from "../../../src/dev/fakeL1Rpc"
+import { currentDeployment } from "../../../src/features/withdraw/withdrawGateway"
+import { fixtureState } from "./control"
+import { SIPA } from "./data"
+import { captureWithdrawal } from "./withdraw"
 export * from "../../../src/features/withdraw/freshAddressGateway"
-
-let sequence = 0
 
 /**
  * The fresh-address capture: a real store record (so the feed row, the detail sheet and the bell
@@ -25,26 +24,21 @@ export const submitFreshAddressWithdrawal: typeof actual.submitFreshAddressWithd
   const verdict = await deps.screener.screen(input.recipient)
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
   const { quote } = input
-  const amount = actual.freshBurnAmount(input.fundsDisplay, input.gasDisplay, quote.floorAtomic)
-  const rawAmount = amount.toString()
+  const amount = actual.freshBurnAmount(
+    input.fundsDisplay,
+    input.gasDisplay,
+    quote.floorAtomic,
+    DEFAULT_DECIMALS,
+  )
   const daiForGas = actual.freshDaiForGas(
     input.fundsAsset,
     parseUnits(input.gasDisplay, DEFAULT_DECIMALS),
   )
-  const store = getWithdrawalStore()
-  const localId = `capture-fresh-${++sequence}`
-  await store.create({
-    localId,
-    recipient: input.recipient,
-    amount: formatUnits(amount, DEFAULT_DECIMALS),
-    tokenSymbol: "DAI",
-    recipientProvenance: "saved-recipient",
+  // One passkey ceremony covers the single burn.
+  return captureWithdrawal(input.recipient, formatUnits(amount, DEFAULT_DECIMALS), onStage, {
+    rawAmount: amount.toString(),
     recipientAlias: input.recipientAlias?.trim() || undefined,
-    phase: "submitting",
-    startTime: Date.now(),
-    relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    fpcFundingCut: DEMO_FPC_FUNDING_CUT.toString(),
-    rawAmount,
+    withdrawalFee: DEMO_WITHDRAWAL_FEE.toString(),
     ...(quote.proverTip ? { proverTip: quote.proverTip.toString() } : {}),
     deployment: await currentDeployment().catch(() => undefined),
     swapOutput: input.fundsAsset,
@@ -59,19 +53,4 @@ export const submitFreshAddressWithdrawal: typeof actual.submitFreshAddressWithd
     ...(quote.gasOut ? { swapEstimatedGasOut: quote.gasOut.toString() } : {}),
     ...(daiForGas > 0n ? { swapDaiForGas: daiForGas.toString() } : {}),
   })
-  onStage("building")
-  return inOperation(
-    "withdraw",
-    `$${input.fundsDisplay} to ${input.recipientAlias?.trim() || "Ethereum"}`,
-    async () => {
-      try {
-        // One passkey ceremony covers the single burn.
-        await operation("withdraw-fresh", onStage, true)
-        return await store.markMined(localId, TX_HASH, 4212, rawAmount, WITHDRAW_RELAYER_TIP.toString())
-      } catch (error) {
-        await store.patch(localId, { phase: "failed", error: String(error) })
-        throw error
-      }
-    },
-  )
 }

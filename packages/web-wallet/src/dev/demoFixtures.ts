@@ -902,7 +902,7 @@ export function activityDeposits(now: number): SipaDeposit[] {
  * just walked the user through ($15 gross, $10 opening balance after network funding). Anything
  * more would contradict a wallet that was created minutes ago.
  */
-export function fundedDeposit(now: number): SIPADepositRecord[] {
+export function fundedDeposit(now: number): SipaDeposit[] {
   return [
     {
       seed: "f1",
@@ -911,10 +911,8 @@ export function fundedDeposit(now: number): SIPADepositRecord[] {
       ageMs: 12 * MINUTE,
       netAmount: atomic("10"),
       fee: DEMO_FEE,
-      fpcFundingCut: DEMO_CUT,
       fundingTxHash: hash("f1"),
       sweepTxHash: hash("f2"),
-      claimTxHash: hash("f3"),
     },
   ].map((spec) => depositFrom(spec, now))
 }

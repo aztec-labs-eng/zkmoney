@@ -26,9 +26,9 @@ export const seedDemo: typeof actual = async (scenario) => {
     l2Token: TOKEN,
     swapEscrowFactoryV2: SIPA,
     // The fields a fresh-address withdrawal quotes and burns through; the demo tuple is thin.
-    accountFactory: "0xac70000000000000000000000000000000fa07",
+    accountFactory: "0xac7000000000000000000000000000000000fa07",
     l2Broadcaster: "0xb10a0000000000000000000000000000000dc457",
-    operationExecutor: "0x09e5a00000000000000000000000000000ec01e",
+    operationExecutor: "0x09e5a000000000000000000000000000000ec01e",
   })
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
