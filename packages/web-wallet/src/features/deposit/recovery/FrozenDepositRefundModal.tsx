@@ -122,7 +122,7 @@ export function FrozenDepositRefundModal({
       refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
       onError={(e) => {
         if (isFlowCancelled(e)) return
-        fireEvent("action_failed", { action: "deposit:frozen-refund", code: failureCode(e) })
+        fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
         showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}
