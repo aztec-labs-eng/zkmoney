@@ -4,13 +4,7 @@
  * became the active tab: anything later is this tab's own.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import {
-  createActivity,
-  createWithdrawals,
-  memoryBackend,
-  openDatabase,
-  startRuntime,
-} from "@obsidion/front-core"
+import { createWithdrawals, memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
 import {
   interruptedSweep,
   operationsSettle,
@@ -56,8 +50,6 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
   h.tasks.push(
     interruptedSweep({
       wallet: h.wallet,
-      db,
-      activity: createActivity({ db }),
       withdrawals: createWithdrawals({ db }),
       operations: store,
       activeSince: () => 5_000,

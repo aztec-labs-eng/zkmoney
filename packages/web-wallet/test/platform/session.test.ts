@@ -37,21 +37,22 @@ const token = {
   amount: 1,
   price: 1,
 }
-const pending = (id: string) => ({
-  id,
-  operationId: id,
+/** A chain row, keyed by its hash. */
+const chainRow = (txHash: string) => ({
+  id: txHash,
   networkId: "0xnet",
   action: "send" as const,
   token,
   amountAtomic: 1_000_000n,
   timestamp: 1,
   status: "pending" as const,
-  txHash: "",
+  txHash,
+  to: "0xb0b",
 })
 
 /** A row another writer saves under an account's namespace. */
-const commitRow = (db: Database, prefix: string, id: string) =>
-  createActivity({ db: db.scoped(prefix) }).insertPending(pending(id))
+const commitRow = (db: Database, prefix: string, txHash: string) =>
+  createActivity({ db: db.scoped(prefix) }).record(chainRow(txHash))
 
 const deps = pageSessionDeps(testPage())
 const opened: Session[] = []
@@ -81,8 +82,8 @@ afterEach(() => {
 describe("switchSession", () => {
   it("keeps the account's rows under its namespace", async () => {
     const { backend, db } = page()
-    await sessionOn(a, db).activity.insertPending(pending("op-a"))
-    expect(backend.entries.get("a.acct/activity/op-a")).toBeDefined()
+    await sessionOn(a, db).activity.record(chainRow("0xaa"))
+    expect(backend.entries.get("a.acct/activity/0xaa")).toBeDefined()
     expect(await sessionOn(anonymous, db).activity.all()).toEqual([])
   })
 
@@ -110,7 +111,7 @@ describe("switchSession", () => {
     const after = switchSession(a, deps)
     expect(after === before).toBe(false)
     expect(session()).toBe(after)
-    await commitRow(pageDb(), "", "op-late")
+    await commitRow(pageDb(), "", "0xab1e")
     expect(before.activity.view.get().records).toEqual([])
   })
 
@@ -142,11 +143,11 @@ describe("switchSession", () => {
     const db = pageDb()
     const open = switchSession(a, deps)
     await vi.waitFor(() => expect(open.activity.view.get().loaded).toBe(true))
-    await commitRow(db, "a.", "op-1")
-    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
+    await commitRow(db, "a.", "0xa1")
+    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
     closeSession()
-    await commitRow(db, "a.", "op-2")
-    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
+    await commitRow(db, "a.", "0xa2")
+    expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
     expect(session).toThrow()
   })
 

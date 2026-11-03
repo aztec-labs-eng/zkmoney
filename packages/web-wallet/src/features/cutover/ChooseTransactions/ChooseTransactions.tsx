@@ -34,7 +34,10 @@ export function ChooseTransactions({ onClose }: { onClose: () => void }) {
   const { activity, reads } = useSession()
   const pages = useMemo(() => activityPages(activity), [activity])
   // A paid link's row dates it, wherever the row sits.
-  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
+  const rows = useMemo(
+    () => mergedRows([pages.rows, reads.paying, reads.transfers]),
+    [pages, reads],
+  )
   return (
     <ActivityDetailHost rows={rows}>
       <Transactions pages={pages} onClose={onClose} />

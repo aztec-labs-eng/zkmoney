@@ -5,7 +5,6 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { provingProgress } from "@obsidion/proving-progress"
 import { TabLine, type TabPlace } from "../../../src/features/operations/TabLine"
 import { testOperations } from "../../support/operations"
 
@@ -44,7 +43,7 @@ describe("TabLine", () => {
     expect(host.textContent).toBe("Keep this tab open until it's sent")
     expect(host.firstElementChild?.className).toBe("ww-tabline ww-tabline--keep")
 
-    await step(() => provingProgress.emitTxHashSaved("tl-1", hash))
+    await step(() => store.apply("tl-1", { type: "sent", txHash: hash }))
     expect(host.textContent).toBe("Sent · You can close this tab")
     expect(host.firstElementChild?.className).toBe("ww-tabline ww-tabline--safe")
 
@@ -77,7 +76,7 @@ describe("TabLine", () => {
     await store.begin({ operationId: "tl-3", flow: "paylink-claim-l1", summary: "$5" })
     await render("tl-3", "page")
     expect(host.textContent).toBe("Keep this page open until it's sent")
-    await step(() => provingProgress.emitTxHashSaved("tl-3", hash))
+    await step(() => store.apply("tl-3", { type: "sent", txHash: hash }))
     expect(host.textContent).toBe("Sent · You can close this page")
     store.release("tl-3")
   })

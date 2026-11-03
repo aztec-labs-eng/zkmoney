@@ -63,17 +63,37 @@ describe("lookUpUnsavedContact", () => {
 
   it("opens a tag still on an older zk.money at the address its past transfers used", async () => {
     m.typeAhead.mockResolvedValue({ status: "staleRollup" })
+    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ""))
+
+    const txHash = `0x${"5a".repeat(32)}`
     const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
-    await session().activity.insertPending({
+    await session().activity.record({
       ...sent,
-      id: "row",
+      id: txHash,
+      txHash,
+      status: "success",
       timestamp: 1,
       networkId: "0xnet",
     } as OnNetwork<Transaction>)
     expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
+  })
 
-    await session().activity.remove("row")
-    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ""))
+  it("opens a tag still on an older zk.money at the address this device's send used", async () => {
+    m.typeAhead.mockResolvedValue({ status: "staleRollup" })
+    const { operations } = session()
+    await operations.begin({ operationId: "op-grace", flow: "send", summary: "" })
+    const token = {
+      address: "0xt",
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 6,
+      amount: 5,
+      logo: "",
+      price: 1,
+    }
+    const payload = { networkId: "0xnet", token, amountAtomic: "5", to: ADDRESS, toTag: "Grace" }
+    await operations.apply("op-grace", { type: "transfer", transfer: { kind: "send", payload } })
+    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
   })
 
   it("lets a network failure through so the page can say so", async () => {

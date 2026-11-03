@@ -8,7 +8,7 @@ import {
   type Activity,
 } from "../../src/engine/activity"
 import { openDatabase, type DatabaseBackend } from "../../src/engine/database"
-import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { encodeRecord, loadRecords, timeKey } from "../../src/engine/persistentStore"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../../src/core/storages/constants"
 import { payoutRow, scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -75,102 +75,19 @@ const link = (
   ...over,
 })
 
-/** A backend whose commits wait while `held`. */
-function gated(inner: MemoryBackend = memoryBackend()) {
-  let release: () => void = () => {}
-  let gate: Promise<void> | undefined
-  const backend: DatabaseBackend = {
-    ...inner,
-    async apply(ops) {
-      await gate
-      return inner.apply(ops)
-    },
-  }
-  return {
-    backend,
-    inner,
-    hold() {
-      gate = new Promise((resolve) => (release = resolve))
-    },
-    land() {
-      gate = undefined
-      release()
-    },
-  }
-}
-
 function open(backend: DatabaseBackend = memoryBackend()): Activity {
   return createActivity({ db: openDatabase(backend) })
 }
 
-async function isSettled(p: Promise<unknown>): Promise<boolean> {
-  let done = false
-  void p.then(() => (done = true))
-  await new Promise((r) => setTimeout(r, 0))
-  return done
-}
-
 const ids = async (activity: Activity) => (await activity.all()).map((row) => row.id).sort()
 
-describe("activity: the submit boundary", () => {
-  it("resolves insertPending only once saved", async () => {
-    const disk = gated()
-    const activity = open(disk.backend)
-    await activity.ready
-    disk.hold()
-    const insert = activity.insertPending(pendingSend({ networkId: "NET" }))
-    expect(await isSettled(insert)).toBe(false)
-    expect(await activity.get("op-1")).toBeUndefined()
-    disk.land()
-    await insert
-    expect((await activity.get("op-1"))?.networkId).toBe("net")
-  })
-
-  it("resolves setHash only once saved and stamps the hash once", async () => {
-    const disk = gated()
-    const activity = open(disk.backend)
-    await activity.insertPending(pendingSend())
-    disk.hold()
-    const stamp = activity.setHash("op-1", "0xBEEF")
-    expect(await isSettled(stamp)).toBe(false)
-    disk.land()
-    expect(await stamp).toBe(true)
-    expect((await activity.byHash("0xbeef"))?.detailedStatus).toBe(QueueStatus.MINING)
-    expect(await activity.setHash("op-1", "0xOTHER")).toBe(true)
-    expect((await activity.get("op-1"))?.txHash).toBe("0xBEEF")
-    expect(await activity.setHash("missing", "0x1")).toBe(false)
-  })
-
-  it("files a scanned copy of a hash still saving once it lands, beside nothing", async () => {
-    const disk = gated()
-    const activity = open(disk.backend)
-    await activity.insertPending(pendingSend())
-    disk.hold()
-    const stamp = activity.setHash("op-1", "0xAA")
-    const filed = activity.record(scanned({ action: "send" }))
-    disk.land()
-    await stamp
-    expect((await filed).inserted).toBe(false)
-    expect(await ids(activity)).toEqual(["op-1"])
-  })
-
-  it("stops finding a hash whose save failed", async () => {
-    const backend = memoryBackend()
-    const activity = open(backend)
-    await activity.insertPending(pendingSend())
-    backend.failing.commits = true
-    await expect(activity.setHash("op-1", "0xAA")).rejects.toThrow()
-    backend.failing.commits = false
-    expect(await activity.byHash("0xaa")).toBeUndefined()
-    expect((await activity.get("op-1"))?.txHash).toBe("")
-  })
-})
-
 describe("activity: rows by hash", () => {
-  it("files a scanned transfer once, and never beside the row this device started", async () => {
-    const activity = open()
-    await activity.insertPending(pendingSend())
-    await activity.setHash("op-1", "0xAA")
+  it("files a scanned transfer once, and never beside an older build's own row", async () => {
+    const backend = memoryBackend()
+    const own = pendingSend({ txHash: "0xaa" })
+    backend.entries.set("acct/activity/op-1", encodeRecord(own))
+    backend.entries.set("acct/meta/activity", "3")
+    const activity = open(backend)
     expect((await activity.record(scanned({ action: "send" }))).inserted).toBe(false)
     const receive = await activity.record(scanned({ txHash: "0xBB" }))
     expect(receive).toMatchObject({ inserted: true, tx: { id: "0xbb", txHash: "0xbb" } })
@@ -233,22 +150,24 @@ describe("activity: indexes", () => {
     const activity = open()
     await activity.record(scanned({ txHash: "0x01", from: "@Alice", senderL2Address: "0xA1" }))
     await activity.record(scanned({ txHash: "0x02", from: "@carol", requestId: "0xR" }))
-    await activity.insertPending(pendingSend({ to: "0xa1", toTag: "alice" }))
+    const sent = { ...scanned({ txHash: "0x03" }), action: "send", to: "0xa1", toTag: "alice" }
+    await activity.record(sent as OnNetwork<TokenTransaction>)
     const peer = async (value: string) =>
       (await loadRecords(activity.query("peer", value))).map((r) => r.id).sort()
-    expect(await peer("0xa1")).toEqual(["0x01", "op-1"])
-    expect(await peer("alice")).toEqual(["0x01", "op-1"])
+    expect(await peer("0xa1")).toEqual(["0x01", "0x03"])
+    expect(await peer("alice")).toEqual(["0x01", "0x03"])
     const paying = await loadRecords(activity.query("request", "0xr"))
     expect(paying.map((r) => r.id)).toEqual(["0x02"])
   })
 
   it("keeps the pending rows under one key, until they end", async () => {
     const activity = open()
-    await activity.insertPending(pendingSend())
     await activity.record(scanned())
+    await activity.record(scanned({ txHash: "0xBB" }))
+    const { reorgEpoch } = await activity.demoteByTxHash("0xaa")
     const pending = activity.query("pending", PENDING)
-    expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["op-1"])
-    await activity.settle("op-1", "0x9")
+    expect((await loadRecords(pending)).map((r) => r.id)).toEqual(["0xaa"])
+    await activity.settleByHash("0xaa", QueueStatus.SUCCESS, 5, reorgEpoch)
     expect(await loadRecords(pending)).toEqual([])
   })
 
@@ -308,43 +227,6 @@ describe("activity: pages failing", () => {
 })
 
 describe("activity: lifecycle", () => {
-  it("fails only this device's hashless rows older than the cutoff", async () => {
-    const activity = open()
-    await activity.insertPending(pendingSend({ timestamp: 100 }))
-    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2", timestamp: 900 }))
-    await activity.insertPending(pendingSend({ id: "op-3", operationId: "op-3", timestamp: 100 }))
-    await activity.setHash("op-3", "0x3")
-    await activity.record(scanned({ timestamp: 100 }))
-    expect((await activity.failInterrupted(1_000, 500)).map((r) => r.id)).toEqual(["op-1"])
-    expect(await activity.get("op-1")).toMatchObject({
-      status: "failed",
-      failure: { code: "tx.interrupted" },
-    })
-  })
-
-  it("settles and fails rows, and a flow's second outcome changes nothing", async () => {
-    const activity = open()
-    await activity.insertPending(pendingSend())
-    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
-    expect(await activity.settle("op-1", "0x9")).toBe(true)
-    expect(await activity.get("op-1")).toMatchObject({ status: "success", txHash: "0x9" })
-    expect(await activity.fail("op-2", { code: "tx.failed", detail: "boom" })).toBe(true)
-    expect((await activity.get("op-2"))?.failure).toEqual({ code: "tx.failed", detail: "boom" })
-    expect(await activity.fail("op-1", { code: "tx.failed" })).toBe(false)
-    expect((await activity.get("op-1"))?.status).toBe("success")
-  })
-
-  it("keeps a demote that lands while the flow waits, against the flow's late settle", async () => {
-    const activity = open()
-    await activity.insertPending(pendingSend())
-    await activity.setHash("op-1", "0x9")
-    expect((await activity.demoteByTxHash("0x9")).reorgEpoch).toBe(1)
-    expect(await activity.settle("op-1", "0x9")).toBe(false)
-    expect(await activity.get("op-1")).toMatchObject({ status: "pending", reorgEpoch: 1 })
-    await activity.settleByHash("0x9", QueueStatus.SUCCESS, 5, 1)
-    expect(await activity.get("op-1")).toMatchObject({ status: "success", endTime: 5 })
-  })
-
   it("fences a stale settle after a reorg demote", async () => {
     const activity = open()
     await activity.record(scanned())
@@ -364,13 +246,12 @@ describe("activity: lifecycle", () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
     const activity = createActivity({ db })
-    await activity.insertPending(pendingSend())
-    await activity.insertPending(pendingSend({ id: "op-2", operationId: "op-2" }))
+    await activity.ready
     backend.failing.commits = true
     await expect(
       db.write(async (w) => {
-        await activity.apply("op-1", { type: "sent", txHash: "0x1" }, w)
-        await activity.apply("op-2", { type: "sent", txHash: "0x2" }, w)
+        await activity.record(scanned({ txHash: "0x1" }), {}, w)
+        await activity.record(scanned({ txHash: "0x2" }), {}, w)
       }),
     ).rejects.toThrow()
     backend.failing.commits = false
@@ -432,6 +313,20 @@ describe("activity: migration", () => {
     { action: "contract_call", timestamp: 6, status: "success", txHash: "" },
   ]
   const legacyIds = ["0xc", "0xd", "legacy-6-5", "op-a", "op-b", "op-e"]
+
+  it("fails an older build's own row that never got its hash, and keeps one that did", async () => {
+    const backend = memoryBackend()
+    const rows = [pendingSend(), pendingSend({ id: "op-2", operationId: "op-2", txHash: "0x2" })]
+    for (const row of rows) backend.entries.set(`acct/activity/${row.id}`, encodeRecord(row))
+    backend.entries.set("acct/meta/activity", "3")
+    const activity = open(backend)
+    await activity.ready
+    expect(await activity.get("op-1")).toMatchObject({
+      status: "failed",
+      failure: { code: "tx.interrupted" },
+    })
+    expect(await activity.get("op-2")).toMatchObject({ status: "pending", txHash: "0x2" })
+  })
 
   it("carries every legacy row, keyed and converted, and leaves the legacy key in place", async () => {
     const backend = memoryBackend()

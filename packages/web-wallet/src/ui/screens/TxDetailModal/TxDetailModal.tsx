@@ -14,14 +14,12 @@
  * inert while a woken sweep is in flight. What the sheet offers is front-core's `paylinkRowView`, as
  * on the feed row: an unsettled create or a refund in flight offers no recovery.
  */
-import { useState, useSyncExternalStore } from "react"
+import { useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
-  isRefundInFlight,
-  onRefundInFlightChanged,
+  refundsRunning,
   paylinkRowView,
-  refundInFlightVersion,
   truncateMiddle,
   type PaylinkRowStatusLabel,
   useResource,
@@ -109,8 +107,11 @@ export function TxDetailModal({
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(deps?.wallet.node)
-  // Re-renders as this page starts or ends a refund, before the row learns its hash.
-  useSyncExternalStore(onRefundInFlightChanged, refundInFlightVersion)
+  // A refund this page runs, before the link learns its hash.
+  const refunding = refundsRunning(
+    useStore(session.operations.view).records,
+    useStore(session.operations.live),
+  )
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
   const [recovering, setRecovering] = useState<{
@@ -141,7 +142,7 @@ export function TxDetailModal({
               })
             : null,
         refundStatus: row.refundStatus,
-        refundStarting: isRefundInFlight(row.paylinkRow.payToEmailSecret),
+        refundStarting: refunding.has(row.paylinkRow.id),
         retired: isOtherRollupLink(row.paylinkRow, networkId),
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })

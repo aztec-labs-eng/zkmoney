@@ -477,7 +477,7 @@ describe("a link's submit boundary", () => {
     },
     {
       name: "a claim",
-      key: "activity",
+      key: "operations",
       sdk: sends.claimSponsoredPaylink,
       at: 2,
       result: L2_TX,
@@ -485,7 +485,7 @@ describe("a link's submit boundary", () => {
     },
     {
       name: "a recovery",
-      key: "activity",
+      key: "operations",
       sdk: sends.refundSponsoredPaylink,
       at: 2,
       result: L2_TX,

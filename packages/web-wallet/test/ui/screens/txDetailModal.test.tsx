@@ -6,13 +6,7 @@
 import React, { act } from "react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
-import {
-  clearRefundInFlight,
-  markRefundInFlight,
-  type PaylinkRecord,
-  type PaylinkTransaction,
-} from "@obsidion/front-core"
-import { provingProgress } from "@obsidion/proving-progress"
+import type { PaylinkRecord, PaylinkTransaction } from "@obsidion/front-core"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import type { ActivityRowView } from "../../../src/ui/screens/activityView"
 import { TxDetailModal } from "../../../src/ui/screens/TxDetailModal/TxDetailModal"
@@ -263,10 +257,7 @@ describe("TxDetailModal", () => {
     expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Paylink")
     expect(value("Status")).toBe("Pending")
 
-    await act(async () => {
-      provingProgress.emitTxHashSaved("op-link", HASH)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    await act(async () => store.apply("op-link", { type: "sent", txHash: HASH }))
     expect(keep()).toBeNull()
     expect(safe()?.textContent).toContain("Sent. You can close this tab.")
     expect(safe()?.querySelector(".zkm-spinner-icon")).toBeNull()
@@ -297,17 +288,39 @@ describe("TxDetailModal", () => {
   })
 
   it("creator paylink this page is refunding: Cancelling until the refund ends", async () => {
-    const secret = `0x${"66".repeat(32)}`
-    await show(
-      <TxDetailModal row={linkRow("success", { payToEmailSecret: secret })} onClose={vi.fn()} />,
-    )
+    const store = testOperations()
+    const row = linkRow("success", { id: "link-refunding" })
+    await show(<TxDetailModal row={row} onClose={vi.fn()} />)
     expect(value("Status")).toBe("Unclaimed")
 
-    await act(async () => markRefundInFlight(secret))
+    await act(async () => {
+      await store.begin({ operationId: "op-refund", flow: "paylink-reclaim", summary: "$25" })
+      await store.apply("op-refund", {
+        type: "transfer",
+        transfer: {
+          kind: "paylink-refund",
+          payload: {
+            networkId: "0xnet",
+            token: {
+              address: "0x1",
+              name: "DAI",
+              symbol: "DAI",
+              decimals: 18,
+              logo: "",
+              amount: 25,
+              price: 1,
+            },
+            amountAtomic: "0",
+            flavor: "direct",
+            linkId: "link-refunding",
+          },
+        },
+      })
+    })
     expect(value("Status")).toBe("Cancelling")
     expect(container.textContent).not.toContain("Copy paylink")
 
-    await act(async () => clearRefundInFlight(secret))
+    await act(async () => store.release("op-refund"))
     expect(value("Status")).toBe("Unclaimed")
     expect(container.textContent).toContain("Copy paylink")
   })

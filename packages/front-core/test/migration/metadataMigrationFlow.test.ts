@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ApprovalNeededError, MigrationSubsidyNotReadyError, StalePlanError } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
+import type { MigrationSendGate } from "@obsidion/sdk"
 import {
   advanceMetadataMigration,
   newMetadataMigration,
@@ -540,27 +540,19 @@ describe("shared metadata migration", () => {
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
-  it("names each single-transaction step's operation to the step, and announces its saved hash", async () => {
+  it("names each single-transaction step's operation to the step, and hands it each saved hash", async () => {
     const { drive, steps, observed } = fixture()
-    const saved = vi.fn()
-    provingProgress.on("tx-hash-saved", saved)
-    try {
-      const exclusive = <T>(step: (operationId?: string) => Promise<T>) => step("op-step")
-      await drive({ start: true, exclusive })
-      expect(steps.broadcast).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
-      observed.bootstrapStatus = "included"
-      observed.bootstrapSpent = true
-      observed.metadataSettled = true
-      observed.messagesReady = true
-      await drive({ promptless: true, exclusive })
-      expect(steps.subscribe).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
-      expect(saved.mock.calls.map(([ev]) => ev)).toEqual([
-        expect.objectContaining({ operationId: "op-step", txHash: "bootstrap-hash" }),
-        expect.objectContaining({ operationId: "op-step", txHash: "subscription-hash" }),
-      ])
-    } finally {
-      provingProgress.off("tx-hash-saved", saved)
-    }
+    const sent = vi.fn(async () => {})
+    const exclusive: MigrationSendGate = (step) => step("op-step", sent)
+    await drive({ start: true, exclusive })
+    expect(steps.broadcast).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    observed.metadataSettled = true
+    observed.messagesReady = true
+    await drive({ promptless: true, exclusive })
+    expect(steps.subscribe).toHaveBeenCalledWith("signed-plan", expect.any(Function), "op-step")
+    expect(sent.mock.calls).toEqual([["bootstrap-hash"], ["subscription-hash"]])
   })
 
   it("waits for the record update without reserving the prover", async () => {

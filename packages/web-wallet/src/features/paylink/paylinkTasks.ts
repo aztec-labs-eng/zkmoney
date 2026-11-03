@@ -102,7 +102,7 @@ export function paylinkSweep(
 export interface ChainPassDeps {
   activity: Activity
   paylinks: Paylinks
-  operations: Pick<Operations, "view">
+  operations: Pick<Operations, "view" | "live">
   db: Database
   /** The cached master secret; undefined while the account is locked, which skips the rebuild. */
   secretKey(): Promise<Fr | undefined>

@@ -53,7 +53,7 @@ import type {
   Transaction,
   TransactionStatus,
 } from "../types/transactions"
-import { FUNDING_STATUS, operationIndex, withOperation } from "./operations"
+import { FUNDING_STATUS, operationIndex, refundsRunning, withOperation } from "./operations"
 import type { Funding, OperationIndex } from "./operations"
 import type { OperationRecord } from "./operationTransition"
 import type { PaylinkRecord } from "./paylinkTransition"
@@ -96,6 +96,8 @@ export interface FeedSources {
   links: RecordSet<PaylinkRecord>
   /** Every operation: a link's funding and refund state are its operations'. */
   operations: RecordSet<OperationRecord>
+  /** The operations a flow in this page runs. */
+  live: ReadonlySet<string>
   /** The time of the oldest row listed while older rows are not read: older items wait for them. */
   cutoff?: number
   requests: readonly PaymentRequest[]
@@ -114,8 +116,6 @@ export interface FeedSources {
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
-  /** Paylink secrets whose refund this page runs. */
-  refunding: ReadonlySet<string>
   catchingUp: boolean
   now: number
 }
@@ -359,7 +359,7 @@ function linkItems(
   links: readonly PaylinkRecord[],
   ops: OperationIndex,
   statusByHash: ReadonlyMap<string, TransactionStatus>,
-  sources: Pick<FeedSources, "refunding" | "now">,
+  sources: Pick<FeedSources, "now"> & { refunding: ReadonlySet<string> },
   ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
@@ -382,7 +382,7 @@ function linkItems(
             })
           : null,
       refundStatus,
-      refundStarting: sources.refunding.has(link.payToEmailSecret),
+      refundStarting: sources.refunding.has(link.id),
       retired: isOtherRollupLink(link, ctx.activeNetworkId),
       nowSec: clockSec,
     })
@@ -823,7 +823,13 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
-    ...linkItems(links, ops, statusByHash, sources, ctx),
+    ...linkItems(
+      links,
+      ops,
+      statusByHash,
+      { now, refunding: refundsRunning(sources.operations.records, sources.live) },
+      ctx,
+    ),
     ...txItems(rows, sources.requests, directory, funded, clockSec),
     ...upgradeRuns.map(
       (run): FeedItem => ({

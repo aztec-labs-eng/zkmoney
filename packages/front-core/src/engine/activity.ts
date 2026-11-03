@@ -13,7 +13,7 @@ import {
   type IndexRange,
   type RecordSet,
 } from "./persistentStore"
-import { WalletError, type Failure } from "./errors"
+import { WalletError } from "./errors"
 import { keepOwned, activityTransition, type ActivityEvent } from "./activityTransition"
 import { legacyRow, legacyRows } from "./activityLegacy"
 import { legacyLinkRows, moveLinksOut } from "./paylinks"
@@ -21,9 +21,6 @@ import type { PaylinkRecord } from "./paylinkTransition"
 import { operationIndex } from "./operations"
 import type { OperationRecord } from "./operationTransition"
 import { memoryStore, type ReadonlyStore } from "./store"
-
-/** Longest a pre-submit row may sit without a hash before it counts as interrupted; proving takes minutes. */
-export const SEND_SUBMIT_TIMEOUT_MS = 10 * 60 * 1000
 
 /** Rows the store keeps in memory: the newest, which Home and the recent feed read. */
 export const RECENT_ROWS = 10
@@ -49,10 +46,10 @@ export interface ActivityDeps {
 }
 
 /**
- * The account's activity rows, one record each: keyed by operation id for a row this device
- * started, else by tx hash. A created link's row is its funding transfer; the link is in
- * `paylinks`. A row's status and anchors change only through `activityTransition`. Reads hold
- * saved rows only. A write without `w` commits on its own and resolves once saved; with one, it
+ * The account's activity rows, one record each, keyed by tx hash: what the chain shows. This
+ * device's own transfers are their operations; an own row an older build kept, keyed by its
+ * operation id, stays. A created link's row is its funding transfer; the link is in `paylinks`. A
+ * row's status and anchors change only through `activityTransition`. Reads hold saved rows only. A write without `w` commits on its own and resolves once saved; with one, it
  * joins that transaction.
  */
 export interface Activity {
@@ -66,20 +63,8 @@ export interface Activity {
   byHash(txHash: string, w?: Write): Promise<Transaction | undefined>
   /** Whether any row carries this hash. */
   hasTxHash(txHash: string, w?: Write): Promise<boolean>
-  insertPending(row: OnNetwork<Transaction>, w?: Write): Promise<void>
-  /** Stamps the submitted hash on a pending row that has none. False unless the row holds one. */
-  setHash(id: string, txHash: string, w?: Write): Promise<boolean>
   /** Applies `event` to the row; the row when it changed. */
   apply(id: string, event: ActivityEvent, w?: Write): Promise<Transaction | undefined>
-  /**
-   * The flow's own outcome. `epoch` is the row's `reorgEpoch` when the flow started, so a write
-   * that a reorg overtook is ignored. True when the row changed.
-   */
-  settle(id: string, txHash?: string, epoch?: number): Promise<boolean>
-  fail(id: string, failure: Failure, epoch?: number): Promise<boolean>
-  remove(id: string, w?: Write): Promise<void>
-  /** Fails rows this device started that hold no hash and are older than `maxAgeMs`. */
-  failInterrupted(now: number, maxAgeMs: number): Promise<Transaction[]>
   /**
    * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
    * receive when `replaces` names it: a paylink payout's row takes its place, under its id.
@@ -166,7 +151,8 @@ export function storedActivity(db: {
 
 /**
  * Imports the legacy blob's rows on the first open, rows saved under the store winning, and moves
- * every created link out to `paylinks`. The blob is never edited.
+ * every created link out to `paylinks`. The blob is never edited. An own row an older build left
+ * pending with no hash was never sent, and fails as interrupted: nothing sends it now.
  */
 async function migrate(db: Database, from: number | undefined, w: Write): Promise<void> {
   if (from !== undefined && from !== 1 && from !== 2 && from !== 3)
@@ -192,6 +178,13 @@ async function migrate(db: Database, from: number | undefined, w: Write): Promis
     })
   }
   await moveLinksOut(w, [...ids])
+  const keys = [...ids].map((id) => `${PREFIX}/${id}`)
+  const rows = await w.getMany(keys)
+  rows.forEach((raw, i) => {
+    const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
+    const next = row?.operationId && !row.txHash && activityTransition(row, { type: "interrupted" })
+    if (next) w.put(keys[i], encodeRecord(next))
+  })
 }
 
 export function createActivity(deps: ActivityDeps): Activity {
@@ -236,40 +229,7 @@ export function createActivity(deps: ActivityDeps): Activity {
     get: store.get,
     byHash,
     hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
-    insertPending: (row, w) => store.put({ ...row, networkId: row.networkId.toLowerCase() }, w),
-    async setHash(id, txHash, w) {
-      let held = false
-      const next = await store.apply(
-        id,
-        (row) => {
-          held = !!row?.txHash
-          return row && activityTransition(row, { type: "sent", txHash })
-        },
-        w,
-      )
-      return !!next || held
-    },
     apply,
-    async settle(id, txHash, epoch) {
-      return !!(await apply(id, { type: "settled", at: Date.now(), txHash, epoch }))
-    },
-    async fail(id, failure, epoch) {
-      return !!(await apply(id, { type: "failed", at: Date.now(), failure, epoch }))
-    },
-    remove: store.remove,
-    async failInterrupted(now, maxAgeMs) {
-      const pending = await loadRecords(store.query("pending", PENDING))
-      const due = pending.filter((row) => !!row.operationId && now - row.timestamp >= maxAgeMs)
-      if (due.length === 0) return []
-      return writing(undefined, async (w) => {
-        const failed: Transaction[] = []
-        for (const row of due) {
-          const next = await apply(row.id, { type: "interrupted" }, w)
-          if (next) failed.push(next)
-        }
-        return failed
-      })
-    },
     record: <T extends Transaction>(
       row: OnNetwork<T>,
       opts: { replaces?: TokenActionEnum.RECEIVE } = {},

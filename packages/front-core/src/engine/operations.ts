@@ -1,15 +1,23 @@
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { isFailedSubmission } from "../core/services/transactions/trackSubmission"
-import type { TransactionStatus } from "../types/transactions"
+import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import type { Transaction, TransactionStatus } from "../types/transactions"
 import type { Database, Write } from "./database"
 import { bestEffort, WalletError } from "./errors"
 import {
   operationTransition,
+  type OperationBase,
   type OperationEvent,
   type OperationRecord,
 } from "./operationTransition"
-import { encodeRecord, loadRecords, persistentStore, type RecordSet } from "./persistentStore"
+import {
+  decodeRecord,
+  encodeRecord,
+  loadRecords,
+  persistentStore,
+  type RecordSet,
+} from "./persistentStore"
 import { derived, memoryStore, type ReadonlyStore } from "./store"
 
 /** The page-wide blob older builds kept every namespace's operations in, each with its `scope`. */
@@ -17,11 +25,14 @@ export const OPERATIONS_STORAGE_KEY = "@obsidion/operations"
 
 const PREFIX = "acct/operations"
 
-/** Ended records older than this are dropped at boot; until then the notifications panel lists them. */
+/**
+ * Ended records older than this are dropped at boot; until then the notifications panel lists them.
+ * A transfer's record is its history and stays.
+ */
 const ENDED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 export type OperationInput = Pick<
-  OperationRecord,
+  OperationBase,
   "operationId" | "flow" | "summary" | "parent" | "resumable" | "background"
 >
 
@@ -50,8 +61,9 @@ export interface Operations {
   /**
    * Ends every `local` record that started by `activeSince`: one tab runs the wallet and starts
    * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
-   * proving or was handed off fails; any other lost nothing and goes. A resumable one waits for its
-   * owner. Ended records past retention go too, except a failure with a hash. One write.
+   * proving or was handed off fails; any other lost nothing and goes, unless it is a transfer's
+   * record, which fails quietly. A resumable one waits for its owner. Ended records past retention
+   * go too, except a transfer's and a failure with a hash. One write.
    */
   sweep(activeSince: number, now?: number): Promise<void>
   /**
@@ -121,6 +133,32 @@ function legacyOperations(raw: string | undefined, scope: string | null): Operat
   })
 }
 
+/**
+ * The namespace's legacy records. A `local` one whose activity row or burn holds a hash was sent:
+ * older builds saved the hash there first and reported it to the operation after.
+ */
+async function carried(
+  db: Pick<Database, "range">,
+  w: Pick<Write, "get">,
+  records: readonly OperationRecord[],
+): Promise<OperationRecord[]> {
+  const burns = new Map(
+    (await db.range("acct/withdrawals/")).flatMap(([, raw]) => {
+      const burn = decodeRecord(raw) as { operationId?: string; l2TxHash?: string }
+      return burn.operationId && burn.l2TxHash ? [[burn.operationId, burn.l2TxHash] as const] : []
+    }),
+  )
+  return Promise.all(
+    records.map(async (r) => {
+      if (r.state !== "local") return r
+      const raw = await w.get(`acct/activity/${r.operationId}`)
+      const row = raw === undefined ? undefined : (decodeRecord(raw) as { txHash?: string })
+      const txHash = row?.txHash || burns.get(r.operationId)
+      return txHash ? { ...r, state: "sent" as const, txHash } : r
+    }),
+  )
+}
+
 /** A record's funding: its operation's state, or as the record's own hash shows it. */
 export type Funding = OperationRecord["state"] | "unsent"
 
@@ -165,6 +203,67 @@ export function withOperation<R extends { operationId?: string; txHash?: string 
   return { record, funding: record.txHash ? "settled" : "unsent" }
 }
 
+export type TransferOperation = Extract<OperationRecord, { kind: string }>
+
+export const isTransfer = (op: OperationRecord): op is TransferOperation => op.kind !== undefined
+
+const PAYOUT = {
+  "paylink-claim": PaylinkActionEnum.CLAIM,
+  "paylink-refund": PaylinkActionEnum.CLAIM_BACK,
+} as const
+
+/** A transfer's operation as its activity row: the chain files none for it. */
+export function operationRow(op: TransferOperation): Transaction {
+  const status = FUNDING_STATUS[op.state]
+  const base = {
+    id: op.txHash ? op.txHash.toLowerCase() : op.operationId,
+    operationId: op.operationId,
+    networkId: op.payload.networkId,
+    timestamp: op.startedAt,
+    status,
+    txHash: op.txHash ?? "",
+    token: op.payload.token,
+    amountAtomic: BigInt(op.payload.amountAtomic),
+    memo: op.payload.memo,
+    ...(op.endedAt !== undefined ? { endTime: op.endedAt } : {}),
+    ...(status === "failed"
+      ? { failure: { code: op.cause === "interrupted" ? "tx.interrupted" : "tx.failed" } }
+      : {}),
+  }
+  if (op.kind === "send") {
+    const { to, toTag, requestId } = op.payload
+    return { ...base, action: TokenActionEnum.SEND, to, toTag, requestId } as Transaction
+  }
+  const action = PAYOUT[op.kind]
+  const { flavor } = op.payload
+  return { ...base, action, emailPaymentAction: action, kind: op.kind, flavor } as Transaction
+}
+
+/** The rows of the transfers `keep` lists, beside the chain's. */
+export function operationRows(
+  ops: RecordSet<OperationRecord>,
+  keep: (op: TransferOperation) => boolean = () => true,
+): RecordSet<Transaction> {
+  const records = ops.records.filter(isTransfer).filter(keep).map(operationRow)
+  return { records, loaded: ops.loaded, failed: ops.failed }
+}
+
+/** The links whose refund this page runs, by their `paylinks` key. */
+export function refundsRunning(
+  records: readonly OperationRecord[],
+  live: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return new Set(
+    records.flatMap((r) =>
+      r.kind === "paylink-refund" && live.has(r.operationId) ? [r.payload.linkId] : [],
+    ),
+  )
+}
+
+/** Whether this page runs a refund of the link `linkId`. */
+export const refundRuns = (ops: Pick<Operations, "view" | "live">, linkId: string): boolean =>
+  refundsRunning(ops.view.get().records, ops.live.get()).has(linkId)
+
 const listed = (r: OperationRecord) => !r.background
 const newestFirst = (a: OperationRecord, b: OperationRecord) => b.startedAt - a.startedAt
 const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) =>
@@ -191,7 +290,7 @@ export function createOperations({
         throw new WalletError("invariant", `operations: unknown version ${from}`)
       if (!legacy) return
       const raw = await legacy.db.get(OPERATIONS_STORAGE_KEY)
-      for (const record of legacyOperations(raw, legacy.scope))
+      for (const record of await carried(db, w, legacyOperations(raw, legacy.scope)))
         w.put(`${PREFIX}/${record.operationId}`, encodeRecord(record))
     },
   })
@@ -247,17 +346,19 @@ export function createOperations({
         for (const r of records) {
           if (r.endedAt !== undefined && now - r.endedAt > ENDED_RETENTION_MS) {
             // A failure with a hash is the one record that its transfer never landed.
-            if (!(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
+            if (!r.kind && !(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
-            if (r.provingStartedAt === undefined && r.handedOffAt === undefined)
-              await store.remove(r.operationId, w)
-            else
-              await store.apply(
-                r.operationId,
-                (s) =>
-                  s && operationTransition(s, { type: "failed", cause: "interrupted", at: now }),
-                w,
-              )
+            const lost = r.provingStartedAt !== undefined || r.handedOffAt !== undefined
+            if (!lost && !r.kind) await store.remove(r.operationId, w)
+            else {
+              const failed = {
+                type: "failed",
+                cause: "interrupted",
+                at: now,
+                quiet: !lost,
+              } as const
+              await store.apply(r.operationId, (s) => s && operationTransition(s, failed), w)
+            }
           }
         }
       })

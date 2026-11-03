@@ -10,7 +10,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { provingProgress } from "@obsidion/proving-progress"
 import {
   INTERRUPTED_ERRORS,
   OPERATIONS_STORAGE_KEY,
@@ -120,10 +119,7 @@ describe("the panel", () => {
     expect(running?.textContent).toContain("Receiving")
     expect(running?.textContent).toContain(tabLineText("keep"))
     expect(running?.querySelector('[role="note"]')).toBeNull()
-    await act(async () => {
-      provingProgress.emitTxHashSaved("op-panel", hash)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    await act(async () => testOperations().apply("op-panel", { type: "sent", txHash: hash }))
     expect(running?.textContent).toContain(tabLineText("safe"))
     await act(async () =>
       testOperations().apply("op-panel", { type: "settled", txHash: hash, at: Date.now() }),
@@ -233,15 +229,16 @@ describe("an ended operation's entry", () => {
     title: OPERATION_COPY["paylink-reclaim"].failed,
     description: described(SUMMARY, OPERATION_COPY["paylink-reclaim"].causes.dropped),
   }
-  const record = (patch: Partial<OperationRecord>): OperationRecord => ({
-    operationId: "op",
-    flow: "send",
-    summary: SUMMARY,
-    state: "settled",
-    startedAt: 1,
-    endedAt: 2,
-    ...patch,
-  })
+  const record = (patch: Partial<OperationRecord>): OperationRecord =>
+    ({
+      operationId: "op",
+      flow: "send",
+      summary: SUMMARY,
+      state: "settled",
+      startedAt: 1,
+      endedAt: 2,
+      ...patch,
+    } as OperationRecord)
 
   it("opens a settled send's transaction, and is read once the panel showed it", () => {
     expect(operationEntry(record({ txHash: hash }))).toMatchObject({

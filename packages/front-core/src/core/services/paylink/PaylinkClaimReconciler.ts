@@ -2,12 +2,16 @@ import type { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkTransaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import type { Activity } from "../../../engine/activity"
-import { FUNDING_STATUS, operationIndex, withOperation } from "../../../engine/operations"
+import {
+  FUNDING_STATUS,
+  operationIndex,
+  refundRuns,
+  withOperation,
+} from "../../../engine/operations"
 import type { Operations } from "../../../engine/operations"
 import type { Paylinks } from "../../../engine/paylinks"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import { loadRecords } from "../../../engine/persistentStore"
-import { isRefundInFlight } from "./refundInFlight"
 import { refundParamsFromRow } from "./refundParamsFromRow"
 import { logger } from "../../../utils/logger"
 
@@ -30,14 +34,14 @@ export interface LinkSweepDeps {
   /** One batched read per pass. */
   checkSpent: CheckSpent
   links: Pick<Paylinks, "view" | "apply">
-  /** The refunds' operations, whose outcome settles their links. */
-  operations: Pick<Operations, "view">
+  /** The refunds' operations: one running keeps its link unclaimed, its outcome settles it. */
+  operations: Pick<Operations, "view" | "live">
   /** A refund's row where an older build kept one. */
   activity: Pick<Activity, "byHash">
 }
 
 /** A link a claim may have spent: escrowed, no refund signal, its refund material and funding hash. */
-const isCandidate = (link: PaylinkRecord) =>
+const isCandidate = (link: PaylinkRecord, ops: LinkSweepDeps["operations"]) =>
   !link.isClaimed &&
   !link.isRefunded &&
   !link.isMigrated &&
@@ -45,7 +49,7 @@ const isCandidate = (link: PaylinkRecord) =>
   !!link.paylink &&
   !!link.fallbackSecret &&
   !!link.txHash &&
-  !isRefundInFlight(link.payToEmailSecret)
+  !refundRuns(ops, link.id)
 
 /** A claimed link whose claim a reorg may undo, read on `networkId`'s chain. */
 const isClaimedCandidate = (link: PaylinkRecord, networkId: string) =>
@@ -114,7 +118,7 @@ export async function sweepLinks(
         : { type: "refundDropped", refundTxHash },
     )
   }
-  const candidates = links.filter(isCandidate)
+  const candidates = links.filter((link) => isCandidate(link, deps.operations))
   const claimed = links.filter((link) => isClaimedCandidate(link, networkId))
   if (candidates.length === 0 && claimed.length === 0) return
   // Read before the spend check: a demote landing meanwhile makes this pass's reads stale.
@@ -128,7 +132,7 @@ export async function sweepLinks(
       type: "claimed",
       at: Date.now(),
       epoch: epochs.get(link.id),
-      refundInFlight: isRefundInFlight(link.payToEmailSecret),
+      refundInFlight: refundRuns(deps.operations, link.id),
       by: "chain",
     })
   }

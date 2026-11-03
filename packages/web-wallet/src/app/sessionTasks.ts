@@ -107,7 +107,7 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 function views(core: SessionCore) {
   const { db, activity, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const reads = activityReads(activity, paylinks)
+  const reads = activityReads(activity, paylinks, core.operations)
   const requests = createRequests({
     db,
     payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
@@ -129,14 +129,14 @@ function views(core: SessionCore) {
     core.operations,
   )
   // Home: the window, with every pending row and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.paying])
+  const homeRows = mergedRows([activity.view, reads.pending, reads.paying, reads.transfers])
   return {
     requests,
     reads,
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
+    contactActivity: contactActivity(activity, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
   }
@@ -195,6 +195,7 @@ export function sessionTasks(
           }),
           db,
           transactionStore: activity,
+          operations: core.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
           contacts: createContactsByL2(signIn.contacts),
@@ -205,7 +206,7 @@ export function sessionTasks(
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([activity.view, open().reads.pending]),
+          transactions: mergedRows([activity.view, open().reads.pending, open().reads.transfers]),
           withdrawals: withdrawals.list,
           milestones,
         }),
@@ -398,6 +399,7 @@ export function sessionTasks(
       wallet,
       activity,
       withdrawals,
+      operations,
       tracker: core.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -405,8 +407,6 @@ export function sessionTasks(
     operationsSettle({ wallet, operations }),
     interruptedSweep({
       wallet,
-      db,
-      activity,
       withdrawals,
       operations,
       activeSince: () => deps.activeSince,

@@ -25,7 +25,7 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { runOperation } from "../operations/operations"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -54,8 +54,9 @@ async function announceCode(
   deps: ClaimSponsorDeps,
   key: LinkKey,
   bytes: Uint8Array,
-  operationId: string,
+  op: OperationHandle,
 ) {
+  const { operationId } = op
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
@@ -75,7 +76,6 @@ async function announceCode(
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  // The operation is this tx's only record, and holds its hash once sent.
   const submission = trackSubmission(operationId)
   try {
     // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
@@ -85,6 +85,8 @@ async function announceCode(
       additionalScopes: [user],
       fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
+      // The operation is this tx's only record: one that did not save the hash sends nothing.
+      onTxHash: op.sent,
     })
   } catch (e) {
     const inFlight = await submission.survived(wallet.node)
@@ -123,10 +125,10 @@ async function publishCode(
   const operationId = requestLinkOperationId(requestId)
   const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
   try {
-    await runOperation({ operationId, flow: "request-link", summary }, async () => {
+    await runOperation({ operationId, flow: "request-link", summary }, async (op) => {
       // No screen waits on it, so the bell reports how it ends.
       await session().operations.apply(operationId, { type: "handedOff", at: Date.now() })
-      await announceCode(deps, key, bytes, operationId)
+      await announceCode(deps, key, bytes, op)
     })
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e

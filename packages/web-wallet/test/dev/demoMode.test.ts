@@ -464,22 +464,27 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { ContactStorage, SEND_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const { ContactStorage } = await import("@obsidion/front-core")
     const { session } = await import("../../src/session/session")
     const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
 
     const transactions = await session().activity.all()
-    expect(transactions.map((tx) => tx.status)).toContain("pending")
     expect(transactions.map((tx) => tx.status)).toContain("failed")
-    // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = await session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
-    expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
-    const { walletStorage } = await import("../../src/platform/storage/walletStorage")
-    await walletStorage.flush()
-    expect(
-      (await session().activity.all()).filter((tx) => tx.status === "pending" && !tx.txHash),
-    ).toHaveLength(1)
+    // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
+    // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
+    const { operations } = session()
+    const sends = (state: string) =>
+      operations.view.get().records.filter((op) => op.kind === "send" && op.state === state)
+    const unsent = () => sends("local")
+    expect(sends("sent")).toHaveLength(1)
+    expect(unsent()).toHaveLength(2)
+    await operations.sweep(Date.now() - 60 * 60 * 1000)
+    expect(unsent().map((op) => op.operationId)).toEqual(["demo-send-proving"])
+    expect(await operations.get("demo-send-interrupted")).toMatchObject({
+      state: "failed",
+      cause: "interrupted",
+    })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)

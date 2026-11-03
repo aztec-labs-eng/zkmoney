@@ -316,7 +316,8 @@ describe("reorg e2e (sandbox)", () => {
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
     if (kind === "send") {
-      await storage.insertPending({
+      // A send the chain shows, filed by the scan as another device's.
+      await storage.record({
         id: hash,
         networkId: rollupAddress,
         action: "send",

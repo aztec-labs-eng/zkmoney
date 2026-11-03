@@ -73,7 +73,10 @@ export function ActivityScreen() {
   const { activity, reads } = useSession()
   const pages = useMemo(() => activityPages(activity), [activity])
   // A paid link's row dates it, wherever the row sits.
-  const rows = useMemo(() => mergedRows([pages.rows, reads.paying]), [pages, reads])
+  const rows = useMemo(
+    () => mergedRows([pages.rows, reads.paying, reads.transfers]),
+    [pages, reads],
+  )
   return (
     <ActivityDetailHost rows={rows}>
       <Activity pages={pages} />
@@ -83,7 +86,7 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: ActivityPages }) {
   const { feed } = useActivityHost()
-  const { activity } = useSession()
+  const { activity, reads } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -175,10 +178,14 @@ function Activity({ pages }: { pages: ActivityPages }) {
             onClick={() => {
               const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
-              // Every row, read once for the file.
-              const csv = activity
-                .all()
-                .then((transactions) => activityCsv({ ...feed.csv, transactions, walletToken }))
+              // Every row, read once for the file, and every transfer this device made.
+              const csv = activity.all().then((rows) =>
+                activityCsv({
+                  ...feed.csv,
+                  transactions: [...rows, ...reads.transfers.get().records],
+                  walletToken,
+                }),
+              )
               void bestEffort(
                 "unknown",
                 csv.then((text) => downloadCsv(text, name)),

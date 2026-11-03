@@ -20,6 +20,7 @@ import {
   recordOf,
   type PaylinkTransaction,
   type SipaDeposit,
+  type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -145,14 +146,26 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
  * link's row files its link and keeps its funding transfer.
  */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity, paylinks } = session()
+  const { activity, paylinks, operations } = session()
   for (const tx of rows) {
     const row = { ...tx, networkId: DEMO_NETWORK_ID }
     const link = row as PaylinkTransaction
     if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
       await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
-      await activity.insertPending({ ...fundingOf(row), networkId: DEMO_NETWORK_ID })
-    } else await activity.insertPending(row)
+      await activity.record(fundingOf(row))
+    } else if (row.status === "pending" && row.action === "send") {
+      // This device's own send is its operation.
+      const { token, to = "", toTag } = row as TokenTransaction
+      const operationId = row.operationId ?? `demo-${row.txHash}`
+      const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
+      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      await operations.apply(operationId, {
+        type: "transfer",
+        transfer: { kind: "send", payload: { ...payload, to, toTag } },
+      })
+      if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
+      operations.release(operationId)
+    } else await activity.record(row)
   }
 }
 
