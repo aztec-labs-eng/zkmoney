@@ -56,9 +56,8 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
 import { paylinkRowUrl } from "../../shortLinks"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
@@ -91,7 +90,8 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const [handle] = useState(() => loadWalletIdentity()?.handle)
+  const { identity } = useSession()
+  const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")

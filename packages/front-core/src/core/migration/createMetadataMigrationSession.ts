@@ -103,8 +103,8 @@ export interface MetadataMigrationSessionOptions {
 async function accountOwner(
   o: Pick<MetadataMigrationSessionOptions, "client" | "current" | "secretKey">,
 ) {
-  // Registration helpers also load AccountStorage. Defer them until composition so exporting
-  // this factory from core does not initialize storage through a circular barrel import.
+  // Deferred until composition, so exporting this factory from core does not load the registration
+  // helpers through a circular barrel import.
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )

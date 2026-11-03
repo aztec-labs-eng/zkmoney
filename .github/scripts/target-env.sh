@@ -21,6 +21,5 @@ if [ -n "${TARGET_DEPLOYMENT}" ]; then
   export V5_ARCHIVE_NODE_URL="$(jq -r '.v5ArchiveNodeUrl // empty' "${TARGET_FILE}")"
   export MANIFEST_AZTEC_VERSION="$(jq -r .generation "${TARGET_FILE}")"
   export OXIDE_PORTAL="$(jq -r '.oxide.portal // empty' "${TARGET_FILE}")"
-  export PAYLINK_DOMAIN="$(jq -r .paylinkDomain "${TARGET_FILE}")"
 fi
 unset _target_root _target_selection _target_key

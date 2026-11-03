@@ -8,7 +8,7 @@ import { selectSipaDeposit, useStore } from "@obsidion/front-core"
 import type { SipaBroadcast } from "@obsidion/front-core"
 import { Spinner } from "@obsidion/web-ds"
 import { wallClock } from "../../../lib/clock"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./BroadcastStatusRow.copy"
 
 const STAGE: Record<ProvingStage, string> = {

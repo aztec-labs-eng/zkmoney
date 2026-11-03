@@ -388,6 +388,23 @@ describe("buildSipaRecoverCall", () => {
     ])
   })
 
+  it("sends a deploy another generation encoded as it is, before the recovery", () => {
+    const sipaFactory = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f" as Address
+    const deployCall = "0xdeadbeef" as Hex
+    const call = buildSipaRecoverCall({
+      deployed: false,
+      deployment: { protocol: "account", sipaFactory, deployCall },
+      recoveries: [usdc],
+    })
+    const [calls] = decodeFunctionData({ abi: multicall3Abi, data: call.data }).args as [
+      { target: Address; allowFailure: boolean; callData: Hex }[],
+    ]
+    expect(calls.map((c) => [c.target.toLowerCase(), c.callData])).toEqual([
+      [sipaFactory, deployCall],
+      [SIPA, encodeRecoverCall(usdc).data],
+    ])
+  })
+
   it("refuses recoveries of two protocols in one transaction", () => {
     const legacy = { ...usdc, protocol: "legacy-eoa" as const }
     expect(() => buildSipaRecoverCall({ deployed: true, recoveries: [usdc, legacy] })).toThrow(

@@ -9,7 +9,7 @@ import {
   type SipaOrigin,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 /** Request links land on this deploy's pay page, unless a scanner would refuse its origin. */
 export function requestLinkOrigin(): string {

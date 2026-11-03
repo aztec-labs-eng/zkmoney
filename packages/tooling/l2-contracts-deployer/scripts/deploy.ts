@@ -16,6 +16,7 @@
  *   --adminSecretKey      Admin account secret key (hex; default: ADMIN_SECRET_KEY env)
  *   --dryRun              Print the resolved deploy params and exit — deploys, persists, and
  *                         fetches nothing
+ *   --plan                Resolve every address and write the envelope — funds and sends nothing
  *   -h, --help            Show help
  *
  * There is no contract scoping and no force flag: the run always walks the whole step graph and
@@ -42,7 +43,7 @@
 
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { deployContracts } from "../src/deploy.js"
+import { deployContracts, planContracts } from "../src/deploy.js"
 import { Network } from "@obsidion/sdk"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
@@ -55,6 +56,7 @@ const { values } = parseArgs({
     l1ChainId: { type: "string" },
     adminSecretKey: { type: "string" },
     dryRun: { type: "boolean", default: false },
+    plan: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: true,
@@ -78,6 +80,8 @@ Options:
   --dryRun                    Print the resolved deploy params and exit — deploys,
                               persists, and fetches nothing. Use to verify workflow
                               inputs before a real apply.
+  --plan                      Resolve every address and write the envelope — funds
+                              and sends nothing.
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
@@ -122,7 +126,7 @@ async function main() {
   }
 
   try {
-    await deployContracts({
+    const options = {
       network,
       version: String(values.version),
       nodeUrl: values.nodeUrl,
@@ -131,7 +135,9 @@ async function main() {
       adminSecretKey: values.adminSecretKey ? Fr.fromString(values.adminSecretKey) : undefined,
       manifestSlicePath: process.env.MANIFEST_SLICE_PATH || undefined,
       sourceCommit: process.env.DEPLOY_SOURCE_COMMIT || undefined,
-    })
+    }
+    if (values.plan) console.log(JSON.stringify(await planContracts(options), null, 2))
+    else await deployContracts(options)
   } catch (error) {
     console.error("\n❌ Deployment failed:", error)
     process.exit(1)

@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: every change must delete more than it adds in its area, and must not change behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: each slice deletes more app source than it adds (see "Slice size"), and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -64,6 +64,23 @@ Stop, and report back without implementing, when any of these applies:
 - No string literals in JSX or in `title`/`label`/`placeholder`/`aria-label`/`alt`.
 - A component lives in its own folder: `Foo/Foo.tsx`, `Foo/Foo.module.css` for the rules only it uses, and `Foo/Foo.copy.ts`. Importers import `./Foo/Foo`; there are no barrel `index.ts` files. A rule or string several components share stays in the nearest shared sheet or copy file.
 
+**Layout** (`packages/web-wallet/src`, ZKM-1668). Each slice moves the code it converts to its target place. No big-bang move happens.
+
+```
+app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
+session/    openSession, resources, runtime wiring, account identity, shared stateful services
+platform/   browser adapters only: storage/, auth/, xmtp/, pxe/, desktop/, generations/, shims/
+features/<x>/   one folder per domain: views, view-model selectors, thin flows, <x>Tasks.ts
+ui/         presentational parts with no session access
+copy/  errors/  telemetry/  dev/
+```
+
+- Features are ranked, lowest first. A feature imports only features below it, and nothing adds an import cycle. The order: `token`, `fees`, `identity`, `sipa`, `registration`, `invite`, `cutover`, `allowance`, `operations`, `limits`, `deposit`, `withdraw`, `savings`, `broadcasts`, `migration`, `paylink`, `contacts`, `onboarding`, `backupPasskey`, `requests`, `receive`, `scan`, `notifications`, then `home`, `activity`, `settings` and `upgrade`. A slice may reorder two features once it removes the imports that forced the order, and it updates this list.
+- `registration` holds the headless registration rail (rails, sponsorship, `webRegistration`, terms, resume), and `onboarding` holds the onboarding screens. `sipa` holds the low-level SIPA L1 code that registration and deposit share.
+- Shared state and services (the identity, the L1 wallet, the operations lifecycle) go to `session/`. A component that reads the session and that several features use lives in the lowest feature that owns it. A component that never reads the session goes to `ui/`. Engine logic goes down to front-core.
+- `session/` imports no feature. Features reach it through `app/sessionTasks.ts`. `platform/` imports only `platform/` and workspace packages. Production code imports nothing from `dev/` except `dev/demoFlag.ts`.
+- Move what you convert. Every file a slice converts or substantially rewrites moves to its target path. Every component it touches moves into its folder (`Foo/Foo.tsx`, `Foo.module.css`, `Foo.copy.ts`), with its copy and its own CSS rules extracted. Make each move a pure `git mv` commit before the commit that edits the file, so review and rebases follow the rename. Update every importer, lint list, ui-capture fixture and doc path in the same PR.
+
 **Comments:** terse, and they describe the system as it is now (CLAUDE.md "Code comments"). Line width is 100. US spelling.
 
 **Lint and format:** every file you migrate is added to its package's `eslint.config.mjs` (from `@obsidion/lint-config`). ESLint runs inside the package's `typecheck`. `node scripts/slice-check.mjs` checks every line the slice adds, on a lint list or not. Each rule above has these checks:
@@ -80,6 +97,8 @@ Stop, and report back without implementing, when any of these applies:
 | Hooks rules | lint |
 | Prettier format | lint |
 | Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
+| Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component (a CSS module only when it has styles of its own) | `slice-check`, which reads the order above and fails on an entry that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. An entry may name its owning issue after `  # ` |
+| No direct `walletStorage`, `localStorage`, `sessionStorage` or `indexedDB` outside platform storage | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
@@ -198,6 +217,18 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - Before pushing, run `node scripts/slice-check.mjs` and fix every hit, including in files not on the lint lists.
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
+
+**Slice size**
+- A slice has at most about 8 PRs. Split a larger scope into two slices.
+- App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
+
+**Before a PR opens**
+- Audit its diff against this preamble twice: one Claude pass and one read-only Codex pass. Fix each real finding, or record in the PR why it stands.
+- The PR body is short and has no size tables. It says what changes in plain sentences.
+- The body then has `### Behavior changes` if any, `### Leaves` (the debt it leaves and what removes it) and a one-sentence `### Verified`.
+- The body ends with a collapsed Terms block copied from the refactor glossary.
+- Each PR has a diagram and its own Linear sub-issue of the slice issue.
+- The slice keeps a debt ledger (what each PR leaves and which PR removes it), synced to the slice's Linear plan on the day it changes.
 
 ## Report back with
 
