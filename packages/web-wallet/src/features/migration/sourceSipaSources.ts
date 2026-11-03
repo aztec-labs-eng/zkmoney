@@ -19,7 +19,7 @@ import {
   type RefundableSipaSource,
 } from "@obsidion/front-core"
 import {
-  fetchHistoricalResolverPublicKeys,
+  fetchHistoricalResolverKeys,
   fetchHistoricalSipaResolverOperators,
   resolverSelectionPolicy,
   fetchSipaEvents,
@@ -82,6 +82,19 @@ export async function sourceSipaScanParams(
   }
 }
 
+/** Every resolver operator and key the registry published on `tuple`'s deployment. */
+export async function sourceResolverKeys(
+  o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
+) {
+  const { tuple, publicClient } = o
+  if (!tuple.accountMetadataRegistry) throw new WalletError("migration.noResolverRegistry")
+  return fetchHistoricalResolverKeys(
+    publicClient,
+    tuple.accountMetadataRegistry as Address,
+    await deploymentScanRange(publicClient, tuple, o.scanHead),
+  )
+}
+
 /**
  * The account's registration addresses, by the commitment their sweeps deposit to. An address the
  * wallet never announced has no `SIPA` event, but its funds wait in the portal all the same.
@@ -90,18 +103,17 @@ async function registrationSources(
   o: Omit<SourceSipaSearch, "chain">,
   recipient: string,
 ): Promise<RefundableSipaSource[]> {
-  const { tuple, publicClient, handle } = o
+  const { tuple, handle } = o
   if (!handle || !tuple.ensDomain || !tuple.registrationSIPAImplementation) return []
-  if (!tuple.accountMetadataRegistry) throw new WalletError("migration.noResolverRegistry")
+  // One key under two operators commits to the same addresses.
+  const keys = new Map(
+    (await sourceResolverKeys(o)).map(({ resolverPublicKey: k }) => [`${k.x}:${k.y}`, k] as const),
+  )
   const found = await registrationCommitments(
     o.masterSecret,
     composeWireNameHash(handle, tuple.ensDomain),
     recipient as Hex,
-    await fetchHistoricalResolverPublicKeys(
-      publicClient,
-      tuple.accountMetadataRegistry as Address,
-      await deploymentScanRange(publicClient, tuple, o.scanHead),
-    ),
+    [...keys.values()],
   )
   return found.map(({ salt, commitment }) => ({
     sipaAddress: directDepositKey(commitment),
@@ -174,7 +186,14 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
 
 /** Every swept deposit of the deployment's SIPAs, plus those still holding L1 funds. Any gap throws. */
 export async function sourceSweptDeposits(o: SourceSipaSearch) {
-  const sources = await sourceSipaSources(o)
+  return sweptDepositsOf(o, await sourceSipaSources(o))
+}
+
+/** `sources`' swept deposits into the deployment's portal. */
+export async function sweptDepositsOf(
+  o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
+  sources: readonly RefundableSipaSource[],
+) {
   const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return scanSweptDeposits(
     {

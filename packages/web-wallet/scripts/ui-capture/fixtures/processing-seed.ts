@@ -1,10 +1,10 @@
 import type { SipaDepositFields } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { getConfig } from "../../../src/config/env"
-import { getPendingStore } from "../../../src/features/onboarding/webRegistration"
-import { session } from "../../../src/platform/session"
+import { currentRegistration } from "@obsidion/front-core"
+import { session } from "../../../src/session/session"
 import { DEMO_L1_TOKEN, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
-import { seedRegistration } from "./registration-seed"
+import { putRegistration, seedRegistration } from "./registration-seed"
 import { ROLLUP, SIPA, field } from "./data"
 import { DEMO_ORIGIN } from "./processing-origin"
 
@@ -52,9 +52,8 @@ export async function seedProcessing(kind: string) {
   }
   if (kind === "earned-sweep") {
     await seedRegistration("awaiting")
-    const pending = getPendingStore()
-    const record = pending.current()!
-    await pending.upsert(record.account, {
+    const record = currentRegistration(session().registrations.view.get().records)!
+    await putRegistration({
       ...record,
       broadcast: false,
       fundedAt: Date.now() - 5 * 60_000,

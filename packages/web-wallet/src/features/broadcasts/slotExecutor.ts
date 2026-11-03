@@ -40,17 +40,17 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { balanceMovingNow } from "../backupPasskey/backupRotationStore"
-import { readSipaDeployed } from "../deposit/sipaSweep"
-import { getSipaSweepRoutes } from "../deposit/sipaSweepRoutes"
+import { readSipaDeployed } from "../sipa/sipaSweep"
+import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import type { SipaKeys } from "../deposit/sipaRail"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { claimSponsorContext, noteSubscribed } from "../onboarding/claimSponsorship"
-import { RegistrationPendingError } from "../onboarding/registrationRail"
-import { RAIL_REGISTERED } from "../onboarding/rails"
+import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import { RegistrationPendingError } from "../registration/registrationRail"
+import { RAIL_REGISTERED } from "../registration/rails"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { AccountStorage } from "../../../src/core/storages/AccountStorage"
-import { NetworkStorage } from "../../../src/core/storages/NetworkStorage"
 import { createActivity, type Activity } from "../../../src/engine/activity"
 import { openDatabase } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
@@ -47,10 +45,7 @@ const sampleToken = (): TokenInTxService => ({
   hasUnknownAmount: false,
 })
 
-const resetSingletons = () => {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
-  resetSingleton(NetworkStorage as unknown as { instance: NetworkStorage | null })
-}
+const resetSingletons = () => {}
 
 let activity: Activity
 
@@ -116,7 +111,6 @@ const setTier = async (txHash: string, tier: TxStatus) =>
 function setup() {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
-  AccountStorage.get(adapter)
   activity = createActivity({ db: openDatabase(memoryBackend()) })
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []

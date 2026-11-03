@@ -59,7 +59,7 @@ import {
 import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./WithdrawToWalletModal.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -80,6 +80,8 @@ export function WithdrawToWalletModal({
   receiveAssets,
   assetNote,
   recipientIsContract,
+  recipientWarning,
+  confirmRecipient,
   onClose,
   onDone,
 }: {
@@ -95,6 +97,10 @@ export function WithdrawToWalletModal({
   assetNote?: string
   /** The ETH route pays with a plain transfer, which a contract can reject. */
   recipientIsContract?: boolean
+  /** What the caller could not settle about the recipient, shown with the amount. */
+  recipientWarning?: { title: string; body: string }
+  /** Asked on confirm; false stops the withdrawal, the caller having sent the user elsewhere. */
+  confirmRecipient?: () => boolean
   onClose: () => void
   onDone: () => void
 }) {
@@ -234,6 +240,7 @@ export function WithdrawToWalletModal({
 
   const run = async () => {
     if (!valid || burnAtomic === undefined) return
+    if (confirmRecipient && !confirmRecipient()) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -409,6 +416,9 @@ export function WithdrawToWalletModal({
             )}
             {recipientIsContract && receiveAsset === "ETH" && (
               <Warning title={copy.contract.title}>{copy.contract.body}</Warning>
+            )}
+            {recipientWarning && (
+              <Warning title={recipientWarning.title}>{recipientWarning.body}</Warning>
             )}
             {!cleared && (
               <ScreeningNotice

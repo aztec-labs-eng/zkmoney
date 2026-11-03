@@ -49,7 +49,7 @@ import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { registrationScheduleForSipa } from "../onboarding/webRegistration"
+import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
 import type { FundingStamps } from "./fundDeposit"
@@ -118,6 +118,7 @@ export function passQueue() {
 
 export interface SipaPipelineDeps {
   store: SipaDeposits
+  registrations: Registrations
   db: Pick<Database, "get" | "write">
   wallet: Resource<ObsidionWallet>
   keys: Resource<SipaKeys>
@@ -128,8 +129,8 @@ export interface SipaPipelineDeps {
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
-  /** The L2 account whose registration holds funds in signup's custody, if any. */
-  custody: ReadonlyStore<string | null>
+  /** A registration holds funds in signup's custody. */
+  custody: ReadonlyStore<boolean>
   stamps: FundingStamps
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
@@ -161,7 +162,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   /** Ready, with the pace to read L1 at, while a screen watches or signup holds funds. */
   const shownAddresses: Resource<number> = {
     ...derived([watchers.readonly, deps.custody], (n, custody) =>
-      n > 0 ? WATCHING : custody !== null ? IN_CUSTODY : UNWATCHED,
+      n > 0 ? WATCHING : custody ? IN_CUSTODY : UNWATCHED,
     ),
     name: "sipaShownAddresses",
     demand() {},
@@ -203,7 +204,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       rows: inputs.rows,
       l1ChainId: inputs.config.l1ChainId,
       networkId: wallet.networkId,
-      registrationScheduleFor: registrationScheduleForSipa,
+      registrationScheduleFor: (sipa: string) =>
+        registrationScheduleForSipa(deps.registrations, sipa),
       onFundingWalletDetected: upsertDepositL1WalletContact,
       onSweptAddressFunded: async (sipa: Address) => {
         if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
