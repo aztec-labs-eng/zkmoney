@@ -1,7 +1,8 @@
 import { useState, useSyncExternalStore } from "react"
+import { useStore } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { backupRecordFor } from "../../../platform/auth/WebPasskeyIdentityMap"
-import { getActiveCredentialId } from "../../../platform/storage/activeStorage"
+import { useSession } from "../../../session/session"
 import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
 import {
   backupReminderApplies,
@@ -21,10 +22,10 @@ export function BackupReminderLine() {
   )
   const backupOnChain = useSyncExternalStore(backupSeenOnChain.subscribe, backupSeenOnChain.get)
   const [sheet, setSheet] = useState(false)
-  const credentialId = getActiveCredentialId()
+  const { credentialId, passkeyMap } = useStore(useSession().device)
   const show = backupReminderApplies({
     enabled: backupPasskeySettingsEnabled,
-    record: credentialId ? backupRecordFor(credentialId) : undefined,
+    record: credentialId ? backupRecordFor(passkeyMap, credentialId) : undefined,
     noAddSaved: saved === null,
     backupOnChain,
     dismissed,

@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   fetchHistoricalSipaResolverOperators: async () => [],
-  fetchHistoricalResolverPublicKeys: h.keys,
+  fetchHistoricalResolverKeys: h.keys,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -64,7 +64,7 @@ describe("sourceSipaSources", () => {
   })
 
   it("finds a registration address no SIPA event announced by its commitment, under every salt", async () => {
-    h.keys.mockResolvedValue([RESOLVER_KEY])
+    h.keys.mockResolvedValue([{ owner: "0x" + "0c".repeat(20), resolverPublicKey: RESOLVER_KEY }])
     const { params } = scan([])
 
     const sources = await sourceSipaSources({ ...params, handle: "phil" })

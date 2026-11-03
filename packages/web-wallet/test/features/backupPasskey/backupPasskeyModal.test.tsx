@@ -2,6 +2,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
@@ -112,19 +113,14 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => h.identity,
-}))
-vi.mock("../../../src/features/onboarding/oxideGenerations", () => ({
+vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   loadOxideGenerations: async () => GENERATIONS,
 }))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
-  authenticatorFor: (pubkeyHex: string) => h.authenticators[pubkeyHex],
+  authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach }),
-}))
+const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: h.allowance, refresh: h.refresh }),
 }))
@@ -160,8 +156,6 @@ import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import {
   OWNER,
@@ -171,6 +165,7 @@ import {
   sent,
   signedRecord,
 } from "../../support/backupAdd"
+import { seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { BackupReminderLine } = await import(
@@ -266,8 +261,8 @@ function listKeys(count: number) {
   })
 }
 
-beforeEach(() => {
-  openTestSession({ wallet: h.obsidionWallet })
+beforeEach(async () => {
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
   localStorage.clear()
   resetBackupRotationStoreForTests()
   page.extension = "none"
@@ -278,7 +273,7 @@ beforeEach(() => {
   h.probePhoneReach.mockResolvedValue("ok")
   h.addInputs.length = 0
   h.authenticators = {}
-  h.identity = { address: L2_ADDRESS, handle: "brave-otter-42" }
+  await setIdentity({ address: L2_ADDRESS, handle: "brave-otter-42" })
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0
@@ -747,14 +742,14 @@ describe("Home's backup reminder and the sheet it opens", () => {
   async function mountReminder() {
     backupReminderDismissed.set(false)
     backupSeenOnChain.set(false)
-    await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
+    await new WebPasskeyIdentityMap(testCore().database, "localhost").upsert({
       credentialId: "cred",
       l2Address: L2_ADDRESS,
       pubkey: hexOf(ROOT_KEY),
       isMskRoot: true,
       backupEligible: false,
     })
-    await walletStorage.batch(() => setActiveCredentialId("cred"))
+    await seedDeviceKeys({ credentialId: "cred" })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)

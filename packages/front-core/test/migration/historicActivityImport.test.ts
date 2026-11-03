@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   ACCOUNT_STORAGE_KEY,
-  AccountStorage,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   importHistoricActivity,
   KEY_SAVINGS_MOVES,
   retiredDatabaseOf,
+  retiredSipaDeposit,
   SavingsMoveStorage,
   TRANSACTIONS_STORAGE_KEY,
   TRANSFER_SCAN_CURSOR_PREFIX,
@@ -27,8 +28,6 @@ import {
 } from "../../src/engine/sipaDeposits"
 import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { resetSingleton } from "../__test-helpers__/resetSingleton"
 
 const ACTIVE = "0xactive"
 const OLD = "0xold"
@@ -121,9 +120,7 @@ const readOf =
     Promise.resolve(dbs.map(read))
 
 function setup() {
-  resetSingleton(AccountStorage as unknown as { instance: AccountStorage | null })
   const storage = new InMemoryStorageAdapter()
-  AccountStorage.get(storage)
   const transactions = createActivity({ db: openDatabase(memoryBackend()) })
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
@@ -530,6 +527,25 @@ describe("importHistoricActivity from a source generation", () => {
     })
 
     expect((await transactions.all())[0]).toMatchObject({ from: "alice" })
+  })
+})
+
+describe("retiredSipaDeposit", () => {
+  it("finds an unswept deposit the import skips, stamped with the database's network", () => {
+    const unswept = deposit({ sipaAddress: "0xSIPA9", phase: "broadcast" })
+    const db = database("7", { scanned: [OLD], deposits: [unswept] })
+
+    expect(retiredSipaDeposit(db, "0xsipa9")).toEqual({ ...unswept, networkId: OLD })
+    expect(retiredSipaDeposit(db, "0xother")).toBeNull()
+  })
+
+  it("returns null for a record whose network cannot be told", () => {
+    const db = database("7", {
+      scanned: [OLD, "0xolder"],
+      deposits: [deposit({ phase: "broadcast" })],
+    })
+
+    expect(retiredSipaDeposit(db, "0xsipa1")).toBeNull()
   })
 })
 

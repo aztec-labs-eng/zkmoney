@@ -23,10 +23,10 @@ import {
   resetBackupRotationStoreForTests,
 } from "../../../src/features/backupPasskey/backupRotationStore"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { setActiveCredentialId } from "../../../src/platform/storage/activeStorage"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { WebStorageAdapter, webStorage } from "../../../src/platform/storage/WebStorageAdapter"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { signedRecord } from "../../support/backupAdd"
+import { seedDeviceKeys, testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
 const KEY = "ab".repeat(64)
 const BACKUP_KEY = "cd".repeat(64)
@@ -78,17 +78,17 @@ describe("BackupReminderLine", () => {
   let container: HTMLDivElement
 
   /** A session on a passkey with `flag`; `passkeySet` names the account's keys. */
-  async function session(flag: boolean, passkeySet?: string[]) {
-    const map = new WebPasskeyIdentityMap(new WebStorageAdapter(), "localhost")
+  async function session(flag: boolean, passkeySet?: string[], credentialId = "cred") {
+    const map = new WebPasskeyIdentityMap(testCore().database, "localhost")
     await map.upsert({
-      credentialId: "cred",
+      credentialId,
       l2Address: "0xacct",
       pubkey: KEY,
       isMskRoot: true,
       backupEligible: flag,
       ...(passkeySet ? { passkeySet } : {}),
     })
-    await walletStorage.batch(() => setActiveCredentialId("cred"))
+    await seedDeviceKeys({ credentialId })
   }
 
   async function show() {
@@ -105,6 +105,7 @@ describe("BackupReminderLine", () => {
 
   beforeEach(() => {
     localStorage.clear()
+    openTestSession()
     resetBackupRotationStoreForTests()
     backupReminderDismissed.set(false)
     backupSeenOnChain.set(false)
@@ -128,8 +129,7 @@ describe("BackupReminderLine", () => {
     await act(async () => root!.unmount())
     root = undefined
 
-    localStorage.clear()
-    await session(false, [KEY, BACKUP_KEY])
+    await session(false, [KEY, BACKUP_KEY], "second")
     await show()
     expect(line()).toBeNull()
   })

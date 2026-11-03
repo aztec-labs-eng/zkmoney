@@ -22,16 +22,14 @@ import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"
 import { PhoneIcon } from "../../PhoneIcon"
 import { usePhoneLayout } from "../../usePhoneLayout"
-import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard"
+import { LostRegistrationNoticeCard } from "../../../features/onboarding/LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { inviteLink, useInvite } from "../../../features/invite/useInvite"
-import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard"
-import { ActivationHome } from "../../../features/onboarding/ActivationHome"
-import { useNameClaimPending } from "../../../features/onboarding/openRegistration"
+import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard"
+import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
+import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
-import { useSession } from "../../../platform/session"
-import { healRegistrationDeposits } from "../../../features/onboarding/registrationDepositSeed"
-import { discoverRegistrationDeposits } from "../../../features/onboarding/registrationRederive"
+import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import {
   takeClaimPromptRequest,
@@ -70,7 +68,6 @@ import { useOldVersionHoldings } from "../../../features/migration/oldVersionBal
 import { OldVersionLeftoversNotice } from "../../../features/migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "../../../features/migration/oldVersionLeftovers"
 import { useUpgradeLock } from "../../../features/migration/upgradeLock"
-import { loadWalletIdentity } from "../../../features/identity/walletIdentity"
 import iosApp from "../../../assets/home/ios-app.webp"
 import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
@@ -262,18 +259,8 @@ export function HomeScreen() {
 }
 
 function Home() {
-  const { milestones } = useSession()
+  const { identity } = useSession()
   const networkId = useResource(useSession().wallet)?.networkId
-  // Track registration deposits once their claim inputs are available.
-  useEffect(() => {
-    if (!networkId) return
-    const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
-    const heal = () => void healRegistrationDeposits(getConfig(), networkId).catch(warn)
-    const timer = setTimeout(heal, 4_000) // slice-check-ignore: a one-shot delay Home owns until the heal is a task
-    void discoverRegistrationDeposits(getConfig(), networkId, milestones).catch(warn)
-    return () => clearTimeout(timer)
-  }, [milestones, networkId])
-
   const navigate = useNavigate()
   const phone = usePhoneLayout()
   const [inviteOpen, setInviteOpen] = useState(true)
@@ -287,7 +274,7 @@ function Home() {
   const balance = useStore(useSession().balances.view)
   // A first look at what old versions hold, with nothing recorded yet, could only show too little.
   const oldHoldings = useOldVersionHoldings()
-  const address = loadWalletIdentity()?.address
+  const address = useStore(identity, (s) => s.value?.address)
   const lock = useUpgradeLock(address)
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
