@@ -357,9 +357,8 @@ export function WithdrawFreshModal({
         <>
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
-              <span>
+              <span className="ww-available" aria-busy={!wallet.live}>
                 {copy.available} <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
-                {!wallet.live && <> {balanceCopy.updating}</>}
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">

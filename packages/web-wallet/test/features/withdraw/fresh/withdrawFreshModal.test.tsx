@@ -311,13 +311,16 @@ describe("WithdrawFreshModal", () => {
   })
 
   it("holds MAX and Review until this session's balance read lands", async () => {
+    const available = () => container.querySelector(".ww-available")!
     live = false
     await mount()
     await type("20")
+    expect(available().getAttribute("aria-busy")).toBe("true")
     expect(button("MAX").disabled).toBe(true)
     expect(button(balanceCopy.checking).disabled).toBe(true)
     live = true
     await type("20.5")
+    expect(available().getAttribute("aria-busy")).toBe("false")
     expect(button("MAX").disabled).toBe(false)
     expect(button("Review").disabled).toBe(false)
   })

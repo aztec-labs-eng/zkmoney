@@ -40,9 +40,8 @@ export function PayAmountForm({
   return (
     <div className="ww-pay__form">
       <div className="ww-pay__field">
-        <span className="ww-pay__available">
+        <span className="ww-pay__available ww-available" aria-busy={balanceUnconfirmed}>
           Available: <b>${walletBalance}</b>
-          {balanceUnconfirmed && <> {balanceCopy.updating}</>}
         </span>
         <TextField
           label="Amount"
