@@ -1,6 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 
@@ -203,6 +203,7 @@ const FACTS = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 2,
+  savingsMoving: false,
   withdrawalInFlight: false,
   openLink: false,
   historicBalance: false,
@@ -481,6 +482,17 @@ describe("the Passkeys modal's add entry", () => {
     expect(onAction).toHaveBeenCalledWith("sponsorship")
   })
 
+  it("sends the user to Savings while a Savings move has yet to land", async () => {
+    h.facts = { ...FACTS, savingsMoving: true }
+    await mount()
+    expect(entry()?.disabled).toBe(true)
+    expect(entryLine()).toBe("Finish your Savings move first")
+    const action = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-action"]')
+    expect(action?.textContent).toBe("Savings")
+    await act(async () => action!.click())
+    expect(onAction).toHaveBeenCalledWith("savings")
+  })
+
   it("says it is checking while a read is pending, and to try again when one failed", async () => {
     h.allowance = { status: "loading", scope: "s" }
     await mount()
@@ -757,10 +769,15 @@ describe("Home's backup reminder and the sheet it opens", () => {
       root.render(
         <MemoryRouter>
           <BackupReminderLine />
+          <Where />
         </MemoryRouter>,
       ),
     )
     await flush(2)
+  }
+
+  function Where() {
+    return <span data-testid="where">{useLocation().pathname}</span>
   }
 
   const reminder = () => container.querySelector('[data-testid="backup-reminder-line"]')
@@ -796,5 +813,15 @@ describe("Home's backup reminder and the sheet it opens", () => {
     await press("backup-entry-action")
     expect(entry()).toBeNull()
     expect(container.querySelector('[data-testid="about-limits-sheet"]')).not.toBeNull()
+  })
+
+  it("a Savings move still landing sends the user to Savings", async () => {
+    h.facts = { ...FACTS, savingsMoving: true }
+    await mountReminder()
+    await press("backup-reminder-add")
+    await flush(2)
+    await press("backup-entry-action")
+    expect(entry()).toBeNull()
+    expect(container.querySelector('[data-testid="where"]')?.textContent).toBe("/savings")
   })
 })

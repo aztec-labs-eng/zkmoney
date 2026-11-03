@@ -20,7 +20,7 @@ export function PasskeysSheet({ onClose }: { onClose: () => void }) {
           return
         }
         onClose()
-        if (action === "activity") void navigate("/activity")
+        if (action === "activity" || action === "savings") void navigate(`/${action}`)
         else openMigrationDialog()
       }}
     />

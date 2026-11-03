@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AUTH_TYPE,
@@ -13,18 +14,15 @@ import { fixed, valueOf } from "../../src/engine/resource"
 import type { AccountState } from "../../src/types"
 import { fakeClock, flush, later } from "./taskTable"
 
-const V4 = "0x" + "11".repeat(320)
-const V5_DERIVED = "0x" + "22".repeat(288)
+const STORED = "0x" + "11".repeat(288)
+const PARSED = {} as CompleteAddress
 
-const built = { getCompleteAddress: () => ({ toString: () => V5_DERIVED }) } as ObsidionAccount
+const built = {} as ObsidionAccount
 
 function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {}) {
   const stored =
-    o.stored === null ? undefined : ({ completeAddress: V4, ...o.stored } as AccountState)
-  const accounts = {
-    get: vi.fn(async () => stored),
-    save: vi.fn(async (account: AccountState) => void account),
-  }
+    o.stored === null ? undefined : ({ completeAddress: STORED, ...o.stored } as AccountState)
+  const accounts = { get: vi.fn(async () => stored) }
   let key = o.key ?? true
   const service = {
     getAuthProvider: vi.fn(async () => ({})),
@@ -46,7 +44,7 @@ function setup(o: { stored?: Partial<AccountState> | null; key?: boolean } = {})
 
 describe("accountResource", () => {
   fakeClock()
-  beforeEach(() => void vi.spyOn(console, "log").mockImplementation(() => {}))
+  beforeEach(() => void vi.spyOn(CompleteAddress, "fromString").mockResolvedValue(PARSED))
 
   it("unlocks once a late wallet arrives", async () => {
     const { wallet, deps } = setup()
@@ -99,20 +97,15 @@ describe("accountResource", () => {
     expect(valueOf(account)).toBe(built)
   })
 
-  it("re-derives a v4 stored address and rewrites it in its v5 form", async () => {
-    const { wallet, deps, accounts } = setup()
+  it("unlocks the stored address", async () => {
+    const { wallet, deps } = setup()
     accountResource({ ...deps, wallet: fixed("wallet", wallet as never) })
     await flush()
+    expect(CompleteAddress.fromString).toHaveBeenCalledWith(STORED)
     expect(wallet.getObsidionAccountWallet).toHaveBeenCalledWith(
       expect.anything(),
       {},
-      {
-        completeAddress: undefined,
-        register: true,
-      },
-    )
-    expect(accounts.save).toHaveBeenCalledWith(
-      expect.objectContaining({ completeAddress: V5_DERIVED }),
+      { completeAddress: PARSED, register: true },
     )
   })
 

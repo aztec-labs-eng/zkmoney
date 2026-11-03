@@ -1,7 +1,7 @@
 import type { ChunkFit } from "@obsidion/front-core"
 
 /** Where the user goes to clear a condition. */
-export type EntryAction = "sponsorship" | "activity" | "migration"
+export type EntryAction = "sponsorship" | "activity" | "migration" | "savings"
 
 /** What the entry checks, in the order the first unmet one is shown. */
 export interface EntryConditions {
@@ -11,6 +11,8 @@ export interface EntryConditions {
   routeLive: boolean
   /** The account holds the sponsored-transaction subscription. */
   registered: boolean
+  /** A Savings move has yet to land; it would land on the one-key account. */
+  savingsMoving: boolean
   withdrawalInFlight: boolean
   /** A paylink the account made still holds escrow only the account can take back. */
   openLink: boolean
@@ -35,6 +37,8 @@ export function entryBlock(
   if (!c.verified) return { line: "This account is not registered yet" }
   if (!c.routeLive) return { line: "Not available on this network yet" }
   if (!c.registered) return { line: "Sponsored transactions are not set up", action: "sponsorship" }
+  // Before the withdrawal line: a Savings move's burn is a withdrawal too.
+  if (c.savingsMoving) return { line: "Finish your Savings move first", action: "savings" }
   if (c.withdrawalInFlight) return { line: "Finish your withdrawal first", action: "activity" }
   if (c.openLink)
     return {
