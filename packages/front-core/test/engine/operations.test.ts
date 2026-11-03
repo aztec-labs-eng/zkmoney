@@ -116,6 +116,23 @@ describe("the operations store", () => {
     expect(operations.view.get().records).toEqual([])
   })
 
+  it("binds the tab to an operation begun before the view's first load", async () => {
+    const backend = memoryBackend()
+    let loaded!: () => void
+    const held = new Promise<void>((resolve) => (loaded = resolve))
+    // The view's load of the records stalls until the test lets it through.
+    const range: typeof backend.range = async (prefix, opts) => {
+      if (prefix.endsWith("acct/operations/")) await held
+      return backend.range(prefix, opts)
+    }
+    const operations = createOperations({ db: openDatabase({ ...backend, range }).scoped("ns.") })
+    const begun = operations.begin(record())
+    await new Promise((r) => setTimeout(r, 0))
+    loaded()
+    await begun
+    expect(operations.tabBound.get()?.operationId).toBe("op")
+  })
+
   it("reads a hash the flow saved before it reads the record", async () => {
     const { operations } = open()
     await operations.begin(record())

@@ -36,7 +36,7 @@ export interface Operations {
   /** A `local` one this page runs: closing, reloading or logging out would lose it. */
   readonly tabBound: ReadonlyStore<OperationRecord | undefined>
   get(operationId: string): Promise<OperationRecord | undefined>
-  /** A `local` record this page runs; owned only once the write lands. */
+  /** A `local` record this page runs; owned only once the write lands and the view holds it. */
   begin(input: OperationInput, now?: number): Promise<void>
   /** Applies `event` through `operationTransition`. An ending releases it. */
   apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
@@ -178,6 +178,8 @@ export function createOperations({
     },
     async begin(input, now = Date.now()) {
       await store.put({ ...input, state: "local", startedAt: now })
+      // The tab binding reads the view: a flow begun before its first load waits for it.
+      await bestEffort("unknown", loadRecords(store.view))
       own(input.operationId, true)
     },
     async apply(operationId, event, w) {
