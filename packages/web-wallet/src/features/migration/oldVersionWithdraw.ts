@@ -73,6 +73,8 @@ export interface OldVersionExit {
   runtime: FrozenExitRuntime
   /** The upgrade run's lock, so a withdrawal never refunds the funds a run plans. */
   lock: <T>(fn: () => Promise<T>) => Promise<T>
+  /** `lock`, refused with `SourceBusyError` while a run holds it. */
+  lockNow: <T>(fn: () => Promise<T>) => Promise<T>
   /** The L1 token the source portal refunds. */
   symbol: string
   decimals: number
@@ -92,5 +94,11 @@ export async function openOldVersionExit(
   ])
   if (!(session.source instanceof FrozenMetadataMigrationSource))
     throw new Error("This version's funds can't be withdrawn yet")
-  return { runtime: session.source.runtime, lock: session.lock, symbol, decimals }
+  return {
+    runtime: session.source.runtime,
+    lock: session.lock,
+    lockNow: session.lockNow,
+    symbol,
+    decimals,
+  }
 }

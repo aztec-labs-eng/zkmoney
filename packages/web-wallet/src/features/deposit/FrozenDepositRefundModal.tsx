@@ -16,6 +16,7 @@ import { shortL1Addr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { TextButton } from "../cutover/parts"
+import { SourceBusyError } from "../migration/createWebMetadataMigration"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { ExitWalletRow } from "../withdraw/ExitWalletRow"
@@ -93,13 +94,21 @@ export function FrozenDepositRefundModal({
                 onStage,
               })
             : await injectedWalletChannel(config, { from: l1.account ?? undefined, onStage })
-          return refundFrozenDeposit(frozen, target, channel, () => setStage("proving"))
+          return refundFrozenDeposit(frozen, target, channel, () => {
+            setStage("proving")
+            // The next batch's transaction is a new wallet request.
+            request = prompt.begin()
+          })
         },
       )
       setDone(result)
     } catch (e) {
       if (e instanceof WalletPromptOpenError) {
         setRefused(e.message)
+        return
+      }
+      if (e instanceof SourceBusyError) {
+        setRefused(copy.upgradeBusy)
         return
       }
       if (prompt.cancelled(request) || isFlowCancelled(e) || isWalletRejection(e)) return

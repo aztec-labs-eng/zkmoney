@@ -44,6 +44,14 @@ import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 
+/** An upgrade pass holds the source's lock, so a user flow that must not wait stops here. */
+export class SourceBusyError extends Error {
+  constructor() {
+    super("An upgrade pass holds this source")
+    this.name = "SourceBusyError"
+  }
+}
+
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
@@ -160,8 +168,15 @@ export async function createWebMetadataMigration(params: {
   }
   const paylinkRows = () =>
     sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
+  const lockName = `${storageId}/${key}`
   const lock = <T>(fn: () => Promise<T>) =>
-    navigator.locks.request(`${storageId}/${key}`, async () => {
+    navigator.locks.request(lockName, async () => {
+      checkSession()
+      return fn()
+    })
+  const lockNow = <T>(fn: () => Promise<T>) =>
+    navigator.locks.request(lockName, { ifAvailable: true }, async (held) => {
+      if (!held) throw new SourceBusyError()
       checkSession()
       return fn()
     })
@@ -218,7 +233,8 @@ export async function createWebMetadataMigration(params: {
     // A pass holds this lock from start to end, and a gated send inside it waits for its turn on
     // the prover. A user flow that then asks for this lock would wait on that send, which waits on
     // the user flow. The mount prevents it: a followed source is never offered or queued. Keep it
-    // so, or take the prover turn before the lock.
+    // so, or take the prover turn before the lock. A user flow the mount does not offer takes
+    // `lockNow`.
     lock,
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
@@ -308,7 +324,7 @@ export async function createWebMetadataMigration(params: {
     },
   })
   /** Held by an upgrade run, so a withdrawal never refunds the funds a run plans. */
-  return { ...session, lock }
+  return { ...session, lock, lockNow }
 }
 
 /**

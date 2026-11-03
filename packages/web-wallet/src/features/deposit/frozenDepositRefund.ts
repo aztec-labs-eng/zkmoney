@@ -122,7 +122,8 @@ export async function refundFrozenDeposit(
   }
   let moved = false
   try {
-    const result = await exit.lock(() =>
+    // Settings offers any source, so an upgrade may hold it while this runs as a user flow.
+    const result = await exit.lockNow(() =>
       runFrozenExit(
         runtime,
         channel,

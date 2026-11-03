@@ -27,6 +27,7 @@ export default {
   operationSummary: "Refund v5 deposit",
   helperTitle: "Refund your v5 deposit",
   stopped: "Refund stopped",
+  upgradeBusy: "An upgrade of your v5 funds is running. Try again when it finishes.",
   doneTitle: "Deposit refunded",
   transaction: "Transaction",
   done: "Done",
