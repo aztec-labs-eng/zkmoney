@@ -38,7 +38,7 @@ describe("peerBuyUrl", () => {
   })
 
   it("names the currency only for an app Peer takes in one", () => {
-    expect(params("monzo").get("inputCurrency")).toBe("GBP")
+    expect(params("zelle").get("inputCurrency")).toBe("USD")
     expect(params("revolut").get("paymentPlatform")).toBe("revolut")
     expect(params("revolut").has("inputCurrency")).toBe(false)
   })

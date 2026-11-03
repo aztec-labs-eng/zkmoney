@@ -59,7 +59,7 @@ Small orders have thin liquidity on Peer, and the Ethereum leg has a fixed cost.
 
 ### Payment apps
 
-The sheet offers only apps whose buyers Peer does not ask to stake:
+The sheet offers the apps whose buyers Peer does not ask to stake and that had sellers in a 30-day read of Peer's indexer (October 2026). Monzo, N26 and Mercado Pago had no orders and no quotes, so the sheet leaves them out.
 
 | App | Currencies Peer takes |
 | --- | --- |
@@ -68,9 +68,6 @@ The sheet offers only apps whose buyers Peer does not ask to stake:
 | Cash App | USD |
 | Zelle | USD |
 | Chime | USD |
-| Monzo | GBP |
-| N26 | EUR |
-| Mercado Pago | ARS |
 
 Peer's [Stake to Take](https://docs.peer.xyz/guides/for-buyers/staking) protects sellers on payment methods with a chargeback window. Today only Venmo and PayPal have one, 14 days long. A Venmo or PayPal order locks buyer USDC equal to the order amount in Peer's `StakeVault` until the window ends, so the sheet leaves both out. Peer's governance can change the windows (`getRiskWindow` reads them on-chain), and `PEER_METHODS` must follow.
 

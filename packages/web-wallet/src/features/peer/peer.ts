@@ -21,7 +21,7 @@ export function peerBuysToken(l1ChainId: number, token: string): boolean {
 export type PeerMethod = { id: string; name: string; currency?: string }
 
 /**
- * The payment apps the buy sheet offers: those Peer takes without a buyer stake. Venmo and PayPal
+ * The payment apps the buy sheet offers: those Peer takes without a buyer stake and has sellers on. Venmo and PayPal
  * payments can be reversed, so Peer asks their buyers to lock USDC as large as the order.
  */
 export const PEER_METHODS: readonly PeerMethod[] = [
@@ -30,9 +30,6 @@ export const PEER_METHODS: readonly PeerMethod[] = [
   { id: "cashapp", name: "Cash App", currency: "USD" },
   { id: "zelle", name: "Zelle", currency: "USD" },
   { id: "chime", name: "Chime", currency: "USD" },
-  { id: "monzo", name: "Monzo", currency: "GBP" },
-  { id: "n26", name: "N26", currency: "EUR" },
-  { id: "mercadopago", name: "Mercado Pago", currency: "ARS" },
 ]
 
 /**
