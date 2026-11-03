@@ -36,14 +36,6 @@ jobs:
             // A dispatch bypasses a workflow's `paths:` filter, so mirror it here.
             const PATH_FILTERED = [
               {
-                file: 'ci-reorg-e2e.yml',
-                prefixes: [
-                  '.github/workflows/ci-reorg-e2e.yml',
-                  'packages/front-core/test/e2e/',
-                  'packages/front-core/vitest.e2e.config.ts',
-                ],
-              },
-              {
                 file: 'ci-generation-v5.yml',
                 prefixes: [
                   '.github/workflows/ci-generation-v5.yml',
