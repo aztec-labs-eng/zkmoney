@@ -219,7 +219,10 @@ function web_deps {
 # What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the two oxide test contracts it
 # compiles, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
-  echo vendor/oxide/yarn-project/noir-contracts.js/dest vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
+  local njs=vendor/oxide/yarn-project/noir-contracts.js
+  # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
+  echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
+  echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
   local p
   for p in passkey_test_account_contract name_notification_test_contract oxide_token_contract broadcaster_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
@@ -259,9 +262,10 @@ function v5_deps_patterns {
 }
 function build_v5_deps {
   pnpm --filter @obsidion/generation-v5 fetch:bundle
-  local fetch='import("./test/e2e/metadataMigration/v5Runner.ts")'
+  local fetch="import(\"$root/packages/front-core/test/e2e/metadataMigration/v5Runner.ts\")"
   fetch+='.then((m) => m.downloadPinnedV5Runner(process.argv[1]))'
-  (cd packages/front-core && GH_TOKEN=${OXIDE_PAT:-${GH_TOKEN:-}} pnpm exec tsx -e "$fetch" "$V5_RUNNER_DIR")
+  # Through sandbox-env's tsx, a dependency of that package (front-core has none).
+  GH_TOKEN=${OXIDE_PAT:-${GH_TOKEN:-}} pnpm --filter @obsidion/sandbox-env exec tsx -e "$fetch" "$V5_RUNNER_DIR"
 }
 function v5_deps_outputs {
   echo packages/generation-v5/dist .test-all/v5-runner
