@@ -69,6 +69,7 @@ import { getL1Clients } from "./l1Wallet"
 import { EmptyDepositError } from "./depositReadErrors"
 import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
 import { predictSipaCandidate } from "./sipaPredict"
+import { loadSourceGeneration, retiredRollupMajor } from "../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { recoveryProbeTokens } from "./loadDepositFacts"
 import copy from "./sipaRecovery.copy"
@@ -406,6 +407,29 @@ async function recoveryDeployment(
   record: SipaDeposit,
   tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
+  const readDeployed = (sipa: Address) => readSipaDeployed(publicClient, sipa)
+  const predict: SipaRecoveryDeps["deployment"]["predict"] = (candidate) =>
+    predictSipaCandidate(publicClient, candidate)
+  const origin = record.origin
+  // Another generation's factory takes its own args, so only that generation encodes the deploy.
+  const major =
+    origin?.protocol === "account" && record.networkId
+      ? await retiredRollupMajor(record.networkId)
+      : undefined
+  if (origin?.protocol === "account" && major) {
+    const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy({
+      implementation: origin.implementation,
+      intentHash: origin.intentHash,
+      recoveryCommitment: origin.recoveryCommitment,
+      rollupVersion: origin.rollupVersion,
+      resweepable: origin.resweepable,
+    }) as Hex
+    return {
+      readDeployed,
+      candidates: [{ protocol: "account", sipaFactory: origin.sipaFactory, deployCall }],
+      predict,
+    }
+  }
   const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
   if (!record.origin) {
     const config = getConfig()
@@ -440,12 +464,12 @@ async function recoveryDeployment(
       ? null
       : await registrationCandidate(record)
   return {
-    readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
+    readDeployed,
     candidates: [
       ...sipaDeployArgCandidates(record, deployments),
       ...(registration ? [registration] : []),
     ],
-    predict: (candidate) => predictSipaCandidate(publicClient, candidate),
+    predict,
   }
 }
 

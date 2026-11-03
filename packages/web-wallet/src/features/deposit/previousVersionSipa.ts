@@ -3,9 +3,10 @@
  * generation's bundle is loaded only when this browser's own retired databases lack the address.
  * The cutover's import carries settled deposits only, so the record is copied here in any phase.
  */
-import { retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
+import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
+import { retiredDatabaseOf, retiredSipaDeposit, type SipaDepositFields } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getOtherManifestSources, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -14,6 +15,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { sourceChain } from "../migration/historicTokenContext"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
+import { sourceResolverKeys } from "../migration/sourceSipaSources"
 import copy from "./sipaRecovery.copy"
 
 /** Copies `sipa`'s record from the previous generation into this rollup's store, when it has one. */
@@ -42,22 +44,63 @@ async function fromSourceGeneration(
     getOtherManifestSources(config),
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
+  const handle = loadWalletIdentity()?.handle
   for (const tuple of sources) {
     // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     const chain = await sourceChain(active, current, tuple)
     if (chain.kind !== "generation") continue
+    // A failed registration search still lets the history find a plain deposit address.
+    let registrationFailure: unknown
+    const registration = await registrationDeposit({
+      session: chain.session,
+      tuple,
+      publicClient,
+      scanHead,
+      sipa,
+      handle,
+    }).catch((e: unknown) => {
+      registrationFailure = e
+      return null
+    })
+    if (registration) return registration
     const db = await readSourceHistory({
       session: chain.session,
       tuple,
       publicClient,
       masterSecret,
       scanHead,
-      handle: loadWalletIdentity()?.handle,
+      handle,
       deployments: sources.filter((t) => t.rollupVersion === tuple.rollupVersion),
     })
     const record = retiredSipaDeposit(db, sipa)
     if (record) return record
+    if (registrationFailure) throw registrationFailure
   }
   return null
+}
+
+/** `sipa` as one of the account's registration addresses on `tuple`, announced on L2 or not. */
+async function registrationDeposit(o: {
+  session: SourceGenerationSession
+  tuple: OxideEnvTuple
+  publicClient: PublicClient
+  scanHead: bigint
+  sipa: Address
+  handle: string | undefined
+}): Promise<ReturnType<typeof retiredSipaDeposit>> {
+  const { tuple, handle } = o
+  if (!handle || !tuple.registrationSIPAImplementation || !tuple.accountMetadataRegistry)
+    return null
+  const resolvers = await sourceResolverKeys(o)
+  const items = await o.session.registrationDeposit({
+    tuple,
+    sipa: o.sipa,
+    handle,
+    resolvers: resolvers.map(({ owner, resolverPublicKey: key }) => ({
+      operator: owner,
+      publicKey: { x: key.x.toString(), y: key.y.toString() },
+    })),
+  })
+  return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }
