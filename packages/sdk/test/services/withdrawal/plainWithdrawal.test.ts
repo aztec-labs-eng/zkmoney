@@ -11,7 +11,7 @@ import {
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { buildVaultMove } from "../../../src/oxide/positions/vaultRoute.js"
-import { EXECUTOR, FEATURE, USDS_VAULT } from "../../oxide/positions/vaultFixtures.js"
+import { DAI_USDS, EXECUTOR, FEATURE, USDS_VAULT } from "../../oxide/positions/vaultFixtures.js"
 
 const token = AztecAddress.fromBigIntUnsafe(10n)
 const from = AztecAddress.fromBigIntUnsafe(20n)
@@ -66,26 +66,40 @@ describe("planPayout", () => {
 })
 
 describe("planPayout of a vault move", () => {
-  const { userPayload } = buildVaultMove(USDS_VAULT, {
+  const { operation } = buildVaultMove(USDS_VAULT, DAI_USDS, {
     direction: "in",
     minOut: 1n,
     recipientCommitment: `0x${"01".repeat(32)}`,
+    from,
+    amount: burn.amount,
+    proverTip: 0n,
     relayerTip: 1n,
     recovery: { salt: new Fr(1n), account: `0x${"42".repeat(20)}` },
+    nonce: `0x${"3e".repeat(32)}`,
   })
-  const multiStep = { feature: FEATURE, userPayload }
+  const multiStep = { feature: FEATURE, operation }
   const toExecutor = { ...burn, recipient: EthAddress.fromString(EXECUTOR) }
+  const stranger = `0x${"99".repeat(20)}`
+
+  it("refuses, before registering anything, a move built for another burn", async () => {
+    for (const other of [burn, { ...toExecutor, amount: 1n }, { ...toExecutor, proverTip: 1n }]) {
+      await expect(
+        planPayout(wallet, service, token, other, { ...options, multiStep }),
+      ).rejects.toThrow("built for another burn")
+    }
+  })
 
   it("refuses, before registering anything, a move the manifest's executor does not run", async () => {
-    await expect(
-      planPayout(wallet, service, token, burn, { ...options, multiStep }),
-    ).rejects.toThrow("not the manifest's")
-    const foreign = { ...FEATURE, erc4626Adapter: `0x${"99".repeat(20)}` }
-    await expect(
+    const plan = (feature: typeof FEATURE) =>
       planPayout(wallet, service, token, toExecutor, {
         ...options,
-        multiStep: { feature: foreign, userPayload },
-      }),
+        multiStep: { feature, operation },
+      })
+    await expect(plan({ ...FEATURE, multiStepExecutor: stranger })).rejects.toThrow(
+      "not the manifest's",
+    )
+    await expect(
+      plan({ ...FEATURE, adapters: { ...FEATURE.adapters, erc4626: stranger } }),
     ).rejects.toThrow("which the manifest does not name")
   })
 

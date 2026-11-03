@@ -1,15 +1,17 @@
 /**
  * The memo a wallet withdrawal carries in its recovery data (oxide's `WithdrawOperation.recoveryMemo`), encrypted to
  * the owner. The recovery data names the L1 address the burn pays, but for a swap or a Sky savings move that is an
- * escrow, so the memo carries what the escrow address commits to. A fresh device then rebuilds the record, and with
- * it the escrow's run and recovery, from chain alone. A direct withdrawal carries an empty memo.
+ * escrow, so the memo carries what the escrow address commits to. A vault move's memo carries the nonce its claim and
+ * recovery secrets derive from. A fresh device then rebuilds the record, and with it the escrow's run and recovery or
+ * the move's claim, from chain alone. A direct withdrawal carries an empty memo.
  *
  *   byte 0      format version (0x01)
  *   then        [type: u8][len: u8][value: len bytes] entries —
  *               0x01 swap route (1 byte, the escrow's `SwapRoute` id), 0x02 swap recipient (20 bytes),
  *               0x03 escrow factory (20 bytes), 0x04 recovery commitment (32 bytes), 0x05 escrow relayer tip,
  *               0x06 escrow nonce (32 bytes), 0x07 swap daiForGas, 0x08 swap minEthForGas, 0x09 Sky route
- *               (1 byte, the escrow's `SkyRoute`), 0x0a Sky recipient commitment (32 bytes). Amounts are
+ *               (1 byte, the escrow's `SkyRoute`), 0x0a Sky recipient commitment (32 bytes), 0x0b vault move
+ *               nonce (32 bytes). Amounts are
  *               uint256 in their fewest big-endian bytes; the gas entries are written only when nonzero.
  *
  * Decoding is total: any input yields a (possibly empty) memo, never a throw. A swap or a Sky move is reported only
@@ -33,6 +35,7 @@ const TYPE_DAI_FOR_GAS = 0x07
 const TYPE_MIN_ETH_FOR_GAS = 0x08
 const TYPE_SKY_ROUTE = 0x09
 const TYPE_RECIPIENT_COMMITMENT = 0x0a
+const TYPE_VAULT_MOVE_NONCE = 0x0b
 
 const ADDRESS_LEN = 20
 const WORD_LEN = 32
@@ -66,13 +69,21 @@ export interface SkyWithdrawalMemo {
   nonce: Hex
 }
 
+/** A vault move's: its claim and recovery secrets derive from `nonce`. */
+export interface VaultMoveWithdrawalMemo {
+  nonce: Hex
+}
+
 export interface WithdrawalMemo {
   swap?: SwapWithdrawalMemo
   sky?: SkyWithdrawalMemo
+  vaultMove?: VaultMoveWithdrawalMemo
 }
 
 export function encodeWithdrawalMemo(memo: WithdrawalMemo): Buffer {
-  if (memo.swap && memo.sky) throw new Error("A withdrawal memo names one escrow")
+  if ([memo.swap, memo.sky, memo.vaultMove].filter(Boolean).length > 1) {
+    throw new Error("A withdrawal memo names one escrow or one vault move")
+  }
   const entries: Buffer[] = []
   const put = (type: number, value: Buffer) => {
     entries.push(Buffer.from([type, value.length]), value)
@@ -102,13 +113,17 @@ export function encodeWithdrawalMemo(memo: WithdrawalMemo): Buffer {
     put(TYPE_RELAYER_TIP, uintBytes(sky.relayerTip))
     put(TYPE_ESCROW_NONCE, hexBytes(sky.nonce, WORD_LEN, "nonce"))
   }
+  if (memo.vaultMove) {
+    put(TYPE_VAULT_MOVE_NONCE, hexBytes(memo.vaultMove.nonce, WORD_LEN, "vault move nonce"))
+  }
   return entries.length ? Buffer.concat([Buffer.from([VERSION]), ...entries]) : Buffer.alloc(0)
 }
 
 /**
  * A wrong version, a truncated entry, a duplicate (the first wins) or a malformed value never throws. A swap missing
  * an entry, naming the zero address or a zero recovery commitment, or naming a route no output maps to decodes as no
- * swap. A Sky move likewise, and a Sky move beside a swap route decodes as neither.
+ * swap. A Sky move likewise, and a Sky move beside a swap route decodes as neither. A vault move nonce beside
+ * either route decodes as no vault move.
  */
 export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
   if (memo[0] !== VERSION) return {}
@@ -149,6 +164,10 @@ export function decodeWithdrawalMemo(memo: Buffer): WithdrawalMemo {
     return { swap: { output, recipient, ...escrow, daiForGas, minEthForGas } }
   }
   const skyRoute = value(TYPE_SKY_ROUTE, 1)?.[0]
+  const moveNonce = value(TYPE_VAULT_MOVE_NONCE, WORD_LEN)
+  if (skyRoute === undefined && moveNonce) {
+    return { vaultMove: { nonce: `0x${moveNonce.toString("hex")}` } }
+  }
   const recipientCommitment = nonZeroHex(value(TYPE_RECIPIENT_COMMITMENT, WORD_LEN))
   if (skyRoute === undefined || !isSkyRoute(skyRoute) || !recipientCommitment || !escrow) return {}
   return { sky: { route: skyRoute, recipientCommitment, ...escrow } }

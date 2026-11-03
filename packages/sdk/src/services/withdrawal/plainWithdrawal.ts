@@ -67,10 +67,11 @@ export interface WithdrawalOptions {
     withdrawalFee: bigint
   }
   /**
-   * A vault move: the burn pays the manifest's `MultiStepExecutor`, which `recipient` must name,
-   * under a route through the manifest's adapters. Nothing else rides the burn tx.
+   * A vault move, as `buildVaultMove` built it: the burn pays the manifest's `MultiStepExecutor`,
+   * which `recipient` must name, under a route through the manifest's adapters. Nothing else rides
+   * the burn tx.
    */
-  multiStep?: { feature: MultiStepFeature; userPayload: Buffer }
+  multiStep?: { feature: MultiStepFeature; operation: WithdrawOperation }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -82,7 +83,10 @@ export interface PlannedPayout {
   userPayload: Buffer
   /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
   finalizationRequest: FinalizationRequestBroadcastParams
-  /** The burn's recovery memo: what its escrow address commits to, so a rescan rebuilds the escrow. */
+  /**
+   * The burn's recovery memo: what its escrow address commits to, or a vault move's nonce, so a
+   * rescan rebuilds the escrow or the move.
+   */
   memo: Buffer
   /** The L1 operations that run the burn's escrow, broadcast in the burn tx. */
   broadcasts: ContractFunctionInteraction[]
@@ -128,11 +132,19 @@ export async function planPayout(
   }
   if (options.multiStep) {
     if (options.escrow || options.swap) throw new Error("A vault move runs no escrow")
-    const { feature, userPayload } = options.multiStep
+    const { feature, operation } = options.multiStep
+    if (
+      !operation.executor.equals(burn.recipient) ||
+      operation.amount !== burn.amount ||
+      operation.proverTip !== (burn.proverTip ?? 0n) ||
+      !operation.from.equals(burn.from)
+    ) {
+      throw new Error("The vault move was built for another burn")
+    }
     assertRouteOnFeature(
       {
         executor: burn.recipient.toString() as Address,
-        payload: decodeMultiStepPayload(userPayload),
+        payload: decodeMultiStepPayload(operation.userPayload),
       },
       feature,
     )
@@ -149,12 +161,13 @@ export async function planPayout(
   const plainWithdrawal = { executor, fee }
 
   if (options.multiStep) {
+    const { userPayload, recoveryMemo } = options.multiStep.operation
     return {
       executor: burn.recipient,
       plainWithdrawal,
-      userPayload: options.multiStep.userPayload,
+      userPayload,
       finalizationRequest,
-      memo: Buffer.alloc(0),
+      memo: recoveryMemo ?? Buffer.alloc(0),
       broadcasts: [],
     }
   }

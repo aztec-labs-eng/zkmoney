@@ -9,35 +9,35 @@ import type { OxideBridge, OxideDeployment, OxideFeature } from "./deployment.js
 /** The Etherplan project of oxide's position features. */
 export const POSITION_PROJECT = "position"
 
-/** The roles a position feature binds its bridges in: Main's DAI bridge, and the position's own. */
+/** The roles a position feature binds its bridges in: Main's bridge, and the position's own. */
 export const POSITION_ROLES = { main: "main", position: "position" } as const
 
 /** `vault`: an ERC-4626 vault, whose shares its bridge holds. `token`: a plain token. */
 export const POSITION_KINDS = ["vault", "token"] as const
 export type PositionKind = (typeof POSITION_KINDS)[number]
 
-/** How a move turns DAI into the position bridge's asset and back. */
+/** How a move turns Main's token into the position bridge's asset and back. */
 export const POSITION_CONVERSIONS = ["None", "DaiUsds", "Psm", "UniswapV3"] as const
 export type PositionConversion = (typeof POSITION_CONVERSIONS)[number]
 
 /** The Etherplan project of oxide's shared `MultiStepExecutor` feature. */
 export const MULTI_STEP_PROJECT = "multi_step"
 
+/** The adapters every vault move routes through: the vault step and the portal deposit. */
+export const VAULT_MOVE_ADAPTERS = ["erc4626", "portalDeposit"] as const
+
+/** A feature's adapters by kind, each from its `<kind>Adapter` contract. */
+export type MultiStepAdapters = Readonly<Record<string, string>> &
+  Readonly<Record<(typeof VAULT_MOVE_ADAPTERS)[number], string>>
+
 /** The executor every vault move of the deployment routes through, and its adapters. */
 export interface MultiStepFeature {
   id: string
   multiStepExecutor: string
-  erc4626Adapter: string
-  portalDepositAdapter: string
-  skyConverterAdapter: string
+  adapters: MultiStepAdapters
 }
 
-export const MULTI_STEP_CONTRACTS: readonly Exclude<keyof MultiStepFeature, "id">[] = [
-  "multiStepExecutor",
-  "erc4626Adapter",
-  "portalDepositAdapter",
-  "skyConverterAdapter",
-]
+const ADAPTER_CONTRACT = /^(.+)Adapter$/
 
 /** One position the deployment lists, with the bridges it moves between. */
 export interface PositionFeature {
@@ -88,14 +88,20 @@ const featuresOf = (deployment: OxideDeployment, project: string): OxideFeature[
   (deployment.features ?? []).filter((feature) => feature.project === project)
 
 function readMultiStep(feature: OxideFeature): MultiStepFeature | Problem {
-  // Filled below: every contract name is set or the feature is rejected.
-  const executor = { id: feature.id } as MultiStepFeature
-  for (const name of MULTI_STEP_CONTRACTS) {
-    const address = feature.contracts[name]
-    if (!isWellFormedNonZeroL1Address(address)) return { problem: "unusable-address", detail: name }
-    executor[name] = address
+  const { multiStepExecutor } = feature.contracts
+  if (!isWellFormedNonZeroL1Address(multiStepExecutor)) {
+    return { problem: "unusable-address", detail: "multiStepExecutor" }
   }
-  return executor
+  const adapters: Record<string, string> = {}
+  for (const [name, address] of Object.entries(feature.contracts)) {
+    const kind = ADAPTER_CONTRACT.exec(name)?.[1]
+    if (kind === undefined) continue
+    if (!isWellFormedNonZeroL1Address(address)) return { problem: "unusable-address", detail: name }
+    adapters[kind] = address
+  }
+  const missing = VAULT_MOVE_ADAPTERS.find((kind) => adapters[kind] === undefined)
+  if (missing) return { problem: "unusable-address", detail: `${missing}Adapter` }
+  return { id: feature.id, multiStepExecutor, adapters: adapters as MultiStepAdapters }
 }
 
 /**

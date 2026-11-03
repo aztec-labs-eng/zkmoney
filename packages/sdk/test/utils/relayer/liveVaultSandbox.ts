@@ -1,4 +1,4 @@
-/** The sandbox's first vault position, from the position and `multi_step` features of the manifest it serves. */
+/** The sandbox's vault positions, from the position and `multi_step` features of the manifest it serves. */
 import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import {
@@ -7,9 +7,11 @@ import {
   pinnedOxideDeployment,
   positionFeatures,
 } from "@obsidion/core/oxide"
+import { VAULT_CONVERSIONS } from "../../../src/oxide/positions/conversions/index.js"
+import { bindVaultConversion } from "../../../src/oxide/positions/vaultConversion.js"
 import { readVaultRouteDeployment } from "../../../src/oxide/positions/vaultDeployment.js"
 
-export async function liveVaultSandbox() {
+export async function sandboxVaultPositions() {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
@@ -19,8 +21,8 @@ export async function liveVaultSandbox() {
     portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
   })
   const { executor: feature, rejected } = multiStepFeature(deployment)
-  const position = positionFeatures(deployment).positions.find((p) => p.kind === "vault")
-  if (!feature || !position) {
+  const positions = positionFeatures(deployment).positions.filter((p) => p.kind === "vault")
+  if (!feature || !positions.length) {
     const why = JSON.stringify(rejected)
     throw new Error(`The sandbox lists no usable multi_step feature or vault position: ${why}`)
   }
@@ -28,11 +30,17 @@ export async function liveVaultSandbox() {
     chain: foundry,
     transport: http(process.env.L1_RPC_URL ?? "http://localhost:8545"),
   })
-  const route = await readVaultRouteDeployment(client, {
-    chainId: BigInt(await client.getChainId()),
-    executor: feature,
-    position,
-  })
+  return { feature, positions, client, chainId: BigInt(await client.getChainId()) }
+}
+
+/** The sandbox's first vault position, its route and conversion. */
+export async function liveVaultSandbox() {
+  const { feature, positions, client, chainId } = await sandboxVaultPositions()
+  const position = positions[0]!
+  const [route, conversion] = await Promise.all([
+    readVaultRouteDeployment(client, { chainId, executor: feature, position }),
+    bindVaultConversion(VAULT_CONVERSIONS, client, { chainId, feature, position }),
+  ])
   const balance = (token: Address, holder: Address) =>
     client.readContract({
       address: token,
@@ -45,6 +53,7 @@ export async function liveVaultSandbox() {
     position: position.position.tuple,
     feature,
     route,
+    conversion,
     client,
     balance,
   }

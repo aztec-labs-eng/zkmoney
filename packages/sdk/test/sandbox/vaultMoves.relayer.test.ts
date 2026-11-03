@@ -54,6 +54,7 @@ it("moves DAI into a vault position and back through the running relayer", async
     position: positionTuple,
     feature,
     route,
+    conversion,
     client,
     balance,
   } = await liveVaultSandbox()
@@ -132,7 +133,7 @@ it("moves DAI into a vault position and back through the running relayer", async
       const [sourceTuple, destination] = moving
         ? [mainTuple, positionTuple]
         : [positionTuple, mainTuple]
-      const quoted = await quoteVaultMove(client as never, route, {
+      const quoted = await quoteVaultMove(client as never, route, conversion, {
         direction,
         amount,
         eth: { feed },
@@ -141,16 +142,20 @@ it("moves DAI into a vault position and back through the running relayer", async
       const recipientCommitment = (
         await computeRecipientCommitment(secret, account.getAddress())
       ).toString() as Hex
-      const built = buildVaultMove(route, {
+      const built = buildVaultMove(route, conversion, {
         direction,
         minOut: quoted.minOut,
         recipientCommitment,
+        from: account.getAddress(),
+        amount,
+        proverTip: 0n,
         relayerTip: quoted.relayerTip,
         recovery: { salt: Fr.random(), account: recoveryAccount },
+        nonce: Fr.random().toString() as Hex,
       })
       const fromBlock = await client.getBlockNumber()
       await (moving ? main : position).exitToL1PrivateSponsored(
-        EthAddress.fromString(built.executor),
+        EthAddress.fromString(route.executor),
         amount.toString(),
         await sponsor(),
         {
@@ -160,7 +165,7 @@ it("moves DAI into a vault position and back through the running relayer", async
           withdrawal: {
             tuple: sourceTuple,
             l1: client,
-            multiStep: { feature, userPayload: built.userPayload },
+            multiStep: { feature, operation: built.operation },
           },
         },
       )
@@ -184,7 +189,7 @@ it("moves DAI into a vault position and back through the running relayer", async
         `vault move ${direction}: release gas ${release.gasUsed}, quoted ${quoted.gasUsed} ` +
           `(route ${quoted.routeGas}), tip ${quoted.relayerTip}`,
       )
-      expect(await balance(sourceTuple.token as Address, built.executor)).toBe(0n)
+      expect(await balance(sourceTuple.token as Address, route.executor)).toBe(0n)
       await waitForBridgeMessage(node, Fr.fromHexString(deposit.args.key!))
       await (moving ? position : main).claimSweptDeposit({
         inboxIndex: deposit.args.index!,

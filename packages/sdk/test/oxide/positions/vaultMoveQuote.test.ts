@@ -17,7 +17,7 @@ import {
   bufferedMinOut,
   quoteVaultMove,
 } from "../../../src/oxide/positions/vaultMoveQuote.js"
-import { USDS, USDS_VAULT } from "./vaultFixtures.js"
+import { DAI_USDS, USDS, USDS_VAULT } from "./vaultFixtures.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
 const NOW = 1_800_000_000n
@@ -62,9 +62,8 @@ function fakeChain({ maxDeposit = 10n ** 30n, maxRedeem = 10n ** 30n, reverts = 
         return hit ? BigInt(hit.value) : 0n
       }
       case "maxDeposit":
-        return maxDeposit
       case "maxRedeem":
-        return maxRedeem
+        return functionName === "maxDeposit" ? maxDeposit : maxRedeem
       case "convertToShares":
         return (arg * ONE) / RATE
       case "convertToAssets":
@@ -108,7 +107,7 @@ const quote = (
   direction: "in" | "out",
   overrides: { amount?: bigint; proverTip?: bigint; bufferBps?: bigint } = {},
 ) =>
-  quoteVaultMove(client, USDS_VAULT, {
+  quoteVaultMove(client, USDS_VAULT, DAI_USDS, {
     direction,
     amount: AMOUNT,
     eth: { feed: FEED },
@@ -161,7 +160,7 @@ describe("quoteVaultMove", () => {
 
   it("refuses an amount the tips use up", async () => {
     await expect(quote(fakeChain(), "in", { amount: releaseTip(ONE) })).rejects.toThrow(
-      VaultTipExceedsAmountError,
+      /must be below amount - proverTip/,
     )
     await expect(quote(fakeChain(), "in", { proverTip: AMOUNT })).rejects.toThrow(
       VaultTipExceedsAmountError,
@@ -171,6 +170,12 @@ describe("quoteVaultMove", () => {
   it("refuses a route that reverts", async () => {
     await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toThrow(
       VaultRouteSimulationError,
+    )
+  })
+
+  it("names the vault's limit when the route reverts on it", async () => {
+    await expect(quote(fakeChain({ reverts: true, maxRedeem: 0n }), "out")).rejects.toThrow(
+      VaultCapacityError,
     )
   })
 })
