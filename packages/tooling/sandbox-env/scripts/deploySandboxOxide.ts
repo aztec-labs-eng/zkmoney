@@ -7,6 +7,7 @@ import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
 import {
   type OxideSandboxOutputs,
+  type SandboxBridgeOutputs,
   deploymentBridges,
   sandboxDeployment,
   sandboxManifest,
@@ -57,7 +58,8 @@ import {
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
-import { deployVaultBridge } from "./lib/sandboxVault.js"
+import { deployVaultPositions, readSandboxVaults } from "./lib/sandboxVaults.js"
+import { devAccounts, forkedMainnetDai, wardMainnetDai } from "./lib/sandboxFork.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -290,10 +292,9 @@ const REQUIRED: RequiredSpec[] = [
 
 export type { OxideSandboxOutputs }
 
-/** The bridge keys. DAI is the fee token's row; the vault's share bridge has no table row. */
+/** The bridge keys. DAI is the fee token's row; the vaults' share bridges have no table row. */
 const DAI_ROW = "dai"
 const SKY_ROW = "susds"
-const VAULT_ROW = "svdai"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
@@ -575,6 +576,47 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
     [8, 3000_00000000n],
   )
   return address
+}
+
+const sandboxWithdrawalFee = () =>
+  BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
+
+/** A bridge's own plain withdrawal executor and deposit and withdrawal subsidies, all unfunded. */
+export async function deployBridgePeriphery(
+  client: ExtendedViemWalletClient,
+  args: {
+    portal: string
+    owner: EthAddress
+    operationExecutor: EthAddress
+    priceFeed: EthAddress
+    sipaFactory: EthAddress
+  },
+): Promise<
+  Pick<SandboxBridgeOutputs, "depositSubsidy" | "withdrawalSubsidy" | "plainWithdrawalExecutor">
+> {
+  const portal = EthAddress.fromString(args.portal)
+  const withdrawalFee = sandboxWithdrawalFee()
+  const plain = await deployPlainWithdrawalExecutor(
+    client,
+    portal,
+    withdrawalFee,
+    withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
+    args.owner,
+    args.priceFeed,
+  )
+  const depositSubsidy = await deployDepositSubsidy(
+    client,
+    args.owner,
+    portal,
+    args.operationExecutor,
+    args.priceFeed,
+    args.sipaFactory,
+  )
+  return {
+    depositSubsidy: depositSubsidy.toString(),
+    withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
+    plainWithdrawalExecutor: plain.executor.toString(),
+  }
 }
 
 /** DAI the sandbox deposit subsidy holds to pay the relayer's gas on sweeps that credit its minimum. */
@@ -976,17 +1018,23 @@ async function deploySharedContracts(c: {
   )
   // Deploy the fee token before the registry: the RegistrationController constructor binds
   // FEE_TOKEN as an immutable (registration deposits must arrive in it), so it must exist first.
-  // Sandbox DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors.
-  const tokenHash = await walletClient.deployContract({
-    account: deployer,
-    chain: foundry,
-    abi: MintableTokenAbi,
-    bytecode: MintableTokenBytecode,
-    args: ["DAI", "DAI", 18],
-  })
-  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
-  const token = tokenReceipt.contractAddress
-  if (!token) throw new Error("DAI deployment returned no contract address")
+  // Sandbox DAI is an 18-dp MintableToken, which the L2 OxideToken mirrors; a mainnet fork's is
+  // mainnet DAI, which the dev accounts mint through a ward.
+  let token = await forkedMainnetDai(publicClient)
+  if (token) {
+    await wardMainnetDai(publicClient, devAccounts())
+  } else {
+    const tokenHash = await walletClient.deployContract({
+      account: deployer,
+      chain: foundry,
+      abi: MintableTokenAbi,
+      bytecode: MintableTokenBytecode,
+      args: ["DAI", "DAI", 18],
+    })
+    const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+    token = tokenReceipt.contractAddress ?? undefined
+    if (!token) throw new Error("DAI deployment returned no contract address")
+  }
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
   // adds the real FPC funder later via addBeneficiary.
   const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
@@ -1364,17 +1412,23 @@ export async function deployLocalOxideSandbox(params: {
           deployPortal: deployBridgePortal,
         })
       : undefined
+    // The mock converter mints the DAI it pays out.
+    if (sky && (await forkedMainnetDai(publicClient))) {
+      await wardMainnetDai(publicClient, [sky.daiUsds])
+    }
     const multiStep =
       sky && (await deployMultiStep({ client: extendedClient, daiUsds: sky.daiUsds }))
     // A vault position's moves route through the multi_step executor.
-    const vault =
-      multiStep &&
-      (await deployVaultBridge({
-        client: extendedClient,
-        owner,
-        asset: token as Address,
-        deployPortal: deployBridgePortal,
-      }))
+    const vaults = multiStep
+      ? await deployVaultPositions({
+          client: extendedClient,
+          owner,
+          main: { key: DAI_ROW, token: token as Address },
+          bridgeKeys: [SKY_ROW],
+          vaults: readSandboxVaults(),
+          deployPortal: deployBridgePortal,
+        })
+      : []
 
     console.log("Deploying the portal's L1 periphery (per-generation)...")
     // A forwarding table routes this generation's SIPAs, one row per token, at each intent's sweep tip — the
@@ -1457,7 +1511,7 @@ export async function deployLocalOxideSandbox(params: {
     )
     // The deployed bridges' fee by default, paid to the stand-in FPC funder.
     // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
-    const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
+    const withdrawalFee = sandboxWithdrawalFee()
     const { executor: plainWithdrawalExecutor, withdrawalSubsidy } =
       await deployPlainWithdrawalExecutor(
         extendedClient,
@@ -1480,25 +1534,27 @@ export async function deployLocalOxideSandbox(params: {
       fee: { paymentMethod },
     })
 
-    // Every bridge deploys its own plain executor and subsidies. The Sky executor serves the sUSDS
-    // Portal beside it, as a feature.
-    const peripheryOf = async (portal: string) => {
-      const plain = await deployPlainWithdrawalExecutor(
-        extendedClient,
-        EthAddress.fromString(portal),
-        withdrawalFee,
-        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
+    // The Sky executor serves the sUSDS Portal beside it, as a feature.
+    const peripheryOf = (portal: string) =>
+      deployBridgePeriphery(extendedClient, {
+        portal,
         owner,
+        operationExecutor,
         priceFeed,
-      )
-      return {
-        depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(portal))).toString(),
-        withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
-        plainWithdrawalExecutor: plain.executor.toString(),
-      }
+        sipaFactory: EthAddress.fromString(shared.sipaFactory),
+      })
+    const vaultBridges: SandboxBridgeOutputs[] = []
+    for (const { bridge } of vaults) {
+      if (!bridge) continue
+      const portal = EthAddress.fromString(bridge.portal)
+      vaultBridges.push({
+        ...bridge,
+        proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
+        ...(await peripheryOf(bridge.portal)),
+      })
     }
     const positionOutputs: Pick<OxideSandboxOutputs, "bridges" | "features"> =
-      sky && multiStep && vault
+      sky && multiStep
         ? {
             bridges: [
               {
@@ -1510,21 +1566,7 @@ export async function deployLocalOxideSandbox(params: {
                 proverSubsidy: sky.proverSubsidy,
                 ...(await peripheryOf(sky.portal)),
               },
-              {
-                key: VAULT_ROW,
-                token: vault.vault,
-                portal: vault.portal,
-                l2Token: vault.l2Token,
-                deployedAtBlock: vault.deployedAtBlock,
-                proverSubsidy: (
-                  await deployProverSubsidy(
-                    extendedClient,
-                    owner,
-                    EthAddress.fromString(vault.portal),
-                  )
-                ).toString(),
-                ...(await peripheryOf(vault.portal)),
-              },
+              ...vaultBridges,
             ],
             features: {
               sky: {
@@ -1541,12 +1583,7 @@ export async function deployLocalOxideSandbox(params: {
                 contracts: { ...multiStep },
                 variables: {},
               },
-              vault: {
-                project: "position",
-                bridges: { main: DAI_ROW, position: VAULT_ROW },
-                contracts: {},
-                variables: { conversion: "None" },
-              },
+              ...Object.fromEntries(vaults.map(({ tag, feature }) => [`vault-${tag}`, feature])),
             },
           }
         : {}

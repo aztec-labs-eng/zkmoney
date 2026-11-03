@@ -485,18 +485,15 @@ describe("assets", () => {
     expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
   })
 
-  it("lists the Sky feature's sUSDS bridge as the one position", async () => {
+  it("lists no position for the Sky feature: its route is a vault position", async () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
     deployment!.bridges = [{ ...sky!, bridgeId: "brg-susds-v4" }, dai!]
-    const version = liveVersion(await build({ manifest, readSymbol }))
-    expect(version.positions).toEqual([
-      expect.objectContaining({ featureId: "fea-sky-v4", vault: SUSDS, portal: SKY_PORTAL }),
-    ])
+    expect(liveVersion(await build({ manifest, readSymbol })).positions).toBeUndefined()
   })
 
-  it("lists a position feature's share bridge as a vault position", async () => {
+  it("lists each position feature's share bridge as a vault position, named by the vault list", async () => {
     const VAULT = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     const VAULT_PORTAL = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     const adapter = (n: string) => "0x" + n.repeat(40)
@@ -504,7 +501,7 @@ describe("assets", () => {
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
     deployment!.bridges = [
-      sky!,
+      { ...sky!, bridgeId: "brg-susds-v4" },
       { portal: VAULT_PORTAL, token: VAULT, l2Token: L2("c"), bridgeId: "brg-svdai-v4" },
       { ...dai!, bridgeId: "brg-dai-v4" },
     ] as typeof deployment.bridges
@@ -520,24 +517,43 @@ describe("assets", () => {
           skyConverterAdapter: adapter("4"),
         },
       },
-      "fea-vault-v4": {
+      "fea-vault-svdai-v4": {
         project: "position",
         bridges: { main: "brg-dai-v4", position: "brg-svdai-v4" },
         contracts: {},
         variables: { conversion: "None" },
       },
+      "fea-vault-sky-v4": {
+        project: "position",
+        bridges: { main: "brg-dai-v4", position: "brg-susds-v4" },
+        contracts: {},
+        variables: { conversion: "DaiUsds" },
+      },
     } as typeof deployment.features
-    const version = liveVersion(
-      await build({ manifest, readSymbol: async (t) => (t === VAULT ? "svDAI" : readSymbol(t)) }),
-    )
+    const vaults = [
+      { tag: "svdai", name: "Sandbox Vault", riskText: "Mock risk." },
+      { tag: "sky", name: "Sky Savings (route)", riskText: "Sky risk." },
+    ]
+    const symbols = async (t: string) => (t === VAULT ? "svDAI" : readSymbol(t))
+    const version = liveVersion(await build({ manifest, readSymbol: symbols, vaults }))
     expect(version.positions).toEqual([
       expect.objectContaining({
-        featureId: "fea-vault-v4",
+        featureId: "fea-vault-svdai-v4",
         vault: VAULT,
         portal: VAULT_PORTAL,
         name: "Sandbox Vault",
+        riskText: "Mock risk.",
+      }),
+      expect.objectContaining({
+        featureId: "fea-vault-sky-v4",
+        vault: SUSDS,
+        portal: SKY_PORTAL,
+        name: "Sky Savings (route)",
       }),
     ])
+    await expect(build({ manifest, readSymbol: symbols, vaults: vaults.slice(1) })).rejects.toThrow(
+      /no vault list entry names fea-vault-svdai-v4/,
+    )
   })
 
   it("leaves out the bridges of another deployment", async () => {

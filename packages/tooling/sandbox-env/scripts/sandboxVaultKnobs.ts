@@ -2,13 +2,15 @@
  * Turns the sandbox vault's knobs on the running sandbox: make a position's exit illiquid and release it, fill the
  * vault, or raise its share price.
  *
- * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault <command>
+ * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
+ *   --vault <tag>        a mock vault of vaults.json (default: the first)
  *   status               liquidity, cap, assets and share price
  *   liquidity <DAI|max>  what can leave now; a redeem past it reverts with NotEnoughLiquidity()
  *   cap <DAI|max>        the most the vault holds; at or below its assets, maxDeposit is 0
  *   yield <DAI>          mints DAI to the vault, which raises the share price
  */
 import { readFileSync } from "fs"
+import { parseArgs } from "util"
 import { pinnedOxideDeployment, positionFeatures } from "@obsidion/core/oxide"
 import {
   createPublicClient,
@@ -24,7 +26,7 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { mockVaultArtifact } from "./lib/sandboxVault.js"
+import { mockVaultArtifact, readSandboxVaults } from "./lib/sandboxVaults.js"
 import { sandboxPortal } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
@@ -32,7 +34,8 @@ const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 /** The deployer, which owns the vault and the DAI mint. */
 const OWNER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
-const USAGE = "usage: sandbox:vault status | liquidity <DAI|max> | cap <DAI|max> | yield <DAI>"
+const USAGE =
+  "usage: sandbox:vault [--vault <tag>] status | liquidity <DAI|max> | cap <DAI|max> | yield <DAI>"
 
 const mintAbi = parseAbi(["function mint(address to, uint256 amount)"])
 
@@ -46,11 +49,19 @@ const shown = (value: bigint, decimals: number): string =>
   value === maxUint256 ? "max" : formatUnits(value, decimals)
 
 async function main(): Promise<void> {
-  const [command, arg] = process.argv.slice(2)
+  const { values, positionals } = parseArgs({
+    options: { vault: { type: "string" } },
+    allowPositionals: true,
+  })
+  const [command, arg] = positionals
+  const mocks = readSandboxVaults().filter(({ share }) => "mock" in share)
+  const vault = values.vault ? mocks.find(({ tag }) => tag === values.vault) : mocks[0]
+  if (!vault) throw new Error(`vaults.json lists no mock vault ${values.vault ?? ""}`)
   const manifest: unknown = JSON.parse(readFileSync(SANDBOX_MANIFEST_PATH, "utf8"))
   const { deployment } = pinnedOxideDeployment(manifest, { portal: sandboxPortal() })
-  const position = positionFeatures(deployment).positions.find(({ kind }) => kind === "vault")
-  if (!position) throw new Error("the sandbox manifest has no vault position")
+  const id = `fea-vault-${vault.tag}-${deployment.label}`
+  const position = positionFeatures(deployment).positions.find((p) => p.id === id)
+  if (!position) throw new Error(`the sandbox manifest has no vault position ${id}`)
   const address = position.position.underlying as Address
   const dai = position.main.underlying as Address
 

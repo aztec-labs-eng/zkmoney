@@ -143,6 +143,9 @@ else
       cast rpc anvil_setCode "$dev" 0x --rpc-url http://127.0.0.1:8545 > /dev/null
     done
     say "cleared the dev accounts' mainnet delegations"
+    # The Aztec node refuses an L1 whose newest block is old, so the fork resumes at wall time.
+    cast rpc evm_setNextBlockTimestamp "$(date +%s)" --rpc-url http://127.0.0.1:8545 > /dev/null
+    cast rpc evm_mine --rpc-url http://127.0.0.1:8545 > /dev/null
   fi
 fi
 
@@ -545,7 +548,7 @@ fi
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
-(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON") \
+(cd "$CONFIG_DIR" && pnpm generate:sandbox --envelope "$ENVELOPE_JSON" --vaults "$SANDBOX_ENV_DIR/vaults.json") \
   > "$LOG_DIR/config-profile.log" 2>&1 || {
   echo "sandbox profile generation failed (see $LOG_DIR/config-profile.log)"; exit 1; }
 

@@ -9,7 +9,6 @@ import {
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
 import {
-  featureBridge,
   feeTokenBridge,
   oxideManifestGroups,
   pinnedOxideDeployment,
@@ -81,12 +80,20 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
+  /** sandbox-env's `vaults.json`, which names each vault position `fea-vault-<tag>-<label>`. */
+  vaults?: readonly SandboxVaultName[]
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
   retiredProfileUrl?: string
   now?: () => Date
   warn?: (message: string) => void
+}
+
+export interface SandboxVaultName {
+  tag: string
+  name: string
+  riskText: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -234,29 +241,22 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  // Sky Savings binds its sUSDS bridge as `sUsds` in its own feature; the vaults are `position`
-  // features.
-  const savings = (deployment.features ?? []).flatMap((feature) => {
-    const bridge = feature.project === "sky" && featureBridge(deployment, feature, "sUsds")
-    if (!bridge) return []
-    return [
-      {
-        featureId: feature.id,
-        vault: bridge.underlying,
-        portal: bridge.portal,
-        name: "Sky Savings",
-        riskText: "Funds in Sky Savings carry the risk of the Sky protocol's contracts.",
-      },
-    ]
+  // Each position feature, Sky's route among them; the `sky` feature's escrow path is no position.
+  const positions = positionFeatures(deployment).positions.map((position) => {
+    const named = input.vaults?.find(
+      ({ tag }) => position.id === `fea-vault-${tag}-${deployment.label}`,
+    )
+    if (!named) {
+      throw new Error(`sandbox profile: no vault list entry names ${position.id} (--vaults)`)
+    }
+    return {
+      featureId: position.id,
+      vault: position.position.underlying,
+      portal: position.position.portal,
+      name: named.name,
+      riskText: named.riskText,
+    }
   })
-  const vaults = positionFeatures(deployment).positions.map((position) => ({
-    featureId: position.id,
-    vault: position.position.underlying,
-    portal: position.position.portal,
-    name: "Sandbox Vault",
-    riskText: "Funds in the Sandbox Vault carry the risk of a mock vault on a local chain.",
-  }))
-  const positions = [...savings, ...vaults]
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
@@ -347,13 +347,25 @@ function readJson(path: string, label: string): unknown {
   }
 }
 
+function readVaultNames(path: string): SandboxVaultName[] {
+  const list = readJson(path, "vault list")
+  const named = (entry: unknown): entry is SandboxVaultName =>
+    isRecord(entry) && ["tag", "name", "riskText"].every((key) => typeof entry[key] === "string")
+  if (!Array.isArray(list) || !list.every(named)) {
+    throw new Error(`vault list at ${path}: each entry needs a tag, name and riskText`)
+  }
+  return list
+}
+
 function parseArgs(argv: string[]): {
   envelopePath: string
   manifestPath: string
+  vaultsPath: string
   outDir: string
   retirePrevious: boolean
 } {
   let envelopePath: string | undefined
+  let vaultsPath: string | undefined
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
   let retirePrevious = false
@@ -362,16 +374,20 @@ function parseArgs(argv: string[]): {
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
+    else if (arg === "--vaults") vaultsPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
     else if (arg === "--retire-previous") retirePrevious = true
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!envelopePath) throw new Error("--envelope <path> is required: the sandbox deploy's envelope")
-  return { envelopePath, manifestPath, outDir, retirePrevious }
+  if (!vaultsPath) throw new Error("--vaults <path> is required: sandbox-env's vaults.json")
+  return { envelopePath, manifestPath, vaultsPath, outDir, retirePrevious }
 }
 
 async function main() {
-  const { envelopePath, manifestPath, outDir, retirePrevious } = parseArgs(process.argv.slice(2))
+  const { envelopePath, manifestPath, vaultsPath, outDir, retirePrevious } = parseArgs(
+    process.argv.slice(2),
+  )
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
   const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
   const endpoints = sandboxEndpoints()
@@ -393,6 +409,7 @@ async function main() {
     endpoints,
     readSymbol: (token) =>
       l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
+    vaults: readVaultNames(vaultsPath),
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)
