@@ -1,6 +1,6 @@
 /**
- * This browser's device keys: the session tuple, the passkey identity map, the local settings and
- * the e2e build's create request. They sit beside the accounts' namespaces in the
+ * This browser's device keys: the session tuple, the passkey identity map, the local settings, the
+ * ticket signups and spent tickets, and the e2e build's create request and parked deposits. They sit beside the accounts' namespaces in the
  * rollup's wallet database and keep the keys older builds wrote. Writes commit through the page's
  * `Database`, so a failed write rejects and changes nothing.
  */
@@ -22,7 +22,12 @@ export const DEVICE_KEYS = {
   analyticsConsent: setting("analyticsConsent"),
   allowNonContactRequests: setting("allowNonContactRequests"),
   lastCreateRequest: "webwallet.e2e.lastCreateRequest",
+  ticketSpent: "obsidion.ticket-spent",
+  pendingDeposits: "webwallet.pendingDeposits",
 } as const
+
+/** A ticket signup's key: one per relying party and link. */
+export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
 
 export type DeviceKey = keyof typeof DEVICE_KEYS
 
@@ -58,6 +63,10 @@ export type DeviceState = Omit<Saved, keyof LocalConfig> & {
   /** The consent question was answered: a decline saves `false`. */
   consentAsked: boolean
   allowNonContactRequests: boolean
+  /** The saved ticket signups, by key. */
+  ticketSignups: ReadonlyMap<string, string>
+  /** Set once `load` read the saved keys: before then nothing here is known. */
+  loaded: boolean
 }
 
 /** A saved setting, or its default when absent or of another type. */
@@ -73,11 +82,17 @@ function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalC
   }
 }
 
-const stateOf = (saved: Saved): DeviceState => ({
+const stateOf = (
+  saved: Saved,
+  ticketSignups: ReadonlyMap<string, string>,
+  loaded: boolean,
+): DeviceState => ({
   ...saved,
   analyticsConsent: decode("analyticsConsent", saved.analyticsConsent),
   consentAsked: saved.analyticsConsent !== null,
   allowNonContactRequests: decode("allowNonContactRequests", saved.allowNonContactRequests),
+  ticketSignups,
+  loaded,
 })
 
 /** The page's device keys: read once by `load`, then kept current by each commit's writes. */
@@ -91,14 +106,23 @@ export interface Device extends ReadonlyStore<DeviceState> {
 
 export function deviceState(db: Database): Device {
   let saved = NOTHING_SAVED
-  const state = memoryStore(stateOf(saved))
+  let signups: ReadonlyMap<string, string> = new Map()
+  let loaded = false
+  const state = memoryStore(stateOf(saved, signups, loaded))
   db.onCommit((ops) => {
     const next = { ...saved }
+    const nextSignups = new Map(signups)
+    let changed = false
     for (const [key, value] of ops) {
       const held = HELD_BY_KEY.get(key)
       if (held) next[held] = value
+      else if (key.startsWith(TICKET_SIGNUP_PREFIX)) {
+        if (value === null) nextSignups.delete(key)
+        else nextSignups.set(key, value)
+      } else continue
+      changed = true
     }
-    if (ops.some(([key]) => HELD_BY_KEY.has(key))) state.set(stateOf((saved = next)))
+    if (changed) state.set(stateOf((saved = next), (signups = nextSignups), loaded))
   })
   return {
     ...state.readonly,
@@ -106,7 +130,9 @@ export function deviceState(db: Database): Device {
       db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
         saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
-        state.set(stateOf(saved))
+        signups = new Map(await db.range(TICKET_SIGNUP_PREFIX))
+        loaded = true
+        state.set(stateOf(saved, signups, loaded))
       }),
   }
 }

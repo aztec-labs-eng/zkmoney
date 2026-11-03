@@ -266,7 +266,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const fromPaylink = inputs.ticketSignup && Boolean(peekTicketSignup()) && !routeHandle
   const ticketFragment = fromPaylink ? peekTicketSignup()?.fragment : undefined
   const readTicketAttempt = () =>
-    ticketFragment ? loadTicketSignupAttempt(config.rpId, linkIdentity(ticketFragment)) : null
+    ticketFragment ? loadTicketSignupAttempt(own, config.rpId, linkIdentity(ticketFragment)) : null
   const ticketAttempt = (() => {
     try {
       return readTicketAttempt()
@@ -512,7 +512,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       if (s().keys) void claimTagStep()
       // On a phone the tag step's claim button is the passkey's button: the welcome step runs it.
       else if (fromPaylink && currentDevicePosture() === "phone" && passkeysSupported())
-        continueSignup()
+        void continueSignup()
     } catch (err) {
       if (signal.aborted) return
       io.fire("action_failed", { action: "unlock_access", code: failureCode(err) })
@@ -632,10 +632,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   }
 
   /** Every ticket claim retry must use its durable account binding and loaded account stores. */
-  const resumeTicketWithKeys = (keys: OnboardingKeys, before = own) => {
+  const resumeTicketWithKeys = async (keys: OnboardingKeys, before = own) => {
     if (!fromPaylink || !ticketFragment) return false
     const ticketId = linkIdentity(ticketFragment)
-    const binding = loadTicketSignupAccount(config.rpId, ticketId)
+    const binding = loadTicketSignupAccount(own, config.rpId, ticketId)
     const address = keys.account.getAddress().toString()
     if (!binding || binding.l2Address.toLowerCase() !== address.toLowerCase())
       throw new WalletError("onboarding.signupUnsaved")
@@ -655,7 +655,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       return true
     }
     if (binding.tag !== handle)
-      saveTicketSignupAccount(config.rpId, ticketId, { ...binding, tag: handle })
+      await saveTicketSignupAccount(own, config.rpId, ticketId, { ...binding, tag: handle })
     return false
   }
 
@@ -687,7 +687,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         mode: lastAttempt === CREATE_PASSKEY ? "create" : "enter",
         route: claimRoute,
       })
-      if (resumeTicketWithKeys(keys, before)) return
+      if (await resumeTicketWithKeys(keys, before)) return
       if (reloadIfSessionSwitched(before, address)) return abandonOp()
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
@@ -774,7 +774,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         return keys
       }
       if (ticketId && !restarting) {
-        const prior = loadTicketSignupAccount(config.rpId, ticketId)
+        const prior = loadTicketSignupAccount(own, config.rpId, ticketId)
         if (prior) {
           // A bound ticket signs in: the sheet's pick and its warning were for a creation.
           unheld = undefined
@@ -787,7 +787,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         const cached = await own.auth.recoverFromCache()
         if (!cached?.expectedAddress) return undefined
         // A key a payment link's signup made belongs to that link's signup, named for its tag.
-        if (!fromPaylink && boundToTicketSignup(config.rpId, cached.credentialId)) return undefined
+        if (!fromPaylink && boundToTicketSignup(own, config.rpId, cached.credentialId))
+          return undefined
         return adopt(cached.expectedAddress, { credentialId: cached.credentialId })
       }
       // Resuming continues this session's signup, so its own key goes before any identity.
@@ -841,11 +842,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         const tried: CreateAttempt = { choice, route, reach, creation }
         attempted = tried
         if (ticketId && restarting) {
-          restartTicketSignupAccount(config.rpId, ticketId, restarting)
+          await restartTicketSignupAccount(own, config.rpId, ticketId, restarting)
           dispatch({ type: "ticketAttempt", attempt: null })
         }
         const begun = ticketId
-          ? await beginTicketSignupAccount(config.rpId, ticketId, handle)
+          ? await beginTicketSignupAccount(own, config.rpId, ticketId, handle)
           : null
         if (begun) {
           dispatch({ type: "ticketAttempt", attempt: begun })
@@ -872,7 +873,13 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
             ...(begun && ticketId
               ? {
                   onAccountCreated: (created: { credentialId: string; l2Address: string }) =>
-                    completeTicketSignupAccount(config.rpId, ticketId, begun.attemptId, created),
+                    completeTicketSignupAccount(
+                      own,
+                      config.rpId,
+                      ticketId,
+                      begun.attemptId,
+                      created,
+                    ),
                 }
               : {}),
           },
@@ -1010,7 +1017,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const ran = op
     dispatch({ type: "claiming" })
     try {
-      if (resumeTicketWithKeys(keys)) return
+      if (await resumeTicketWithKeys(keys)) return
       const { handle, route } = s()
       await claimAndApply(keys, handle ? (fromPaylink ? "ticket" : route) : undefined)
     } catch (err) {
@@ -1388,10 +1395,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   }
 
   /** Clears a ticket attempt a closed prompt left; false shows why it could not. */
-  const restartTicketAttempt = (attemptId: string): boolean => {
+  const restartTicketAttempt = async (attemptId: string): Promise<boolean> => {
     if (!ticketFragment) return true
     try {
-      restartTicketSignupAccount(config.rpId, linkIdentity(ticketFragment), attemptId)
+      await restartTicketSignupAccount(own, config.rpId, linkIdentity(ticketFragment), attemptId)
       dispatch({ type: "ticketAttempt", attempt: null })
       return true
     } catch (err) {
@@ -1416,10 +1423,13 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     void createAccountStep()
   }
 
-  const continueSignup = () => {
+  const continueSignup = async () => {
     if (live().ticketHeld) return
     const { ticketAttempt } = s()
-    if (isTicketSignupCreating(ticketAttempt) && !restartTicketAttempt(ticketAttempt.attemptId))
+    if (
+      isTicketSignupCreating(ticketAttempt) &&
+      !(await restartTicketAttempt(ticketAttempt.attemptId))
+    )
       return
     unheld = undefined
     leaveTerms(!fromPaylink)
@@ -1608,10 +1618,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     enterPastClaim,
     logOut: () => signOutTo(),
     /** A refusal card's way back to the creation sheet, opened on `openOn`, after another try. */
-    backToSheet(openOn?: SignUpChoice) {
+    async backToSheet(openOn?: SignUpChoice) {
       if (live().ticketHeld) return
       const refused = s().modalRefusal
-      if (refused?.ticketAttemptId && !restartTicketAttempt(refused.ticketAttemptId)) return
+      if (refused?.ticketAttemptId && !(await restartTicketAttempt(refused.ticketAttemptId))) return
       unheld = undefined
       reopen = openOn ? { openOn } : undefined
       void createAccountStep()

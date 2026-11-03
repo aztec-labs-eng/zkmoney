@@ -80,6 +80,7 @@ export function NewLinkScreen() {
   const back = useBack("/send")
   const deps = usePaylinkDeps()
   const balance = useStore(useSession().balances.view)
+  const device = useStore(useSession().device)
   const main = balance.main
   const decimals = useResource(useSession().token)?.metadata.decimals
 
@@ -130,7 +131,7 @@ export function NewLinkScreen() {
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
   const overspent =
-    !hasPendingDeposits() &&
+    !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = balance.live && validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail

@@ -53,6 +53,7 @@ export default migrated({
     "src/features/paylink/claims.ts",
     "src/features/paylink/paylinkTasks.ts",
     "src/features/paylink/ticketClaim.ts",
+    "src/features/paylink/ticketSpent.ts",
     "src/features/requests/useNonContactRequests.ts",
     "src/features/savings/savingsTasks.ts",
     "src/features/withdraw/etherfiCheck.ts",

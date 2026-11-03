@@ -209,7 +209,7 @@ export function ticketSignupResumable(fragment: string): boolean {
   const paylinkId = identityOf(fragment)
   if (!paylinkId) return false
   try {
-    const attempt = loadTicketSignupAttempt(getConfig().rpId, paylinkId)
+    const attempt = loadTicketSignupAttempt(session(), getConfig().rpId, paylinkId)
     return attempt !== null && !isTicketSignupCreating(attempt)
   } catch {
     return false
