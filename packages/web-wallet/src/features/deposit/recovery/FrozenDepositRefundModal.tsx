@@ -6,23 +6,23 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { showReportableError } from "../../errors/errorModal"
-import { fmt } from "../../lib/fmt"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { HashRow, l1TxUrl } from "../../ui/detailRows"
-import { shortL1Addr } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { TextButton } from "../cutover/parts"
-import { SourceBusyError } from "../migration/createWebMetadataMigration"
-import { openMigrationDialog } from "../migration/migrationDialog"
-import { isFlowCancelled, runOperation } from "../operations/operations"
-import { ExitWalletRow } from "../withdraw/ExitWalletRow"
+import { getConfig } from "../../../config/env"
+import { l1PublicClient } from "../../../config/oxideTuple"
+import { showReportableError } from "../../../errors/errorModal"
+import { fmt } from "../../../lib/fmt"
+import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
+import { HashRow, l1TxUrl } from "../../../ui/detailRows"
+import { shortL1Addr } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
+import { TextButton } from "../../cutover/parts"
+import { SourceBusyError } from "../../migration/createWebMetadataMigration"
+import { openMigrationDialog } from "../../migration/migrationDialog"
+import { isFlowCancelled, runOperation } from "../../operations/operations"
+import { ExitWalletRow } from "../../withdraw/ExitWalletRow"
 import copy from "./FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "./frozenDepositRefund"
-import { isWalletRejection, useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, useL1Wallet } from "../l1Wallet"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,
@@ -35,7 +35,7 @@ import {
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "./walletPrompt"
+} from "../walletPrompt"
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({

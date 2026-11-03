@@ -155,7 +155,7 @@ vi.mock("../../../../src/features/onboarding/registrationDepositSeed", () => ({
 vi.mock("../../../../src/features/onboarding/webRegistrationBroadcast", () => ({
   createWebRegistrationBroadcaster: () => h.broadcast,
 }))
-vi.mock("../../../../src/features/deposit/sipaRecovery", async (original) => ({
+vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", async (original) => ({
   ...(await original<object>()),
   injectedWalletChannel: async () => ({
     target: OWNER,
@@ -373,7 +373,9 @@ function signInPending(claimedAt: number) {
 }
 /** Recovers the old address's deposit off the activity list, in a send that lands as `txHash`. */
 const recoverOld = async (txHash: Hex) => {
-  const { recoverSipaDeposit } = await import("../../../../src/features/deposit/sipaRecovery")
+  const { recoverSipaDeposit } = await import(
+    "../../../../src/features/deposit/recovery/sipaRecovery"
+  )
   const rail = railStore()
   const run = async () => {
     await rail.upsert(OLD, { phase: "recovered", recoveryTxHash: txHash })

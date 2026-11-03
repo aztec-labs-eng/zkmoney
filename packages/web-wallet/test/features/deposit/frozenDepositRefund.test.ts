@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
-import { pickFrozenDeposits } from "../../../src/features/deposit/frozenDepositRefund"
+import { pickFrozenDeposits } from "../../../src/features/deposit/recovery/frozenDepositRefund"
 
 describe("pickFrozenDeposits", () => {
   it("takes only this address's deposits, never notes or another address's deposits", () => {

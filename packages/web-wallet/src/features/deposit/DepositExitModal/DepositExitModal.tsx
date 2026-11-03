@@ -50,7 +50,7 @@ import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front
 import { manualRegistrationSweep } from "../../onboarding/registrationSweep"
 import { registrationRecordForSipa } from "../../onboarding/webRegistration"
 import { isWalletRejection, useL1Wallet } from "../l1Wallet"
-import { recoverDeposit, type L1ExitStage } from "../sipaRecovery"
+import { recoverDeposit, type L1ExitStage } from "../recovery/sipaRecovery"
 import { AlreadySweptError, selfSweep, SweepRefusedError } from "../sipaSweep"
 import { unsweepableCopy } from "../unsweepableCopy"
 import {

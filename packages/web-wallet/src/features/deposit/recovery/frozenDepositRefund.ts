@@ -7,24 +7,24 @@ import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { readyValue, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
-import { getConfig } from "../../config/env"
-import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../platform/session"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { createWebMetadataMigration } from "../migration/createWebMetadataMigration"
+import { getConfig } from "../../../config/env"
+import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
+import { session } from "../../../platform/session"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   type WithdrawableSource,
-} from "../migration/oldVersionWithdraw"
-import { sweptDepositsOf } from "../migration/sourceSipaSources"
-import { portalContract } from "../token/oxideToken"
-import { tokenMetadata } from "./loadDepositFacts"
+} from "../../migration/oldVersionWithdraw"
+import { sweptDepositsOf } from "../../migration/sourceSipaSources"
+import { portalContract } from "../../token/oxideToken"
+import { tokenMetadata } from "../loadDepositFacts"
 import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
-} from "../withdraw/frozenExitRun"
+} from "../../withdraw/frozenExitRun"
 import type { L1ExitChannel } from "./sipaRecovery"
 import copy from "./sipaRecovery.copy"
 

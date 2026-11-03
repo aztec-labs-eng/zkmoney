@@ -62,7 +62,7 @@ const {
   SweepRefusedError,
 } = await import("../../../../src/features/deposit/sipaSweep")
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
-const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/sipaRecovery")
+const { STUCK_SWEEP_MS } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 
 /** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })

@@ -64,7 +64,7 @@ vi.mock("../../../src/features/deposit/sipaSweep", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/sipaSweep")>()),
   selfSweep: h.selfSweep,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", () => ({
+vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
   recoverDeposit: vi.fn(),
   readStrandedToken: h.readStrandedToken,
 }))
@@ -169,7 +169,7 @@ const { DepositExitModal, waitedLabel } = await import(
   "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 )
 const { StrandedRecoveryModal } = await import(
-  "../../../src/features/deposit/StrandedRecoveryModal"
+  "../../../src/features/deposit/recovery/StrandedRecoveryModal"
 )
 const { SweepRefusedError } = await import("../../../src/features/deposit/sipaSweep")
 const { getPendingStore } = await import("../../../src/features/onboarding/webRegistration")
@@ -438,7 +438,7 @@ describe("DepositExitModal — network capacity", () => {
   })
 
   it("hands a confirmed recovery's hash to the caller, and never a sweep's", async () => {
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     const recovery = `0x${"ab".repeat(32)}` as Hex
     vi.mocked(recoverDeposit).mockResolvedValueOnce(recovery)
     const onRecovered = vi.fn()
@@ -767,7 +767,7 @@ describe("DepositExitModal — opened from Recover", () => {
   })
 
   it("keeps a recovery the user started from turning into a sweep", async () => {
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     vi.mocked(recoverDeposit).mockRejectedValueOnce(new Error("wallet unreachable"))
     h.processing.current = held
     await render(true)
@@ -801,7 +801,7 @@ describe("DepositExitModal — opened from Recover", () => {
       expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull()
     }
     expect(button("Recover to 0x00000…000AA")!.disabled).toBe(false)
-    const { recoverDeposit } = await import("../../../src/features/deposit/sipaRecovery")
+    const { recoverDeposit } = await import("../../../src/features/deposit/recovery/sipaRecovery")
     await act(async () => button("Recover to 0x00000…000AA")!.click())
     expect(recoverDeposit).toHaveBeenCalledWith(stuck, expect.anything())
     expect(h.selfSweep).not.toHaveBeenCalled()

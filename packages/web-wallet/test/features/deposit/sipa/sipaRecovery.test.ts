@@ -47,9 +47,9 @@ vi.mock("../../../../src/platform/desktopBridge", () => ({
 }))
 
 const { desktopBridgeChannel, injectedWalletChannel, recoverSipaDeposit } = await import(
-  "../../../../src/features/deposit/sipaRecovery"
+  "../../../../src/features/deposit/recovery/sipaRecovery"
 )
-type L1ExitStage = import("../../../../src/features/deposit/sipaRecovery").L1ExitStage
+type L1ExitStage = import("../../../../src/features/deposit/recovery/sipaRecovery").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
 const { closeSession } = await import("../../../../src/platform/session")
 const { openTestSession } = await import("../../../support/session")

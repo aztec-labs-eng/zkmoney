@@ -13,7 +13,7 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { isWalletRejection, useL1Wallet } from "../deposit/l1Wallet"
-import type { L1ExitStage } from "../deposit/sipaRecovery"
+import type { L1ExitStage } from "../deposit/recovery/sipaRecovery"
 import {
   useWalletPrompt,
   useWalletPromptStall,

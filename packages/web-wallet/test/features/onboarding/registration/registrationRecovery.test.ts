@@ -54,7 +54,7 @@ vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOrigin
   return mockLoadDepositFacts(importOriginal, () => singleToken(h.tuple.token as Address))
 })
 
-const { recoverDeposit } = await import("../../../../src/features/deposit/sipaRecovery")
+const { recoverDeposit } = await import("../../../../src/features/deposit/recovery/sipaRecovery")
 const { closeSession } = await import("../../../../src/platform/session")
 const { openTestSession } = await import("../../../support/session")
 beforeEach(() => void openTestSession())

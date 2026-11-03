@@ -1,4 +1,4 @@
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
+import { oxideAccountPasskey } from "../../../platform/auth/oxideAccountPasskey"
 /**
  * The `recoverERC20` / `recoverETH` exit in the browser: pulls a SIPA deposit the sweep path can
  * never move back out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
@@ -49,30 +49,30 @@ import {
   readDepositSIPAImplementation,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { getConfig, l1ChainFor, type WebWalletConfig } from "../../config/env"
+import { getConfig, l1ChainFor, type WebWalletConfig } from "../../../config/env"
 import {
   getOxideTuple,
   l1PublicClient,
   oxideEnvFor,
   requireTupleField,
-} from "../../config/oxideTuple"
-import { registrationRefundConfirmed } from "../onboarding/registrationQuoteRecovery"
-import { healRegistrationDeposits } from "../onboarding/registrationDepositSeed"
-import { seedRederivedRegistrations } from "../onboarding/registrationRederive"
-import { loadWalletIdentity } from "../identity/walletIdentity"
-import { registrationRecordForSipa } from "../onboarding/webRegistration"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
-import { fmt } from "../../lib/fmt"
-import { session } from "../../platform/session"
-import { getL1Clients } from "./l1Wallet"
-import { EmptyDepositError } from "./depositReadErrors"
-import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "./sipaSweep"
-import { predictSipaCandidate } from "./sipaPredict"
-import { loadSourceGeneration, retiredRollupMajor } from "../../platform/sourceGeneration"
+} from "../../../config/oxideTuple"
+import { registrationRefundConfirmed } from "../../onboarding/registrationQuoteRecovery"
+import { healRegistrationDeposits } from "../../onboarding/registrationDepositSeed"
+import { seedRederivedRegistrations } from "../../onboarding/registrationRederive"
+import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { registrationRecordForSipa } from "../../onboarding/webRegistration"
+import { getAuthService } from "../../../platform/auth/useAuthenticator"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../../platform/desktopBridge"
+import { fmt } from "../../../lib/fmt"
+import { session } from "../../../platform/session"
+import { getL1Clients } from "../l1Wallet"
+import { EmptyDepositError } from "../depositReadErrors"
+import { AlreadySweptError, readSipaDeployed, UNTRACKED_TOKEN_ZERO } from "../sipaSweep"
+import { predictSipaCandidate } from "../sipaPredict"
+import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
-import { recoveryProbeTokens } from "./loadDepositFacts"
+import { recoveryProbeTokens } from "../loadDepositFacts"
 import copy from "./sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */

@@ -74,7 +74,7 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
     account: h.connected.current,
   }),
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", () => ({
+vi.mock("../../../src/features/deposit/recovery/sipaRecovery", () => ({
   injectedWalletChannel: h.injectedWalletChannel,
   desktopBridgeChannel: h.desktopBridgeChannel,
 }))
