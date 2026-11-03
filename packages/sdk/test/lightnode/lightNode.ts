@@ -364,7 +364,7 @@ export class LightAztecNode {
     private readonly nextGlobals: () => GlobalVariables,
     private readonly build: (tx: Tx) => Promise<void>,
     private readonly buildEmpty: (minTimestamp?: bigint) => Promise<void>,
-    private readonly unwind: (to: BlockNumber) => Promise<string[]>,
+    private readonly unwind: (to: BlockNumber, repool: (hashes: string[]) => void) => Promise<void>,
     private readonly l1?: LightL1,
   ) {
     const holdOff = new UnseenBlockHoldOff(
@@ -689,12 +689,16 @@ export class LightAztecNode {
    * that took L1-to-L2 messages, whose re-insertion it does not model.
    */
   async unwindTo(blockNumber: number) {
-    for (const hash of await this.unwind(BlockNumber(blockNumber))) {
-      const tx = this.mined.get(hash)
-      if (!tx) continue
-      this.mined.delete(hash)
-      this.pending.set(hash, tx)
-    }
+    // Back in the pool before their blocks go, as a node's pool keeps them: a receipt read in between finds each
+    // still mined or already pending, never dropped.
+    await this.unwind(BlockNumber(blockNumber), (hashes) => {
+      for (const hash of hashes) {
+        const tx = this.mined.get(hash)
+        if (!tx) continue
+        this.mined.delete(hash)
+        this.pending.set(hash, tx)
+      }
+    })
     if (!this.held) await this.resumeSequencer()
   }
 
@@ -976,8 +980,8 @@ export async function createLightNode(
     return run
   }
 
-  async function unwindInner(to: BlockNumber): Promise<string[]> {
-    if (to >= sync.blockNumber) return []
+  async function unwindInner(to: BlockNumber, repool: (hashes: string[]) => void): Promise<void> {
+    if (to >= sync.blockNumber) return
     if (to < (await archiver.getL2Tips()).finalized.block.number)
       throw new Error(`light node: block ${to} is before the finalized block`)
     const [kept] = await stores.blocks.getRangeOfCheckpoints(CheckpointNumber(to), 1)
@@ -987,6 +991,9 @@ export async function createLightNode(
       from: BlockNumber(to + 1),
       limit: sync.blockNumber - to,
     })
+    repool(
+      removed.flatMap((block) => block.body.txEffects.map((effect) => effect.txHash.toString())),
+    )
     await archiver.updater.removeCheckpointsAfter(CheckpointNumber(to))
     await archiver.updater.setProvenCheckpointNumber(CheckpointNumber(to))
     for (const checkpoint of [...(archiver.finality?.provenAt.keys() ?? [])])
@@ -995,9 +1002,6 @@ export async function createLightNode(
     sync.blockNumber = to
     // L1 forgets the checkpoints too: the rollup's tips go back to the kept one.
     await l1?.settleCheckpoint(BigInt(to), kept!.archive.root.toBigInt(), 0n, 0)
-    return removed.flatMap((block) =>
-      block.body.txEffects.map((effect) => effect.txHash.toString()),
-    )
   }
   const node = new LightAztecNode(
     archiver,
@@ -1006,8 +1010,8 @@ export async function createLightNode(
     nextGlobals,
     (tx) => enqueue([tx]),
     (min) => enqueue([], min),
-    (to) => {
-      const run = queue.then(() => unwindInner(to))
+    (to, repool) => {
+      const run = queue.then(() => unwindInner(to, repool))
       queue = run.then(
         () => undefined,
         () => undefined,
