@@ -85,6 +85,15 @@ export function migrated({
 }) {
   const all = [...engine, ...react, ...views, ...tests]
   const storageExempt = [...platformStorage, ...storageBaseline]
+  // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
+  const exempting = (files, rule, options) =>
+    files.length === 0
+      ? []
+      : [
+          { files, rules: { [rule]: options(false) } },
+          { files, ignores: storageExempt, rules: { [rule]: options(true) } },
+        ]
+  const syntax = (selectors) => (storage) => ["error", ...selectors, ...(storage ? [NO_STORAGE_IMPORT] : [])]
   return tseslint.config(
     { ignores: ["dist/**"] },
     {
@@ -100,21 +109,19 @@ export function migrated({
     engine.length > 0 && {
       files: engine,
       languageOptions: { parserOptions: { projectService: true, tsconfigRootDir } },
-      rules: {
-        "@typescript-eslint/no-floating-promises": "error",
-        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW, NO_STORAGE_IMPORT],
-        "no-restricted-imports": [
-          "error",
-          {
-            patterns: [
-              { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
-              { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
-              STORAGE_IMPORTS,
-            ],
-          },
+      rules: { "@typescript-eslint/no-floating-promises": "error" },
+    },
+    ...exempting(engine, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
+    ...exempting(engine, "no-restricted-imports", (storage) => [
+      "error",
+      {
+        patterns: [
+          { group: ["react", "react-dom", "react/*"], message: "The engine runs without React." },
+          { group: ["eventemitter3", "**/GlobalEventEmitter"], message: "State changes go through stores." },
+          ...(storage ? [STORAGE_IMPORTS] : []),
         ],
       },
-    },
+    ]),
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
       ignores: storageExempt,
@@ -128,15 +135,10 @@ export function migrated({
     react.length + views.length > 0 && {
       files: [...react, ...views],
       plugins: { "react-hooks": reactHooks },
-      rules: {
-        ...reactHooks.configs.recommended.rules,
-        "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW, NO_STORAGE_IMPORT],
-      },
+      rules: reactHooks.configs.recommended.rules,
     },
-    views.length > 0 && {
-      files: views,
-      rules: { "no-restricted-syntax": ["error", ...NO_SWALLOW, NO_THROW, NO_STORAGE_IMPORT, ...NO_JSX_COPY] },
-    },
+    ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW])),
+    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, NO_THROW, ...NO_JSX_COPY])),
     tests.length > 0 && {
       files: tests,
       rules: {
