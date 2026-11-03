@@ -37,7 +37,7 @@ import {
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../deposit/l1Wallet"
-import type { L1ExitStage } from "../../deposit/sipaRecovery"
+import type { L1ExitStage } from "../../deposit/recovery/sipaRecovery"
 import {
   useWalletPrompt,
   useWalletPromptStall,

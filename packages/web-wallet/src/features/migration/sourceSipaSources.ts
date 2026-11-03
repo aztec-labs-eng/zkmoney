@@ -186,7 +186,14 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
 
 /** Every swept deposit of the deployment's SIPAs, plus those still holding L1 funds. Any gap throws. */
 export async function sourceSweptDeposits(o: SourceSipaSearch) {
-  const sources = await sourceSipaSources(o)
+  return sweptDepositsOf(o, await sourceSipaSources(o))
+}
+
+/** `sources`' swept deposits into the deployment's portal. */
+export async function sweptDepositsOf(
+  o: Pick<SourceSipaScan, "publicClient" | "tuple" | "scanHead">,
+  sources: readonly RefundableSipaSource[],
+) {
   const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return scanSweptDeposits(
     {

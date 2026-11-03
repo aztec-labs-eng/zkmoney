@@ -230,7 +230,7 @@ vi.mock("../../../src/features/deposit/sipaProcessing", async (original) => ({
   useSipaProcessing: () => ({ state: h.processing.current, shown: h.processing.current }),
   sipaProcessingObserver: () => h.observer,
 }))
-vi.mock("../../../src/features/deposit/sipaRecovery", async (original) => ({
+vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (original) => ({
   ...(await original<object>()),
   recoverDeposit: h.recoverDeposit,
 }))

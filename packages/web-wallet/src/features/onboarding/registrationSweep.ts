@@ -48,7 +48,7 @@ import {
   injectedWalletChannel,
   type L1ExitChannel,
   type L1ExitStage,
-} from "../deposit/sipaRecovery"
+} from "../deposit/recovery/sipaRecovery"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { txAmountCap } from "../token/oxideToken"
 import { getPendingStore } from "./webRegistration"

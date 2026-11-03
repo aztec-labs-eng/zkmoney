@@ -57,7 +57,7 @@ vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
   useL1Wallet: () => m.l1,
   isWalletRejection: () => false,
 }))
-vi.mock("../../../../src/features/deposit/sipaRecovery", () => ({}))
+vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
 vi.mock("../../../../src/features/identity/logout", () => ({ logout: vi.fn() }))
 vi.mock("../../../../src/features/onboarding/webRegistration", () => ({
   isLogoutBlockedByRegistration: () => false,
