@@ -12,8 +12,8 @@
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
 #   deps ─┬─ contracts ── web-deps ─┬─ unit-tests (also waits for desktop-deps)
-#         │                         ├─ chain-tests
-#         │                         └─ e2e-runtime ─┬─ e2e-world ── wallet-dist ── e2e-tests
+#         │                         └─ e2e-runtime ─┬─ chain-tests
+#         │                                         ├─ e2e-world ── wallet-dist ── e2e-tests
 #         │                                         └─ v5-deps ── v5-tests (full only)
 #         └─ desktop-deps
 #
@@ -104,8 +104,8 @@ v5-deps: e2e-runtime
 unit-tests: web-deps desktop-deps
 	$(call test,$@,unit)
 
-# The suites on a light node or an L1 sim.
-chain-tests: web-deps
+# The suites on a light node or an L1 sim; the metadata settlement suite starts the relayer runtime.
+chain-tests: e2e-runtime
 	$(call test,$@,chain)
 
 # The web wallet E2E tests, each in its own world.
