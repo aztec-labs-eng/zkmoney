@@ -1,14 +1,7 @@
 import { type Block, createBlock, createBlockFromRLP } from "@ethereumjs/block"
 import { type Common, Hardfork, Mainnet, createCustomCommon } from "@ethereumjs/common"
+import { type TypedTransaction, createTx, createTxFromRLP } from "@ethereumjs/tx"
 import {
-  type TypedTransaction,
-  createBlob4844TxFromSerializedNetworkWrapper,
-  createMinimal4844TxFromNetworkWrapper,
-  createTx,
-  createTxFromRLP,
-} from "@ethereumjs/tx"
-import {
-  type KZG,
   Account,
   Address,
   bigIntToBytes,
@@ -122,24 +115,6 @@ export interface CallOutcome {
   error?: string
 }
 
-/**
- * What ethereumjs asks of KZG to build a blob transaction. The sim models no blob data (BLOBHASH reads the versioned
- * hashes a transaction carries), so it verifies nothing; computing a commitment or proof is not something it does.
- */
-const UNVERIFIED_KZG: KZG = {
-  blobToKzgCommitment: () => unsupported("blobToKzgCommitment"),
-  computeBlobProof: () => unsupported("computeBlobProof"),
-  verifyProof: () => true,
-  verifyBlobProofBatch: () => true,
-  computeCells: () => unsupported("computeCells"),
-  computeCellsAndProofs: () => unsupported("computeCellsAndProofs"),
-  recoverCellsAndProofs: () => unsupported("recoverCellsAndProofs"),
-  verifyCellKzgProofBatch: () => true,
-}
-function unsupported(name: string): never {
-  throw new Error(`l1-sim: KZG ${name} is not modelled`)
-}
-
 export interface CallRequest {
   from?: Hex
   to?: Hex | null
@@ -151,8 +126,6 @@ export interface CallRequest {
   gasPrice?: bigint
   maxFeePerGas?: bigint
   maxPriorityFeePerGas?: bigint
-  /** A blob transaction's versioned hashes, which BLOBHASH reads (a rollup checking its own blobs before proposing). */
-  blobVersionedHashes?: Hex[]
 }
 
 /** Per-address overrides, as eth_call and eth_simulateV1 take them. */
@@ -229,7 +202,6 @@ export class L1Chain {
   private constructor(private readonly opts: L1ChainOptions) {
     this.common = createCustomCommon({ chainId: opts.chainId ?? 31337 }, Mainnet, {
       hardfork: opts.hardfork ?? Hardfork.Osaka,
-      customCrypto: { kzg: UNVERIFIED_KZG },
     })
     this.devKeys = opts.devKeys ?? ANVIL_KEYS
     this.slotsInAnEpoch = opts.slotsInAnEpoch ?? 32
@@ -421,25 +393,9 @@ export class L1Chain {
   /** Mines a signed transaction into its own block and returns its hash; rejects one the chain would not include. */
   async sendRawTransaction(raw: Hex): Promise<Hex> {
     const bytes = hexToBytes(raw)
-    const tx = bytes[0] === 3 ? this.blobTx(bytes) : createTxFromRLP(bytes, { common: this.common })
+    const tx = createTxFromRLP(bytes, { common: this.common })
     this.admit(tx, bytes.length)
     return this.submit(tx, tx.getSenderAddress().toString())
-  }
-
-  /**
-   * A blob transaction as a sender submits it: in its network form, the blobs, commitments and proofs beside it (how
-   * a rollup proposes), or in its canonical form. The sim keeps the transaction and its versioned hashes, which
-   * BLOBHASH reads, and models no blob data.
-   */
-  private blobTx(bytes: Uint8Array): TypedTransaction {
-    try {
-      return createTxFromRLP(bytes, { common: this.common })
-    } catch {
-      return createMinimal4844TxFromNetworkWrapper(
-        createBlob4844TxFromSerializedNetworkWrapper(bytes, { common: this.common }),
-        { common: this.common },
-      )
-    }
   }
 
   /**
@@ -570,9 +526,7 @@ export class L1Chain {
     const results: RunTxResult[] = []
     try {
       for (const tx of txs)
-        results.push(
-          await builder.addTransaction(tx, { skipHardForkValidation: true, allowNoBlobs: true }),
-        )
+        results.push(await builder.addTransaction(tx, { skipHardForkValidation: true }))
     } catch (err) {
       await builder.revert()
       throw rpcError(-32000, err instanceof Error ? err.message : String(err))
@@ -693,12 +647,10 @@ export class L1Chain {
         request.from ?? "0x0000000000000000000000000000000000000000"
       ).toLowerCase() as Hex
       const nonce = (await view.getAccount(createAddressFromString(from)))?.nonce ?? 0n
-      const blobs = request.blobVersionedHashes?.length ? request.blobVersionedHashes : undefined
       const tx = impersonate(
         createTx(
           {
-            type: blobs ? 3 : 2,
-            ...(blobs && { blobVersionedHashes: blobs, maxFeePerBlobGas: 1n }),
+            type: 2,
             chainId: this.common.chainId(),
             nonce,
             to: request.to ?? undefined,

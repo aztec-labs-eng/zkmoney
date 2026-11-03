@@ -214,10 +214,8 @@ export function createL1Provider(chain: L1Chain): L1Provider {
   return {
     request({ method, params }) {
       const handler = handlers[method]
-      if (!handler) {
-        if (process.env.L1SIM_DEBUG) console.log(`[l1sim] ${method} is not supported`)
+      if (!handler)
         return Promise.reject(rpcError(-32601, `l1-sim: method ${method} is not supported`))
-      }
       const args = Array.isArray(params) ? params : params === undefined ? [] : [params]
       const run = queue.then(() => handler(args))
       // The tail only orders the requests; each caller's promise carries its own request's failure.
@@ -225,15 +223,7 @@ export function createL1Provider(chain: L1Chain): L1Provider {
         () => undefined,
         () => undefined,
       )
-      return run.then(
-        (result) => (result === undefined ? null : result),
-        (err: unknown) => {
-          // A caller that reports only "request failed" (viem's L1 RPC errors) loses the reason; this keeps it.
-          if (process.env.L1SIM_DEBUG)
-            console.log(`[l1sim] ${method} failed:`, (err as Error).message ?? err)
-          throw err
-        },
-      )
+      return run.then((result) => (result === undefined ? null : result))
     },
   }
 }
@@ -249,7 +239,6 @@ function callRequest(value: unknown): CallRequest {
     gasPrice: big(r.gasPrice),
     maxFeePerGas: big(r.maxFeePerGas),
     maxPriorityFeePerGas: big(r.maxPriorityFeePerGas),
-    blobVersionedHashes: r.blobVersionedHashes as Hex[] | undefined,
   }
 }
 
