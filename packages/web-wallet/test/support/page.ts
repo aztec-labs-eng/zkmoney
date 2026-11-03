@@ -64,6 +64,11 @@ export function testPage(auth?: unknown): Page {
         { from: [], lazy: true, backoff: "manual" },
         () => new Promise<never>(() => {}),
       ),
+    positionCatalog: resource(
+      "positionCatalog",
+      { from: [], lazy: true, backoff: "manual" },
+      () => new Promise<never>(() => {}),
+    ),
   }
 }
 

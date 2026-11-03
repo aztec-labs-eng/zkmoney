@@ -39,19 +39,14 @@ export interface SkySavings {
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** The deployment's Sky feature, if it lists one. */
-export function skyFeature(deployment: OxideDeployment): OxideFeature | undefined {
-  return deployment.features?.find((feature) => feature.project === SKY_PROJECT)
-}
-
 const isUsableAddress = (value: string | undefined): value is Address =>
   !!value && /^0x[0-9a-fA-F]{40}$/.test(value) && !isAllZeroHex(value)
 
 /**
  * The Sky savings `feature` lists. Undefined, with the reason logged, where it binds no bridge of the deployment in a
- * role or lists no usable contract: Savings then stays hidden.
+ * role or lists no usable contract.
  */
-function featureSkySavings(
+export function featureSkySavings(
   deployment: OxideDeployment,
   feature: OxideFeature,
 ): SkySavings | undefined {
@@ -130,23 +125,6 @@ const publishedFactory = (deployment: OxideDeployment): Address | undefined =>
   deployment.bridges.find((bridge) => bridge.tuple.skyEscrowFactory)?.tuple.skyEscrowFactory as
     | Address
     | undefined
-
-/**
- * Sky savings on `deployment`: the escrow factory and withdrawal executor its Sky feature lists, between the bridges
- * the feature binds by role. A deployment without the feature falls back to a `skyEscrowFactory` published beside
- * its fields, whose bridges may sit in `others`, the manifest's other deployments. Undefined where the deployment
- * names no usable Sky savings.
- */
-export async function resolveSkySavings(
-  client: Pick<PublicClient, "readContract">,
-  deployment: OxideDeployment,
-  others: () => Promise<readonly OxideDeployment[]> = async () => [],
-): Promise<SkySavings | undefined> {
-  const feature = skyFeature(deployment)
-  if (feature) return featureSkySavings(deployment, feature)
-  const address = publishedFactory(deployment)
-  return address ? factorySkySavings(client, deployment, address, others) : undefined
-}
 
 /**
  * The bridges `factory` moves between, in any of `deployments`: where an older move's escrow deposits. A Sky feature

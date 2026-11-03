@@ -10,6 +10,7 @@ import {
   type After,
 } from "@obsidion/front-core"
 import { getSavingsMoveStore } from "../savingsMoveStore"
+import { savingsShown } from "../savingsGateway"
 import { useSession } from "../../../session/session"
 
 /** How often a pending move's deposit is looked for. */
@@ -20,11 +21,12 @@ const LOOKUP_AFTER: After = { firstBalance: true }
 
 /**
  * Hands the session's Savings to the screens after the first balance, and runs the settle pass
- * while a move is pending. Without a sUSDS deployment the source is null and every Savings surface
- * stays hidden.
+ * while a move is pending. Without a sUSDS deployment the source is null; where the positions
+ * registry does not show Sky the screens get none, and the settle pass still runs.
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
-  const { milestones, withdrawals, balances, savings } = useSession()
+  const { milestones, withdrawals, balances, savings, positions } = useSession()
+  const shown = useStore(positions, savingsShown)
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
   const source = ready && built ? built : null
@@ -60,7 +62,7 @@ export function WebSavingsProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer)
   }, [source, pending, unadopted])
   return (
-    <SavingsProvider source={source} balances={balances.records}>
+    <SavingsProvider source={shown ? source : null} balances={balances.records}>
       {children}
     </SavingsProvider>
   )

@@ -114,6 +114,10 @@ export type ErrorCode =
   | "refund.incomplete"
   | "refund.receiptUnread"
   | "config.invalid"
+  /** The profile lists a position the pinned deployment has no usable feature for. */
+  | "position.unlisted"
+  /** The profile binds a position to another vault or portal than its feature does. */
+  | "position.mismatch"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

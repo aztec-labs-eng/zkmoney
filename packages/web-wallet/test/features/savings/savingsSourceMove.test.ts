@@ -58,10 +58,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   settleSavingsMoves: h.settle,
   skyBridgesOfFactory: h.bridges,
   readSavingsVault: async () => `0x${"cc".repeat(20)}`,
-  resolveSkySavings: async () => ({
-    deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
-    factory: { address: FACTORY },
-  }),
+  deploymentPositions: () => [
+    {
+      kind: "sky",
+      sky: {
+        deployments: { main: TUPLE, savings: TUPLE, skyExecutor: SKY_EXECUTOR },
+        factory: { address: FACTORY },
+      },
+    },
+  ],
   buildSavingsMove: async () => ({
     escrow: `0x${"ee".repeat(20)}`,
     nonce: `0x${"01".repeat(32)}`,

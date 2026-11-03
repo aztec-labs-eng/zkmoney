@@ -23,13 +23,14 @@ import {
   readSavingsApy,
   readSavingsPrice,
   readSavingsVault,
-  resolveSkySavings,
+  deploymentPositions,
   savingsSourceExecutor,
   savingsValue,
   settleSavingsMoves,
   skyBridgesOfFactory,
   SKY_PROJECT,
   tupleField,
+  type PositionsRegistry,
   type SavingsDeployments,
   type SavingsDirection,
   type SavingsMoveRecord,
@@ -83,16 +84,14 @@ import { teeSignerOfToken, txAmountCap } from "../token/oxideToken"
 import { l2TokenService } from "../token/l2TokenService"
 import { session } from "../../session/session"
 
-const savingsAvailable = createExternalState(false)
-
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 let skySavingsCached: { key: string; sky: Promise<SkySavings | undefined> } | undefined
 
 /**
  * Sky savings on the pinned deployment, its Main the pinned bridge itself; undefined where the
- * deployment names none, or pairs Savings with another bridge than the one Main holds. Read once
- * per profile; a failed read is not sticky.
+ * deployment pairs none with Main. Whether it shows is the positions registry's call: a profile
+ * that drops Sky still settles its moves. Read once per profile; a failed read is not sticky.
  */
 export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | undefined> {
   const key = oxideProfileKey(config)
@@ -102,17 +101,9 @@ export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | und
         getOxideDeployment(config),
         getOxideTuple(config),
       ])
-      const found = await resolveSkySavings(l1PublicClient(config), deployment, () =>
-        getManifestDeployments(config),
-      )
-      if (!found) return undefined
-      if (!sameAddress(found.deployments.main.portal, pinned.portal)) {
-        console.warn(
-          `[savingsGateway] Sky savings pairs ${found.deployments.main.portal}, not the pinned portal ${pinned.portal}`,
-        )
-        return undefined
-      }
-      return { ...found, deployments: { ...found.deployments, main: pinned } }
+      const found = deploymentPositions(deployment, pinned).find((p) => p.kind === "sky")
+      if (found?.kind !== "sky") return undefined
+      return { ...found.sky, deployments: { ...found.sky.deployments, main: pinned } }
     }
     const sky = withTimeout(read(), ASSET_TUPLE_TIMEOUT_MS)
     skySavingsCached = { key, sky }
@@ -123,15 +114,14 @@ export function getSkySavings(config: WebWalletConfig): Promise<SkySavings | und
   return skySavingsCached.sky
 }
 
-/** The Savings bridge; undefined where the pinned deployment has none, and nothing then shows. */
+/** The Savings bridge; undefined where the pinned deployment has none. */
 export function getSavingsTuple(config: WebWalletConfig): Promise<OxideEnvTuple | undefined> {
-  const tuple = getSkySavings(config).then((sky) => sky?.deployments.savings)
-  tuple.then(
-    (found) => savingsAvailable.set(!!found),
-    () => {},
-  )
-  return tuple
+  return getSkySavings(config).then((sky) => sky?.deployments.savings)
 }
+
+/** Whether the positions registry shows Sky: what shows the Savings surfaces. */
+export const savingsShown = (registry: PositionsRegistry | undefined): boolean =>
+  !!registry?.positions.some((position) => position.kind === "sky")
 
 async function readLiveSavingsApy(): Promise<number | undefined> {
   const config = getConfig()
@@ -224,10 +214,6 @@ async function knownSkyExecutors(
   )
   return { executors, complete }
 }
-
-/** Whether Sky savings has been found for this profile: what shows the Savings surfaces. */
-export const useSavingsAvailable = (): boolean =>
-  useSyncExternalStore(savingsAvailable.subscribe, savingsAvailable.get)
 
 export interface SavingsDeps {
   wallet: ObsidionWallet

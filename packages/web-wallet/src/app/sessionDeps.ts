@@ -8,9 +8,12 @@ import {
   TokenStorage,
   getTokenServiceFactory,
   openDatabase,
+  positionCatalog,
   resolveAssetConstants,
+  resource,
   syncCatchUp,
   type Database,
+  type PositionCatalog,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -25,7 +28,12 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
-import { fleetUrl } from "../config/oxideTuple"
+import {
+  ASSET_TUPLE_TIMEOUT_MS,
+  fleetUrl,
+  getOxideDeployment,
+  getOxideTuple,
+} from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
@@ -64,6 +72,7 @@ import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
+import { withTimeout } from "../lib/withTimeout"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -150,11 +159,29 @@ export interface Page {
   pastUser: PastUser
   teeSignerSource: TeeSignerSource
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  /** The pinned deployment's positions joined with the profile's. */
+  positionCatalog: Resource<PositionCatalog>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
 }
+
+const POSITIONS_RETRY = { baseMs: 30_000, maxMs: 30_000 }
+
+/** Read once per page, on first demand; a listed position left out is a logged config error. */
+const positionCatalogResource = () =>
+  resource("positionCatalog", { from: [], lazy: true, backoff: POSITIONS_RETRY }, async () => {
+    const config = getConfig()
+    const [{ deployment }, pinned] = await withTimeout(
+      Promise.all([getOxideDeployment(config), getOxideTuple(config)]),
+      ASSET_TUPLE_TIMEOUT_MS,
+    )
+    const catalog = positionCatalog(deployment, pinned, config.positions)
+    for (const { featureId, code, detail } of catalog.errors)
+      console.warn(`[positions] ${featureId} is not shown: ${code}`, detail ?? "")
+    return catalog
+  })
 
 /** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
@@ -195,6 +222,7 @@ export function openPage(
       subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
       refresh: () => oxideSigner().refresh?.(),
     },
+    positionCatalog: positionCatalogResource(),
     contractService(wallet) {
       let service = contractServices.get(wallet)
       if (!service) {
@@ -235,6 +263,7 @@ export const pageSessionDeps =
       leaving: page.leaving,
       wallet,
       contractService: page.contractService(wallet),
+      positionCatalog: page.positionCatalog,
       visible: page.visible,
       get network() {
         return getConfig().network
