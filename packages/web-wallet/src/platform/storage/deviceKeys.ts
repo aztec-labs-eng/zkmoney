@@ -144,21 +144,43 @@ export function deviceState(db: Database): Device {
   return {
     ...state.readonly,
     async load() {
-      const carried = olderPayments()
+      const older = olderPayments()
+      let carried = false
       await db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
         saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
-        if (saved.unresolvedPayments === null && carried !== null) {
-          w.put(DEVICE_KEYS.unresolvedPayments, carried)
-          saved = { ...saved, unresolvedPayments: carried }
+        const merged = older === null ? undefined : withOlder(saved.unresolvedPayments, older)
+        if (merged !== undefined) {
+          carried = true
+          if (merged !== null && merged !== saved.unresolvedPayments) {
+            w.put(DEVICE_KEYS.unresolvedPayments, merged)
+            saved = { ...saved, unresolvedPayments: merged }
+          }
         }
         signups = new Map(await db.range(TICKET_SIGNUP_PREFIX))
         loaded = true
-        state.set(stateOf(saved, signups, loaded))
       })
-      if (carried !== null) dropOlderPayments()
+      // Published once the read, and any carry, committed.
+      state.set(stateOf(saved, signups, loaded))
+      if (carried) dropOlderPayments()
     },
   }
+}
+
+/**
+ * The saved holds with older builds' added, those saved winning; undefined when the saved ones do
+ * not parse, so neither copy is touched.
+ */
+function withOlder(saved: string | null, older: string): string | null | undefined {
+  let into: Record<string, unknown>
+  try {
+    into = saved === null ? {} : (JSON.parse(saved) as Record<string, unknown>)
+  } catch {
+    return undefined
+  }
+  const add = Object.fromEntries(payments(older))
+  const merged = { ...add, ...into }
+  return Object.keys(merged).length === Object.keys(into).length ? saved : JSON.stringify(merged)
 }
 
 /** The holds older builds kept in `localStorage`, carried into the database once. */

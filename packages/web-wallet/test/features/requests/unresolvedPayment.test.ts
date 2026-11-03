@@ -48,7 +48,18 @@ describe("unresolved request payments", () => {
     expect(localStorage.getItem(DEVICE_KEYS.unresolvedPayments)).toBeNull()
   })
 
-  it("refuses the approval when the database cannot save the hold", async () => {
+  it("adds older builds' holds to ones this database already keeps", async () => {
+    const B_KEY = `mainnet:${B.toLowerCase()}`
+    const saved = JSON.stringify({ [B_KEY]: { at: 2, submission: "s2" } })
+    const older = JSON.stringify({ [`mainnet:${A.toLowerCase()}`]: { at: 1, submission: "s1" } })
+    localStorage.setItem(DEVICE_KEYS.unresolvedPayments, older)
+    const { device } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, saved]]))
+    expect(paymentHeld(device.get(), "mainnet", A)).toBe(true)
+    expect(paymentHeld(device.get(), "mainnet", B)).toBe(true)
+    expect(localStorage.getItem(DEVICE_KEYS.unresolvedPayments)).toBeNull()
+  })
+
+  it("refuses the approval when the saved holds cannot be read", async () => {
     const { db } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, "{"]]))
     await expect(holdPayment(db, "mainnet", A, "s1")).rejects.toMatchObject({
       code: "deposit.holdUnsaved",
