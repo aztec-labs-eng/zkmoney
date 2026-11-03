@@ -100,6 +100,9 @@ folder features/contacts/ChatBubble/ChatBubble.tsx no-copy
 folder features/cutover/ChooseTransactions/ChooseTransactions.tsx no-copy
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css
 folder features/deposit/DepositTermsRows/DepositTermsRows.tsx no-css
+folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
+folder features/deposit/recovery/StrandedRecoveryModal.tsx no-css  # ZKM-1714
+folder features/deposit/recovery/StrandedRecoveryModal.tsx no-folder  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-css  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-folder  # ZKM-1714
 folder features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx no-copy  # ZKM-1670
