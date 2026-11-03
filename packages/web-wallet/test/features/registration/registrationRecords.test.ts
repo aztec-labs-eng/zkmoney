@@ -108,7 +108,7 @@ describe("the identity's pending tag", () => {
     ],
   ])("follows %s", async (_, over, pending) => {
     if (over) await seed(over)
-    expect(isTagPresentationPending(loadWalletIdentity())).toBe(pending)
+    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(pending)
   })
 })
 
@@ -166,9 +166,9 @@ describe("records that cannot be read", () => {
 
   it("hold the tag pending, block the sign-out, report failed and keep custody held", () => {
     expect(session().registrations.view.get().failed).toBe(true)
-    expect(isTagPresentationPending(loadWalletIdentity())).toBe(true)
-    expect(isLogoutBlockedByRegistration()).toBe(true)
-    expect(openRegistration()).toEqual({ failed: true })
+    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(true)
+    expect(isLogoutBlockedByRegistration(session().registrations)).toBe(true)
+    expect(openRegistration(session())).toEqual({ failed: true })
     const { registrations, sipaDeposits, withdrawals } = session()
     expect(registrationCustody(registrations.view, sipaDeposits.view, withdrawals.list).get()).toBe(
       true,
@@ -176,8 +176,8 @@ describe("records that cannot be read", () => {
   })
   it("are unknown, never none, to the paths that route funds", () => {
     // A plain-deposit answer would send a registration address down the sweep that fails parity.
-    expect(() => registrationScheduleForSipa(SIPA)).toThrow(WalletError)
-    expect(() => registrationRecordForSipa(SIPA)).toThrow(WalletError)
+    expect(() => registrationScheduleForSipa(session().registrations, SIPA)).toThrow(WalletError)
+    expect(() => registrationRecordForSipa(session().registrations, SIPA)).toThrow(WalletError)
   })
 })
 
@@ -189,17 +189,19 @@ describe("the close", () => {
   })
 
   it("of a lost race retracts the identity in the same write", async () => {
-    await closeRegistration(record, { type: "closed", outcome: "taken" })
+    await closeRegistration(session(), record, { type: "closed", outcome: "taken" })
     expect((await storedRegistration())?.phase).toBe("failed_taken")
     expect(loadWalletIdentity()).toBeNull()
-    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "taga" })
+    expect(lostRegistrationNotice(session().registrations)).toEqual({ kind: "taken", tag: "taga" })
   })
 
   it("that fails to commit changes neither the record nor the identity", async () => {
     testWalletDbs().onApply = () => {
       throw new Error("disk full")
     }
-    await expect(closeRegistration(record, { type: "closed", outcome: "taken" })).rejects.toThrow()
+    await expect(
+      closeRegistration(session(), record, { type: "closed", outcome: "taken" }),
+    ).rejects.toThrow()
     testWalletDbs().onApply = undefined
     expect((await storedRegistration())?.phase).toBe("awaiting_deposit")
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
@@ -209,15 +211,15 @@ describe("the close", () => {
     ["a moved derivation's replacement", { type: "replaced" } as const, "replaced"],
     ["a recovery", { type: "closed", outcome: "recovery" } as const, "confirmed"],
   ])("of %s keeps the record and retracts the identity", async (_, event, phase) => {
-    await closeRegistration(record, event)
+    await closeRegistration(session(), record, event)
     expect((await storedRegistration())?.phase).toBe(phase)
     expect(loadWalletIdentity()).toBeNull()
   })
 
   it("of a confirmation keeps the identity", async () => {
-    await closeRegistration(record, { type: "closed", outcome: "confirmed" })
+    await closeRegistration(session(), record, { type: "closed", outcome: "confirmed" })
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
-    expect(isTagPresentationPending(loadWalletIdentity())).toBe(false)
+    expect(isTagPresentationPending(session().registrations, loadWalletIdentity())).toBe(false)
   })
 
   it("of another wallet's record leaves this identity alone", async () => {
@@ -227,7 +229,7 @@ describe("the close", () => {
       l2Address: `0x${"33".repeat(32)}`,
     }
     await seedRegistration(other)
-    await closeRegistration(other, { type: "closed", outcome: "taken" })
+    await closeRegistration(session(), other, { type: "closed", outcome: "taken" })
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
   })
 })
@@ -237,9 +239,9 @@ describe("the lost-name notice", () => {
 
   it("tells of a loss once, and a later loss surfaces its own", async () => {
     await seed({ phase: "failed_taken", endTime: 1 })
-    expect(lostRegistrationNotice()).toEqual({ kind: "taken", tag: "taga" })
-    await acknowledgeLostRegistration()
-    expect(lostRegistrationNotice()).toBeNull()
+    expect(lostRegistrationNotice(session().registrations)).toEqual({ kind: "taken", tag: "taga" })
+    await acknowledgeLostRegistration(session().registrations)
+    expect(lostRegistrationNotice(session().registrations)).toBeNull()
     await seedRegistration({
       ...record,
       sipaAddress: OTHER_SIPA,
@@ -248,7 +250,7 @@ describe("the lost-name notice", () => {
       startTime: record.startTime + 1,
       endTime: 2,
     })
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "tagb" })
+    expect(lostRegistrationNotice(session().registrations)).toEqual({ kind: "failed", tag: "tagb" })
   })
 
   it("owes nothing for a name change, and keeps the replaced address for recovery only", async () => {
@@ -260,8 +262,8 @@ describe("the lost-name notice", () => {
       record: { ...start, sipaAddress: OTHER_SIPA, tag: "tagb" },
     })
     expect((await storedRegistration())?.phase).toBe("replaced")
-    expect(lostRegistrationNotice()).toBeNull()
-    expect(registrationScheduleForSipa(SIPA)).toBe("unsweepable")
+    expect(lostRegistrationNotice(session().registrations)).toBeNull()
+    expect(registrationScheduleForSipa(session().registrations, SIPA)).toBe("unsweepable")
   })
 
   it("puts a recovery first, and its dismissal leaves an unrelated failure standing", async () => {
@@ -274,9 +276,12 @@ describe("the lost-name notice", () => {
       endTime: 2,
       notice: { recovery: true },
     })
-    expect(lostRegistrationNotice()).toEqual({ kind: "recovery", tag: "tagb" })
-    await acknowledgeLostRegistration()
-    expect(lostRegistrationNotice()).toEqual({ kind: "failed", tag: "taga" })
+    expect(lostRegistrationNotice(session().registrations)).toEqual({
+      kind: "recovery",
+      tag: "tagb",
+    })
+    await acknowledgeLostRegistration(session().registrations)
+    expect(lostRegistrationNotice(session().registrations)).toEqual({ kind: "failed", tag: "taga" })
   })
 })
 
@@ -288,10 +293,10 @@ describe("abandoning", () => {
 
   it("closes a record with no custody, retracts its identity and owes no notice", async () => {
     await seed()
-    expect(await abandonPendingRegistration()).toBe(true)
+    expect(await abandonPendingRegistration(session())).toBe(true)
     expect((await storedRegistration())?.phase).toBe("failed_terminal")
     expect(loadWalletIdentity()).toBeNull()
-    expect(lostRegistrationNotice()).toBeNull()
+    expect(lostRegistrationNotice(session().registrations)).toBeNull()
   })
 
   it.each([
@@ -299,7 +304,7 @@ describe("abandoning", () => {
     ["the sweep was seen", { phase: "funded" as const, fundedAt: 1, sweptAt: 2 }],
   ])("is refused once %s, keeping the record and its identity", async (_, over) => {
     await seed(over)
-    expect(await abandonPendingRegistration()).toBe(false)
+    expect(await abandonPendingRegistration(session())).toBe(false)
     expect((await storedRegistration())?.phase).toBe("funded")
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
   })
@@ -318,7 +323,7 @@ describe("the logout gate", () => {
     ["another wallet's", { l2Address: `0x${"33".repeat(32)}` as const }, false],
   ])("for %s", async (_, over: Partial<PendingRegistrationRecord>, blocked) => {
     await seed(over)
-    expect(isLogoutBlockedByRegistration()).toBe(blocked)
+    expect(isLogoutBlockedByRegistration(session().registrations)).toBe(blocked)
   })
 })
 
@@ -338,7 +343,7 @@ describe("the SIPA lane's schedule for a registration address", () => {
     ],
   ])("reads %s", async (_, over, answer) => {
     if (over) await seed(over)
-    expect(registrationScheduleForSipa(SIPA)).toEqual(answer)
+    expect(registrationScheduleForSipa(session().registrations, SIPA)).toEqual(answer)
   })
 })
 
@@ -347,11 +352,11 @@ describe("openRegistration and custody", () => {
 
   it("speaks only for the tag the active wallet still presents as pending", async () => {
     await seed()
-    expect(openRegistration()).toBeNull()
+    expect(openRegistration(session())).toBeNull()
     await saveWalletIdentity({ ...identity, address: `0x${"33".repeat(32)}` })
-    expect(openRegistration()).toBeNull()
+    expect(openRegistration(session())).toBeNull()
     await saveWalletIdentity(identity)
-    expect(openRegistration()?.stage).toBe("reserved")
+    expect(openRegistration(session())?.stage).toBe("reserved")
   })
 
   it("holds custody from the record alone until the name settles", async () => {

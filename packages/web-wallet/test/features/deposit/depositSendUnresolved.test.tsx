@@ -160,6 +160,7 @@ vi.mock("../../../src/session/l1Wallet", () => ({
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
 const { saveWalletIdentity } = await import("../../../src/session/account")
+const noClaim = () => async () => {}
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { shortL1Addr } from "../../../src/ui/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -195,7 +196,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

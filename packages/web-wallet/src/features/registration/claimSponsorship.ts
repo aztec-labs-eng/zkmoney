@@ -21,6 +21,7 @@ import {
   resolveOxideIdentity,
   type IdentityGeneration,
   type NameClaimRecord,
+  type NameClaims,
   type VerifiedOxideIdentity,
 } from "@obsidion/front-core"
 import {
@@ -319,6 +320,7 @@ export function noteSubscribed(
  * account never claimed a name — no subscription is possible, and the caller pays its own fees.
  */
 async function recoverNameClaim(
+  nameClaims: Pick<NameClaims, "put">,
   secretKey: Parameters<typeof deriveBootstrapKey>[0],
   address: string,
   config: WebWalletConfig,
@@ -332,7 +334,7 @@ async function recoverNameClaim(
     accountFactory,
     deriveBootstrapKey(secretKey).address,
   )
-  return cacheNameClaimFromLog(publicClient, registry, {
+  return cacheNameClaimFromLog(nameClaims, publicClient, registry, {
     account: oxideAccount,
     tag: loadWalletIdentity()?.handle ?? "",
     l2Address: address,
@@ -374,9 +376,10 @@ async function gateWitness(
   if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
+  const { nameClaims } = session()
   const record =
-    (await session().nameClaims.get(address)) ??
-    (await recoverNameClaim(keys.secretKey, address, deps.config))
+    (await nameClaims.get(address)) ??
+    (await recoverNameClaim(nameClaims, keys.secretKey, address, deps.config))
   if (!record) return undefined
 
   const claim = await buildClaimSubscribeWitness(

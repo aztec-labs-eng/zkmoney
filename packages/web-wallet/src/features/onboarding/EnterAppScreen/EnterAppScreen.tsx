@@ -34,7 +34,6 @@ import {
 import {
   handOffAccount,
   servesAnotherAccount,
-  session,
   useSession,
   signedInAccount,
 } from "../../../session/session"
@@ -104,7 +103,6 @@ import {
   type EnterResult,
 } from "../oxideOnboarding"
 import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
-import { confirmRegistrationTag } from "../../registration/openRegistration"
 import { loadedRegistrations } from "../../registration/webRegistration"
 import { probeNameAvailability } from "../../registration/nameAvailability"
 import { InvitationChrome } from "../InvitationChrome"
@@ -595,8 +593,7 @@ export function EnterAppScreen() {
       const keys = await collectOnboardingKeys(result.account)
       if (!live()) return
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
-      // The sign-in's commit made the account's session current.
-      outcome = await claimTag(session(), tag, keys, config, obsidionWallet)
+      outcome = await claimTag(result.own, tag, keys, config, obsidionWallet)
     } catch (e) {
       if (!live()) return
       failEntry({ action: entry.action, code: failureCode(e) })
@@ -611,8 +608,11 @@ export function EnterAppScreen() {
       return
     }
     // The reservation is the tag the signup settled on; this browser just never saw it confirmed.
-    const record = latestRegistration(loadedRegistrations(), outcome.oxideAccount)
-    if (record) await confirmRegistrationTag(record)
+    const record = latestRegistration(
+      loadedRegistrations(result.own.registrations),
+      outcome.oxideAccount,
+    )
+    if (record) await result.own.confirmTag(record)
     if (!live()) return
     handOffAccount(result.account)
     await saveWalletIdentity({ handle: tag, address, claimedAt: Date.now(), pending: true }, live)
@@ -1002,6 +1002,7 @@ export function EnterAppScreen() {
         result = await attempt.run(
           (own) =>
             enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+              auth,
               accounts: signedInAccount,
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
@@ -1059,6 +1060,7 @@ export function EnterAppScreen() {
         result = await attempt.run(
           (own) =>
             enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+              auth,
               accounts: signedInAccount,
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
@@ -1146,6 +1148,7 @@ export function EnterAppScreen() {
           result = await attempt.run(
             (own) =>
               enterWithPasskey(obsidionWallet!, config, target.tag, {
+                auth,
                 accounts: signedInAccount,
                 contractService: contractService!,
                 ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),

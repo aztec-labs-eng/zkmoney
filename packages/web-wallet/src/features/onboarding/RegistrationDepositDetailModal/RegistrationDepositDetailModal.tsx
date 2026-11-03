@@ -7,7 +7,6 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
-  depositOwed,
   fundsIn,
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
@@ -53,7 +52,8 @@ import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
-import { canManualRegistrationSweep, registrationNeedsRefund } from "@obsidion/front-core"
+import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { registrationDepositState } from "./registrationDepositState"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { reservedUntil } from "../../registration/registrationTerms"
@@ -63,7 +63,6 @@ import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import { registrationAddressPublished } from "../../registration/webRegistration"
 import {
   DepositAddressRow,
   DepositPayBlock,
@@ -74,7 +73,10 @@ import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
 import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { DepositLimitRows, type DepositTerms } from "../steps/DepositTermsRows"
+import {
+  DepositLimitRows,
+  type DepositTerms,
+} from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { InfoButton } from "../../limits/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"
@@ -153,20 +155,16 @@ export function RegistrationDepositDetailModal({
   const depositAdmitted = useDepositAdmission(record)
   const refunded = useRegistrationRefunded(record)
   const stage = useRegistrationStage(record)
-  const needsRefund = registrationNeedsRefund(record, terms, depositAdmitted || refunded, sweepFee)
+  const { needsRefund, publishing, fundingOpen } = registrationDepositState(
+    record,
+    terms,
+    stage,
+    { depositAdmitted, refunded },
+    sweepFee,
+  )
   const status = needsRefund
     ? { label: copy.status.refund, badge: "pending" as const }
     : stage && registrationDepositStatus(record.tag, stage)
-  // The detail shows the address, so it owes the address's broadcast; one whose deposit must be
-  // recovered instead is not published.
-  // Only once funds wait on it.
-  const publishing =
-    stage !== undefined &&
-    fundsIn(stage) &&
-    !needsRefund &&
-    !registrationAddressPublished(record) &&
-    !isTerminalRegistrationPhase(record.phase) &&
-    record.sweptAt === undefined
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
@@ -178,10 +176,6 @@ export function RegistrationDepositDetailModal({
   }
   // Unknown while the withdrawals load; the row that opens this waits for them too.
   if (!stage || !status) return null
-  // While the address still takes funds, its only copy is the pay block's, which the limits and
-  // capacity gate; the record row shows the address without offering it. Every state that shows
-  // the pay block is one of these.
-  const fundingOpen = depositOwed(stage) && !depositAdmitted && !needsRefund
   const holdEnds = isTerminalRegistrationPhase(record.phase)
     ? undefined
     : reservedUntil(terms, Date.now())
@@ -400,6 +394,7 @@ export function ManualSweepAction({
 }) {
   const feeSymbol = useDepositTokens("registration")?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
   const own = useSession()
+  const { auth } = own
   const obsidionWallet = useResource(own.wallet)
   const screener = useScreener()
   const { gate, state: gateState, cancel: cancelGate } = useCeremonyGate()
@@ -473,7 +468,7 @@ export function ManualSweepAction({
       const keys = await signIn.run((own) =>
         reusePasskeyAccount(
           obsidionWallet,
-          signedInAccount,
+          { auth, accounts: signedInAccount },
           record.l2Address,
           undefined,
           gate,

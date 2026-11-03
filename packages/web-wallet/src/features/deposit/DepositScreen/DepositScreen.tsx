@@ -36,15 +36,15 @@ import {
 } from "../../registration/webRegistration"
 import { RegistrationPendingError } from "../../registration/registrationRail"
 import { useOwedRegistration } from "../../registration/owedRegistration"
+import type { ChosenNameClaim } from "../../registration/chooseOwnName"
 import { useRegistrationDepositTarget } from "../../registration/registrationDepositTarget"
 import {
   RegistrationAskLine,
   useRegistrationAsk,
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue } from "../../registration/depositAmounts"
-import { ChooseNameSheet } from "../../onboarding/ChooseNameSheet/ChooseNameSheet"
+import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
 import {
-  confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
@@ -150,7 +150,7 @@ function friendlyError(e: unknown): string {
  * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
  * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(props: { onClose?: () => void } = {}) {
+export function DepositScreen(props: { claimName: ChosenNameClaim; onClose?: () => void }) {
   const owed = useOwedRegistration() !== null
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration()
@@ -181,10 +181,12 @@ export function DepositScreen(props: { onClose?: () => void } = {}) {
 }
 
 function DepositScreenBody({
+  claimName,
   onClose,
   tokens,
   intent,
 }: {
+  claimName: ChosenNameClaim
   onClose?: () => void
   tokens: DepositTokens
   intent: SipaIntentName
@@ -211,9 +213,10 @@ function DepositScreenBody({
       else navigate("/", { replace: true })
     }
   }, [owed, navigate, onClose])
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const { contractService } = useContractServiceContext()
-  const { sipaAddresses } = useSession()
+  const { sipaAddresses } = session
   const config = getConfig()
   const { l1Chain, l1ChainId, l1RpcUrl, network, oxideProfile } = config
   const manifestUrl = oxideProfile.manifestUrl
@@ -259,7 +262,7 @@ function DepositScreenBody({
   // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
   // until event discovery creates the store record, then that record as it advances.
   const [sent, setSent] = useState<SentDeposit>()
-  const { records } = useStore(useSession().sipaDeposits.view)
+  const { records } = useStore(session.sipaDeposits.view)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -1162,7 +1165,7 @@ function DepositScreenBody({
                   <p>{fmt(depositCopy.keepOrChoose, { tag: handle ?? "" })}</p>
                   <PrimaryGradientButton
                     title={fmt(depositCopy.keep, { tag: String(handle) })}
-                    onClick={() => confirmRegistrationTag(registration)}
+                    onClick={() => session.confirmTag(registration)}
                   />
                 </div>
               )}
@@ -1217,7 +1220,7 @@ function DepositScreenBody({
 
       {sheets}
       {choosingName && handle && (
-        <ChooseNameSheet tag={handle} onClose={() => setChoosingName(false)} />
+        <ChooseNameSheet tag={handle} claim={claimName} onClose={() => setChoosingName(false)} />
       )}
 
       {/* The fresh-address model applies to deposits, not the registration address. */}

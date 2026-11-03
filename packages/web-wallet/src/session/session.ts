@@ -52,6 +52,7 @@ import {
 } from "@obsidion/front-core"
 import type {
   AlphaAuthService,
+  CommitSecretInput,
   ContractService,
   Network,
   ObsidionAccount,
@@ -436,6 +437,16 @@ function opened(open: Session | null): Session {
 }
 
 export const session = (): Session => opened(current.get())
+
+/** Commits a sign-in's secret, and hands back the session the commit made current. */
+export async function commitSecret(
+  auth: WebAlphaAuthService,
+  input: CommitSecretInput,
+  stillOwns: () => boolean,
+): Promise<{ generation: number; own: Session } | false> {
+  const generation = await auth.commitSecret(input, stillOwns)
+  return generation === false ? false : { generation, own: opened(current.get()) }
+}
 
 /** The open session's account record; none for a visitor or before a session opens. */
 export const accountsOfSession = () => current.get()?.accountRecord ?? null

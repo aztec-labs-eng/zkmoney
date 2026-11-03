@@ -12,6 +12,14 @@ export default {
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
+  "onboarding.signupUnsaved":
+    "This signup's account was not saved. Reopen the payment link to continue.",
+  "onboarding.linkMissing": "Open your payment link again to continue signup.",
+  "registration.ticketRefused":
+    "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
+  // Proposed copy, pending review.
+  "registration.replaceWaiting":
+    "The original address is still being published. Try again in a few minutes.",
   "contact.unavailable": "Contact or wallet identity unavailable",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",

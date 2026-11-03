@@ -24,15 +24,16 @@ const COPY = {
 export function LostRegistrationNoticeCard() {
   const navigate = useNavigate()
   // A race lost mid-session closes the record under the user: it surfaces without a reload.
+  const { registrations } = useSession()
   const notice = useStore(
-    useSession().registrations.view,
-    () => lostRegistrationNotice(),
+    registrations.view,
+    () => lostRegistrationNotice(registrations),
     (a, b) => a?.kind === b?.kind && a?.tag === b?.tag,
   )
 
   if (!notice) return null
   const text = COPY[notice.kind]
-  const dismiss = () => void bestEffort("unknown", acknowledgeLostRegistration())
+  const dismiss = () => void bestEffort("unknown", acknowledgeLostRegistration(registrations))
 
   return (
     <Card padding={16} style={{ marginBottom: 24 }}>

@@ -9,18 +9,18 @@ import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendR
 import { useInvite } from "../../invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
-import { chooseOwnName } from "../../registration/chooseOwnName"
-import { claimChosenName } from "../oxideOnboarding"
-import { confirmRegistrationTag, openRegistration } from "../../registration/openRegistration"
+import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
+import { openRegistration } from "../../registration/openRegistration"
 import { useNameAvailability, type NameAvailability } from "../../registration/nameAvailability"
 import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
-import { TagAvailabilityNotes } from "../steps/TagAvailabilityNotes"
-import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "../usePastUserCheck"
-import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
+import { TagAvailabilityNotes } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+import { setVerifyOpen, usePastUserCheck, useVerifyOpen } from "../../registration/usePastUserCheck"
+import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
+import { confirmsAtPick } from "./nameChoice"
 import { errorMessage } from "../../../errors/catalog"
 
 export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
@@ -57,7 +57,15 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 }
 
 /** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
-export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
+export function ChooseNameSheet({
+  tag,
+  claim: claimName,
+  onClose,
+}: {
+  tag: string
+  claim: ChosenNameClaim
+  onClose: () => void
+}) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const session = useSession()
@@ -92,13 +100,12 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     setBusy(true)
     setError(undefined)
     try {
-      const over = claimChosenName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
+      const over = claimName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
       await chooseOwnName(session, name, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
-      const open = openRegistration()?.record
-      // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.
-      if (route === "pay" && open && pathname === "/deposit")
-        void bestEffort("unknown", confirmRegistrationTag(open))
+      const open = openRegistration(session)?.record
+      if (open && confirmsAtPick(route, pathname))
+        void bestEffort("unknown", session.confirmTag(open))
       onClose()
       if (pathname !== "/deposit") navigate("/")
     } catch (e) {
@@ -228,7 +235,9 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
           </button>
         </>
       )}
-      {verifying && <VerifyPastUserModal onChoose={() => setRoute("past-user")} />}
+      {verifying && (
+        <VerifyPastUserModal claim={claimName} onChoose={() => setRoute("past-user")} />
+      )}
     </Modal>
   )
 }

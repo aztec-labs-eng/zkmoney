@@ -15,7 +15,7 @@ import {
   ticketSignupRegistration,
 } from "../../../src/features/paylink/ticketContinuation"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, session } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 import { DAI, accountRecords, earnedTerms, nameClaim } from "../../support/registrationFixtures"
@@ -99,7 +99,7 @@ describe("ticket redemption after the registration preflight", () => {
     await expect(register()).rejects.toThrow()
     expect(harness.h.redeem).toHaveBeenCalledTimes(1)
     expect(accountRecords.get(OWNER)).toMatchObject({ sipaAddress: NEW, phase: "awaiting_deposit" })
-    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+    expect(loadRegistrationTerms(session().registrations, OWNER, "demo")).toMatchObject({
       feeWaived: true,
       paylinkFunded: true,
       paylinkId: linkIdentity(PAYLINK_FRAGMENT),
@@ -114,7 +114,9 @@ describe("ticket redemption after the registration preflight", () => {
     closeTabAfterCheckpoint()
     await expect(register()).rejects.toThrow()
     expect(accountRecords.get(OWNER)).toMatchObject({ sipaAddress: NEW })
-    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+    expect(loadRegistrationTerms(session().registrations, OWNER, "demo")).not.toHaveProperty(
+      "paylinkId",
+    )
     expect(ticketSignupRegistration(PAYLINK_FRAGMENT, L2)).toBeNull()
   })
 })
@@ -140,7 +142,7 @@ describe("a link with no ticket for this signup, which pays the name's own depos
   it("binds the registration to the link, with its tip, when the note covers the signed deposit", async () => {
     const outcome = await register(20n * DAI, DAI / 10n)
     expect(outcome).toMatchObject({ kind: "pending", depositLink: { fragment: PAYLINK_FRAGMENT } })
-    expect(loadRegistrationTerms(OWNER, "demo")).toMatchObject({
+    expect(loadRegistrationTerms(session().registrations, OWNER, "demo")).toMatchObject({
       paylinkFunded: true,
       paylinkDeposit: true,
       paylinkId: linkIdentity(PAYLINK_FRAGMENT),
@@ -164,7 +166,9 @@ describe("a link with no ticket for this signup, which pays the name's own depos
     const outcome = await run()
     expect(outcome).toMatchObject({ kind: "pending" })
     expect(outcome).not.toHaveProperty("depositLink")
-    expect(loadRegistrationTerms(OWNER, "demo")).not.toHaveProperty("paylinkId")
+    expect(loadRegistrationTerms(session().registrations, OWNER, "demo")).not.toHaveProperty(
+      "paylinkId",
+    )
     expect(ticketSignupContinuation(PAYLINK_FRAGMENT, L2, [])).toBeNull()
   })
 })

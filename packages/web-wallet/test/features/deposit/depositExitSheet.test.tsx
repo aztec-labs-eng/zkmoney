@@ -538,7 +538,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
   /** A recovery that waits at the gate the way the real one does. */
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _accounts: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+      async (_w: unknown, _signIn: unknown, _a: unknown, _h: unknown, gate: Gate) => {
         await gate()
         return then()
       },
@@ -641,7 +641,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
       h.reusePasskeyAccount.mockImplementation(
         async (
           _w: unknown,
-          _accounts: unknown,
+          _signIn: unknown,
           _a: unknown,
           _h: unknown,
           gate: GateWithAgain,

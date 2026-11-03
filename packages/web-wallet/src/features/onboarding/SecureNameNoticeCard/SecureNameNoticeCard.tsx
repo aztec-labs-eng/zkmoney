@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   formatDateLabel,
   formatTimeLabel,
-  isStuckSweep,
+  memoryStore,
   SIPA_PROCESSING_COPY,
-  STUCK_SWEEP_MS,
   depositPhaseCopy,
-  sipaReasonShown,
   depositDetailOffer,
   currentRegistration,
   depositOwed,
@@ -15,7 +13,9 @@ import {
   registrationRecoveryNeeded,
   selectSipaDeposit,
   useStore,
+  type SipaProcessingState,
 } from "@obsidion/front-core"
+import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
@@ -54,9 +54,9 @@ import {
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
-import { formatTokenAmount } from "../steps/DepositTermsRows"
+import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { session, useSession } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SecureNameNoticeCard.copy"
 
@@ -83,47 +83,14 @@ function holdBody(hold: AutoClaimHold): string {
  * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
  * by the shared `sipaReasonShown` rule.
  */
-function railLabel(): string | null {
-  const { deposit, shown } = railReason()
+function railLabel({ deposit, shown }: RailStage): string | null {
   if (!deposit) return null
   return shown
     ? SIPA_PROCESSING_COPY[shown.reason.kind].short
     : depositPhaseCopy(deposit).live ?? null
 }
 
-/** A stated reason or a stuck sweep has no known end, so the hero promises no short wait. */
-function railWaitOpenEnded(): boolean {
-  const { deposit, shown } = railReason()
-  return shown !== undefined || (deposit !== null && isStuckSweep(deposit))
-}
-
-/** When the open deposit's sweep turns stuck, if that is still ahead. */
-function railStuckAt(): number | null {
-  const { deposit } = railReason()
-  if (!deposit || isStuckSweep(deposit)) return null
-  return deposit.phase === "sweeping" || deposit.phase === "broadcast"
-    ? deposit.startTime + STUCK_SWEEP_MS
-    : null
-}
-
-const depositOf = (sipa: string) => selectSipaDeposit(session().sipaDeposits.view.get(), sipa)
-
-function railReason() {
-  const open = currentRegistration(loadedRegistrations())
-  const deposit = open ? depositOf(open.sipaAddress) : undefined
-  if (!deposit) return { deposit: null, shown: undefined }
-  const processing = session().sipaProcessingObserver?.stateFor(deposit.sipaAddress)
-  return { deposit, shown: sipaReasonShown(processing, deposit) ? processing : undefined }
-}
-
-function subscribeRailStage(onChange: () => void): () => void {
-  const stopDeposits = session().sipaDeposits.view.subscribe(onChange)
-  const stopProcessing = session().sipaProcessingObserver?.states.subscribe(onChange)
-  return () => {
-    stopDeposits()
-    stopProcessing?.()
-  }
-}
+const NO_STATES = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 
 /** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
@@ -149,7 +116,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
     ? undefined
     : depositDetailOffer(deposit, {
         processing,
-        registration: registrationRecordForSipa(deposit.sipaAddress) ?? undefined,
+        registration: registrationRecordForSipa(registrations, deposit.sipaAddress) ?? undefined,
         now: Date.now(),
       })
   return (
@@ -185,9 +152,18 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const [nowMs, setNowMs] = useState(() => Date.now())
   const open = useOpenRegistration()
   const record = open?.record ?? null
-  const rail = useSyncExternalStore(subscribeRailStage, railLabel)
-  const moment = useSyncExternalStore(subscribeRailStage, railWaitOpenEnded) ? "" : copy.moment
-  const stuckAt = useSyncExternalStore(subscribeRailStage, railStuckAt)
+  const own = useSession()
+  const deposits = useStore(own.sipaDeposits.view)
+  const observer = own.sipaProcessingObserver
+  useStore(observer?.states ?? NO_STATES)
+  const railAt = railStage(
+    currentRegistration(loadedRegistrations(own.registrations)),
+    deposits,
+    (sipa) => observer?.stateFor(sipa),
+  )
+  const rail = railLabel(railAt)
+  const moment = railAt.openEnded ? "" : copy.moment
+  const { stuckAt } = railAt
   const [, tick] = useState(0)
   useEffect(() => {
     if (stuckAt === null) return
@@ -224,7 +200,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     return () => clearInterval(timer)
   }, [record])
   const [detailOpen, setDetailOpen] = useState(false)
-  const burns = useStore(session().withdrawals.list)
+  const burns = useStore(own.withdrawals.list)
 
   // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null
@@ -355,7 +331,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           aria-label={fmt(copy.claiming, { tag: record.tag })}
           onClick={() =>
             openTicketClaimReview() ||
-            (depositOf(record.sipaAddress) ? setDetailOpen(true) : navigate(`/claim/${record.tag}`))
+            (selectSipaDeposit(deposits, record.sipaAddress)
+              ? setDetailOpen(true)
+              : navigate(`/claim/${record.tag}`))
           }
         >
           <span className="ww-banner__text">

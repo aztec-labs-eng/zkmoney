@@ -18,6 +18,7 @@ import {
   watchNotifications,
   watchPayerApprovals,
   type OxideResumeDeps,
+  type PendingRegistrationRecord,
   type ReadonlyStore,
   type Resource,
   type SipaProcessingState,
@@ -232,6 +233,7 @@ export function sessionTasks(core: SessionCore) {
     work && account && token && sipaKeys && resolverDeployments
       ? sipaPipeline({
           store: sipaDeposits,
+          registrations: core.registrations,
           db,
           wallet,
           keys: sipaKeys,
@@ -273,6 +275,8 @@ export function sessionTasks(core: SessionCore) {
     payloads: registrationPayloads,
     sipaDeposits,
     nameClaims: core.nameClaims,
+    registrations: core.registrations,
+    accountRecord: core.accountRecord,
   }
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
@@ -344,6 +348,11 @@ export function sessionTasks(core: SessionCore) {
         if (owed?.payload) registrationPayloads.set(record.sipaAddress.toLowerCase(), owed.payload)
       }) satisfies NonNullable<OxideResumeDeps["oweBroadcast"]>,
       registrationPayloads,
+      /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
+      async confirmTag(record: Pick<PendingRegistrationRecord, "sipaAddress">) {
+        await core.registrations.confirmTag(record.sipaAddress)
+        wakeBroadcasts()
+      },
       registrationRecovery: registrationRecovery({
         registrations: core.registrations,
         sipaDeposits,

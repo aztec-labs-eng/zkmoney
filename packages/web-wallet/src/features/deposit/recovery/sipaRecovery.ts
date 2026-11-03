@@ -384,7 +384,7 @@ async function recoveryDeployment(
  * pending record does not persist — it is re-derived from the unlocked master secret.
  */
 async function registrationCandidate(record: SipaDeposit): Promise<SipaRecoverCandidate | null> {
-  const pending = registrationRecordForSipa(record.sipaAddress)
+  const pending = registrationRecordForSipa(session().registrations, record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
   const msk = await session().auth.getSecretKey()

@@ -25,6 +25,10 @@ export default migrated({
     "src/session/sessionReload.ts",
     "src/features/registration/webRegistration.ts",
     "src/features/registration/registrationRecovery.ts",
+    "src/features/onboarding/OnboardingScreen/pendingStep.ts",
+    "src/features/onboarding/SecureNameNoticeCard/railStage.ts",
+    "src/features/onboarding/RegistrationDepositDetailModal/registrationDepositState.ts",
+    "src/features/deposit/ChooseNameSheet/nameChoice.ts",
     "src/features/operations/operationEntries.ts",
     "src/features/operations/operationsTasks.ts",
     "src/features/requests/useNonContactRequests.ts",
@@ -84,6 +88,7 @@ export default migrated({
     "src/ui/screens/ActivityScreen/ActivityScreen.tsx",
     "src/ui/screens/HomeScreen/HomeScreen.tsx",
     "src/ui/screens/HomeTransactions/HomeTransactions.tsx",
+    "src/features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
   ],
   tests: [
     "test/features/accountTasks.test.ts",
@@ -115,5 +120,9 @@ export default migrated({
     "test/features/registration/claimTicket.test.ts",
     "test/features/registration/registrationSweep.test.ts",
     "test/support/claimHarness.ts",
+    "test/features/onboarding/pending/pendingStep.test.ts",
+    "test/features/onboarding/pending/railStage.test.ts",
+    "test/features/onboarding/pending/registrationDepositState.test.ts",
+    "test/features/deposit/nameSheet/nameChoice.test.ts",
   ],
 })

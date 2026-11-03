@@ -1058,7 +1058,10 @@ export async function registrationSlice(
   nowMs: number = Date.now(),
 ): Promise<RegistrationSlice | undefined> {
   if (!required) return undefined
-  const record = currentRegistration(loadedRegistrations(), deps.account.getAddress().toString())
+  const record = currentRegistration(
+    loadedRegistrations(session().registrations),
+    deps.account.getAddress().toString(),
+  )
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
     throw new RegistrationFundingError(
       "no_registration",
@@ -1144,7 +1147,8 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = session()
+  const own = session()
+  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = own
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
@@ -1170,6 +1174,9 @@ async function registrationPublish(
     built = await registrationBroadcastPayload(deps.wallet, config, record, {
       payloads: registrationPayloads,
       sipaDeposits: store,
+      nameClaims,
+      registrations: own.registrations,
+      accountRecord: own.accountRecord,
     })
   } catch (err) {
     throw new RegistrationFundingError(

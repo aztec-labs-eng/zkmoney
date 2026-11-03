@@ -5,7 +5,7 @@ import {
   rememberPastUser,
   type PastUserEvent,
   type PastUserState,
-} from "../../../../src/features/onboarding/pastUserCheck"
+} from "../../../../src/features/registration/pastUserCheck"
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const run = (...events: PastUserEvent[]) =>

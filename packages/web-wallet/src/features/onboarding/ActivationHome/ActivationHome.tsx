@@ -1,6 +1,6 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
-import type { InviteNotice } from "../steps/TagAvailabilityNotes"
+import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, useResource } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
@@ -16,7 +16,7 @@ import {
   activationSteps,
   type ActivationStep,
 } from "../activationSteps"
-import { PAY_PRICE } from "../ChooseNameSheet/ChooseNameSheet"
+import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "../oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet"
@@ -25,19 +25,18 @@ import {
   usePastUserCheck,
   usePastUserVerified,
   useVerifyOpen,
-} from "../usePastUserCheck"
+} from "../../registration/usePastUserCheck"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
 import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
-  confirmRegistrationTag,
   useOpenRegistration,
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
 import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCard"
 import { saveTagDraft } from "../tagPick"
-import { VerifyPastUserModal } from "../VerifyPastUserModal/VerifyPastUserModal"
+import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -311,7 +310,11 @@ export function ActivationDraft(props: {
       }
     >
       {verifying && (
-        <VerifyPastUserModal onChoose={props.onChooseOwn} onKeepRandom={props.onKeep} />
+        <VerifyPastUserModal
+          claim={claimChosenName}
+          onChoose={props.onChooseOwn}
+          onKeepRandom={props.onKeep}
+        />
       )}
     </ActivationSteps>
   )
@@ -400,7 +403,7 @@ export function ActivationHome() {
                   className="zkm-btn-reset ww-activation__cta"
                   data-testid="activation-deposit"
                   onClick={() => {
-                    if (!confirmed) void bestEffort("unknown", confirmRegistrationTag(record))
+                    if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
                     setDepositing(true)
                   }}
                 >
@@ -418,10 +421,13 @@ export function ActivationHome() {
         />
       }
     >
-      {depositing && <DepositScreen onClose={() => setDepositing(false)} />}
+      {depositing && (
+        <DepositScreen claimName={claimChosenName} onClose={() => setDepositing(false)} />
+      )}
       {verifying && (
         <VerifyPastUserModal
           tag={paidPending ? record.tag : undefined}
+          claim={claimChosenName}
           onChoose={() => setOwn(true)}
         />
       )}

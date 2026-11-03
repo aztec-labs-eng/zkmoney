@@ -14,7 +14,7 @@ import {
   isPastUserAddress,
   NotPastUserError,
   pastUserInputs,
-} from "../../../../src/features/onboarding/pastUserProof"
+} from "../../../../src/features/registration/pastUserProof"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })

@@ -52,7 +52,9 @@ describe("a re-issued claim against the stored quote", () => {
       hold: { deadline: "500" },
       terms: earnedTerms({ fee: "1", minDeposit: "9", reduced: false }),
     }
-    expect(await after(stored, (r) => rememberReissuedClaim(r, claim))).toEqual({
+    expect(
+      await after(stored, (r) => rememberReissuedClaim(session().registrations, r, claim)),
+    ).toEqual({
       ...stored,
       deadline: 500,
       minDeposit: "9",
@@ -63,7 +65,9 @@ describe("a re-issued claim against the stored quote", () => {
   it("refreshes only the deadline when the claim carries no schedule", async () => {
     // Silence is not evidence the signed schedule was wrong.
     expect(
-      await after(stored, (r) => rememberReissuedClaim(r, { hold: { deadline: "500" } })),
+      await after(stored, (r) =>
+        rememberReissuedClaim(session().registrations, r, { hold: { deadline: "500" } }),
+      ),
     ).toEqual({
       ...stored,
       deadline: 500,
@@ -72,13 +76,17 @@ describe("a re-issued claim against the stored quote", () => {
 
   it("keeps the stored quote when the claim prices another fee", async () => {
     const claim = { hold: { deadline: "500" }, terms: earnedTerms({ fee: "2" }) }
-    expect(await after(stored, (r) => rememberReissuedClaim(r, claim))).toEqual(stored)
+    expect(
+      await after(stored, (r) => rememberReissuedClaim(session().registrations, r, claim)),
+    ).toEqual(stored)
   })
 
   it("keeps the campaign expectation through a renewal", async () => {
     const claim = { hold: { deadline: "500" }, terms: earnedTerms({ fee: "1", reduced: false }) }
     expect(
-      await after({ deadline: 0, earnedExpected: true }, (r) => rememberReissuedClaim(r, claim)),
+      await after({ deadline: 0, earnedExpected: true }, (r) =>
+        rememberReissuedClaim(session().registrations, r, claim),
+      ),
     ).toMatchObject({ earnedExpected: true, deadline: 500 })
   })
 })
@@ -98,7 +106,7 @@ describe("a link-funded registration's binding", () => {
     await seedRegistration(record)
     const read = async () => (await storedRegistration(SIPA))!
     const settle = () => new Promise((r) => setTimeout(r, 0))
-    const refused = rememberReissuedClaim(record, {
+    const refused = rememberReissuedClaim(session().registrations, record, {
       hold: { deadline: "1300" },
       terms: earnedTerms({ fee: "1", minDeposit: "0" }),
     })
@@ -108,12 +116,13 @@ describe("a link-funded registration's binding", () => {
       funding: "paylink",
       blocked: true,
     })
-    expect(rememberReissuedClaim(await read(), { hold: { deadline: "1400" } }).ticketRefused).toBe(
-      false,
-    )
+    expect(
+      rememberReissuedClaim(session().registrations, await read(), { hold: { deadline: "1400" } })
+        .ticketRefused,
+    ).toBe(false)
     await settle()
     expect((await read()).terms).toMatchObject({ deadline: 1400, paylinkBlocked: true })
-    const renewed = rememberReissuedClaim(await read(), {
+    const renewed = rememberReissuedClaim(session().registrations, await read(), {
       hold: { deadline: "1500" },
       terms: earnedTerms({ fee: "1", minDeposit: "0", ticket: true }),
     })
@@ -128,7 +137,9 @@ describe("a link-funded registration's binding", () => {
 
   it("blocks on a renewal pricing another fee, keeping the stored quote", async () => {
     const claim = { hold: { deadline: "1300" }, terms: earnedTerms({ fee: "2", ticket: true }) }
-    expect(await after(bound, (r) => rememberReissuedClaim(r, claim))).toEqual({
+    expect(
+      await after(bound, (r) => rememberReissuedClaim(session().registrations, r, claim)),
+    ).toEqual({
       ...bound,
       paylinkBlocked: true,
     })
@@ -163,26 +174,33 @@ describe("a link-funded registration's binding", () => {
 describe("the terms actions", () => {
   it("commit a review's tip and speed, and the deposit the watcher saw", async () => {
     const terms = { deadline: 1 }
-    expect(await after(terms, (r) => commitRegistrationProverTip(r, 4n, "faster"))).toEqual({
+    expect(
+      await after(terms, (r) =>
+        commitRegistrationProverTip(session().registrations, r, 4n, "faster"),
+      ),
+    ).toEqual({
       deadline: 1,
       proverTip: "4",
       speed: "faster",
     })
-    expect(await after(terms, (r) => recordRegistrationDeposit(r, 12n))).toEqual({
+    expect(
+      await after(terms, (r) => recordRegistrationDeposit(session().registrations, r, 12n)),
+    ).toEqual({
       deadline: 1,
       depositAmount: "12",
     })
   })
 
   it("resolve a tip's commit once it is saved, and reject when the save fails", async () => {
+    const { registrations } = session()
     const record = pendingRecord({ terms: { deadline: 1 } })
     await seedRegistration(record)
-    await commitRegistrationProverTip(record, 4n, "faster")
-    expect(loadRegistrationTerms(ACCOUNT)).toMatchObject({ proverTip: "4", speed: "faster" })
+    await commitRegistrationProverTip(registrations, record, 4n, "faster")
+    expect(loadRegistrationTerms(registrations, ACCOUNT)).toMatchObject({ proverTip: "4" })
     testWalletDbs().onApply = () => {
       throw new Error("disk full")
     }
-    await expect(commitRegistrationProverTip(record, 5n, "faster")).rejects.toThrow()
+    await expect(commitRegistrationProverTip(registrations, record, 5n, "faster")).rejects.toThrow()
     testWalletDbs().onApply = undefined
   })
 
@@ -191,8 +209,8 @@ describe("the terms actions", () => {
     await seedRegistration(
       pendingRecord({ tag: "tagb", sipaAddress: OTHER_SIPA, startTime: 1, terms: { deadline: 2 } }),
     )
-    expect(loadRegistrationTerms(ACCOUNT, "taga")).toEqual({ deadline: 1 })
-    expect(loadRegistrationTerms(ACCOUNT, "tagb")).toEqual({ deadline: 2 })
-    expect(loadRegistrationTerms(undefined, "taga")).toBeNull()
+    expect(loadRegistrationTerms(session().registrations, ACCOUNT, "taga")).toEqual({ deadline: 1 })
+    expect(loadRegistrationTerms(session().registrations, ACCOUNT, "tagb")).toEqual({ deadline: 2 })
+    expect(loadRegistrationTerms(session().registrations, undefined, "taga")).toBeNull()
   })
 })

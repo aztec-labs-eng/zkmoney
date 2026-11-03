@@ -58,6 +58,7 @@ import { NonContactRequestsScreen } from "./features/requests/NonContactRequests
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
+import { claimChosenName } from "./features/onboarding/oxideOnboarding"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
@@ -175,11 +176,11 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
  * that never mined is re-sent in the background instead of waiting on a user gesture.
  */
 function RegistrationDetectionMount() {
-  const { wallet, registrations, sipaDeposits } = useSession()
+  const { wallet, registrations, sipaDeposits, accountRecord } = useSession()
   const obsidionWallet = useResource(wallet)
   useEffect(() => {
-    void runBootDetection(getConfig()).catch(() => {})
-  }, [])
+    void runBootDetection(registrations, getConfig()).catch(() => {})
+  }, [registrations])
   // The loop runs over the session it is mounted in; a signup's session starts it again.
   useEffect(() => {
     const config = getConfig()
@@ -191,12 +192,12 @@ function RegistrationDetectionMount() {
             buildDeps: () =>
               buildWebDetectionDeps(
                 config,
-                walletResumeExtras(config, obsidionWallet, sipaDeposits),
+                walletResumeExtras(config, obsidionWallet, sipaDeposits, accountRecord),
               ),
           }
         : {},
     )
-  }, [obsidionWallet, registrations, sipaDeposits])
+  }, [obsidionWallet, registrations, sipaDeposits, accountRecord])
   return null
 }
 
@@ -508,7 +509,10 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                         </Route>
                                       </Route>
                                       <Route element={<ActionGate action="deposit" />}>
-                                        <Route path="deposit" element={<DepositScreen />} />
+                                        <Route
+                                          path="deposit"
+                                          element={<DepositScreen claimName={claimChosenName} />}
+                                        />
                                       </Route>
                                       <Route element={<ActionGate action="link" />}>
                                         <Route path="links/new" element={<NewLinkScreen />} />

@@ -68,7 +68,7 @@ describe("requireNameClaim", () => {
     mocks.signDomain.mockResolvedValue(
       nameClaim({ deadline, terms: earnedTerms({ fee: "1", minDeposit: "4" }) }),
     )
-    await requireNameClaim(record, KEYS)
+    await requireNameClaim(session(), record, KEYS)
     await vi.waitFor(async () =>
       expect((await storedRegistration(RECORD.sipaAddress))?.terms).toMatchObject({
         deadline: Number(deadline),
@@ -83,16 +83,16 @@ describe("requireNameClaim", () => {
     const record = { ...RECORD, terms: { deadline: 1, feeWaived: false } }
     await seedRegistration(record)
     mocks.signDomain.mockResolvedValue(nameClaim({ terms: earnedTerms({ fee: "2" }) }))
-    await requireNameClaim(record, KEYS)
+    await requireNameClaim(session(), record, KEYS)
     expect((await storedRegistration(RECORD.sipaAddress))?.terms?.deadline).toBe(1)
   })
 
   it("re-requests past an expired or mismatched cached claim", async () => {
     mocks.signDomain.mockResolvedValue(nameClaim({ signature: "0xbeef" }))
     await session().nameClaims.put(cachedClaim({ deadline: "1" }))
-    expect((await requireNameClaim(RECORD, KEYS)).signature).toBe("0xbeef")
+    expect((await requireNameClaim(session(), RECORD, KEYS)).signature).toBe("0xbeef")
     await session().nameClaims.put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
-    expect((await requireNameClaim(RECORD, KEYS)).signature).toBe("0xbeef")
+    expect((await requireNameClaim(session(), RECORD, KEYS)).signature).toBe("0xbeef")
   })
 })
 
@@ -105,7 +105,9 @@ describe("requireNameClaim against a terms-less cache", () => {
   it("sweeps the committed fee off the controller's own fee, with no request", async () => {
     await session().nameClaims.put(cachedClaim())
 
-    const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 1n })
+    const claim = await requireNameClaim(session(), { ...RECORD, fee: "1" }, KEYS, {
+      controllerFee: 1n,
+    })
 
     expect(claim.signature).toBe("0xcafe")
     expect(mocks.signDomain).not.toHaveBeenCalled()
@@ -115,7 +117,9 @@ describe("requireNameClaim against a terms-less cache", () => {
     await session().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
-    const claim = await requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee: 9n })
+    const claim = await requireNameClaim(session(), { ...RECORD, fee: "1" }, KEYS, {
+      controllerFee: 9n,
+    })
 
     expect(claim.signature).toBe("0xbeef")
     expect(claim.terms?.fee).toBe("1")
@@ -126,13 +130,17 @@ describe("requireNameClaim against a terms-less cache", () => {
     await session().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
-    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xbeef")
+    expect((await requireNameClaim(session(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
+      "0xbeef",
+    )
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
   })
 
   it("serves a cache priced at the record's fee without a request", async () => {
     await session().nameClaims.put(cachedClaim(withTerms("1")))
-    expect((await requireNameClaim({ ...RECORD, fee: "1" }, KEYS)).signature).toBe("0xcafe")
+    expect((await requireNameClaim(session(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
+      "0xcafe",
+    )
     expect(mocks.signDomain).not.toHaveBeenCalled()
   })
 
@@ -145,7 +153,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     mocks.signDomain.mockRejectedValue(OFFLINE)
 
     await expect(
-      requireNameClaim({ ...RECORD, fee: "1" }, KEYS, { controllerFee }),
+      requireNameClaim(session(), { ...RECORD, fee: "1" }, KEYS, { controllerFee }),
     ).rejects.toMatchObject({ cause: OFFLINE })
   })
 })
@@ -166,7 +174,7 @@ describe("requireNameClaim refusal handling", () => {
       .mockResolvedValueOnce(CLAIM)
     const onNotice = vi.fn()
 
-    const pending = requireNameClaim(RECORD, KEYS, { onNotice })
+    const pending = requireNameClaim(session(), RECORD, KEYS, { onNotice })
     await vi.advanceTimersByTimeAsync(1_000)
 
     expect((await pending).signature).toBe("0xbeef")
@@ -179,7 +187,7 @@ describe("requireNameClaim refusal handling", () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "name_reserved"))
     const onNotice = vi.fn()
 
-    await expect(requireNameClaim(RECORD, KEYS, { onNotice })).rejects.toThrow(
+    await expect(requireNameClaim(session(), RECORD, KEYS, { onNotice })).rejects.toThrow(
       "Couldn't refresh the reservation for this name: refused",
     )
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
@@ -189,7 +197,7 @@ describe("requireNameClaim refusal handling", () => {
   it("blames the hold, not the name, once the wait runs out", async () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "claim_conflict"))
 
-    const pending = requireNameClaim(RECORD, KEYS).then(
+    const pending = requireNameClaim(session(), RECORD, KEYS).then(
       () => {
         throw new Error("expected the refusal to outlast the wait")
       },

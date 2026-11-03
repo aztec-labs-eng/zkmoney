@@ -11,6 +11,7 @@ import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
+import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { getActiveStorageId, readCachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -78,6 +79,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
 const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
 let accounts = recordingAccounts()
+/** What a sign-in reads beside its request: the account records and the page's auth. */
+const signInDeps = {
+  get accounts() {
+    return accounts
+  },
+  get auth() {
+    return session().auth
+  },
+}
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
@@ -191,7 +201,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     installed(created)
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      accounts: accounts,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -226,7 +236,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     const before = held()
     await expect(
       enterWithPasskey(wallet as never, config, undefined, {
-        accounts: accounts,
+        ...signInDeps,
         contractService: {} as never,
         gate,
         tiers: masterKeyOnly(created.secretKey),
@@ -246,7 +256,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     installed(created)
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      accounts: accounts,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -281,7 +291,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     })
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      accounts: accounts,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -305,7 +315,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const { gate } = gateFor()
     const result = await enterWithPasskey(wallet as never, config, undefined, {
-      accounts: accounts,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       tiers: masterKeyOnly(created.secretKey),
@@ -330,7 +340,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     }
     const signIn = (wallet: unknown, tiers: AnchorTier[]) =>
       enterWithPasskey(wallet as never, config, undefined, {
-        accounts: accounts,
+        ...signInDeps,
         contractService: {} as never,
         gate: gateFor("phone").gate,
         tiers,
@@ -421,7 +431,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     describe("steered to the phone", () => {
       const phoneSignIn = (wallet: unknown, tiers: AnchorTier[], hints?: object) =>
         enterWithPasskey(wallet as never, config, undefined, {
-          accounts: accounts,
+          ...signInDeps,
           contractService: {} as never,
           gate: gateFor().gate,
           tiers,

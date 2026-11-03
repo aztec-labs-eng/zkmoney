@@ -298,10 +298,14 @@ const policyErrors = () => import("@obsidion/passkey-web")
  * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
  * session the screen's sign-in opens reads the same wallet.
  */
+/** The open session: the one a mocked sign-in's commit hands back. */
+let liveSession: () => unknown = () => undefined
+
 async function openPage() {
   const { activateTab } = await import("../../../src/platform/storage/activeTab")
   const { startPageWallet } = await import("../../../src/platform/wallet")
-  const { namespaceOf, switchSession } = await import("../../../src/session/session")
+  const { namespaceOf, session, switchSession } = await import("../../../src/session/session")
+  liveSession = session
   const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
   const { testPage } = await import("../../support/page")
   activateTab()
@@ -431,6 +435,7 @@ const nameless = () => ({
   reason: "unclaimed",
   account: { getAddress: () => ({ toString: () => L2 }) },
   held: () => true,
+  own: liveSession(),
   bootstrap: {
     address: "0xE0A0000000000000000000000000000000000001",
     signMessage: async () => "0xsig",

@@ -1,7 +1,7 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrandLockup } from "../../../ui/BrandLockup"
 import { PRIVACY_URL, TERMS_URL } from "../../../lib/links"
-import type { InviteNotice } from "./TagAvailabilityNotes"
+import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { LandingFeatureCards, useLandingRate } from "./LandingFeatureCards"
 import { BootSplash } from "../../../ui/PxeBoot"
 

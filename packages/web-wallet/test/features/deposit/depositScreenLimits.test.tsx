@@ -102,6 +102,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 
 const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const noClaim = () => async () => {}
 const { default: depositCopy } = await import(
   "../../../src/features/deposit/DepositScreen/DepositScreen.copy"
 )
@@ -168,7 +169,7 @@ describe("DepositScreen limits in the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -178,7 +179,7 @@ describe("DepositScreen limits in the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen onClose={() => {}} />
+            <DepositScreen claimName={noClaim} onClose={() => {}} />
           </ScreeningProvider>
         </MemoryRouter>,
       )

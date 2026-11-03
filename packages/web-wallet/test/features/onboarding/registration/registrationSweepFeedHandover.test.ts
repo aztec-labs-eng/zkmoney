@@ -11,7 +11,7 @@ const { accountRecords } = await import("../../../support/registrationFixtures")
 const { registrationForFeed, registrationTagForDeposit, registrationTagForSipa } = await import(
   "../../../../src/features/onboarding/useRegistrationDepositEntry"
 )
-const { closeSession } = await import("../../../../src/session/session")
+const { closeSession, session } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit, testSipaDeposits } = await import("../../../support/sipaDeposits")
 
@@ -66,23 +66,23 @@ beforeEach(() => setIdentity(IDENTITY))
 describe("registration deposit hands over to the rail exactly once", () => {
   it("the registration speaks while the rail holds nothing at broadcast", async () => {
     await seedDeposit("broadcast", "0")
-    expect(registrationForFeed()?.tag).toBe("taga")
+    expect(registrationForFeed(session())?.tag).toBe("taga")
   })
 
   it("falls silent once the rail holds the funds, before any sweep", async () => {
     await seedDeposit("broadcast")
-    expect(registrationForFeed()).toBeNull()
+    expect(registrationForFeed(session())).toBeNull()
   })
 
   it("falls silent once the rail is sweeping, so the feed shows one row", async () => {
     await seedDeposit("sweeping")
-    expect(registrationForFeed()).toBeNull()
+    expect(registrationForFeed(session())).toBeNull()
   })
 
   it("stays silent through every phase past the sweep", async () => {
     for (const phase of ["pendingClaim", "claimed", "recoverable", "recovered", "failed"]) {
       await seedDeposit(phase)
-      expect(registrationForFeed(), `phase ${phase}`).toBeNull()
+      expect(registrationForFeed(session()), `phase ${phase}`).toBeNull()
     }
   })
 
@@ -93,7 +93,7 @@ describe("registration deposit hands over to the rail exactly once", () => {
       record(),
     )
     await seedDeposit("recovered", "0.02")
-    expect(registrationForFeed()?.tag).toBe("taga")
+    expect(registrationForFeed(session())?.tag).toBe("taga")
   })
 
   it("stays silent while the deposit still needs recovery", async () => {
@@ -103,11 +103,11 @@ describe("registration deposit hands over to the rail exactly once", () => {
       record(),
     )
     await seedDeposit("recoverable", "0.02")
-    expect(registrationForFeed()).toBeNull()
+    expect(registrationForFeed(session())).toBeNull()
   })
 
   it("speaks when the rail has no record of the deposit at all", async () => {
-    expect(registrationForFeed()?.tag).toBe("taga")
+    expect(registrationForFeed(session())?.tag).toBe("taga")
   })
 })
 
@@ -123,20 +123,20 @@ describe("a refunded deposit reads as a plain deposit", () => {
   it("drops the tag once recovered and the registration waits for payment", async () => {
     await awaiting()
     await seedDeposit("recovered", "0.02")
-    expect(registrationTagForDeposit(SIPA)).toBeUndefined()
+    expect(registrationTagForDeposit(session(), SIPA)).toBeUndefined()
   })
 
   it("keeps the registration identity for every other reader", async () => {
     await awaiting()
     await seedDeposit("recovered", "0.02")
-    expect(registrationTagForSipa(SIPA)).toBe("taga")
+    expect(registrationTagForSipa(session(), SIPA)).toBe("taga")
   })
 
   it("keeps the tag while the deposit still needs recovery or the record is funded", async () => {
     await seedDeposit("recovered", "0.02")
-    expect(registrationTagForDeposit(SIPA), "funded").toBe("taga")
+    expect(registrationTagForDeposit(session(), SIPA), "funded").toBe("taga")
     await awaiting()
     await seedDeposit("recoverable", "0.02")
-    expect(registrationTagForDeposit(SIPA), "recoverable").toBe("taga")
+    expect(registrationTagForDeposit(session(), SIPA), "recoverable").toBe("taga")
   })
 })

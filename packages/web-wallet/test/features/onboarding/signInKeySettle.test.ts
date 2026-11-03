@@ -15,6 +15,7 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
+import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -214,7 +215,7 @@ const enter = (
   options: { chooser?: boolean; signal?: AbortSignal; tiers?: AnchorTier[] } = {},
 ) =>
   enterWithPasskey(wallet, config, undefined, {
-    accounts: accounts,
+    ...signInDeps,
     contractService: {} as never,
     gate,
     tiers: options.tiers ?? registry,
@@ -276,6 +277,13 @@ const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+/** What a sign-in reads beside its request: the account records and the page's auth. */
+const signInDeps = {
+  accounts,
+  get auth() {
+    return session().auth
+  },
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -333,7 +341,7 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     h.enterTiers.mockReturnValue(registry)
     const { gate } = gateFor()
     await enterWithPasskey(wallet, config, "alice", {
-      accounts: accounts,
+      ...signInDeps,
       contractService: {} as never,
       gate,
       chooser: true,
@@ -861,7 +869,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
     const { gate, controller } = gateFor()
-    const keys = await reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)
+    const keys = await reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)
     expect(gate).toHaveBeenCalledTimes(2)
     expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
     expect(keysDerivedUnder()).toEqual(new Set([REAL]))
@@ -875,7 +883,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     h.beginRecovery.mockResolvedValue(begun)
     const { gate } = gateFor()
     await expect(
-      reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate),
+      reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate),
     ).rejects.toBeInstanceOf(PasskeyMismatchError)
     expect(keysDerivedUnder()).toEqual(new Set([WRONG]))
     expectNothingAdopted()
@@ -892,7 +900,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
     }
     begun.settle.mockResolvedValue(result)
     h.beginRecovery.mockResolvedValue(begun)
-    await expect(reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)).rejects.toSatisfy(
+    await expect(reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)).rejects.toSatisfy(
       isGateCancelled,
     )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -906,7 +914,7 @@ describe("reusePasskeyAccount settles before the address match", () => {
       controller.abort()
       return 1
     })
-    await expect(reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)).rejects.toSatisfy(
+    await expect(reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)).rejects.toSatisfy(
       isGateCancelled,
     )
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -955,7 +963,7 @@ describe("adoption builds the account only after the commit", () => {
       return account
     })
     const { gate } = gateFor()
-    await reusePasskeyAccount(wallet, accounts, ADDR, undefined, gate)
+    await reusePasskeyAccount(wallet, signInDeps, ADDR, undefined, gate)
     expect(order).toEqual(["commit", "account"])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
