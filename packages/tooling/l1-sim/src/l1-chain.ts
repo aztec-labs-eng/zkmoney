@@ -605,7 +605,8 @@ export class L1Chain {
   /**
    * Runs `request` against block `block` (plus the pending writes at the head),
    * the overrides applied first, nothing kept. Executes as a transaction, so
-   * gas used includes the intrinsic cost (what eth_estimateGas reports).
+   * gas used includes the intrinsic cost (what eth_estimateGas reports). As geth
+   * and anvil, it runs in that block's own context: its number and timestamp.
    */
   async call(
     request: CallRequest,
@@ -614,7 +615,12 @@ export class L1Chain {
   ): Promise<CallOutcome> {
     const view = this.view(block)
     if (overrides.state) await applyStateOverrides(view, overrides.state)
-    const [outcome] = await this.runCalls(view, block, [request], overrides.block)
+    const { number, timestamp: time } = this.blocks[Math.min(block, this.store.head)].header
+    const [outcome] = await this.runCalls(view, block, [request], {
+      number,
+      time,
+      ...overrides.block,
+    })
     return outcome
   }
 
