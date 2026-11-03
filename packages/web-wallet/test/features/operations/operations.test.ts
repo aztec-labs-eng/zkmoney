@@ -140,7 +140,7 @@ describe("runOperation", () => {
     expect(operationRecord("op-f")).toMatchObject({
       state: "failed",
       error: teeDown.message,
-      code: "unknown",
+      failure: { code: "unknown" },
     })
   })
 
@@ -155,8 +155,8 @@ describe("runOperation", () => {
       ).rejects.toBe(err)
     await fail("op-own", new WalletError("registration.ticketRefused"))
     await fail("op-cause", new Error("prepare", { cause: new WalletError("timeout") }))
-    expect(operationRecord("op-own")?.code).toBe("registration.ticketRefused")
-    expect(operationRecord("op-cause")?.code).toBe("timeout")
+    expect(operationRecord("op-own")?.failure?.code).toBe("registration.ticketRefused")
+    expect(operationRecord("op-cause")?.failure?.code).toBe("timeout")
   })
 
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {

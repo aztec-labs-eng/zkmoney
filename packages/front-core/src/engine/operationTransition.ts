@@ -1,4 +1,4 @@
-import type { ErrorCode } from "./errors"
+import type { Failure } from "./errors"
 
 /**
  * `local`: proving or submitting in this tab, which closing loses. `sent`: the hash is on the flow's
@@ -54,7 +54,7 @@ export interface OperationRecord {
   /** The message a flow failed with. */
   error?: string
   /** The `WalletError` code a flow failed with: a reader tells a retryable failure from a final one. */
-  code?: ErrorCode
+  failure?: Pick<Failure, "code">
   cause?: OperationFailureCause
   endedAt?: number
   /** The notifications panel showed its ending. */
@@ -78,7 +78,7 @@ export type OperationEvent =
       type: "failed"
       at: number
       error?: string
-      code?: ErrorCode
+      failure?: Pick<Failure, "code">
       cause?: OperationFailureCause
     }
   | { type: "read"; at: number }
@@ -123,8 +123,8 @@ export function operationTransition(
         : { ...r, state: "settled", txHash: e.txHash ?? r.txHash, endedAt: e.at }
     case "failed": {
       if (ended(r)) return undefined
-      const { error, code, cause, at: endedAt } = e
-      return { ...r, error, code, cause, state: "failed", endedAt }
+      const { error, failure, cause, at: endedAt } = e
+      return { ...r, error, failure, cause, state: "failed", endedAt }
     }
     case "read":
       return r.endedAt !== undefined && r.readAt === undefined ? { ...r, readAt: e.at } : undefined

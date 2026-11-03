@@ -76,8 +76,8 @@ describe("operationTransition", () => {
     [
       "failed keeps the flow's code",
       local,
-      { type: "failed", at: 6, error: "x", code: "timeout" },
-      { state: "failed", error: "x", code: "timeout", endedAt: 6 },
+      { type: "failed", at: 6, error: "x", failure: { code: "timeout" } },
+      { state: "failed", error: "x", failure: { code: "timeout" }, endedAt: 6 },
     ],
     ["failed leaves an ended record", settled, { type: "failed", at: 9, error: "x" }, undefined],
     [
@@ -137,6 +137,14 @@ describe("the operations store", () => {
     loaded()
     await begun
     expect(operations.tabBound.get()?.operationId).toBe("op")
+  })
+
+  it("starts nothing when its view cannot load", async () => {
+    const { backend, operations } = open()
+    backend.failing.reads = true
+    await expect(operations.begin(record())).rejects.toThrow()
+    expect([...backend.entries.keys()].some((k) => k.includes("acct/operations/"))).toBe(false)
+    expect(operations.live.get().has("op")).toBe(false)
   })
 
   it("reads a hash the flow saved before it reads the record", async () => {

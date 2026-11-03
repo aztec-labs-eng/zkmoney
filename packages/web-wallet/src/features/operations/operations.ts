@@ -151,7 +151,7 @@ async function operate<T>(
     const failed = {
       type: "failed",
       error: message,
-      code: failureCodeOf(err),
+      failure: { code: failureCodeOf(err) },
       at: Date.now(),
     } as const
     if (err instanceof TxInFlightError) {
