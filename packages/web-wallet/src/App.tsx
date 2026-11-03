@@ -175,10 +175,6 @@ export function BootHold() {
   return <Outlet />
 }
 
-const DemoEmptyBalance = import.meta.env.DEV
-  ? lazy(() => import("./dev/DemoEmptyBalance/DemoEmptyBalance"))
-  : () => null
-
 /**
  * Starts the session's token and TEE signer under the wallet and paylink surfaces that need them.
  * Onboarding stays out on purpose: the token's PXE work alongside the sponsored account-setup tx
@@ -192,16 +188,7 @@ const DemoEmptyBalance = import.meta.env.DEV
 function AssetGate() {
   const ready = useBootReady()
   useAssetDemand(ready)
-  return (
-    <>
-      {import.meta.env.DEV && isDemoMode() && ready && (
-        <Suspense fallback={null}>
-          <DemoEmptyBalance />
-        </Suspense>
-      )}
-      <Outlet />
-    </>
-  )
+  return <Outlet />
 }
 
 /**
