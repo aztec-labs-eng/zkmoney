@@ -440,7 +440,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, "0xuser", [
       { tokenService: d.tokenService },
     ])
 
@@ -469,6 +469,34 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     )
   })
 
+  it("reads the burns of the account it names, rebuilding only those it keeps", async () => {
+    mockTuple.mockReturnValue(WIRED_TUPLE)
+    const d = deps()
+    const burn = (byte: string): ScannedWithdrawEvent => ({
+      txHash: `0x${byte.repeat(32)}`,
+      blockNumber: 70,
+      executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+      withdrawalFee: 0n,
+      l1Recipient: RECIPIENT,
+      amount: parseUnits("1", 18),
+      proverTip: 0n,
+      relayerTip: WITHDRAW_RELAYER_TIP,
+    })
+    scannedEvents.mockResolvedValue([burn("0d"), { ...burn("0e"), sky: {} as never }])
+
+    const rebuilt = await rescanWithdrawals({ ...rescanDeps(), keep: (event) => !event.sky })(
+      d.wallet,
+      "0xprevious",
+      [{ tokenService: d.tokenService }],
+    )
+
+    expect(scannedEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountAddress: "0xprevious" }),
+    )
+    expect(rebuilt.map((r) => r.l2TxHash)).toEqual([`0x${"0d".repeat(32)}`])
+    scannedEvents.mockResolvedValue([])
+  })
+
   it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
@@ -485,7 +513,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, "0xuser", [
       {
         tokenService: d.tokenService,
         tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
@@ -508,9 +536,9 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     const token = { tokenService: d.tokenService }
     const scans = scannedEvents.mock.calls.length
 
-    await rescan(d.wallet, d.account, [token])
-    await rescan(d.wallet, d.account, [token])
-    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, "0xuser", [token])
+    await rescan(d.wallet, "0xuser", [token])
+    await rescan(d.wallet, "0xuser", [token])
 
     // The read that failed drops the pass; the next one reads its executor and is kept.
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)

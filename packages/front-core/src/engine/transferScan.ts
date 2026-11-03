@@ -183,13 +183,21 @@ export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> }
    * them, and a refund's payout lands there. Answers whether it read every link.
    */
   links(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
+  /**
+   * Rebuilds the burns the account made, once a session: a device signed in later lacks them, and
+   * a backup passkey's funding is one, which the add's row is priced from. Answers whether it read
+   * every burn.
+   */
+  burns(ready: Ready, previousAccount: string, signal: AbortSignal): Promise<boolean>
 }
 
 /**
- * A rotated wallet's previous account's transfers and paylinks, filed into the account's history
- * like its own: a transfer sent there after the rotation keeps its sender, and a device signed in
- * later gets the history from before it. The moves between the two accounts stay out. Showing the
- * page wakes every task, so a show sooner than the cadence after the last pass skips it.
+ * A rotated wallet's previous account's burns, transfers and paylinks, filed into the account's
+ * history like its own: a transfer sent there after the rotation keeps its sender, and a device
+ * signed in later gets the history from before it. The moves between the two accounts stay out.
+ * Links are rebuilt before the transfers are filed, so a link's funding and refund never show as
+ * plain transfers first. Showing the page wakes every task, so a show sooner than the cadence after
+ * the last pass skips it.
  */
 export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
   let built: { previous: string; token: TokenService; scanner: Scanner } | undefined
@@ -218,10 +226,16 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
         endpointScope: deps.endpointScope?.(),
         ownAccount: address,
       }
-      if (!(await built.scanner.pass(context, { full: woken, signal })))
-        throw new WalletError("scan.incomplete")
-      if (!(await within(deps.links(ctx, previous, signal), "previousAccountLinks", { signal })))
-        throw new WalletError("scan.incomplete")
+      // Every step runs even when an earlier one read short, so a failing burn rescan never stops
+      // the transfers from being filed; any short step fails the pass, which retries in a minute.
+      const burnt = await within(deps.burns(ctx, previous, signal), "previousAccountBurns", {
+        signal,
+      })
+      const linked = await within(deps.links(ctx, previous, signal), "previousAccountLinks", {
+        signal,
+      })
+      const scanned = await built.scanner.pass(context, { full: woken, signal })
+      if (!burnt || !linked || !scanned) throw new WalletError("scan.incomplete")
       passedAt = Date.now()
     },
   })

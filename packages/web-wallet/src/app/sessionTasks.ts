@@ -87,7 +87,11 @@ import { openSavings, savingsRescanToken } from "../features/savings/savingsGate
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
+import {
+  rescanWithdrawals,
+  withdrawalRescan,
+  type RescanDeps,
+} from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/requests"
@@ -228,12 +232,16 @@ export function sessionTasks(
           refreshBalance: () => scan.refreshBalance(),
         }),
     )
-    const rescan = rescanWithdrawals({
+    const rescanDeps: RescanDeps = {
       store: withdrawals,
       deployment: () => getOxideTuple(getConfig()),
       l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
       wake: () => void wake(core.withdrawalTracker),
-    })
+    }
+    const rescan = rescanWithdrawals(rescanDeps)
+    // Sky burns stay out: the Savings settle would try to claim their deposits for the session's
+    // account, but they were paid to the previous one.
+    const previousRescan = rescanWithdrawals({ ...rescanDeps, keep: (burn) => !burn.sky })
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
@@ -301,6 +309,10 @@ export function sessionTasks(
               token: token.metadata,
             })
             return complete
+          },
+          burns: async ({ wallet, token }, address) => {
+            const burns = previousRescan(wallet, address, [{ tokenService: token }])
+            return (await bestEffort("scan.incomplete", burns)) !== undefined
           },
         }),
       )
