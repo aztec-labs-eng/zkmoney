@@ -58,7 +58,7 @@ export interface ClaimInputs {
   detecting: boolean
 }
 
-/** What the flow calls out to; tests stand in for any of them. */
+/** What the flow calls out to, bound late for the suites that mock these modules. */
 export const CLAIM_IO = {
   watch: ((...a) => watchLink(...a)) as typeof watchLink,
   claim: runClaim,
@@ -178,14 +178,9 @@ async function runClaim(
   }
 }
 
-export type ClaimFlow = ReturnType<typeof openClaimFlow>
-
 /**
- * The claim sheet of one stashed link. It seeds the link off this tab's earlier read and reads it
- * again; a read that does not answer within the reads' budget ends where reads that kept missing
- * the note do, on the re-read, though a claim of this link holds that budget. It follows the
- * registration the link may fund: a signup moved past the claim clears the link, and a fresh read
- * that finds the link closed hands the deposit it was to pay back to the user.
+ * The claim sheet of one stashed link. A read that does not answer within the reads' budget settles
+ * as missed, unless a claim of the link holds the reads.
  */
 export function openClaimFlow(
   own: Session,
@@ -197,21 +192,29 @@ export function openClaimFlow(
   const send = (e: ClaimEvent) => state.set(claimTransition(state.get(), e))
   let shown = false
   let handedOff = false
+  /** A claim this sheet started is at work. */
+  let mine = false
   let signIn: AbortController | null = null
   let stopWatch: (() => void) | undefined
   let stall: ReturnType<typeof setTimeout> | undefined
   const released = new Set<string>()
-  /** A claim of the link this sheet started is at work. */
-  let mine = false
   const running = () => own.claims.state.get().running.has(fragment)
-  const busy = () => state.get().claiming || running()
   const account = () => (own.account ? valueOf(own.account) : undefined)
+  const begin = () => {
+    mine = true
+    own.claims.start(fragment)
+  }
+  const finish = () => {
+    mine = false
+    signIn = null
+    own.claims.end(fragment)
+  }
 
   const armStall = () => {
     clearTimeout(stall)
     if (state.get().readSettled) return
     stall = setTimeout(() => {
-      if (busy()) return armStall()
+      if (running()) return armStall()
       send({ type: "settled", noteRead: false })
       react()
     }, LINK_READ_BUDGET_MS)
@@ -226,12 +229,11 @@ export function openClaimFlow(
   const watch = () => {
     stopWatch?.()
     stopWatch = undefined
-    const deps = statusDeps()
-    watched = deps
-    if (!deps || !shown) return
+    watched = statusDeps()
+    if (!watched || !shown) return
     armStall()
     stopWatch = io.watch(
-      deps,
+      watched,
       fragment,
       (fresh) => {
         send({ type: "read", link: fresh })
@@ -249,16 +251,14 @@ export function openClaimFlow(
       },
     )
   }
+  const reread = () => {
+    send({ type: "reread" })
+    watch()
+  }
   const depsChanged = () => {
     const next = statusDeps()
-    if (
-      next?.wallet !== watched?.wallet ||
-      next?.contractService !== watched?.contractService ||
-      next?.account !== watched?.account
-    ) {
-      send({ type: "reread" })
-      watch()
-    }
+    const keys = ["wallet", "contractService", "account"] as const
+    if (keys.some((key) => next?.[key] !== watched?.[key])) reread()
   }
 
   /** What the link's registration asks of this sheet as the reads and the records move. */
@@ -269,17 +269,15 @@ export function openClaimFlow(
     const continuation = ticketSignupContinuation(fragment, address, burns.records)
     if (continuation === null) {
       if (!ticketSignupSpent(fragment, burns.records)) return
-      // A registration spent the link and no longer waits on its claim: the link is done with.
       clearClaimStash(fragment)
       return live().onDone()
     }
     const s = state.get()
     const link = s.link && withExpiry(s.link, live().chainNow)
-    const closed = !s.seedOnly && link !== null && link.status !== "unclaimed" && !busy()
+    const closed = !s.seedOnly && link !== null && link.status !== "unclaimed" && !running()
     const { activation, record } = continuation
-    const key = `${record.account}:${record.tag}`
-    if (closed && activation.state !== "submitted" && !released.has(key)) {
-      released.add(key)
+    if (closed && activation.state !== "submitted" && !released.has(record.sipaAddress)) {
+      released.add(record.sipaAddress)
       io.release(record)
     }
     const unreadable = s.readSettled && link?.status === "unclaimed" && link.claimableFrom == null
@@ -306,6 +304,11 @@ export function openClaimFlow(
       ? undefined
       : claimWaitSeconds(link.claimableFrom, live().chainNow)
   }
+  const claimable = (link: PaymentLink | null): link is PaymentLink =>
+    !!link &&
+    withExpiry(link, live().chainNow).status === "unclaimed" &&
+    !running() &&
+    offeredWait(link) === 0
 
   return {
     state: state.readonly,
@@ -356,33 +359,23 @@ export function openClaimFlow(
      */
     claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
-      const inputs = live()
       const burns = own.withdrawals.list.get()
       const address = account()?.getAddress().toString()
-      if (
-        !link ||
-        withExpiry(link, inputs.chainNow).status !== "unclaimed" ||
-        running() ||
-        offeredWait(link) !== 0 ||
-        // An entered account's link may fund its registration: nothing is claimed before the burns load.
-        (address !== undefined && !burns.hydrated)
-      )
-        return false
+      // An entered account's link may fund its registration: nothing is claimed before the burns load.
+      if (!claimable(link) || (address !== undefined && !burns.hydrated)) return false
       // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
       if (
         ticket &&
-        (address === undefined ||
-          ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready")
+        ticketSignupContinuation(fragment, address, burns.records)?.activation.state !== "ready"
       )
         return false
-      const deps = inputs.claimDeps
+      const deps = live().claimDeps
       if (!deps) {
         showReportableError(new Error(copy.loading), "paylink:claim")
         return false
       }
-      mine = true
-      own.claims.start(fragment)
-      send({ type: "started", tapped: true })
+      begin()
+      send({ type: "started" })
       // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
       const abort = new AbortController()
       signIn = abort
@@ -391,72 +384,57 @@ export function openClaimFlow(
         if (onScreen() && s !== "proving" && s !== "submitting")
           send({ type: "beat", beat: s as ClaimBeat })
       }
-      void io.claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal).then(
-        () => {
-          mine = false
-          own.claims.end(fragment)
-          signIn = null
-          if (onScreen()) handOff()
-        },
-        (e: unknown) => {
-          mine = false
-          own.claims.end(fragment)
-          signIn = null
-          // The claim reached the node and the bell follows it; offering Accept again would burn
-          // the note twice.
-          if (e instanceof TxInFlightError) return onScreen() && handOff()
-          const reason = claimFailureReason(e)
-          if (reason !== undefined) own.claims.failed(fragment, reason)
-          // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
-          if (!onScreen()) return
-          send({ type: "ended" })
-          if (reason !== undefined) showClaimFailure(e, reason)
-        },
-      )
+      void io
+        .claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal)
+        .finally(finish)
+        .then(
+          () => onScreen() && handOff(),
+          (e: unknown) => {
+            // The claim reached the node and the bell follows it; offering Accept again would burn
+            // the note twice.
+            if (e instanceof TxInFlightError) return onScreen() && handOff()
+            const reason = claimFailureReason(e)
+            if (reason !== undefined) own.claims.failed(fragment, reason)
+            // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
+            if (!onScreen()) return
+            send({ type: "ended" })
+            if (reason !== undefined) showClaimFailure(e, reason)
+          },
+        )
       return true
     },
     claimToL1(choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) {
       const { link } = state.get()
       if (!link || running()) return Promise.resolve()
-      if (withExpiry(link, live().chainNow).status !== "unclaimed" || offeredWait(link) !== 0)
-        return Promise.reject(new Error(copy.notClaimable))
+      if (!claimable(link)) return Promise.reject(new Error(copy.notClaimable))
       const deps = live().claimDeps
       if (!deps) return Promise.reject(new Error(copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
-      mine = true
-      own.claims.start(fragment)
-      const { recipient, screener, walletName, receiveAsset, quote, zkProof, swap, proverTip } =
-        choice
+      begin()
       return io
         .claimToL1(
           deps,
           fragment,
-          recipient,
-          screener,
+          choice.recipient,
+          choice.screener,
           onStage,
-          walletName,
-          receiveAsset,
-          quote,
-          zkProof,
-          swap,
-          proverTip,
+          choice.walletName,
+          choice.receiveAsset,
+          choice.quote,
+          choice.zkProof,
+          choice.swap,
+          choice.proverTip,
         )
         .then(() => clearClaimStash(fragment))
-        .finally(() => {
-          mine = false
-          own.claims.end(fragment)
-        })
+        .finally(finish)
     },
     handOff,
     dismiss() {
       clearClaimStash(fragment)
       live().onDone()
     },
-    retryRead() {
-      send({ type: "reread" })
-      watch()
-    },
+    retryRead: reread,
     openL1: (open: boolean) => send({ type: "l1", open }),
     cancelSignIn: () => signIn?.abort(),
   }

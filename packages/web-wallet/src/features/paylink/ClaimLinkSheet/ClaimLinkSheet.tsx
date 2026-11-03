@@ -74,7 +74,7 @@ export function ClaimLinkSheet({
   const guard = useActionGuard()
   const claimVerdict = useActionVerdict("claim")
   const navigate = useNavigate()
-  const config = getConfig()
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const inputs: ClaimInputs = { requested, onDone, claimDeps, chainNow, detecting: false }
   const flow = useScreenFlow(inputs, (live) => openClaimFlow(own, fragment, live))
   const s = useStore(flow.state)
@@ -86,14 +86,12 @@ export function ClaimLinkSheet({
   const registrationsRead = useStore(own.registrations.view, (v) => v.loaded || v.failed)
   const claimState = useStore(own.claims.state)
   const burns = burnList.hydrated ? burnList.records : null
-  const continuation =
-    claimDeps && burns
-      ? ticketSignupContinuation(fragment, claimDeps.account.getAddress().toString(), burns)
-      : null
+  const address = claimDeps?.account.getAddress().toString()
+  const continuation = burns ? ticketSignupContinuation(fragment, address, burns) : null
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
   const entered = useStore(own.identity, (i) => i.value?.address)
-  const accountAddress = claimDeps?.account.getAddress().toString() ?? entered
+  const accountAddress = address ?? entered
   const unfunded =
     accountAddress && burns && continuation === null && !ticketSignupCommitted(fragment)
       ? unfundedRegistration(accountAddress, burns)
@@ -102,7 +100,6 @@ export function ClaimLinkSheet({
   const failure = claimState.failures.get(fragment)
   const { sweepFee } = useRegistrationPricing(continuation !== null || !!unfunded)
 
-  const claimBusy = running || s.claiming
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
@@ -114,15 +111,15 @@ export function ClaimLinkSheet({
   const offerRetry = s.readSettled && link?.status === "unclaimed" && s.noteMissed
   const offeredWait = s.seedOnly || offerRetry ? undefined : claimWait
   // The automatic claim cannot get past this on its own, so the review is where the tap is.
-  const autoBlocked =
-    continuation?.activation.state === "ready" &&
-    (link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed"))
+  const tapOnly =
+    link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed")
+  const autoTried = claimState.autoTried.has(fragment)
   // Home's own claim of this link is still to come on this page.
   const autoDue =
     continuation?.activation.state === "ready" &&
     link?.flavor === "direct" &&
-    !autoBlocked &&
-    !claimState.autoTried.has(fragment)
+    !tapOnly &&
+    !autoTried
 
   const hold = continuation
     ? ticketHoldNotice(continuation.activation.state, continuation.record.tag)
@@ -133,15 +130,9 @@ export function ClaimLinkSheet({
     continuation?.stash.amount !== undefined
       ? BigInt(continuation.stash.amount)
       : link?.amount !== undefined
-      ? parseUnits(link.amount, tokenDecimalsForNetwork(config.network))
+      ? parseUnits(link.amount, decimals)
       : undefined
-  const reviewing =
-    continuation !== null &&
-    (requested ||
-      link?.flavor === "email" ||
-      unreadable ||
-      (link !== null && link.status !== "unclaimed") ||
-      claimState.autoTried.has(fragment))
+  const reviewing = continuation !== null && (requested || tapOnly || autoTried)
   // Only a ready signup has a fundable quote; the split it was offered stands in.
   const reviewSchedule = !continuation
     ? undefined
@@ -152,8 +143,7 @@ export function ClaimLinkSheet({
         min: BigInt(continuation.stash.schedule.minDeposit),
       }
   // Only the review on screen quotes, and only while nothing burned yet.
-  const quoting =
-    reviewing && !!link && !s.l1Open && !(s.claiming && !requested) && !running && !submitted
+  const quoting = reviewing && !!link && !s.l1Open && !running && !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(reviewRecord?.account, reviewRecord?.tag)
   const liveFee = useActiveWithdrawalFee(
@@ -244,10 +234,9 @@ export function ClaimLinkSheet({
     flow.claim(true, bound ?? Promise.resolve(), false)
   }
 
-  // A signup's claim keeps its review on screen while it runs, so it closes there: one asked for,
-  // or one tapped on a direct link. An email link's sign-in has the claim sheet.
-  const reviewKept = continuation !== null && (requested || (s.tapped && link?.flavor === "direct"))
-  const decimals = tokenDecimalsForNetwork(config.network)
+  // A signup's tapped claim keeps its review on screen while it runs; an email link's sign-in has
+  // the claim sheet, unless the review was asked for.
+  const reviewKept = continuation !== null && (requested || link?.flavor === "direct")
   const windowStatus =
     offeredWait === undefined
       ? copy.windowChecking
@@ -291,8 +280,6 @@ export function ClaimLinkSheet({
     )
   if (continuation && !reviewing) return null
   if (continuation)
-    // A signup's claim keeps its own step: the review, which closes while a claim runs on in the
-    // background, its status the review's word.
     return (
       <ClaimReviewStep
         quote={reviewQuote({
@@ -311,7 +298,7 @@ export function ClaimLinkSheet({
         busy={s.claiming}
         onHandOff={flow.handOff}
         status={
-          claimBusy
+          running
             ? copy.claiming
             : submitted
             ? fmt(copy.registering, { tag: continuation.record.tag })
@@ -319,7 +306,7 @@ export function ClaimLinkSheet({
             ? LINK_STATUS_LABEL[link.status]
             : windowStatus ?? LINK_STATUS_LABEL[link.status]
         }
-        statusDetail={submitted && !claimBusy ? copy.sweeping : undefined}
+        statusDetail={submitted && !running ? copy.sweeping : undefined}
         amount={paylinkAmount}
         // A claim at work or sent has nothing left to claim; its status says what follows.
         settled={running || submitted}
@@ -343,7 +330,7 @@ export function ClaimLinkSheet({
             >
               {copy.checkRegistration}
             </button>
-          ) : !hold && offerRetry && !claimBusy ? (
+          ) : !hold && offerRetry && !running ? (
             <button
               type="button"
               className="zkm-btn-reset ww-send-to__link"

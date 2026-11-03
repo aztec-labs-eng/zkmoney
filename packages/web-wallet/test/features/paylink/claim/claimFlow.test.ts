@@ -50,7 +50,7 @@ describe("the claim sheet's state change", () => {
     ["a read", { type: "read", link }, { link, seedOnly: false }],
     ["reads that missed the note", { type: "settled", noteRead: false }, { noteMissed: true }],
     ["a re-read", { type: "reread" }, { readSettled: false, noteMissed: false }],
-    ["a tapped claim", { type: "started", tapped: true }, { claiming: true, tapped: true }],
+    ["a claim", { type: "started" }, { claiming: true }],
     ["a claim's end", { type: "ended" }, { claiming: false }],
     ["the Ethereum sheet", { type: "l1", open: true }, { l1Open: true }],
     ["a decision past its time", { type: "detectExpired" }, { detectExpired: true }],
@@ -62,7 +62,7 @@ describe("the claim sheet's state change", () => {
   it("keeps a beat only while a claim runs", () => {
     const beat = { type: "beat", beat: "building" } as const
     expect(claimTransition(CLAIM_START, beat).beat).toBeUndefined()
-    const running = claimTransition(CLAIM_START, { type: "started", tapped: false })
+    const running = claimTransition(CLAIM_START, { type: "started" })
     expect(claimTransition(running, beat).beat).toBe("building")
   })
 })

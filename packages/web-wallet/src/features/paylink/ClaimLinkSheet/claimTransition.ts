@@ -3,7 +3,7 @@ import type { PaymentLink } from "../types"
 
 /** Home's claim sheet for one stashed link. */
 export interface ClaimState {
-  /** This tab's earlier read until a read here answers; null for a fragment that does not decode. */
+  /** This tab's earlier read until a read here answers; null until seeded. */
   link: PaymentLink | null
   /** `link` is only this tab's earlier read: its status may be stale, so nothing is offered off it. */
   seedOnly: boolean
@@ -13,8 +13,6 @@ export interface ClaimState {
   noteMissed: boolean
   /** A claim this sheet started is at work. */
   claiming: boolean
-  /** That claim started from a tap. */
-  tapped: boolean
   beat?: ClaimBeat
   l1Open: boolean
   /** The sheet gave up deciding whether the link funds the registration: the plain prompt shows. */
@@ -22,11 +20,11 @@ export interface ClaimState {
 }
 
 export type ClaimEvent =
-  | { type: "seeded"; link: PaymentLink | null; seedOnly: boolean }
+  | { type: "seeded"; link: PaymentLink; seedOnly: boolean }
   | { type: "read"; link: PaymentLink }
   | { type: "settled"; noteRead: boolean }
   | { type: "reread" }
-  | { type: "started"; tapped: boolean }
+  | { type: "started" }
   | { type: "beat"; beat: ClaimBeat }
   | { type: "ended" }
   | { type: "l1"; open: boolean }
@@ -38,7 +36,6 @@ export const CLAIM_START: ClaimState = {
   readSettled: false,
   noteMissed: false,
   claiming: false,
-  tapped: false,
   l1Open: false,
   detectExpired: false,
 }
@@ -55,7 +52,7 @@ export function claimTransition(s: ClaimState, e: ClaimEvent): ClaimState {
     case "reread":
       return { ...s, readSettled: false, noteMissed: false }
     case "started":
-      return { ...s, claiming: true, tapped: e.tapped, beat: undefined }
+      return { ...s, claiming: true, beat: undefined }
     case "beat":
       return s.claiming ? { ...s, beat: e.beat } : s
     case "ended":
