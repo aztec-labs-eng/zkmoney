@@ -15,26 +15,29 @@ import {
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
   type RegistrationSipaSeed,
+  type RegistrationStore,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { session } from "../../session/session"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import { loadWalletIdentity } from "../../session/account"
 import { oxideEnvFor } from "../../config/oxideTuple"
 
 /** The salt seeded with a registration address on this device, if any. */
-export async function seededRegistrationSalt(sipaAddress: Address): Promise<Hex | undefined> {
-  const record = await session().sipaDeposits.get(sipaAddress)
-  return (record?.messageSecret || undefined) as Hex | undefined
-}
+export const seededRegistrationSalt =
+  (deposits: Pick<SipaDeposits, "get">) =>
+  async (sipaAddress: Address): Promise<Hex | undefined> => {
+    const record = await deposits.get(sipaAddress)
+    return (record?.messageSecret || undefined) as Hex | undefined
+  }
 
 /** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
-export function makeRegistrationDepositSeeder(env: {
-  feeToken: string
-  l1ChainId: number
-  networkId: string
-}): (seed: RegistrationSipaSeed) => Promise<void> {
+export function makeRegistrationDepositSeeder(
+  deposits: Pick<SipaDeposits, "apply">,
+  env: { feeToken: string; l1ChainId: number; networkId: string },
+): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
-    await session().sipaDeposits.apply(seed.sipaAddress, {
+    await deposits.apply(seed.sipaAddress, {
       type: "seeded",
       fields: {
         sipaAddress: seed.sipaAddress as Address,
@@ -57,6 +60,13 @@ export function makeRegistrationDepositSeeder(env: {
   }
 }
 
+/** The account's stores and key a heal reads and seeds. */
+export interface RegistrationSeedStores {
+  sipaDeposits: Pick<SipaDeposits, "view" | "apply">
+  registrations: Pick<RegistrationStore, "view">
+  auth: Pick<WebAlphaAuthService, "getSecretKey">
+}
+
 /** A registration whose funds the rail should be tracking: money touched it, or it registered. */
 function fundsBearing(record: PendingRegistrationRecord): boolean {
   return (
@@ -74,20 +84,21 @@ function fundsBearing(record: PendingRegistrationRecord): boolean {
  * no-backwards-compatibility rule.
  */
 export async function healRegistrationDeposits(
+  own: RegistrationSeedStores,
   config: WebWalletConfig,
   networkId: string,
 ): Promise<number> {
   const identity = loadWalletIdentity()
   if (!identity) return 0
-  const secret = await session().auth.getSecretKey()
+  const secret = await own.auth.getSecretKey()
   if (!secret) return 0
   const fees = new Map(
-    (await loadRecords(session().sipaDeposits.view)).map((d) => [
+    (await loadRecords(own.sipaDeposits.view)).map((d) => [
       d.sipaAddress.toLowerCase(),
       d.registrationFee,
     ]),
   )
-  const candidates = (await loadRecords(session().registrations.view)).filter(
+  const candidates = (await loadRecords(own.registrations.view)).filter(
     (r) =>
       r.l2Address.toLowerCase() === identity.address.toLowerCase() &&
       (fundsBearing(r) || !isTerminalRegistrationPhase(r.phase)) &&
@@ -101,7 +112,7 @@ export async function healRegistrationDeposits(
     env,
     tuple,
   })
-  const seeder = makeRegistrationDepositSeeder({
+  const seeder = makeRegistrationDepositSeeder(own.sipaDeposits, {
     feeToken: env.feeToken,
     l1ChainId: env.l1ChainId,
     networkId,

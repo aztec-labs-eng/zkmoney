@@ -41,6 +41,7 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
+  type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
@@ -138,11 +139,15 @@ export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) 
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 
-/** The page's side of the broadcasts task: who sends each kind, and the one-proof gate. */
+/**
+ * The page's side of the broadcasts task: who sends each kind but a registration, which the
+ * session sends over its own stores, and the one-proof gate.
+ */
 export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
-  "executors" | "runExclusive" | "busy" | "describe"
+  "runExclusive" | "busy" | "describe"
 > & {
+  executors(wallet: ObsidionWallet): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
@@ -390,9 +395,9 @@ export function switchSession(
   return next
 }
 
-/** Gives the account a sign-in built to the committed account's session. */
-export function handOffAccount(account: ObsidionAccount): void {
-  switchSession(activeNamespace(), session().page, account)
+/** Gives the account a sign-in built to the committed account's session, which it returns. */
+export function handOffAccount(account: ObsidionAccount): Session {
+  return switchSession(activeNamespace(), session().page, account)
 }
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */

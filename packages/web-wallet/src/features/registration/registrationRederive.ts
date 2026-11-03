@@ -13,6 +13,7 @@ import {
   legacyRegistrationSalt,
   type After,
   type Milestones,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import { readSipaBalancesMany, readSipaDeployedMany } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -29,6 +30,8 @@ export type RegistrationAddress = Awaited<ReturnType<typeof deriveRegistrationAd
 type Deps = Awaited<ReturnType<typeof registrationAddressDeps>>
 
 export interface RederiveOptions {
+  /** The account's deposits, where kept candidates are seeded. */
+  deposits: Pick<SipaDeposits, "apply">
   /** The candidates to seed out of every fee and salt derived at once. */
   keep: (candidates: RegistrationAddress[]) => Promise<RegistrationAddress[]>
   /** A fee to try, both salts, when `keep` picks none of the known ones. */
@@ -51,6 +54,7 @@ export async function seedRederivedRegistrations(
     l2Address,
     config,
     networkId,
+    opts.deposits,
     l1MulticallClient(config),
   )
   const [owner, scheduleFee, { resolver }] = await Promise.all([
@@ -96,6 +100,7 @@ export async function discoverRegistrationDeposits(
   networkId: string,
   milestones: Pick<Milestones, "after">,
   auth: Pick<WebAlphaAuthService, "getSecretKey">,
+  deposits: Pick<SipaDeposits, "apply">,
 ): Promise<number> {
   const identity = loadWalletIdentity()
   const secret = await auth.getSecretKey()
@@ -108,6 +113,7 @@ export async function discoverRegistrationDeposits(
       config,
       networkId,
       milestones,
+      deposits,
       secret,
       identity.handle,
       identity.address as Hex,
@@ -122,6 +128,7 @@ async function discover(
   config: WebWalletConfig,
   networkId: string,
   milestones: Pick<Milestones, "after">,
+  deposits: Pick<SipaDeposits, "apply">,
   secret: Fr,
   handle: string,
   l2Address: Hex,
@@ -134,6 +141,7 @@ async function discover(
   )
   // The seeder leaves an address already tracked as it is, so every candidate is checked.
   const seeded = await seedRederivedRegistrations(config, networkId, secret, handle, l2Address, {
+    deposits,
     keep: async (found) => {
       const sipas = found.map((f) => f.derivation.sipaAddress)
       const [balances, deployed] = await Promise.all([

@@ -4,7 +4,7 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { PAY_PRICE, useReportHandleCheck } from "./ChooseNameSheet/ChooseNameSheet"
-import { useNameAvailability } from "./nameAvailability"
+import { useNameAvailability } from "../registration/nameAvailability"
 import { TagAvailabilityNotes } from "./steps/TagAvailabilityNotes"
 import { loadTagDraft, saveTagDraft } from "./tagPick"
 import { errorMessage } from "../../errors/catalog"

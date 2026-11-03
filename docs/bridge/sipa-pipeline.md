@@ -216,7 +216,7 @@ The probe keeps no state: every boot runs one observation per retired deployment
 
 ### Action-time reads go through the rail
 
-A refund, a recovery or a new address must not act on a record that is up to one tick stale. `assertRegistrationUnfunded`, `assertRegistrationRefunded` and `reconcileRegistrationRefund` (`registrationQuoteRecovery.ts`) run a scan for the address and read its record, instead of their own balance reads. `prepareRegistrationRefund` needs one token's raw balance, which the record does not hold, so it keeps its read, as do the recovery and manual-sweep paths (raw per-token balances, ETH, deployed code).
+A refund, a recovery or a new address must not act on a record that is up to one tick stale. The registration recovery's `assertUnfunded`, `assertRefunded` and `reconcile` (front-core `registrationRefunds.ts`) run a scan for the address and read its record, instead of their own balance reads. Its `prepare` needs one token's raw balance, which the record does not hold, so it keeps its read, as do the recovery and manual-sweep paths (raw per-token balances, ETH, deployed code).
 
 ### Phase 4 deletions
 

@@ -5,23 +5,13 @@
  * fake, so what these tests assert is the wiring.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  encodeAbiParameters,
-  encodeEventTopics,
-  erc20Abi,
-  zeroAddress,
-  type Address,
-  type Hex,
-} from "viem"
+import { zeroAddress, type Address, type Hex } from "viem"
 import {
   sipaDepositTransition,
   type SipaDeposit,
   type SipaDepositEvent,
 } from "@obsidion/front-core"
 import { LIMIT_USD } from "../../../support/publicLimit"
-import { testPage } from "../../../support/page"
-
-const deviceDb = testPage().database
 
 const SIPA = `0x${"11".repeat(20)}` as Address
 const TUPLE_TOKEN = `0x${"22".repeat(20)}` as Address
@@ -34,16 +24,6 @@ const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
 const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
 
 vi.mock("../../../../src/session/l1Wallet", () => l1Clients)
-// The refund memo the recovery leaves lists the tokens the registration accepts, per network.
-vi.mock("../../../../src/config/env", async (original) => ({
-  ...(await original<object>()),
-  getConfig: () => ({ l1ChainId: 11155111 }),
-}))
-// The registration's table lists only its own token.
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
-  const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
-  return mockLoadDepositFacts(importOriginal, () => singleToken(RECORD_TOKEN))
-})
 vi.mock("../../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => false,
   ...bridge,
@@ -58,7 +38,6 @@ const { desktopBridgeChannel, injectedWalletChannel } = await import(
 type L1ExitStage = import("../../../../src/features/sipa/l1ExitChannels").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
 const { closeSession } = await import("../../../../src/session/session")
-const { openTestSession } = await import("../../../support/session")
 afterEach(closeSession)
 
 const NOW = 1_700_000_000_000
@@ -104,23 +83,10 @@ describe("recoverSipaDeposit", () => {
     tokens: tokens as [typeof DAI, ...(typeof DAI)[]],
     readBalance,
     readEthBalance: vi.fn(async () => eth),
-    readReceipt: async () =>
-      ({
-        status: "success",
-        logs: [
-          {
-            address: RECORD_TOKEN,
-            topics: encodeEventTopics({
-              abi: erc20Abi,
-              eventName: "Transfer",
-              args: { from: SIPA, to: WALLET },
-            }),
-            data: encodeAbiParameters([{ type: "uint256" }], [5n * 10n ** 18n]),
-          },
-        ],
-      } as never),
+    readReceipt: vi.fn(),
     deployment,
     store,
+    refunds: { confirmed: async () => {} },
     stealthKey: async () => stealthKey as never,
     run: run as never,
   })
@@ -278,54 +244,6 @@ describe("recoverSipaDeposit", () => {
       const d = { ...deps(balances({ [TUPLE_TOKEN]: 5n })), store, stranded }
       await expect(recoverSipaDeposit(store.live, d)).rejects.toThrow(/no longer holds any WETH/)
     })
-  })
-
-  it("remembers a registration deposit's recovery as its refund, whatever surface ran it", async () => {
-    const { seedRegistration, storedRegistration } = await import(
-      "../../../support/registrationFixtures"
-    )
-    const { writeDeviceKeys } = await import("../../../../src/platform/storage/deviceKeys")
-    const { registrationRefunded } = await import(
-      "../../../../src/features/registration/registrationQuoteRecovery"
-    )
-    localStorage.clear()
-    await writeDeviceKeys(deviceDb, { storageId: "a1" })
-    openTestSession()
-    const pending = {
-      account: WALLET,
-      tag: "demo",
-      nameHash: HASH,
-      l2Address: "0xaa",
-      l1ChainId: 11155111,
-      sipaAddress: SIPA,
-      fee: "1",
-      beneficiary: WALLET,
-      depositToken: RECORD_TOKEN,
-      broadcast: true,
-      phase: "funded",
-      fundedAt: NOW,
-      retries: 0,
-      startTime: NOW,
-    } as const
-    await seedRegistration(pending)
-    expect(registrationRefunded(pending)).toBe(false)
-    // Another token recovered off the address is not the registration's refund.
-    await recoverSipaDeposit(record(), deps(balances({ [TUPLE_TOKEN]: 5n })))
-    expect(registrationRefunded(pending)).toBe(false)
-    expect((await storedRegistration(SIPA))?.phase).toBe("funded")
-    // The refund is read off an accepted token even when the recovery names ETH first.
-    await recoverSipaDeposit(
-      record({ ...ETH_RECORD, ...ACCOUNT }),
-      deps(
-        balances({ [RECORD_TOKEN]: 5n }),
-        [DAI, { address: RECORD_TOKEN, symbol: "DAI", decimals: 18 }],
-        1n,
-      ),
-    )
-    expect(registrationRefunded(pending)).toBe(true)
-    await vi.waitFor(async () =>
-      expect(await storedRegistration(SIPA)).toMatchObject({ phase: "awaiting_deposit" }),
-    )
   })
 })
 

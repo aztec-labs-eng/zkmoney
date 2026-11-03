@@ -17,7 +17,6 @@ import "../../design-system/src/styles/cards-modals.css"
 
 void warmBoot(location.pathname)
 markInAppBrowser()
-setSponsorAccountsResolver(sessionSponsorAccounts)
 
 /**
  * Profile first, fixtures last: `seedDemo` reads `getConfig()`, which exists only once
@@ -42,10 +41,16 @@ async function resolveAndSeed(): Promise<PageBoot> {
       )
     : await resolveBootConfig(await previewInput({ bakedProfile, fetchImpl: profileFetch }))
   const seeded = scenario && (await (await import("./dev/seedDemo")).seedDemo(scenario))
-  if (seeded) return { ...resolved, page: seeded }
+  if (seeded) return withSponsorAccounts({ ...resolved, page: seeded })
   // A refusal (this origin holds a real wallet) boots the real app from the real profile.
   const config = scenario ? await resolveBootConfig(await previewInput({ bakedProfile })) : resolved
-  return { ...config, page: openPage(getConfig()) }
+  return withSponsorAccounts({ ...config, page: openPage(getConfig()) })
+}
+
+/** Sponsored batches name their payer through the page's auth service. */
+function withSponsorAccounts(boot: PageBoot): PageBoot {
+  setSponsorAccountsResolver(sessionSponsorAccounts(boot.page.auth))
+  return boot
 }
 
 /** The landing's rate needs only the config, so its read starts with it rather than with the app. */

@@ -261,17 +261,20 @@ export function HomeScreen() {
 }
 
 function Home() {
-  const { auth, milestones } = useSession()
+  const { auth, milestones, sipaDeposits, registrations } = useSession()
   const networkId = useResource(useSession().wallet)?.networkId
   // Track registration deposits once their claim inputs are available.
   useEffect(() => {
     if (!networkId) return
     const warn = (err: unknown) => console.warn("[home] registration deposits not tracked:", err)
-    const heal = () => void healRegistrationDeposits(getConfig(), networkId).catch(warn)
+    const own = { auth, sipaDeposits, registrations }
+    const heal = () => void healRegistrationDeposits(own, getConfig(), networkId).catch(warn)
     const timer = setTimeout(heal, 4_000) // slice-check-ignore: a one-shot delay Home owns until the heal is a task
-    void discoverRegistrationDeposits(getConfig(), networkId, milestones, auth).catch(warn)
+    void discoverRegistrationDeposits(getConfig(), networkId, milestones, auth, sipaDeposits).catch(
+      warn,
+    )
     return () => clearTimeout(timer)
-  }, [auth, milestones, networkId])
+  }, [auth, milestones, networkId, sipaDeposits, registrations])
 
   const navigate = useNavigate()
   const phone = usePhoneLayout()

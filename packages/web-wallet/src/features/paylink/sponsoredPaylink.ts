@@ -137,7 +137,7 @@ import {
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import { txAmountCap } from "../token/oxideToken"
-import { freshPayloads, registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
+import { registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
 import {
   cacheFreshClaim,
   createWebRegistrationBroadcaster,
@@ -1144,7 +1144,7 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const { sipaDeposits: store, holdBroadcast } = session()
+  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = session()
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
@@ -1157,7 +1157,7 @@ async function registrationPublish(
     )
   }
   const landed = async (): Promise<void> => {
-    freshPayloads.delete(address)
+    registrationPayloads.delete(address)
     await session().registrations.broadcastSent(address)
     if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
@@ -1167,7 +1167,10 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record)
+    built = await registrationBroadcastPayload(deps.wallet, config, record, {
+      payloads: registrationPayloads,
+      sipaDeposits: store,
+    })
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1182,6 +1185,7 @@ async function registrationPublish(
     contractService: deps.contractService,
     config,
     handle: record.tag,
+    nameClaims,
   }
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined

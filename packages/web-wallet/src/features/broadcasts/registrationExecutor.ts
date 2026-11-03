@@ -11,8 +11,10 @@ import {
   registrationAt,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
+  type SipaDeposits,
 } from "@obsidion/front-core"
 import { ContractService, type ObsidionAccount, type ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -30,15 +32,14 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
   return Number(terms > 0n && terms < claim ? terms : claim) * 1000
 }
 
-/** Payloads a session just signed, so the first attempt needs no re-sign. Gone on reload. */
-export const freshPayloads = new Map<string, RegistrationBroadcastPayload>()
+/** Payloads a session just signed, by lowercase address, so the first attempt needs no re-sign. */
+export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
-/** The session's payload, kept for when a sheet shows the address and owes its broadcast. */
-export function rememberRegistrationPayload(
-  sipaAddress: string,
-  payload: RegistrationBroadcastPayload,
-): void {
-  freshPayloads.set(sipaAddress.toLowerCase(), payload)
+/** What a session's registration broadcasts read: the payloads it signed, and its stores. */
+export interface RegistrationBroadcastStores {
+  payloads: RegistrationPayloads
+  sipaDeposits: SipaDeposits
+  nameClaims: Pick<NameClaims, "put">
 }
 
 /**
@@ -46,11 +47,12 @@ export function rememberRegistrationPayload(
  * `now` drops a backoff, for the user's own retry.
  */
 export async function oweRegistrationBroadcast(
+  payloads: RegistrationPayloads,
   record: Pick<PendingRegistrationRecord, "account" | "sipaAddress">,
   opts: { payload?: RegistrationBroadcastPayload; now?: boolean } = {},
 ): Promise<void> {
   const address = record.sipaAddress.toLowerCase()
-  if (opts.payload) freshPayloads.set(address, opts.payload)
+  if (opts.payload) payloads.set(address, opts.payload)
   const { sipaDeposits, tasks, wake } = session()
   await sipaDeposits.oweBroadcast(address, {
     kind: "registration",
@@ -66,8 +68,9 @@ async function rebuild(
   networkId: string,
   record: PendingRegistrationRecord,
   keys: NonNullable<Awaited<ReturnType<typeof unlockedSessionKeys>>>,
+  deposits: SipaDeposits,
 ): Promise<RegistrationBroadcastPayload> {
-  const signDeps = await buildRetrySignDeps(record.tag, keys, config, networkId)
+  const signDeps = await buildRetrySignDeps(record.tag, keys, config, networkId, deposits)
   const { accountService } = signDeps
   const result = await rebuildRegistrationBroadcast(await buildWebDetectionDeps(config), record, {
     ...signDeps,
@@ -95,6 +98,7 @@ export async function registrationBroadcastPayload(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
   record: PendingRegistrationRecord,
+  own: Pick<RegistrationBroadcastStores, "payloads" | "sipaDeposits">,
 ): Promise<{ payload: RegistrationBroadcastPayload; account: ObsidionAccount }> {
   if (isTerminalRegistrationPhase(record.phase))
     throw new WalletError("deposit.addressRetired", "registration ended")
@@ -105,11 +109,11 @@ export async function registrationBroadcastPayload(
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
   if (!keys || !owned) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
-  const cached = freshPayloads.get(record.sipaAddress.toLowerCase())
+  const cached = own.payloads.get(record.sipaAddress.toLowerCase())
   const fresh =
     cached && payloadDeadlineMs(cached) > Date.now() + BROADCAST_WAIT_MS ? cached : undefined
   return {
-    payload: fresh ?? (await rebuild(config, wallet.networkId, record, keys)),
+    payload: fresh ?? (await rebuild(config, wallet.networkId, record, keys, own.sipaDeposits)),
     account: keys.account,
   }
 }
@@ -117,6 +121,7 @@ export async function registrationBroadcastPayload(
 export function registrationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
+  own: RegistrationBroadcastStores,
 ): BroadcastExecutor<BroadcastJobOf<"registration">> {
   const recordOf = (job: BroadcastJobOf<"registration">) =>
     registrationAt(knownRegistrations(), job.address)
@@ -125,29 +130,30 @@ export function registrationExecutor(
     landed: async (job) => {
       const record = recordOf(job)
       if (!record) return false
-      return registrationBroadcastSeen(record, config, wallet, job.republishSince)
+      return registrationBroadcastSeen(own.sipaDeposits, record, config, wallet, job.republishSince)
     },
     send: async (job, attempt) => {
       const record = recordOf(job)
       // An address the registration moved off (a refund at the earned price) closed as replaced:
       // it is recovered, not swept.
       if (!record) throw new WalletError("deposit.addressRetired", "registration ended")
-      const { payload, account } = await registrationBroadcastPayload(wallet, config, record)
+      const { payload, account } = await registrationBroadcastPayload(wallet, config, record, own)
       const broadcast = createWebRegistrationBroadcaster({
         wallet,
         account,
         contractService: ContractService.getInstance(),
         config,
         handle: record.tag,
+        nameClaims: own.nameClaims,
       })
       const txHash = await broadcast(payload, attempt)
-      freshPayloads.delete(job.address)
+      own.payloads.delete(job.address)
       await session().registrations.broadcastSent(job.address)
       return txHash
     },
     // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
-      freshPayloads.delete(job.address)
+      own.payloads.delete(job.address)
       if (recordOf(job)?.broadcast === false)
         await session().registrations.broadcastSent(job.address)
     },

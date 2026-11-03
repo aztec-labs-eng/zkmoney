@@ -1,7 +1,11 @@
 import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
-import { nameIsUnavailable, useNameAvailability, type RouteNameGrant } from "../nameAvailability"
+import {
+  nameIsUnavailable,
+  useNameAvailability,
+  type RouteNameGrant,
+} from "../../registration/nameAvailability"
 import { TagAvailabilityNotes, type InviteNotice } from "./TagAvailabilityNotes"
 
 export type { InviteNotice } from "./TagAvailabilityNotes"

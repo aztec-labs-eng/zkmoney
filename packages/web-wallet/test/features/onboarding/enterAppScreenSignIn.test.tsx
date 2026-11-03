@@ -101,8 +101,8 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent: h.fireEvent,
 }))
-vi.mock("../../../src/features/onboarding/nameAvailability", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/nameAvailability")>()),
+vi.mock("../../../src/features/registration/nameAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/nameAvailability")>()),
   probeNameAvailability: h.probe,
 }))
 vi.mock("../../../src/features/onboarding/InvitationChrome", () => ({
@@ -1415,7 +1415,7 @@ describe("the pinned sign-in", () => {
     // The claim server replays the claim; the record with its terms and the pending identity are
     // written here, and the wallet opens on the deposit screen.
     expect(h.claimTag).toHaveBeenCalledTimes(1)
-    expect(h.claimTag.mock.calls[0]![0]).toBe("bob")
+    expect(h.claimTag.mock.calls[0]![1]).toBe("bob")
     expect(loadWalletIdentity()).toMatchObject({ handle: "bob", address: L2, pending: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
     expect(refused()).toBeNull()
@@ -1429,7 +1429,7 @@ describe("the pinned sign-in", () => {
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
-    expect(h.claimTag.mock.calls[0]![0]).toBe("carol")
+    expect(h.claimTag.mock.calls[0]![1]).toBe("carol")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1483,7 +1483,7 @@ describe("the pinned sign-in", () => {
     h.reservedNameHashes.mockResolvedValueOnce([namehash("carol.zk.money")])
     await click("sign-in-show-passkeys")
     expect(byTestId("confirm-tag")).toBeNull()
-    expect(h.claimTag.mock.calls[0]?.[0]).toBe("carol")
+    expect(h.claimTag.mock.calls[0]?.[1]).toBe("carol")
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
@@ -1522,7 +1522,7 @@ describe("the pinned sign-in", () => {
       namehash("niall.zk.money"),
     ])
     await click("sign-in-show-passkeys")
-    expect(h.claimTag.mock.calls[0]?.[0]).toBe("niall")
+    expect(h.claimTag.mock.calls[0]?.[1]).toBe("niall")
   })
 
   it("after the reload, the passkey's name still names its reservation", async () => {
@@ -1530,7 +1530,7 @@ describe("the pinned sign-in", () => {
     h.enterWithPasskey.mockResolvedValueOnce(nameless())
     h.reservedNameHashes.mockResolvedValueOnce([namehash("eager-lips.zk.money")])
     await render("/enter?named=eager-lips")
-    expect(h.claimTag.mock.calls[0]?.[0]).toBe("eager-lips")
+    expect(h.claimTag.mock.calls[0]?.[1]).toBe("eager-lips")
   })
 
   it("after the reload, a passkey name that names nothing never fills the tag", async () => {

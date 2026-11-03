@@ -25,7 +25,6 @@ import {
   type SponsorAccounts,
   type SponsorAccountsResolver,
 } from "./claimSponsorship"
-import { session as current } from "../../session/session"
 
 /** What the rule reads and writes on this browser. */
 export interface SponsorSession {
@@ -192,14 +191,16 @@ function providerOver(
   )
 }
 
-/** The resolver the wallet installs: this browser's auth service over the context's own note read. */
-export const sessionSponsorAccounts: SponsorAccountsResolver = (deps, sponsor) =>
-  sponsorAccounts(
-    {
-      wallet: deps.wallet,
-      session: current().auth,
-      holdsSubscription: (account) => holdsSubscription(deps.wallet, sponsor, account),
-    },
-    deps.account,
-    sponsor,
-  )
+/** The resolver the wallet installs: the page's auth service over the context's own note read. */
+export const sessionSponsorAccounts =
+  (auth: SponsorSession): SponsorAccountsResolver =>
+  (deps, sponsor) =>
+    sponsorAccounts(
+      {
+        wallet: deps.wallet,
+        session: auth,
+        holdsSubscription: (account) => holdsSubscription(deps.wallet, sponsor, account),
+      },
+      deps.account,
+      sponsor,
+    )

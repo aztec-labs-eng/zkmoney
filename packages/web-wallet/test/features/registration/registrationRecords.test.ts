@@ -34,7 +34,7 @@ import {
   registrationCustody,
 } from "../../../src/features/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
-import { useRegistrationRefunded } from "../../../src/features/registration/registrationQuoteRecovery"
+import { useRegistrationRefunded } from "../../../src/features/registration/registrationRecovery"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {

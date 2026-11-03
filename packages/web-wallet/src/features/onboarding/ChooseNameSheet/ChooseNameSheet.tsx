@@ -9,9 +9,10 @@ import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendR
 import { useInvite } from "../../invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import { usdFigure } from "../../../ui/format"
-import { chooseOwnName } from "../chooseOwnName"
+import { chooseOwnName } from "../../registration/chooseOwnName"
+import { claimChosenName } from "../oxideOnboarding"
 import { confirmRegistrationTag, openRegistration } from "../../registration/openRegistration"
-import { useNameAvailability, type NameAvailability } from "../nameAvailability"
+import { useNameAvailability, type NameAvailability } from "../../registration/nameAvailability"
 import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
 import { TagAvailabilityNotes } from "../steps/TagAvailabilityNotes"
@@ -59,8 +60,9 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
 export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => void }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const obsidionAccount = useResource(useSession().account)
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionAccount = useResource(session.account)
+  const obsidionWallet = useResource(session.wallet)
   const [typed, setTyped] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -90,7 +92,8 @@ export function ChooseNameSheet({ tag, onClose }: { tag: string; onClose: () => 
     setBusy(true)
     setError(undefined)
     try {
-      await chooseOwnName(name, obsidionAccount, obsidionWallet, earned, REGISTRATION_ROUTES[route])
+      const over = claimChosenName(session, obsidionWallet, earned, REGISTRATION_ROUTES[route])
+      await chooseOwnName(session, name, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: CHOSEN_ROUTES[route] })
       const open = openRegistration()?.record
       // Home keeps a paid tag at the pick, open to the past-user claim, until it is registered.

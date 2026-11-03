@@ -14,7 +14,8 @@ import { fireOnboardingEvent } from "../../../lib/analytics"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
 import { useL1Wallet } from "../../../session/l1Wallet"
-import { chooseOwnName } from "../chooseOwnName"
+import { chooseOwnName } from "../../registration/chooseOwnName"
+import { claimChosenName } from "../oxideOnboarding"
 import { ADDRESS_RE, PastUserAddressInput, type LookupState } from "../PastUserAddressInput"
 import { lookupPastUser } from "../pastUserProver"
 import { setVerifyOpen, usePastUserCheck } from "../usePastUserCheck"
@@ -73,8 +74,9 @@ export function VerifyPastUserModal(props: {
 }) {
   const { state, check, reset } = usePastUserCheck()
   const wallet = useL1Wallet()
-  const obsidionAccount = useResource(useSession().account)
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionAccount = useResource(session.account)
+  const obsidionWallet = useResource(session.wallet)
   const [address, setAddress] = useState<string>(state.account ?? "")
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
   const [attempt, setAttempt] = useState(0)
@@ -138,7 +140,8 @@ export function VerifyPastUserModal(props: {
     setClaiming(true)
     setClaimError(undefined)
     try {
-      await chooseOwnName(tag, obsidionAccount, obsidionWallet, true, "past_user")
+      const over = claimChosenName(session, obsidionWallet, true, "past_user")
+      await chooseOwnName(session, tag, obsidionAccount, over)
       fireOnboardingEvent("name_route_chosen", { route: "past_user" })
       setVerifyOpen(false)
     } catch (e) {

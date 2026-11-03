@@ -1,6 +1,6 @@
-import { depositOwed, type RegistrationRoute } from "@obsidion/front-core"
+import { depositOwed, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { getActiveCredentialId } from "../../platform/storage/activeStorage"
@@ -8,22 +8,28 @@ import {
   collectOnboardingKeys,
   loadWalletIdentity,
   saveWalletIdentity,
+  type OnboardingKeys,
 } from "../../session/account"
-import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
-import { session } from "../../session/session"
-import { claimTag } from "./oxideOnboarding"
-import { hasCustody } from "../registration/webRegistration"
+import type { Session } from "../../session/session"
+import { openRegistration, registrationTagConfirmed } from "./openRegistration"
+import { hasCustody } from "./webRegistration"
+
+/** Claims `tag` over `replaced`, at a new address. */
+export type ClaimOver = (
+  tag: string,
+  keys: OnboardingKeys,
+  replaced: PendingRegistrationRecord,
+) => Promise<unknown>
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
+  own: Pick<Session, "withdrawals" | "database">,
   tag: string,
   account: ObsidionAccount,
-  wallet: ObsidionWallet,
-  earned: boolean,
-  route: RegistrationRoute,
+  claim: ClaimOver,
 ): Promise<void> {
   // Read once the withdrawals load: a ticket's burn may already fund this address.
-  const burns = await session().withdrawals.all()
+  const burns = await own.withdrawals.all()
   const open = openRegistration(burns)
   const identity = loadWalletIdentity()
   if (
@@ -39,19 +45,7 @@ export async function chooseOwnName(
     throw new Error("Your name is confirmed and cannot change during registration.")
   }
   const keys = await collectOnboardingKeys(account)
-  await claimTag(
-    tag,
-    keys,
-    getConfig(),
-    wallet,
-    undefined,
-    earned,
-    undefined,
-    open.record,
-    null,
-    undefined,
-    route,
-  )
+  await claim(tag, keys, open.record)
   await saveWalletIdentity({ ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)
   const credentialId = getActiveCredentialId()
@@ -63,5 +57,5 @@ export async function chooseOwnName(
   const userHandle = userHandleFor(rpId, credentialId)
   if (userHandle) renamePasskey(rpId, base64UrlToBytes(userHandle), tag)
   else console.warn("[passkey] rename skipped: no user handle stored for this passkey")
-  await rememberUsertag(session().database, rpId, credentialId, tag).catch(() => {})
+  await rememberUsertag(own.database, rpId, credentialId, tag).catch(() => {})
 }

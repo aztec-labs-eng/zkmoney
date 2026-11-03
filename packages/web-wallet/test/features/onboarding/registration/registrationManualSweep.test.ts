@@ -4,7 +4,8 @@ import {
   canManualRegistrationSweep,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { assertScreened, registrationRecordForSipa } from "../../../../src/features/registration/registrationSweep"
+import { assertScreened } from "../../../../src/features/registration/registrationSweep"
+import { registrationRecordForSipa } from "../../../../src/features/registration/webRegistration"
 import { openTestSession } from "../../../support/session"
 import { accountRecords, seedRegistration } from "../../../support/registrationFixtures"
 

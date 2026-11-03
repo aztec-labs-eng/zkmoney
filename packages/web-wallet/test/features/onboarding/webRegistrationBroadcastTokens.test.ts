@@ -149,6 +149,7 @@ async function broadcastCall(network: Network) {
     contractService: {} as never,
     config: { network, l1ChainId: network === Network.MAINNET ? 1 : 31337 } as never,
     handle: "alice",
+    nameClaims: { put: async () => {} },
   })
   await broadcast(PAYLOAD as never)
   expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
@@ -215,6 +216,7 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
       contractService: {} as never,
       config: { network: Network.SANDBOX, l1ChainId: 31337 } as never,
       handle: "alice",
+      nameClaims: { put: async () => {} },
     })
     await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
     expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()

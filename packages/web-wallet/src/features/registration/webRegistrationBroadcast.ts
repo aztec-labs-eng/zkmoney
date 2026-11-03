@@ -35,6 +35,7 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
+  type NameClaims,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
@@ -52,7 +53,6 @@ import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { session } from "../../session/session"
 
 export interface WebRegistrationBroadcasterDeps {
   wallet: ObsidionWallet
@@ -61,6 +61,8 @@ export interface WebRegistrationBroadcasterDeps {
   config: WebWalletConfig
   /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
   handle: string
+  /** The account's NameClaims, where the fresh claim is cached. */
+  nameClaims: Pick<NameClaims, "put">
 }
 
 /**
@@ -69,11 +71,11 @@ export interface WebRegistrationBroadcasterDeps {
  * registration's broadcast, wherever it is sent.
  */
 export async function cacheFreshClaim(
-  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle">,
+  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle" | "nameClaims">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
   const tuple = await getOxideTuple(deps.config)
-  await session().nameClaims.put({
+  await deps.nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
     nameHash: composeWireNameHash(deps.handle, requireTupleField(tuple, "ensDomain")),

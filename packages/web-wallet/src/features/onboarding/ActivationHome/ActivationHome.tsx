@@ -17,7 +17,8 @@ import {
   type ActivationStep,
 } from "../activationSteps"
 import { PAY_PRICE } from "../ChooseNameSheet/ChooseNameSheet"
-import { chooseOwnName } from "../chooseOwnName"
+import { chooseOwnName } from "../../registration/chooseOwnName"
+import { claimChosenName } from "../oxideOnboarding"
 import { OwnTagSheet } from "../OwnTagSheet"
 import {
   setVerifyOpen,
@@ -325,8 +326,9 @@ export function ActivationHome() {
   const verified = usePastUserVerified()
   const verifying = useVerifyOpen()
   const free = usePastUserCheck().state.step === "confirmed"
-  const obsidionAccount = useResource(useSession().account)
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const obsidionAccount = useResource(session.account)
+  const obsidionWallet = useResource(session.wallet)
   const [own, setOwn] = useState(false)
   const [depositing, setDepositing] = useState(false)
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
@@ -432,13 +434,9 @@ export function ActivationHome() {
           onClose={() => setOwn(false)}
           onPick={async (name) => {
             if (!obsidionAccount || !obsidionWallet) throw new WalletError("wallet.notReady")
-            await chooseOwnName(
-              name,
-              obsidionAccount,
-              obsidionWallet,
-              free,
-              free ? "past_user" : "paid",
-            )
+            const route = free ? "past_user" : "paid"
+            const over = claimChosenName(session, obsidionWallet, free, route)
+            await chooseOwnName(session, name, obsidionAccount, over)
             fireOnboardingEvent("name_route_chosen", { route: free ? "past_user" : "pay" })
             saveTagDraft("")
             setOwn(false)
