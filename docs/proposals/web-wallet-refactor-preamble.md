@@ -211,7 +211,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
   - test files over 600 lines.
 - When you convert a module, delete its mock-mirroring tests and replace them at the engine layer. Never patch them to pass.
 - The e2e journeys are the safety net. Run the ones the slice touches, and never change their assertions to make them pass.
-- If no sandbox answers, start one with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run for lack of a sandbox.
+- Run each e2e journey in its own in-process E2E world: `packages/web-wallet/scripts/run_test.sh e2e/<spec>`, after `./bootstrap.sh` (or `make wallet-dist`) builds the world snapshot and the wallet (`docs/conventions/test-all.md`). A journey against the shared sandbox needs one: if none answers, start it with `pnpm sandbox:up` and stop it afterwards with `pnpm sandbox:down`. Never skip an e2e run.
 
 ## Process
 

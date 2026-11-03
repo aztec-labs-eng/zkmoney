@@ -48,7 +48,10 @@ function wakePages(): void {
         .evaluate(() =>
           (globalThis as { __obsidionWakePolls?: () => void }).__obsidionWakePolls?.(),
         )
-        .catch(() => {})
+        // A page that closed meanwhile has nothing left to wake.
+        .catch((err: unknown) => {
+          if (!page.isClosed()) console.warn(`[world] could not wake ${page.url()}:`, err)
+        })
 }
 
 /** The world's account-service database, for a spec that seeds it directly (onboarding/earned-tag). */
@@ -160,7 +163,9 @@ export const test = SNAPSHOT
                 `[waiting polls] ${page.url()} (${frames.length}):\n  ${frames.join("\n  ")}`,
               )
             })
-            .catch(() => {})
+            .catch((err: unknown) =>
+              console.warn(`[waiting polls] could not read ${page.url()}:`, err),
+            )
       },
     })
   : base

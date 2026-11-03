@@ -21,7 +21,10 @@ export type Needs = Record<string, Resource<unknown>>
 export type Ready<N extends Needs> = { [K in keyof N]: N[K] extends Resource<infer V> ? V : never }
 
 export interface RunBase {
-  /** Aborted on stop, on a need leaving ready, or on hide for a pausing task. Every wait in a run ends on it: `within`. */
+  /**
+   * Aborted on stop, on a need leaving ready, or on hide for a pausing task. Every wait in a run
+   * ends on it: `within`.
+   */
   signal: AbortSignal
   /** Woken, started, shown or given its needs; not run by the cadence or a backoff retry. */
   woken: boolean
@@ -303,8 +306,8 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     await needsReady(slot)
     // Always yields, so a wake issued beside the start joins the first run.
     if (!(await (spec.after ? deps.milestones.after(spec.after, ended.signal) : true))) return
-    // Read through the writer, so a save an earlier runtime queued lands first. A backoff that cannot
-    // be read is none: the run goes ahead.
+    // Read through the writer, so a save an earlier runtime queued lands first. A backoff that
+    // cannot be read is none: the run goes ahead.
     const saved =
       !stopped &&
       (await bestEffort(
