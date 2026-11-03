@@ -28,7 +28,7 @@ import copy from "./sipaRecovery.copy"
 export async function findPreviousVersionDeposit(sipa: Address): Promise<void> {
   // The lookup's account: a switch during it never writes into another account's store.
   const { sipaDeposits, wallet, account } = session()
-  if (!account) throw new Error("Sign in to look up this deposit.")
+  if (!account) throw new Error(copy.signInToLookUp)
   const record =
     (await webStorage.readOtherDatabases((db) => retiredSipaDeposit(db, sipa))).find(Boolean) ??
     (await fromSourceGeneration(sipa, {

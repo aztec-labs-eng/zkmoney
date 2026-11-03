@@ -26,6 +26,7 @@ import {
   type FrozenExitRuntime,
 } from "../withdraw/frozenExitRun"
 import type { L1ExitChannel } from "./sipaRecovery"
+import copy from "./sipaRecovery.copy"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
@@ -44,7 +45,7 @@ export interface FrozenDeposit {
 export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
   const config = getConfig()
   const { sipaDeposits, wallet, account, token, contractService } = session()
-  if (!account || !token) throw new Error("Sign in to refund this deposit.")
+  if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
     getOxideTuple(config),
@@ -132,8 +133,7 @@ export async function refundFrozenDeposit(
         recipient,
       ),
     )
-    if (!result.hashes.length)
-      throw new Error("This deposit has nothing left to refund. It may already be refunded.")
+    if (!result.hashes.length) throw new Error(copy.nothingToRefund)
     return result
   } finally {
     // The old version holds less now: Home and Withdraw read it again.

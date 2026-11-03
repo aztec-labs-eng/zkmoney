@@ -9,6 +9,7 @@ import {
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
+import { fmt } from "../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl } from "../../ui/detailRows"
 import { shortL1Addr } from "../../ui/format"
@@ -18,6 +19,7 @@ import { TextButton } from "../cutover/parts"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import { ExitWalletRow } from "../withdraw/ExitWalletRow"
+import copy from "./FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "./frozenDepositRefund"
 import { isWalletRejection, useL1Wallet } from "./l1Wallet"
 import {
@@ -33,13 +35,6 @@ import {
   WalletPromptOpenError,
   type WalletPromptToken,
 } from "./walletPrompt"
-
-const STAGE: Record<L1ExitStage | "proving", string> = {
-  "proving": "Making the refund proof…",
-  "signing": "Approve in your wallet…",
-  "awaiting-browser": "Approve in your browser…",
-  "confirming": "Waiting for Ethereum…",
-}
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({
@@ -67,7 +62,8 @@ export function FrozenDepositRefundModal({
     : l1.account
   const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const ready = bridgeMode || (!!l1.account && !l1.wrongChain)
-  const units = (amount: bigint) => `${formatUnits(amount, frozen.decimals)} ${frozen.symbol}`
+  const units = (amount: bigint) =>
+    fmt(copy.units, { amount: formatUnits(amount, frozen.decimals), symbol: frozen.symbol })
 
   const refund = async () => {
     if (!target) return
@@ -86,14 +82,14 @@ export function FrozenDepositRefundModal({
     try {
       request = prompt.begin()
       const result = await runOperation(
-        { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Refund v5 deposit" },
+        { operationId: crypto.randomUUID(), flow: "withdraw", summary: copy.operationSummary },
         async () => {
           const channel = bridgeMode
             ? desktopBridgeChannel({
                 destination: target,
                 chainId: config.l1ChainId,
                 publicClient: l1PublicClient(config),
-                display: { title: "Refund your v5 deposit", lines: [["To", target]] },
+                display: { title: copy.helperTitle, lines: [[copy.to, target]] },
                 onStage,
               })
             : await injectedWalletChannel(config, { from: l1.account ?? undefined, onStage })
@@ -107,7 +103,7 @@ export function FrozenDepositRefundModal({
         return
       }
       if (prompt.cancelled(request) || isFlowCancelled(e) || isWalletRejection(e)) return
-      showReportableError(e, "deposit:frozen-refund", { title: "Refund stopped" })
+      showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
     } finally {
       prompt.settle(request)
       setStage(undefined)
@@ -116,61 +112,59 @@ export function FrozenDepositRefundModal({
 
   if (done)
     return (
-      <Modal variant="create" label="Deposit refunded" onClose={onClose} className="ww-feedback">
+      <Modal variant="create" label={copy.doneTitle} onClose={onClose} className="ww-feedback">
         <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-          Deposit refunded
+          {copy.doneTitle}
         </GradientText>
         <div>
-          <ConfirmationSheetDetailRow label="Amount" value={units(done.refunded)} />
+          <ConfirmationSheetDetailRow label={copy.amount} value={units(done.refunded)} />
           {done.hashes.map((hash) => (
-            <HashRow key={hash} label="Transaction" hash={hash} url={l1TxUrl(hash)} />
+            <HashRow key={hash} label={copy.transaction} hash={hash} url={l1TxUrl(hash)} />
           ))}
         </div>
-        <PrimaryGradientButton title="Done" onClick={onClose} />
+        <PrimaryGradientButton title={copy.done} onClick={onClose} />
       </Modal>
     )
 
   return (
     <Modal
       variant="create"
-      label="Refund a v5 deposit"
+      label={copy.title}
       onClose={stage ? undefined : onClose}
       className="ww-feedback"
     >
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Refund a v5 deposit
+        {copy.title}
       </GradientText>
-      <p className="ww-endpoints__intro">
-        This deposit reached v5 after it closed. Refund it to an Ethereum address, or move it to v6.
-      </p>
+      <p className="ww-endpoints__intro">{copy.intro}</p>
       <div className="ww-feedback__body">
         <TextField
-          label="Send to"
-          placeholder={bridgeMode ? "0x…" : "Your connected wallet, or paste an address"}
+          label={copy.sendTo}
+          placeholder={bridgeMode ? copy.placeholderBridge : copy.placeholder}
           value={typed}
           onChange={setTyped}
-          error={typed && !typedValid ? "That isn't a valid Ethereum address" : undefined}
+          error={typed && !typedValid ? copy.invalidAddress : undefined}
         />
         {target && !cleared && (
           <ScreeningNotice
             verdict={verdict}
-            checkingCopy="Checking the address…"
-            blockedFallback="This address can't receive funds from zk.money."
-            errorCopy="Couldn't check the address."
+            checkingCopy={copy.screening.checking}
+            blockedFallback={copy.screening.blocked}
+            errorCopy={copy.screening.error}
             onRetry={rescreen}
           />
         )}
         <div>
-          <ConfirmationSheetDetailRow label="Amount" value={units(frozen.amount)} />
+          <ConfirmationSheetDetailRow label={copy.amount} value={units(frozen.amount)} />
           <ConfirmationSheetDetailRow
-            label="Deposit address"
+            label={copy.depositAddress}
             value={shortL1Addr(record.sipaAddress)}
           />
-          <ConfirmationSheetDetailRow label="To" value={target ? shortL1Addr(target) : "—"} />
-          <ConfirmationSheetDetailRow label="Network" value={config.l1Chain.name} />
+          <ConfirmationSheetDetailRow label={copy.to} value={target ? shortL1Addr(target) : "—"} />
+          <ConfirmationSheetDetailRow label={copy.network} value={config.l1Chain.name} />
         </div>
         {!bridgeMode && <ExitWalletRow l1={l1} chainName={config.l1Chain.name} />}
-        {stage && <p role="status">{STAGE[stage]}</p>}
+        {stage && <p role="status">{copy.stage[stage]}</p>}
         {stalled && (
           <WalletPromptNote
             walletName={l1.walletName}
@@ -187,7 +181,7 @@ export function FrozenDepositRefundModal({
         )}
       </div>
       <PrimaryGradientButton
-        title="Refund"
+        title={copy.refund}
         isLoading={!!stage}
         isDisabled={!ready || !target || !cleared || !!stage}
         onClick={() => void refund()}
@@ -199,7 +193,7 @@ export function FrozenDepositRefundModal({
           openMigrationDialog()
         }}
       >
-        Move it to v6 instead
+        {copy.moveInstead}
       </TextButton>
     </Modal>
   )

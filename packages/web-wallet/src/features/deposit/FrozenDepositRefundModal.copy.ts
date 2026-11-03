@@ -1,0 +1,33 @@
+export default {
+  title: "Refund a v5 deposit",
+  intro:
+    "This deposit reached v5 after it closed. Refund it to an Ethereum address, or move it to v6.",
+  sendTo: "Send to",
+  placeholder: "Your connected wallet, or paste an address",
+  placeholderBridge: "0x…",
+  invalidAddress: "That isn't a valid Ethereum address",
+  screening: {
+    checking: "Checking the address…",
+    blocked: "This address can't receive funds from zk.money.",
+    error: "Couldn't check the address.",
+  },
+  amount: "Amount",
+  units: "{amount} {symbol}",
+  depositAddress: "Deposit address",
+  to: "To",
+  network: "Network",
+  stage: {
+    "proving": "Making the refund proof…",
+    "signing": "Approve in your wallet…",
+    "awaiting-browser": "Approve in your browser…",
+    "confirming": "Waiting for Ethereum…",
+  },
+  refund: "Refund",
+  moveInstead: "Move it to v6 instead",
+  operationSummary: "Refund v5 deposit",
+  helperTitle: "Refund your v5 deposit",
+  stopped: "Refund stopped",
+  doneTitle: "Deposit refunded",
+  transaction: "Transaction",
+  done: "Done",
+} as const

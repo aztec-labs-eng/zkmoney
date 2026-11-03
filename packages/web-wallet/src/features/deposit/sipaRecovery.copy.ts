@@ -10,6 +10,9 @@ export default {
   wrongChain: "Switch to the deposit's original chain before recovery",
   enterDestination: "Enter the Ethereum address that should receive the recovered funds.",
   keysMismatch: "Wallet keys do not match this deposit's recovery account",
+  signInToLookUp: "Sign in to look up this deposit.",
+  signInToRefund: "Sign in to refund this deposit.",
+  nothingToRefund: "This deposit has nothing left to refund. It may already be refunded.",
   helper: {
     title: "Recover your zk.money deposit",
     amount: "Amount",
