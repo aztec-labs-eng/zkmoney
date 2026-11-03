@@ -55,7 +55,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.addInitScript(() => {
     window.__zkmWalletSeed = {
       ...window.__zkmWalletSeed,
-      "obsidion.obsidion_config:analyticsAsked": "true",
+      "obsidion.obsidion_config:analyticsConsent": "false",
     }
   })
 

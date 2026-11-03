@@ -10,7 +10,7 @@ import {
   DEMO_L2_ADDRESS,
   demoStealthKey,
 } from "../../../src/dev/demoFixtures"
-import { session } from "../../../src/platform/session"
+import { session } from "../../../src/session/session"
 import { ROLLUP, SIPA, SIPA_NEXT } from "./data"
 
 // The desktop launcher's approved send that never reports a hash. `unresolved-funded` also lands the late transfer.

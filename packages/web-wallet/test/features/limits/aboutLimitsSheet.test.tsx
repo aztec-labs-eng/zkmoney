@@ -31,7 +31,7 @@ const freshStore = {
   retry: vi.fn(),
 }
 
-vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
   useDepositTokens: () => ({ settlement: { symbol: "DAI" } }),
 }))
 const allowance = vi.hoisted(() => ({
@@ -54,7 +54,7 @@ vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
 const { LimitsInfoButton, PendingLimitsLink, WalletAboutLimitsSheet } = await import(
   "../../../src/features/limits/AboutLimitsSheet"
 )
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 let root: Root

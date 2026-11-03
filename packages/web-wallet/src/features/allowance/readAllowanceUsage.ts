@@ -11,7 +11,7 @@ import {
   type AllowanceRead,
   type AllowanceUsage,
 } from "@obsidion/front-core"
-import type { ClaimSponsorDeps } from "../onboarding/claimSponsorship"
+import type { ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { broadcastTxHashes } from "../broadcasts/slotExecutor"
 
 /** The split of `read`'s allowance, on the instance and rail that read used. */

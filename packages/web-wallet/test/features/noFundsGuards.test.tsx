@@ -8,6 +8,7 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
@@ -59,10 +60,6 @@ vi.mock("../../src/features/actionGate", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/actionGate")>()),
   useActionVerdict: () => "open",
 }))
-vi.mock("../../src/features/identity/walletIdentity", () => ({
-  loadOnboardedIdentity: () => ({ handle: "me" }),
-  loadWalletIdentity: () => ({ handle: "me", address: "0xme", claimedAt: 1 }),
-}))
 // An offline manifest and L1 client, whose portal cap is above every amount here.
 vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
@@ -70,7 +67,12 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
 vi.mock("../../src/config/env", () => ({
-  getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545", network: "sandbox" }),
+  getConfig: () => ({
+    l1ChainId: 11155111,
+    l1RpcUrl: "http://localhost:8545",
+    network: "sandbox",
+    rpId: "localhost",
+  }),
 }))
 vi.mock("../../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
@@ -275,6 +277,8 @@ beforeEach(() => {
     })),
   })
 })
+
+beforeEach(() => seedOnboarded({ handle: "me", address: "0xme" }, "localhost"))
 
 describe("NewLinkScreen — MAX precision", () => {
   let container: HTMLDivElement

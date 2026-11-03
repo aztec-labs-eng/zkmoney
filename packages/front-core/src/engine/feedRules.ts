@@ -25,7 +25,7 @@ import {
   type SipaDeposit,
 } from "./sipaDeposits"
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
-import type { PendingRegistrationRecord } from "../core/services/registration/PendingRegistrationStore"
+import type { PendingRegistrationRecord } from "./registrationRecord"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 

@@ -3,6 +3,7 @@
  * the session's record, registers it, keeps its watch, runs its claims pass, reads its balance,
  * settles a stored move chunk and runs the move, and publishes one state for Home's line.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -44,16 +45,15 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { openedSession } from "../../platform/session"
+import { openedSession, session as current } from "../../session/session"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
-import { claimSponsorContext } from "../onboarding/claimSponsorship"
-import { loadOxideGenerations } from "../onboarding/oxideGenerations"
-import { RAIL_REGISTERED } from "../onboarding/rails"
-import { unlockedSessionKeys } from "../onboarding/registrationResume"
-import { singleKeyAccount } from "../onboarding/sponsorAccounts"
+import { claimSponsorContext } from "../registration/claimSponsorship"
+import { loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
+import { unlockedSessionKeys } from "../registration/registrationResume"
+import { singleKeyAccount } from "../registration/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
 import { currentTxAmountCap } from "../token/oxideToken"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
@@ -192,7 +192,7 @@ export class PreviousAccountWatcher {
       return
     }
     try {
-      const keys = await getAuthService().sessionKeys()
+      const keys = await current().auth.sessionKeys()
       if (life !== this.life) return
       if (keys?.authProvider !== found.signer) return this.restart(life)
       if (found.previous) await this.check(life, found.previous)
@@ -294,7 +294,7 @@ export class PreviousAccountWatcher {
     }
     const signer = keys.authProvider
     const session = keys.account.getAddress()
-    const record = await getAuthService().accountRecord(session.toString())
+    const record = await current().auth.accountRecord(session.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
       this.clear(life)
@@ -412,7 +412,7 @@ export class PreviousAccountWatcher {
 
   private async register(previous: Previous): Promise<Registered> {
     const account = await singleKeyAccount(
-      { wallet: previous.wallet, session: getAuthService() },
+      { wallet: previous.wallet, session: current().auth },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
@@ -479,7 +479,7 @@ export class PreviousAccountWatcher {
     signal: AbortSignal,
   ): Promise<PreviousMoveResult> {
     await this.settling?.catch(() => {})
-    if (!life) throw new Error("the wallet is locked")
+    if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const { previous } = await life.found
     if (!previous) throw new Error("no previous account to move from")
     if (!previous.signs) throw new Error("the first passkey must be signed in to move the balance")
@@ -528,7 +528,7 @@ async function moveDeps(
 ): Promise<PreviousMoveDeps> {
   const { wallet } = previous
   const session = await unlockedSessionKeys(wallet)
-  if (!session) throw new Error("the wallet is locked")
+  if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
   if (session.authProvider !== previous.signer) throw new SessionChangedError()
   const destination = session.account.getAddress()
   const source = previous.address.toString()
@@ -567,7 +567,7 @@ async function moveDeps(
     },
     outcome: outcomeOf(wallet),
     destinationOk: async () => {
-      const record = await getAuthService().accountRecord(destination.toString())
+      const record = await current().auth.accountRecord(destination.toString())
       if (!record?.passkeySet) return false
       const derived = await wallet.deriveAccountAddress(session.secretKey, record.passkeySet)
       if (!derived.equals(destination) || destination.equals(previous.address)) return false
