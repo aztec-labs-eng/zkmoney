@@ -4,7 +4,7 @@ import {
   fundsIn,
   isTerminalRegistrationPhase,
   loadRecords,
-  registrationNamesLink,
+  registrationSpentLink,
   type PendingRegistrationRecord,
   type RegistrationTerms,
 } from "@obsidion/front-core"
@@ -189,11 +189,15 @@ export function ticketSignupCommitted(fragment: string): boolean {
   return ticketSignupRegistration(fragment) !== null
 }
 
-/** Some registration on this browser, a closed one too, names this link: a signup took it. */
-export function ticketSignupRecorded(fragment: string): boolean {
+/** A registration on this browser, a closed one too, names this link and its claim went out. */
+export function ticketSignupSpent(
+  fragment: string,
+  withdrawals: readonly { recipient: string; phase: string }[],
+): boolean {
   const paylinkId = identityOf(fragment)
   return (
-    !!paylinkId && registrationNamesLink(loadedRegistrations(session().registrations), paylinkId)
+    !!paylinkId &&
+    registrationSpentLink(loadedRegistrations(session().registrations), paylinkId, withdrawals)
   )
 }
 

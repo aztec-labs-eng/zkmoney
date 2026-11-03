@@ -141,12 +141,20 @@ export function currentRegistration(
   )
 }
 
-/** Whether any record, closed ones too, names the link `paylinkId` as the one funding it. */
-export function registrationNamesLink(
+/**
+ * Whether a record, closed ones too, names the link `paylinkId` and the link's claim burned to the
+ * record's address. A record whose link was never claimed leaves the link claimable.
+ */
+export function registrationSpentLink(
   records: readonly PendingRegistrationRecord[],
   paylinkId: string,
+  burns: readonly { recipient: string; phase: string }[],
 ): boolean {
-  return records.some((r) => r.terms?.paylinkId === paylinkId)
+  return records.some((r) => {
+    if (r.terms?.paylinkId !== paylinkId) return false
+    const sipa = r.sipaAddress.toLowerCase()
+    return burns.some((b) => b.recipient.toLowerCase() === sipa && b.phase !== "failed")
+  })
 }
 
 /** The newest failed record, of one wallet when `l2Address` names it. */

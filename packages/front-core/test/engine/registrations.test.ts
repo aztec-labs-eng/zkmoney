@@ -9,7 +9,7 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import { loadRecords } from "../../src/engine/persistentStore"
 import {
   createRegistrations,
-  registrationNamesLink,
+  registrationSpentLink,
   type PendingRegistrationRecord,
 } from "../../src/engine/registrations"
 import {
@@ -487,18 +487,31 @@ describe("createRegistrations writes", () => {
   })
 })
 
-describe("registrationNamesLink", () => {
+describe("registrationSpentLink", () => {
   const LINK = `0x${"ab".repeat(32)}`
   const ticket = (phase: PendingRegistrationRecord["phase"]) =>
     legacyRecord({ phase, terms: { feeWaived: true, paylinkFunded: true, paylinkId: LINK } })
+  const claim = (phase: string) => [{ recipient: OPEN, phase }]
 
-  it("names the link a confirmed signup spent, so its claim is never offered again", () => {
-    expect(registrationNamesLink([ticket("confirmed")], LINK)).toBe(true)
-    expect(registrationNamesLink([ticket("awaiting_deposit")], LINK)).toBe(true)
+  it("spends the link a confirmed signup's claim burned, so its claim is never offered again", () => {
+    expect(registrationSpentLink([ticket("confirmed")], LINK, claim("completed"))).toBe(true)
+    expect(registrationSpentLink([ticket("failed_taken")], LINK, claim("l2_mined"))).toBe(true)
   })
 
-  it("names no link the records do not bind", () => {
-    expect(registrationNamesLink([ticket("confirmed")], `0x${"cd".repeat(32)}`)).toBe(false)
-    expect(registrationNamesLink([legacyRecord({ phase: "confirmed" })], LINK)).toBe(false)
+  it("leaves a closed signup's unclaimed link claimable", () => {
+    for (const phase of ["failed_taken", "failed_terminal", "replaced", "confirmed"] as const)
+      expect(registrationSpentLink([ticket(phase)], LINK, [])).toBe(false)
+    expect(registrationSpentLink([ticket("failed_taken")], LINK, claim("failed"))).toBe(false)
+    const elsewhere = [{ recipient: `0x${"99".repeat(20)}`, phase: "completed" }]
+    expect(registrationSpentLink([ticket("failed_taken")], LINK, elsewhere)).toBe(false)
+  })
+
+  it("spends no link the records do not bind", () => {
+    expect(
+      registrationSpentLink([ticket("confirmed")], `0x${"cd".repeat(32)}`, claim("completed")),
+    ).toBe(false)
+    expect(
+      registrationSpentLink([legacyRecord({ phase: "confirmed" })], LINK, claim("completed")),
+    ).toBe(false)
   })
 })
