@@ -36,7 +36,7 @@ function deferred() {
 }
 
 /** What the boot builds: the wallet over its node. */
-const WALLET = { node: {} }
+const WALLET = { node: {}, pxe: { stop: async () => {} } }
 const IDENTITY = {
   l1ChainId: 31337,
   rollupVersion: "1",
@@ -244,6 +244,23 @@ describe("PxeBootProvider", () => {
       expect(h.reloadPage).not.toHaveBeenCalled()
     },
   )
+
+  // Its store's worker writes OPFS, and Chrome crashes a tab that navigates mid-write.
+  it("stops a booted PXE before the page leaves", async () => {
+    const order: string[] = []
+    const stop = vi.fn(async () => void order.push("stop"))
+    h.createWallet.mockResolvedValue({ node: {}, pxe: { stop } })
+    await mount()
+    await flush()
+    vi.stubGlobal("location", { assign: () => order.push("navigate") })
+    try {
+      const { leavePage } = await import("../../../src/platform/storage/walletStorage")
+      await leavePage("/claim")
+      expect(order).toEqual(["stop", "navigate"])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("BootSplash", () => {

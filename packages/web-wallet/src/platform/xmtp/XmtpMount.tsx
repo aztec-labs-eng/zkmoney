@@ -32,6 +32,7 @@ import { getConfig } from "../../config/env"
 import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { session, useSession, type Session } from "../../session/session"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
+import { beforePageExit } from "../storage/walletStorage"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
@@ -243,7 +244,12 @@ export function XmtpMount(): null {
       log: (message, ...args) => console.warn(message, ...args),
     })
     lifecycle.start()
-    return () => lifecycle.stop()
+    // The client's worker writes its OPFS database.
+    const offExit = beforePageExit(() => lifecycle.stopAndClose())
+    return () => {
+      offExit()
+      lifecycle.stop()
+    }
   }, [ready, networkId, session])
   return null
 }

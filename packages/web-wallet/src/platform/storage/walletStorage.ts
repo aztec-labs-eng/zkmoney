@@ -603,23 +603,62 @@ async function visitOtherDatabases<T>(
   return results
 }
 
+const exitSteps = new Set<() => Promise<void> | void>()
+
+/**
+ * Work to stop before this page navigates away, run in the order added; the returned function
+ * removes it. Chrome crashes the tab when a navigation tears down a worker in the middle of an
+ * OPFS sync-handle write, so every worker that writes OPFS stops first.
+ */
+export function beforePageExit(step: () => Promise<void> | void): () => void {
+  exitSteps.add(step)
+  return () => void exitSteps.delete(step)
+}
+
 /** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
 export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
+  await releaseForExit()
   if (replace) location.replace(url)
   else location.assign(url)
 }
 
 export async function reloadPage(): Promise<void> {
-  await flushForExit()
+  await releaseForExit()
   location.reload()
 }
 
 /**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
+ * Leaves no worker writing OPFS: the writers stop, then every queued write saves. The store stays
+ * open, idle, for the page's last render; an open handle with no write in flight is safe.
+ */
+async function releaseForExit(): Promise<void> {
+  for (const step of exitSteps) await runExitStep(step)
+  await flushForExit()
+}
+
+/**
+ * Nothing an exit waits on may trap the user on the page: a step that runs this long, or a
+ * database with no write saved for this long, is given up. A queue that keeps saving is waited
+ * out however long it is.
  */
 const EXIT_STALL_MS = 5_000
+
+async function runExitStep(step: () => Promise<void> | void): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stalled = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      console.error("[walletStorage] leaving before a step finished")
+      resolve()
+    }, EXIT_STALL_MS)
+  })
+  try {
+    await Promise.race([Promise.resolve().then(step), stalled])
+  } catch (e) {
+    console.error("[walletStorage] a step before leaving failed:", e)
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function flushForExit(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined

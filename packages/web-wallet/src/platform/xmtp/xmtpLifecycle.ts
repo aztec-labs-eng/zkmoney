@@ -139,6 +139,7 @@ export class XmtpLifecycle {
   private errored = false
   private requesting = false
   private client: XmtpClientHandle | null = null
+  private leading: Promise<void> | null = null
   private abort: AbortController | null = null
   private construction: AbortController | null = null
   private releaseHold: (() => void) | null = null
@@ -163,6 +164,12 @@ export class XmtpLifecycle {
     this.setState("off")
   }
 
+  /** `stop`, resolved once the client has closed: a leaving page waits for its OPFS writes. */
+  async stopAndClose(): Promise<void> {
+    this.stop()
+    await this.leading
+  }
+
   private onVisibility(): void {
     if (this.stopped) return
     // A construction failure is transient: any visibility transition retries.
@@ -185,7 +192,11 @@ export class XmtpLifecycle {
     // Pending grant means another tab is leader.
     this.setState("another-tab")
     try {
-      await this.deps.locks.request(XMTP_LOCK_NAME, { signal: abort.signal }, () => this.lead())
+      await this.deps.locks.request(
+        XMTP_LOCK_NAME,
+        { signal: abort.signal },
+        () => (this.leading = this.lead()),
+      )
     } catch {
       // AbortError — request withdrawn (hidden / stopped).
     } finally {

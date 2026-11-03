@@ -19,7 +19,7 @@ import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./bbWasmPath"
 import { isActiveTab } from "./storage/activeTab"
-import { reloadPage } from "./storage/walletStorage"
+import { beforePageExit, reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
 /** `bb` is where the PXE's prover loads bb.js, when the page serves it. */
@@ -112,6 +112,8 @@ const createWallet: CreateWallet = (node, { store, identity }, { wasmPath }) => 
 async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   try {
     const wallet = await create(node, target, barretenbergWasm())
+    // Stopping drains the PXE's queue and closes its OPFS store.
+    beforePageExit(() => wallet.pxe.stop())
     setActiveGenerationNode(wallet.node)
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
