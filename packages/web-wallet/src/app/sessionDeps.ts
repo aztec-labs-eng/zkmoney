@@ -6,7 +6,6 @@ import {
   BroadcastDeferred,
   ContactStorage,
   TokenStorage,
-  getTokenServiceFactory,
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
@@ -73,12 +72,8 @@ const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
-/** A v4-canonical device builds the v4-origin service (`setTokenServiceFactory`). */
 async function createToken(wallet: ObsidionWallet, account: ObsidionAccount) {
-  const factory = getTokenServiceFactory()
-  const token = factory
-    ? await factory({ wallet, account })
-    : await TokenService.create(wallet, account)
+  const token = await TokenService.create(wallet, account)
   await seedTokenRow(token)
   return token
 }
