@@ -14,7 +14,7 @@ import { isGateCancelled, useCeremonyGate } from "../../identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
 import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
-import type { OnboardingKeys } from "../../../session/account"
+import { type OnboardingKeys } from "../../../session/account"
 import { reusePasskeyAccount } from "../oxideOnboarding"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {
@@ -23,7 +23,7 @@ import {
 } from "../../registration/registrationQuoteRecovery"
 import { askedTotal } from "../../registration/registrationAsk"
 import { formatDepositDue } from "../steps/DepositTermsRows"
-import { useSession } from "../../../session/session"
+import { useSession, signedInAccount } from "../../../session/session"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -64,7 +64,13 @@ export function RegistrationRefundAction({
     setRefusal(undefined)
     try {
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
-      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address, undefined, gate)
+      const keys = await reusePasskeyAccount(
+        obsidionWallet,
+        signedInAccount,
+        record.l2Address,
+        undefined,
+        gate,
+      )
       if (reloadIfSessionSwitched(null, record.l2Address)) return
       if (restart) await onRestart(keys)
       else

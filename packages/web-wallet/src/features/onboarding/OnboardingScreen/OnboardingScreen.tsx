@@ -43,10 +43,7 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { useAsyncAction, useNextRoute } from "../../../ui/hooks"
-import {
-  hasDepositAdmission,
-  useDepositAdmission,
-} from "../../registration/admission"
+import { hasDepositAdmission, useDepositAdmission } from "../../registration/admission"
 import {
   PHONE_CREATION,
   isGateCancelled,
@@ -251,14 +248,14 @@ import {
   useRegistrationSchedule,
   useRegistrationTerms,
 } from "../../registration/registrationTerms"
-import { firstWalletEntry } from "../walletEntry"
 import {
   rememberRegistrationRoute,
   reportRegistrationDepositFunded,
   reportRegistrationDepositSwept,
   reportRegistrationLapsed,
 } from "../../registration/registrationFunnel"
-import { handOffAccount, session, useSession } from "../../../session/session"
+import { bestEffort } from "@obsidion/core/errors"
+import { handOffAccount, session, useSession, signedInAccount } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
 import styles from "./OnboardingScreen.module.css"
@@ -797,7 +794,12 @@ export function OnboardingScreen({
         entry: fromPaylink ? "ticket" : entryCohort,
       })
     if (address === undefined) report()
-    else void firstWalletEntry(address).then((first) => first && report())
+    // Only the account's first entry reports; a mark that cannot be read is not a first.
+    else
+      void bestEffort(
+        "unknown",
+        session().accountRecord?.firstEntry() ?? Promise.resolve(false),
+      ).then((first) => first && report())
     intoWallet()
   }
 
@@ -1250,6 +1252,7 @@ export function OnboardingScreen({
           const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
             reusePasskeyAccount(
               obsidionWallet,
+              signedInAccount,
               prior.l2Address,
               { credentialId: prior.credentialId },
               gate,
@@ -1274,6 +1277,7 @@ export function OnboardingScreen({
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
           reusePasskeyAccount(
             obsidionWallet,
+            signedInAccount,
             expectedAddress,
             { credentialId: cached.credentialId },
             gate,
@@ -1304,7 +1308,15 @@ export function OnboardingScreen({
             : { discover: true, chooser: true }
           : { credentialId: await getAuthService()?.rootCredentialId?.(namelessAddress) }
         const keys = await passkeyAttempt(REUSE_PASSKEY, gen, (own) =>
-          reusePasskeyAccount(obsidionWallet, namelessAddress, hints, gate, signal, own),
+          reusePasskeyAccount(
+            obsidionWallet,
+            signedInAccount,
+            namelessAddress,
+            hints,
+            gate,
+            signal,
+            own,
+          ),
         )
         if (gen === opGen.current) handOffAccount(keys.account)
         return keys
@@ -1369,12 +1381,10 @@ export function OnboardingScreen({
         }
         if (!obsidionWallet) throw new WalletError("wallet.missing")
         const built = await createAccount(
-          { wallet: obsidionWallet, authService: getAuthService() },
-          false,
+          { wallet: obsidionWallet, authService: getAuthService(), accounts: signedInAccount },
           AUTH_TYPE.WEB_AUTHN,
           statusForAttempt(own),
           handle,
-          undefined,
           {
             prod: config.network !== Network.SANDBOX,
             route,
@@ -1871,6 +1881,7 @@ export function OnboardingScreen({
               keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
                 reusePasskeyAccount(
                   obsidionWallet,
+                  signedInAccount,
                   rec.l2Address,
                   fromPaylink && resumingTicket
                     ? { credentialId: ticketAttempt.credentialId }
@@ -1948,6 +1959,7 @@ export function OnboardingScreen({
             const keys = await passkeyAttempt(REUSE_PASSKEY, opGen.current, (own) =>
               reusePasskeyAccount(
                 obsidionWallet,
+                signedInAccount,
                 rec.l2Address,
                 fromPaylink && resumingTicket
                   ? { credentialId: ticketAttempt.credentialId }

@@ -11,7 +11,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
-import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 import {
   type HeldRequest,
   pageHide,
@@ -95,18 +94,20 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
  * with `h.unlockError`, and each retry runs `h.retryUnlock` first.
  */
 async function openLockedSession() {
-  const { AccountStorage, resource } = await import("@obsidion/front-core")
+  const { resource } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
-  const accounts = AccountStorage.get(new InMemoryStorageAdapter())
-  await accounts.setAccount({
-    name: "Account 1",
-    completeAddress: "0xacct",
-    signKeyConfig: {
-      type: AUTH_TYPE.WEB_AUTHN,
-      webauthnData: { credentialId: "cred", pubkey: "p" },
-    },
-  })
+  const { giveAccountRecord } = await import("../../support/accountRecord")
   const session = openTestSession({ wallet: h.wallet })
+  await giveAccountRecord(
+    {
+      completeAddress: "0xacct",
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: { credentialId: "cred", pubkey: "p" },
+      },
+    },
+    session,
+  )
   let builds = 0
   const account = resource("account", { from: [], backoff: "manual" }, async () => {
     if (builds++ > 0) await h.retryUnlock()

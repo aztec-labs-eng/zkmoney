@@ -9,6 +9,8 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -81,7 +83,6 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  AccountStorage: { get: () => ({ addWebauthnAccount: h.addWebauthnAccount }) },
   createOxideL1Reader: () => ({
     readNameOf: h.readNameOf,
     readAuthKeys: h.readAuthKeys,
@@ -264,6 +265,8 @@ const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn
   expect(h.addWebauthnAccount).not.toHaveBeenCalled()
 }
 
+const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
+
 beforeEach(() => {
   vi.clearAllMocks()
   const store = new Map<string, string>()
@@ -285,6 +288,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.asserts.length = 0
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -296,11 +300,13 @@ describe("enterWithPasskey under a credential hint", () => {
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     expect(getActiveCredentialId()).toBe(a.credentialId)
     expect(service.recordsStale()).toBe(false)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: a.credentialId, pubkey: a.pubkey }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: a.credentialId, pubkey: a.pubkey }),
+      },
+    })
   })
 
   it("the pinned request does not depend on the posture the wallet reads", async () => {
@@ -309,6 +315,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     ceremony.asserts.length = 0
     await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -324,6 +331,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.asserts.length = 0
     const { gate } = gateFor()
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: registry,
@@ -342,6 +350,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -363,6 +372,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.opts.assertOverride = () => b.credentialId
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -382,11 +392,13 @@ describe("enterWithPasskey under a credential hint", () => {
       },
       passkeySet: [a.pubkey, b.pubkey],
     })
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: b.credentialId, pubkey: b.pubkey }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: b.credentialId, pubkey: b.pubkey }),
+      },
+    })
   })
 
   it("a backup passkey whose envelope does not open is the envelope refusal, nothing written", async () => {
@@ -399,6 +411,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -414,6 +427,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -447,6 +461,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ]
     await expect(
       enterWithPasskey(wallet, config, undefined, {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: anchorsOther,
@@ -456,6 +471,7 @@ describe("enterWithPasskey under a credential hint", () => {
     // Pinned to the account's keys, the key is settled by the read: the mismatch stays the identity's.
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: anchorsOther,
@@ -478,6 +494,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const wallet = walletFor(a.secretKey)
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -494,6 +511,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.opts.prfAtAssert = false
     await expect(
       enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -505,6 +523,7 @@ describe("enterWithPasskey under a credential hint", () => {
     controller.abort()
     await expect(
       enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate,
         tiers: registry,
@@ -519,6 +538,7 @@ describe("enterWithPasskey under a credential hint", () => {
     h.readNameOf.mockResolvedValue(nameOf("bob"))
     remember(a, "bob")
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -532,6 +552,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: [],
@@ -561,6 +582,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await record(service, a, ELSEWHERE)
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -604,6 +626,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.opts.assertOverride = () => a.credentialId
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -636,6 +659,7 @@ describe("enterWithPasskey under a credential hint", () => {
     } as never
     // Nothing cancels the first entry: only the second's commit ends it.
     const enteringA = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -644,6 +668,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await until(() => createObsidionAccount.mock.calls.length === 1)
     ceremony.opts.assertOverride = () => b.credentialId
     const enteredB = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -654,11 +679,13 @@ describe("enterWithPasskey under a credential hint", () => {
     await expect(enteringA).rejects.toSatisfy(isCommittedFailure)
     expect(createObsidionAccount).toHaveBeenCalledTimes(2)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: b.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
+      },
+    })
     expect(getActiveCredentialId()).toBe(b.credentialId)
     expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
   })
@@ -679,6 +706,7 @@ describe("enterWithPasskey under a credential hint", () => {
       createObsidionAccount,
     } as never
     const enteringA = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -700,6 +728,7 @@ describe("enterWithPasskey under a credential hint", () => {
     try {
       ceremony.opts.assertOverride = () => b.credentialId
       const enteredB = await enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -712,11 +741,13 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(released).toBe(true)
     await expect(enteringA).rejects.toSatisfy(isCommittedFailure)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: b.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
+      },
+    })
     expect(getActiveCredentialId()).toBe(b.credentialId)
   })
 
@@ -754,6 +785,7 @@ describe("enterWithPasskey under a credential hint", () => {
     // there and its build waits.
     h.readUserRecord.mockResolvedValueOnce({ l2Address: ELSEWHERE, rollupVersion: 1n })
     const first = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: named,
@@ -762,6 +794,7 @@ describe("enterWithPasskey under a credential hint", () => {
     await until(() => createObsidionAccount.mock.calls.length === 1)
     // The same key and credential under the chain's two-key list: a newer session, same storage id.
     const second = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: named,
@@ -771,11 +804,13 @@ describe("enterWithPasskey under a credential hint", () => {
     building.resolve(elsewhere)
     await expect(first).rejects.toSatisfy(isCommittedFailure)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: a.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
+      },
+    })
     expect(await map.get(a.credentialId)).toMatchObject({
       l2Address: ADDR,
       passkeySet: [a.pubkey, b.pubkey],
@@ -811,6 +846,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     ceremony.opts.assertOverride = () => a.credentialId
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -848,6 +884,7 @@ describe("enterWithPasskey under a credential hint", () => {
     ceremony.opts.assertOverride = () => b.credentialId
     const cancel = new AbortController()
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -860,11 +897,13 @@ describe("enterWithPasskey under a credential hint", () => {
     cancel.abort()
     building.resolve(account)
     await expect(entering).rejects.toSatisfy(isGateCancelled)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: b.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
+      },
+    })
     expect(await map.get(b.credentialId)).toMatchObject({
       l2Address: ADDR,
       isMskRoot: false,
@@ -900,6 +939,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     ceremony.opts.assertOverride = () => b.credentialId
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -952,6 +992,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     ceremony.opts.assertOverride = () => a.credentialId
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -969,6 +1010,7 @@ describe("enterWithPasskey under a credential hint", () => {
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1001,6 +1043,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     ceremony.opts.assertOverride = () => a.credentialId
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1029,6 +1072,7 @@ describe("enterWithPasskey under a credential hint", () => {
     // A laptop sign-in admits the local copy, so the browser answers with a `platform` attachment;
     // a bound-slot mismatch from it is the certain wrong key.
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1049,6 +1093,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const wallet = walletFor(a.secretKey)
     const result = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1105,6 +1150,7 @@ describe("enterWithPasskey under a credential hint", () => {
       h.addWebauthnAccount.mockImplementationOnce(async () => cancel.abort())
       await expect(
         enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+          accounts: accounts,
           contractService: {} as never,
           gate: gateFor().gate,
           tiers: registry,
@@ -1125,6 +1171,7 @@ describe("enterWithPasskey under a credential hint", () => {
     h.addWebauthnAccount.mockImplementationOnce(async () => service.lockOut())
     await expect(
       enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -1140,6 +1187,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@bob")
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1191,7 +1239,13 @@ describe("enterWithPasskey under a credential hint", () => {
         walletFor(a.secretKey, { createObsidionAccount }),
         config,
         "alice",
-        { contractService: {} as never, gate: gateFor().gate, tiers: registry, hints: hint(a) },
+        {
+          accounts: accounts,
+          contractService: {} as never,
+          gate: gateFor().gate,
+          tiers: registry,
+          hints: hint(a),
+        },
       )
       expect(result).toMatchObject({ entered: true, address: ADDR })
       if (!result.entered) throw new Error("not entered")
@@ -1203,11 +1257,13 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(getActiveCredentialId()).toBe(a.credentialId)
     expect((await service.getSecretKey())?.equals(a.secretKey)).toBe(true)
     expect(createObsidionAccount).toHaveBeenCalledTimes(1)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: a.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
+      },
+    })
   })
 
   it("the collected keys are the session pair for its own account, refused for an account the session left", async () => {
@@ -1228,6 +1284,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     await record(service, a, ADDR)
     const result = await enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1247,6 +1304,7 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate: gateFor().gate,
         tiers: registry,
@@ -1260,6 +1318,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), config, undefined, {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: [],
@@ -1290,6 +1349,7 @@ describe("strictTag on the session's own key", () => {
     remember(a, "bob")
     const wallet = walletFor(a.secretKey)
     const strict = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1298,6 +1358,7 @@ describe("strictTag on the session's own key", () => {
     })
     expect(strict).toMatchObject({ entered: false, reason: "confirm" })
     const plain = await enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1317,6 +1378,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const { gate } = gateFor()
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: registry,
@@ -1334,6 +1396,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     ended.abort()
     await expect(
       enterWithPasskey(wallet, config, "alice", {
+        accounts: accounts,
         contractService: {} as never,
         gate,
         tiers: registry,
@@ -1365,6 +1428,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: tier,
@@ -1388,6 +1452,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1410,6 +1475,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const wallet = walletFor(a.secretKey, { createObsidionAccount })
     const cancel = new AbortController()
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1424,11 +1490,13 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     // stored account to keep it.
     expect(await service.rootCredentialId()).toBe(a.credentialId)
     expect(service.isUnlocked()).toBe(true)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith(
-      "Account 1",
-      `${ADDR}:complete`,
-      expect.objectContaining({ credentialId: a.credentialId }),
-    )
+    expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
+      },
+    })
   })
 
   it("while the record waits on the identity map's write: no record written", async () => {
@@ -1447,6 +1515,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     })
     const cancel = new AbortController()
     const entering = enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1470,6 +1539,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     h.storageIdFromSecret.mockImplementationOnce(() => deriving.promise)
     const cancel = new AbortController()
     const entering = enterWithPasskey(walletFor(a.secretKey), config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate: gateFor().gate,
       tiers: registry,
@@ -1506,6 +1576,7 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const cancel = new AbortController()
     const wallet = walletFor(a.secretKey)
     const entering = enterWithPasskey(wallet, config, "alice", {
+      accounts: accounts,
       contractService: {} as never,
       gate,
       tiers: registry,

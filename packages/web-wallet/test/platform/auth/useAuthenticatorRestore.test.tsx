@@ -4,7 +4,13 @@
  * returns the key with no ceremony.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AccountStorage, fixed, resource } from "@obsidion/front-core"
+import {
+  createAccountRecord,
+  fixed,
+  memoryBackend,
+  openDatabase,
+  resource,
+} from "@obsidion/front-core"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedBootConfig } from "../../support/seedBootConfig"
@@ -19,9 +25,10 @@ const { bindWalletAuth, getAuthService, writeStoredSigner } = await import(
   "../../../src/platform/auth/useAuthenticator"
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
-const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { pageDatabase } = await import("../../../src/platform/storage/deviceKeys")
-const accounts = AccountStorage.get(webStorage)
+/** A fresh device database each test, as the page's is. */
+let accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
+const accountsOf = () => accounts
 const {
   readCachedMsk,
   setActiveCredentialId,
@@ -48,14 +55,18 @@ async function seedSession() {
 }
 
 const seedAccount = () =>
-  accounts.addWebauthnAccount("Account 1", `${ADDR}:complete`, {
-    credentialId: CRED,
-    pubkey: PUBKEY,
+  accounts.save({
+    completeAddress: `${ADDR}:complete`,
+    signKeyConfig: {
+      type: AUTH_TYPE.WEB_AUTHN,
+      webauthnData: { credentialId: CRED, pubkey: PUBKEY },
+    },
   })
 
 beforeAll(seedBootConfig)
 
 beforeEach(async () => {
+  accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
   localStorage.clear()
   getAuthService().clear()
   h.wallet = undefined
@@ -72,6 +83,7 @@ const render = async () =>
           { from: [], backoff: "manual" },
           async () => undefined,
         ),
+    accountsOf,
   )
 
 // The service is a process singleton and keeps what the wallet injected; the no-wallet case runs first.
@@ -118,9 +130,8 @@ describe("the stored signer", () => {
       pubkey: "cd".repeat(64),
       authenticatorType: "security-key" as const,
     }
-    await writeStoredSigner(signer)
-    expect(await accounts.getAccount()).toEqual({
-      name: "Account 1",
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toEqual({
       completeAddress: `${ADDR}:complete`,
       signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: signer },
     })
@@ -128,18 +139,17 @@ describe("the stored signer", () => {
 
   it("leaves an account that no passkey signs for, or no account, alone", async () => {
     const signer = { credentialId: "cred-2", pubkey: "cd".repeat(64) }
-    await writeStoredSigner(signer)
-    expect(await accounts.getAccount()).toBeUndefined()
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toBeUndefined()
     const other = {
-      name: "x",
       completeAddress: ADDR,
       signKeyConfig: {
         type: AUTH_TYPE.ECDSA_K256,
         webauthnData: { credentialId: CRED, pubkey: PUBKEY },
       },
     }
-    await accounts.setAccount(other)
-    await writeStoredSigner(signer)
-    expect(await accounts.getAccount()).toEqual(other)
+    await accounts.save(other)
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toEqual(other)
   })
 })

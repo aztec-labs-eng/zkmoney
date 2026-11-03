@@ -31,7 +31,12 @@ import {
   type PasskeyClassification,
 } from "@obsidion/passkey-web"
 import { peekAuthService } from "../../../platform/auth/useAuthenticator"
-import { handOffAccount, servesAnotherAccount, useSession } from "../../../session/session"
+import {
+  handOffAccount,
+  servesAnotherAccount,
+  useSession,
+  signedInAccount,
+} from "../../../session/session"
 import { getActiveStorageId } from "../../../platform/storage/activeStorage"
 import { EndpointsModal } from "../../../ui/EndpointsModal"
 import { useHoldEndpoints } from "../../../ui/endpointsHold"
@@ -1003,6 +1008,7 @@ export function EnterAppScreen() {
         result = await attempt.run(
           (own) =>
             enterWithPasskey(obsidionWallet!, config, handle || undefined, {
+              accounts: signedInAccount,
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
               gate: promptGate,
@@ -1059,6 +1065,7 @@ export function EnterAppScreen() {
         result = await attempt.run(
           (own) =>
             enterWithPasskey(obsidionWallet!, config, tag || undefined, {
+              accounts: signedInAccount,
               contractService: contractService!,
               ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
               gate: promptGate,
@@ -1145,6 +1152,7 @@ export function EnterAppScreen() {
           result = await attempt.run(
             (own) =>
               enterWithPasskey(obsidionWallet!, config, target.tag, {
+                accounts: signedInAccount,
                 contractService: contractService!,
                 ...(boundGrantToken ? { grantToken: boundGrantToken } : {}),
                 gate: promptGate,

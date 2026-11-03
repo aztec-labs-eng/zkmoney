@@ -1,8 +1,8 @@
 import {
-  AccountStorage,
   bestEffort,
   compAddrToAztecAddrStr,
   valueOf,
+  type AccountRecord,
   type Resource,
   type WebAuthnData,
   WalletError,
@@ -90,9 +90,12 @@ export function peekAuthService(): WebAlphaAuthService | undefined {
   return singleton
 }
 
+/** The signed-in session's account record, or none for a visitor. */
+export type AccountsOf = () => Pick<AccountRecord, "get" | "save"> | null
+
 /** The stored account as a cache restore compares it. */
-async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
-  const account = await AccountStorage.get().getAccount()
+async function readStoredAccount(accounts: AccountsOf): Promise<StoredAccountSnapshot | null> {
+  const account = await accounts()?.get()
   if (!account) return null
   const passkey =
     account.signKeyConfig.type === AUTH_TYPE.WEB_AUTHN ? account.signKeyConfig.webauthnData : null
@@ -106,34 +109,37 @@ async function readStoredAccount(): Promise<StoredAccountSnapshot | null> {
 }
 
 /** Names `signer` as the stored account's signer, at the address it already holds. */
-export async function writeStoredSigner(signer: WebAuthnData): Promise<void> {
-  const accounts = AccountStorage.get()
-  const account = await accounts.getAccount()
+export async function writeStoredSigner(accounts: AccountsOf, signer: WebAuthnData): Promise<void> {
+  const record = accounts()
+  const account = await record?.get()
   if (account?.signKeyConfig.type !== AUTH_TYPE.WEB_AUTHN) return
-  await accounts.addWebauthnAccount(account.name, account.completeAddress, signer)
+  await record?.save({
+    ...account,
+    signKeyConfig: { ...account.signKeyConfig, webauthnData: signer },
+  })
 }
 
 /**
  * The auth service over `wallet`: its address derivation and the stored account, so a cached key
  * can be proved before the account's unlock asks for it.
  */
-export function walletAuth(wallet: ObsidionWallet): WebAlphaAuthService {
+export function walletAuth(wallet: ObsidionWallet, accounts: AccountsOf): WebAlphaAuthService {
   const service = getAuthService()
   service.setAddressDeriver(async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
   )
-  service.setAccountReader(readStoredAccount)
-  service.setSignerWriter(writeStoredSigner)
+  service.setAccountReader(() => readStoredAccount(accounts))
+  service.setSignerWriter((signer) => writeStoredSigner(accounts, signer))
   return service
 }
 
 /** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
-export function bindWalletAuth(wallet: Resource<ObsidionWallet>): void {
+export function bindWalletAuth(wallet: Resource<ObsidionWallet>, accounts: AccountsOf): void {
   const bind = () => {
     const ready = valueOf(wallet)
     if (!ready) return
     off()
-    walletAuth(ready)
+    walletAuth(ready, accounts)
   }
   const off = wallet.subscribe(bind)
   bind()

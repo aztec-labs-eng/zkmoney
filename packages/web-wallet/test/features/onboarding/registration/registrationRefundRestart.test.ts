@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import { giveAccountRecord } from "../../../support/accountRecord"
 import { holdAtSipa } from "../../../support/sipaDeposits"
 import { walletStorage } from "../../../../src/platform/storage/walletStorage"
 import {
@@ -40,9 +42,7 @@ import {
 } from "../../../../src/features/registration/registrationTerms"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { reconcileRegistrationRefund } from "../../../../src/features/registration/registrationQuoteRecovery"
-import {
-  hasDepositAdmission,
-} from "../../../../src/features/registration/admission"
+import { hasDepositAdmission } from "../../../../src/features/registration/admission"
 import { saveWalletIdentity } from "../../../../src/session/account"
 import { signOut } from "../../../../src/features/identity/signOut"
 import {
@@ -88,7 +88,6 @@ vi.mock("@obsidion/front-core", async (original) => ({
   },
   createRegistrationSipaDeriver: () => h.derive,
   buildRegistrationSelfSweepCall: h.buildSweep,
-  resolveStoredCredentialId: async () => "cred-demo",
   createOxideL1Reader: () => ({
     predictAccountAddress: async () => OWNER,
     readUserAddress: h.registeredOwner,
@@ -276,10 +275,21 @@ const keys = {
 } as never
 beforeEach(async () => {
   // The session's pending-deposit observer is the one a case drives.
-  Object.defineProperty(openTestSession(), "sipaProcessingObserver", {
+  const session = openTestSession()
+  Object.defineProperty(session, "sipaProcessingObserver", {
     configurable: true,
     get: () => h.observer.current,
   })
+  await giveAccountRecord(
+    {
+      completeAddress: L2,
+      signKeyConfig: {
+        type: AUTH_TYPE.WEB_AUTHN,
+        webauthnData: { credentialId: "cred-demo", pubkey: "p" },
+      },
+    },
+    session,
+  )
   freshPayloads.clear()
   vi.clearAllMocks()
   h.withdrawalFee.mockResolvedValue(0n)

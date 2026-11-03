@@ -1,4 +1,5 @@
 import { withSessionLock } from "../../platform/storage/activeStorage"
+import { AUTH_TYPE } from "@obsidion/sdk"
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
  * (`startOxideRegistrationSession`, `resolveTagViaRegistry`): the gasless L1 NameClaim
@@ -23,7 +24,6 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
-  AccountStorage,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
@@ -44,6 +44,7 @@ import {
   type ResolvedMsk,
   type OxideRegistrationStage,
   goldenTicketCoverage,
+  type AccountRecord,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -70,11 +71,7 @@ import type {
   PrfSlot,
   RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import {
-  getOxideTuple,
-  l1PublicClient,
-  requireTupleField,
-} from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import {
   AmbiguousPasskeyError,
@@ -172,17 +169,23 @@ export interface EnteredClaim {
   ensDomain: string
 }
 
+/** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
+export type AccountsOf = () => Pick<AccountRecord, "save">
+
 /** Persist the account so a reload's session can unlock it. */
-async function persistAccount(account: ObsidionAccount, credentialId: string, pubkey: string) {
-  await AccountStorage.get().addWebauthnAccount(
-    "Account 1",
-    account.getCompleteAddress().toString(),
-    {
-      credentialId,
-      pubkey,
-      authenticatorType: "platform",
+async function persistAccount(
+  accounts: AccountsOf,
+  account: ObsidionAccount,
+  credentialId: string,
+  pubkey: string,
+) {
+  await accounts().save({
+    completeAddress: account.getCompleteAddress().toString(),
+    signKeyConfig: {
+      type: AUTH_TYPE.WEB_AUTHN,
+      webauthnData: { credentialId, pubkey, authenticatorType: "platform" },
     },
-  )
+  })
 }
 
 /**
@@ -213,6 +216,7 @@ async function persistAccount(account: ObsidionAccount, credentialId: string, pu
  */
 async function adoptRecoveredAccount(
   wallet: ObsidionWallet,
+  accounts: AccountsOf,
   recovered: WebRecoverResult,
   msk: Fr,
   slot: PrfSlot,
@@ -270,7 +274,7 @@ async function adoptRecoveredAccount(
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await withSessionLock(async () => {
       if (!held()) throw new SessionChangedError()
-      await persistAccount(account, recovered.credentialId, recovered.pubkey)
+      await persistAccount(accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
       if (!held()) throw new SessionChangedError()
@@ -725,6 +729,7 @@ async function candidateDeriving(
  */
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
+  accounts: AccountsOf,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
@@ -741,6 +746,7 @@ export async function reusePasskeyAccount(
   if (!picked) throw new PasskeyMismatchError()
   const { account, held } = await adoptRecoveredAccount(
     wallet,
+    accounts,
     settled,
     picked.msk,
     picked.slot,
@@ -1091,6 +1097,7 @@ export async function enterWithPasskey(
   handle: string | undefined,
   options: {
     contractService: ContractService
+    accounts: AccountsOf
     tiers?: AnchorTier[]
     grantToken?: string
     gate: CeremonyGate
@@ -1221,6 +1228,7 @@ export async function enterWithPasskey(
   const adopt = async () => {
     const adopted = await adoptRecoveredAccount(
       wallet,
+      options.accounts,
       recovered,
       msk,
       slot,

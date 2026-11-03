@@ -1,6 +1,5 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
-  AccountStorage,
   BalanceStorage,
   BroadcastDeferred,
   ContactStorage,
@@ -41,7 +40,12 @@ import { connectFleetSigner } from "../features/token/oxideToken"
 import { activeTabSince } from "../platform/activeTabSince"
 import { getAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
-import type { BroadcastDeps, Namespace, SessionDeps } from "../session/session"
+import {
+  accountsOfSession,
+  type BroadcastDeps,
+  type Namespace,
+  type SessionDeps,
+} from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { pageDatabase } from "../platform/storage/deviceKeys"
@@ -197,11 +201,10 @@ export function pageSessionDeps(namespace: Namespace, handoff?: ObsidionAccount)
           sipaProcessingObserver,
           signIn: {
             storageId: namespace.id,
-            accounts: AccountStorage.get(webStorage),
             balances: BalanceStorage.get(webStorage),
             tokens: TokenStorage.get(webStorage),
             contacts: ContactStorage.get(webStorage, contactsWriteLock),
-            auth: (ready: ObsidionWallet) => walletAuth(ready),
+            auth: (ready: ObsidionWallet) => walletAuth(ready, accountsOfSession),
             createToken,
             handoff,
           },

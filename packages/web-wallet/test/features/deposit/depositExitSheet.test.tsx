@@ -111,7 +111,9 @@ vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
 // Keep registrationRecordForSipa/canManualRegistrationSweep real — the seeded pending store is
 // what drives the routing under test; only the L1-touching sweep itself is stubbed.
 vi.mock("../../../src/features/registration/registrationSweep", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/registrationSweep")>()),
+  ...(await importOriginal<
+    typeof import("../../../src/features/registration/registrationSweep")
+  >()),
   manualRegistrationSweep: h.manualRegistrationSweep,
 }))
 vi.mock("../../../src/lib/analytics", () => ({
@@ -535,7 +537,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
   /** A recovery that waits at the gate the way the real one does. */
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+      async (_w: unknown, _accounts: unknown, _a: unknown, _h: unknown, gate: Gate) => {
         await gate()
         return then()
       },
@@ -639,6 +641,7 @@ describe("DepositExitModal — registration-backed deposit", () => {
       h.reusePasskeyAccount.mockImplementation(
         async (
           _w: unknown,
+          _accounts: unknown,
           _a: unknown,
           _h: unknown,
           gate: GateWithAgain,

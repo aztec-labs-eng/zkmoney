@@ -769,7 +769,7 @@ describe("RegistrationDepositDetailModal", () => {
   type Gate = (opts?: unknown) => Promise<{ signal: AbortSignal; route?: string; reach: string }>
   const gatedRecovery = (then: () => unknown) =>
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, gate: Gate) => {
+      async (_w: unknown, _accounts: unknown, _a: unknown, _h: unknown, gate: Gate) => {
         await gate()
         return then()
       },
@@ -840,7 +840,14 @@ describe("RegistrationDepositDetailModal", () => {
   it("closing the modal while the held key is being adopted ends that too", async () => {
     let scope: AbortSignal | undefined
     h.reusePasskeyAccount.mockImplementation(
-      async (_w: unknown, _a: unknown, _h: unknown, _gate: Gate, signal: AbortSignal) => {
+      async (
+        _w: unknown,
+        _accounts: unknown,
+        _a: unknown,
+        _h: unknown,
+        _gate: Gate,
+        signal: AbortSignal,
+      ) => {
         scope = signal
         await new Promise(() => {})
       },
@@ -937,6 +944,7 @@ describe("RegistrationDepositDetailModal", () => {
       h.reusePasskeyAccount.mockImplementation(
         async (
           _w: unknown,
+          _accounts: unknown,
           _a: unknown,
           _h: unknown,
           gate: Gate,

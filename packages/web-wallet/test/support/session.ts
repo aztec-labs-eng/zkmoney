@@ -16,6 +16,7 @@ export interface SessionValues {
   sipaKeys?: unknown
   sipaDiscovery?: unknown
   sipaPipeline?: unknown
+  accountRecord?: unknown
 }
 
 /** Values the session holds as they are, not as resources. */
@@ -25,6 +26,7 @@ const PLAIN = new Set([
   "sipaAddresses",
   "fundDeposit",
   "sipaPipeline",
+  "accountRecord",
 ])
 
 /**

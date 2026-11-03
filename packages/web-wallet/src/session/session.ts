@@ -8,6 +8,8 @@
 import {
   WalletError,
   accountResource,
+  createAccountRecord,
+  type AccountRecord,
   createActivity,
   createBalances,
   createMilestones,
@@ -22,7 +24,6 @@ import {
   useStore,
   withdrawalTracker,
   type AccountResource,
-  type AccountStorage,
   type Balances,
   type BalanceSource,
   type BalanceStorage,
@@ -70,7 +71,6 @@ export const activeNamespace = (): Namespace => namespaceOf(getActiveStorageId()
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
-  accounts: AccountStorage
   balances: BalanceStorage
   tokens: TokenStorage
   contacts: ContactStorage
@@ -162,15 +162,17 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
   })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
-  const account: AccountResource | null = signIn
-    ? accountResource({
-        wallet,
-        contractService,
-        accounts: signIn.accounts,
-        auth: signIn.auth,
-        handoff: signIn.handoff,
-      })
-    : null
+  const accountRecord = signIn ? createAccountRecord({ db }) : null
+  const account: AccountResource | null =
+    signIn && accountRecord
+      ? accountResource({
+          wallet,
+          contractService,
+          accounts: accountRecord,
+          auth: signIn.auth,
+          handoff: signIn.handoff,
+        })
+      : null
   const token: Resource<TokenService> | null =
     signIn && account
       ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
@@ -187,6 +189,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"]) {
     notifications: createNotifications(db),
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
+    accountRecord,
     account,
     token,
     withdrawalTracker: withdrawalTracker({
@@ -206,7 +209,7 @@ export function openSession(deps: SessionDeps) {
   const { namespace, wallet, contractService, signIn } = deps
   const core = openCore(deps, (task) => runtime.wake(task))
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
-  const { teeSigner, account, token, withdrawalTracker: tracker } = core
+  const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
@@ -219,6 +222,8 @@ export function openSession(deps: SessionDeps) {
   return {
     namespace,
     page: deps.page,
+    /** The page's database, every namespace's. */
+    database: deps.database,
     get network() {
       return deps.network
     },
@@ -241,6 +246,8 @@ export function openSession(deps: SessionDeps) {
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     wake: (task: Task) => runtime.wake(task),
+    /** The signed-in account's record; null for a visitor. */
+    accountRecord,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -252,7 +259,7 @@ export function openSession(deps: SessionDeps) {
         signIn?.balances ?? NO_BALANCES,
         {
           network: deps.network,
-          account: signIn?.accounts.current ?? NOTHING_STORED,
+          account: accountRecord?.view ?? NOTHING_STORED,
           tokens: signIn?.tokens.rows ?? NO_ROWS,
           activeToken: token
             ? derived([token], (s) =>
@@ -377,6 +384,26 @@ function opened(open: Session | null): Session {
 }
 
 export const session = (): Session => opened(current.get())
+
+/** The open session's account record; none for a visitor or before a session opens. */
+export const accountsOfSession = () => current.get()?.accountRecord ?? null
+
+/**
+ * The committed account's record. A sign-in commits before the page switches to it, so a commit
+ * of another account than the open session's writes to that account's own namespace.
+ */
+export function signedInAccount(): AccountRecord {
+  const open = session()
+  const committed = activeNamespace()
+  const record =
+    open.namespace.prefix === committed.prefix
+      ? open.accountRecord
+      : committed.id === null
+      ? null
+      : createAccountRecord({ db: open.database.scoped(committed.prefix) })
+  if (!record) throw new WalletError("wallet.notReady", "no account session")
+  return record
+}
 
 export const useSession = (): Session => opened(useStore(current.readonly))
 

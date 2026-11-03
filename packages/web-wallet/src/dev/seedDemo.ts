@@ -12,7 +12,6 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  AccountStorage,
   BalanceStorage,
   ContactStorage,
   TokenStorage,
@@ -32,7 +31,7 @@ import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebSt
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { pageSessionDeps } from "../app/sessionDeps"
-import { activeNamespace, session, switchSession } from "../session/session"
+import { activeNamespace, session, switchSession, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -94,8 +93,7 @@ async function seedIdentity(rpId: string): Promise<void> {
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await AccountStorage.get(new WebStorageAdapter()).setAccount({
-    name: DEMO_HANDLE,
+  await signedInAccount().save({
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signKeyConfig: {
       type: AUTH_TYPE.WEB_AUTHN,
