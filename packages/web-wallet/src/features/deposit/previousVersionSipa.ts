@@ -50,6 +50,8 @@ async function fromSourceGeneration(
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     const chain = await sourceChain(active, current, tuple)
     if (chain.kind !== "generation") continue
+    // A failed registration search still lets the history find a plain deposit address.
+    let registrationFailure: unknown
     const registration = await registrationDeposit({
       session: chain.session,
       tuple,
@@ -57,6 +59,9 @@ async function fromSourceGeneration(
       scanHead,
       sipa,
       handle,
+    }).catch((e: unknown) => {
+      registrationFailure = e
+      return null
     })
     if (registration) return registration
     const db = await readSourceHistory({
@@ -70,6 +75,7 @@ async function fromSourceGeneration(
     })
     const record = retiredSipaDeposit(db, sipa)
     if (record) return record
+    if (registrationFailure) throw registrationFailure
   }
   return null
 }
