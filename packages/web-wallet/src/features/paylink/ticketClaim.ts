@@ -132,6 +132,8 @@ export function ticketClaim(needs: TicketClaimNeeds, deps: TicketClaimDeps): Tas
         contractService,
         rollupAddress: wallet.networkId,
       }
+      // Read again after the waits: another surface may have started the claim, or the run ended.
+      if (signal.aborted || claims.state.get().running.has(fragment)) return
       claims.startAuto(fragment)
       const claiming = deps
         .claim(sponsored, fragment, link)

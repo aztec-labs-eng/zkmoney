@@ -332,6 +332,15 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(shown.inputs.onDone).not.toHaveBeenCalled()
   })
 
+  it("keeps the review of a tapped retry after Home's own claim ended", async () => {
+    session().claims.startAuto(PAYLINK_FRAGMENT)
+    session().claims.end(PAYLINK_FRAGMENT)
+    const h = await sheet({}, ticket())
+    h.reads.answer(fresh())
+    expect(h.flow.claim(true, Promise.resolve())).toBe(true)
+    expect(h.inputs.onDone).not.toHaveBeenCalled()
+  })
+
   it("clears a link a completed signup spent, its registration closed", async () => {
     const h = await sheet({}, ticket())
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))

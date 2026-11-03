@@ -1,5 +1,6 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import {
+  bestEffort,
   memoryStore,
   readyValue,
   TxInFlightError,
@@ -200,6 +201,8 @@ export function openClaimFlow(
   let stopWatch: (() => void) | undefined
   let stall: ReturnType<typeof setTimeout> | undefined
   const released = new Set<string>()
+  /** A claim of the link this sheet started is at work. */
+  let mine = false
   const running = () => own.claims.state.get().running.has(fragment)
   const busy = () => state.get().claiming || running()
   const account = () => (own.account ? valueOf(own.account) : undefined)
@@ -294,8 +297,7 @@ export function openClaimFlow(
   // Home's own claim of the link started: the bell carries it from here, as a send's does.
   const followAuto = () => {
     const { running, autoTried } = own.claims.state.get()
-    if (running.has(fragment) && autoTried.has(fragment) && !state.get().claiming)
-      if (!live().requested) handOff()
+    if (running.has(fragment) && autoTried.has(fragment) && !mine && !live().requested) handOff()
   }
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
@@ -309,9 +311,9 @@ export function openClaimFlow(
     state: state.readonly,
     start(signal: AbortSignal) {
       // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
-      void readyValue(own.wallet, signal).then(
-        (wallet) => io.opened(wallet.networkId, fragment),
-        () => undefined,
+      void bestEffort(
+        "unknown",
+        readyValue(own.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
       )
       let link: PaymentLink
       try {
@@ -378,6 +380,7 @@ export function openClaimFlow(
         showReportableError(new Error(copy.loading), "paylink:claim")
         return false
       }
+      mine = true
       own.claims.start(fragment)
       send({ type: "started", tapped: true })
       // Only the Google popup is abortable; once the proof or the claim is running, nothing is.
@@ -390,11 +393,13 @@ export function openClaimFlow(
       }
       void io.claim(own, deps, fragment, link, stage, fundRegistration, saved, abort.signal).then(
         () => {
+          mine = false
           own.claims.end(fragment)
           signIn = null
           if (onScreen()) handOff()
         },
         (e: unknown) => {
+          mine = false
           own.claims.end(fragment)
           signIn = null
           // The claim reached the node and the bell follows it; offering Accept again would burn
@@ -419,6 +424,7 @@ export function openClaimFlow(
       if (!deps) return Promise.reject(new Error(copy.loading))
       // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
       // withdrawal record's own row reports the burn; the stash clears only once it mined.
+      mine = true
       own.claims.start(fragment)
       const { recipient, screener, walletName, receiveAsset, quote, zkProof, swap, proverTip } =
         choice
@@ -437,7 +443,10 @@ export function openClaimFlow(
           proverTip,
         )
         .then(() => clearClaimStash(fragment))
-        .finally(() => own.claims.end(fragment))
+        .finally(() => {
+          mine = false
+          own.claims.end(fragment)
+        })
     },
     handOff,
     dismiss() {

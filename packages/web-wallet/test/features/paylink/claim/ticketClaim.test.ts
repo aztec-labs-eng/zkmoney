@@ -156,6 +156,34 @@ it("leaves a link another surface is claiming", async () => {
   expect(h.calls.claims).toBe(0)
 })
 
+it("starts no claim of a link another surface started while the pass waited", async () => {
+  vi.useFakeTimers()
+  const h = harness({
+    open: async () => {
+      h.claims.start(FRAGMENT)
+      return true
+    },
+  })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+})
+
+it("starts no claim once its run is let go while it waited", async () => {
+  vi.useFakeTimers()
+  const h = harness({
+    open: async () => {
+      h.lose()
+      return true
+    },
+  })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(0)
+})
+
 it("hands an email link to the review's tap", async () => {
   vi.useFakeTimers()
   const h = harness({ link: () => link({ flavor: "email" }) })
