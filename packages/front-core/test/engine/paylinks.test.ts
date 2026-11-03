@@ -134,6 +134,17 @@ describe("a link's key", () => {
     await openStores(backend).ready
     expect(backend.entries).toEqual(saved)
   })
+
+  it("moves the records of a version 1 open that stopped before it saved its version", async () => {
+    const backend = seed([])
+    const old = { ...linkRow({ paylink: urlOn(1) }), id: linkIdentity("paylinkDirect", SECRET) }
+    backend.entries.set(`${NS}acct/paylinks/${old.id}`, encodeRecord(old))
+    backend.entries.set(`${NS}acct/meta/paylinks.build`, JSON.stringify({ to: 1, phase: "build" }))
+    const paylinks = openStores(backend)
+    await paylinks.ready
+    expect((await paylinks.get(linkIdFor(params(1))))?.payToEmailSecret).toBe(SECRET)
+    expect(await paylinks.get(old.id)).toBeUndefined()
+  })
 })
 
 describe("linkIdentity", () => {

@@ -318,9 +318,10 @@ export function createPaylinks({
     load: "all",
     after: activity.ready,
     async migrate(from, w) {
-      if (from === 1) return rekey(db, w)
-      if (from !== undefined)
+      if (from !== undefined && from !== 1)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
+      // A version 1 open that stopped before it saved its version left its records too.
+      await rekey(db, w)
     },
   })
   return {
