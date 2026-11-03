@@ -353,14 +353,21 @@ async function writing<T>(
   return db.write(fn)
 }
 
-/** Files a prepared link before signing, so a funded link keeps its refund details. */
+/**
+ * Files a prepared link before signing, so a funded link keeps its refund details. An earlier
+ * create that never sent can leave a link at the same slot: this one takes its place.
+ */
 export async function savePreparedLink(
   stores: LinkStores,
   draft: LinkDraft,
   fields: PaylinkRowFields,
 ): Promise<void> {
+  const { paylinks } = stores
   const id = linkId(draft.flavor, fields.payToEmailSecret)
-  await writing(stores, (w) => stores.paylinks.put({ ...draft, ...fields, id }, w))
+  await writing(stores, async (w) => {
+    if (await paylinks.get(id, w)) await paylinks.remove(id, w)
+    await paylinks.put({ ...draft, ...fields, id }, w)
+  })
 }
 
 /**

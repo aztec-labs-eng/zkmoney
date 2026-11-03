@@ -229,6 +229,23 @@ describe("paylink activity rows", () => {
     expect(create.refundTxHash).toBe(`0x${"ef".repeat(32)}`)
   })
 
+  it("a create at the slot an unsent create left takes its link, and saves its hash", async () => {
+    await savePreparedLink(session(), draft(await createOp()), FIELDS)
+    const operationId = await createOp()
+    await savePreparedLink(session(), draft(operationId), FIELDS)
+    await saveLinkTxHash(session(), operationId)(TX_HASH)
+    const link = await session().paylinks.get(linkId("direct", SECRET))
+    expect(link).toMatchObject({ operationId, txHash: TX_HASH })
+  })
+
+  it("never takes the slot of a link that was sent", async () => {
+    await sentLink()
+    const operationId = await createOp()
+    await expect(savePreparedLink(session(), draft(operationId), FIELDS)).rejects.toMatchObject({
+      code: "invariant",
+    })
+  })
+
   describe("a prepared link", () => {
     it("rejects when its save fails, so the flow stops before it signs", async () => {
       const operationId = await createOp()
