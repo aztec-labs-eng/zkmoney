@@ -17,7 +17,10 @@ const send: UnresolvedSend = { id: "send", address: "0xAb", at: 1, submission: "
 
 function open(entries = new Map<string, string>(), legacyKey: string | undefined = LEGACY) {
   const page = openDatabase(memoryBackend(entries))
-  return { entries, holds: createUnresolvedSends({ page, namespace: NS, legacyKey }) }
+  return {
+    entries,
+    holds: createUnresolvedSends({ page, namespace: NS, legacyKey: () => legacyKey }),
+  }
 }
 
 describe("unresolvedSendTransition", () => {

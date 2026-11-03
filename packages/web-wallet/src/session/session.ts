@@ -208,12 +208,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     return recordAddress(passkeyMap, getConfig().rpId, credentialId)
   }
   const identity = createIdentity({ db, legacy: deps.database, opened })
-  const address = opened()?.toLowerCase()
   const unresolvedSends = createUnresolvedSends({
     page: deps.database,
     namespace: namespace.prefix,
     // Older builds kept the hold under the page's root, by network and account.
-    legacyKey: address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`,
+    legacyKey: () => {
+      const address = opened()?.toLowerCase()
+      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
+    },
   })
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)

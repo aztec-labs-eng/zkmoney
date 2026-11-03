@@ -103,8 +103,8 @@ export function createUnresolvedSends({
   /** The page's database: the store's keys sit under `namespace`, the legacy marker at its root. */
   page: Database
   namespace: string
-  /** The legacy marker's key, when the account's address is known. */
-  legacyKey?: string
+  /** The legacy marker's key, read at the first open; undefined when no address is known. */
+  legacyKey?: () => string | undefined
 }): UnresolvedSends {
   const store = persistentStore<UnresolvedSend>(page, {
     prefix: `${namespace}acct/unresolved-send`,
@@ -114,11 +114,12 @@ export function createUnresolvedSends({
     async migrate(from, w: Write) {
       if (from !== undefined)
         throw new WalletError("invariant", `unresolvedSends: unknown version ${from}`)
-      if (!legacyKey) return
-      const raw = await w.get(legacyKey)
+      const key = legacyKey?.()
+      if (!key) return
+      const raw = await w.get(key)
       if (raw === undefined) return
       w.put(`${namespace}acct/unresolved-send/${HOLD}`, encodeRecord(carried(raw)))
-      w.remove(legacyKey)
+      w.remove(key)
     },
   })
   return {
