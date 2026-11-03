@@ -719,7 +719,7 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 - The old path is gone.
 - The state-tooling comparison is written up.
 
-**Size targets apply to the whole refactor, not to one slice.** Overall, the refactor should cut about 70% of total code (source plus tests). A single slice may be flat on size when it removes structural debt, such as duplicate sources of truth, event buses, singletons or float amounts.
+**Size targets apply to the whole refactor and to each slice.** Overall, the refactor should cut about 70% of total code (source plus tests). App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
 
 **A slice fails, and the in-place approach is reconsidered, if any of these holds:**
 
