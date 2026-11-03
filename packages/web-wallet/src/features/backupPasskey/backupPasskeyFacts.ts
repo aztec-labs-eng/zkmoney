@@ -30,11 +30,10 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { wallClock } from "../../lib/clock"
-import { useSession } from "../../platform/session"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
-import { unlockedSessionKeys } from "../onboarding/registrationResume"
+import { unlockedSessionKeys } from "../registration/registrationResume"
 import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
@@ -194,7 +193,7 @@ export function useBackupEntryFacts(
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
-  const identity = loadWalletIdentity()?.address
+  const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)

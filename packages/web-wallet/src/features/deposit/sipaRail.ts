@@ -37,7 +37,7 @@ import {
   l1PublicClient,
   requireTupleField,
 } from "../../config/oxideTuple"
-import { tokenMetadata } from "./loadDepositFacts"
+import { tokenMetadata } from "../sipa/loadDepositFacts"
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(

@@ -74,7 +74,7 @@ import { LimitLine, LimitNotice, usdFigureGrouped } from "../../limits/publicLim
 import { LimitsInfoButton } from "../../limits/AboutLimitsSheet"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import copy from "./WithdrawFreshModal.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -101,12 +101,18 @@ const dollars = (atomic?: bigint) =>
 export function WithdrawFreshModal({
   recipient,
   walletName,
+  recipientWarning,
+  confirmRecipient,
   onClose,
   onDone,
 }: {
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
+  /** What the caller could not settle about the recipient, shown with the amount. */
+  recipientWarning?: { title: string; body: string }
+  /** Asked on confirm; false stops the withdrawal, the caller having sent the user elsewhere. */
+  confirmRecipient?: () => boolean
   onClose: () => void
   onDone: () => void
 }) {
@@ -255,6 +261,7 @@ export function WithdrawFreshModal({
 
   const run = async () => {
     if (!valid || !committed || charged === undefined) return
+    if (confirmRecipient && !confirmRecipient()) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     outcome.start("building")
     setPhase("working")
@@ -454,6 +461,9 @@ export function WithdrawFreshModal({
                 />
               )}
             </div>
+            {recipientWarning && (
+              <Warning title={recipientWarning.title}>{recipientWarning.body}</Warning>
+            )}
             {!cleared && (
               <ScreeningNotice
                 verdict={verdict}

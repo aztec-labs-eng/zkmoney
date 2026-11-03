@@ -10,8 +10,7 @@ vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
 vi.mock("../../../src/features/migration/upgradeLock", () => ({
   useUpgradeLock: () => ({ state: "pending" }),
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => null }))
-vi.mock("../../../src/features/onboarding/registrationResume", () => ({
+vi.mock("../../../src/features/registration/registrationResume", () => ({
   unlockedSessionKeys: () => {},
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({ getWebOxideToken: () => {} }))
