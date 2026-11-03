@@ -292,22 +292,18 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
   })
 }
 
-/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+/**
+ * Wait for `successText`, failing FAST with the modal report if an error surfaces instead. One wait
+ * covers both, so none outlives the call: when two pending actions reach a locator handler at the
+ * same moment, Playwright resumes only one, and the other waits out its whole timeout.
+ */
 export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
-  await Promise.race([
-    page.getByText(successText).waitFor({ timeout }),
-    page
-      .getByRole("alertdialog")
-      .waitFor({ timeout })
-      .then(async () => {
-        throw new Error(
-          `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(
-            0,
-            400,
-          )}`,
-        )
-      }),
-  ])
+  const alert = page.getByRole("alertdialog")
+  await page.getByText(successText).or(alert).first().waitFor({ timeout })
+  if (!(await alert.first().isVisible())) return
+  throw new Error(
+    `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
+  )
 }
 
 /**
