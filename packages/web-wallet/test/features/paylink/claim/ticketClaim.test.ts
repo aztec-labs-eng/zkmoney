@@ -1,32 +1,39 @@
 // @vitest-environment node
+// The link codec's byte checks need one realm, which jsdom splits.
 /**
  * Home's own claim of a ticket signup's link as a session task: the gate it decides on, its
  * lifecycle, and how each end of a claim leaves the page's claims.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { startRuntime, TxInFlightError } from "@obsidion/front-core"
+import { startRuntime, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
 import { createClaims } from "../../../../src/features/paylink/claims"
+import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
+import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import {
+  TICKET_CLAIM_IO,
   ticketClaim,
   ticketClaimGate,
-  type TicketClaimDeps,
 } from "../../../../src/features/paylink/ticketClaim"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { TimeoutError } from "../../../../src/lib/withTimeout"
+import { closeSession, session } from "../../../../src/session/session"
+import { openTestSession } from "../../../support/session"
+import { L2_ADDRESS, pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
 import { later, sessions, table } from "../../../../../front-core/test/engine/taskTable"
 
-const FRAGMENT = "frag"
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
+
 const OPENS = 1_000
 const link = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",
-  fragment: FRAGMENT,
+  fragment: PAYLINK_FRAGMENT,
   status: "unclaimed",
   flavor: "direct",
   claimableFrom: OPENS,
   ...over,
 })
 const OPEN_AT = OPENS + 30
-
 describe("the automatic claim's gate", () => {
   const ready = { activation: "ready" as const, link: link(), chainNow: OPEN_AT, open: true }
   it.each([
@@ -54,37 +61,53 @@ describe("the automatic claim's gate", () => {
   })
 })
 
+const tab = new Map<string, string>()
+vi.stubGlobal("location", { origin: "https://wallet.test" })
+vi.stubGlobal("sessionStorage", {
+  getItem: (key: string) => tab.get(key) ?? null,
+  setItem: (key: string, value: string) => void tab.set(key, value),
+  removeItem: (key: string) => void tab.delete(key),
+})
+
+/** This tab read the link before: the task claims off that read. */
+const readEarlier = (over: Partial<PaymentLink> = {}) =>
+  tab.set(`obsidion.link-read:${linkIdentity(PAYLINK_FRAGMENT)}`, JSON.stringify(link(over)))
+
+const ticket: RegistrationTerms = {
+  deadline: Math.floor(Date.now() / 1000) + 3_600,
+  fee: "1",
+  minDeposit: "0",
+  paylinkFunded: true,
+  paylinkId: linkIdentity(PAYLINK_FRAGMENT),
+}
+
 const ends: (() => void)[] = []
 beforeEach(() => {
+  tab.clear()
   for (const level of ["warn", "error", "info"] as const)
     vi.spyOn(console, level).mockImplementation(() => {})
+  openTestSession()
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end()
+  closeSession()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
-function harness(over: Partial<TicketClaimDeps> = {}) {
+/** The task over the test session, a stashed link this tab read, and a signup ready for it. */
+async function harness(io: Partial<typeof TICKET_CLAIM_IO> = {}, read: Partial<PaymentLink> = {}) {
+  stashClaimLink(PAYLINK_FRAGMENT)
+  readEarlier(read)
+  await seedRegistration(pendingRecord({ terms: ticket }))
   const claims = createClaims()
-  const calls = { passes: 0, claims: 0, shown: [] as string[] }
-  let answer: () => Promise<unknown> = async () => "0xclaim"
-  const deps: TicketClaimDeps = {
-    claims,
-    stashed: () => (calls.passes++, FRAGMENT),
-    loaded: async () => undefined,
-    activation: () => "ready",
-    link: () => link(),
-    chainSeconds: async () => OPEN_AT,
-    open: async () => true,
-    claim: () => (calls.claims++, answer()),
-    showFailure: (_, reason) => void calls.shown.push(reason),
-    ...over,
-  }
+  const calls = { claims: 0, shown: [] as string[] }
+  let answer: () => Promise<string> = async () => "0xclaim"
+  const own = session()
   const needs = {
     wallet: later<never>("wallet"),
     account: later<never>("account"),
-    token: later<never>("token"),
+    tokenService: later<never>("tokenService"),
     teeSigner: later<never>("teeSigner"),
     contractService: later<never>("contractService"),
   }
@@ -95,17 +118,30 @@ function harness(over: Partial<TicketClaimDeps> = {}) {
       {
         wallet: needs.wallet.resource,
         account: needs.account.resource,
-        token: needs.token.resource,
+        tokenService: needs.tokenService.resource,
         teeSigner: needs.teeSigner.resource,
         contractService: needs.contractService.resource,
       },
-      deps,
+      {
+        auth: own.auth,
+        zkJwtProofs: own.zkJwtProofs,
+        claims,
+        withdrawals: own.withdrawals,
+        registrations: own.registrations,
+      },
+      {
+        chainSeconds: async () => OPEN_AT,
+        open: async () => true,
+        claim: () => (calls.claims++, answer()),
+        showFailure: (_, reason) => void calls.shown.push(reason),
+        ...io,
+      },
     ),
   )
-  const account = { getAddress: () => ({ toString: () => "0xacc" }) }
+  const account = { getAddress: () => ({ toString: () => L2_ADDRESS }) }
   const ready = () => {
     needs.account.ready(account as never)
-    for (const name of ["wallet", "token", "teeSigner", "contractService"] as const)
+    for (const name of ["wallet", "tokenService", "teeSigner", "contractService"] as const)
       needs[name].ready({ node: {} } as never)
   }
   const fail = (e: unknown) => (answer = () => Promise.reject(e))
@@ -114,7 +150,8 @@ function harness(over: Partial<TicketClaimDeps> = {}) {
 
 it("passes every five seconds once its needs are ready, hidden too, and stops with the session", async () => {
   vi.useFakeTimers()
-  const h = harness({ activation: () => undefined })
+  let passes = 0
+  const h = await harness({ chainSeconds: async () => (passes++, OPENS - 10) })
   await table(
     [
       ["start, a need pending", h.start, 5_000, 0],
@@ -124,32 +161,32 @@ it("passes every five seconds once its needs are ready, hidden too, and stops wi
       ["stop", h.stop, 20_000, 4],
       ["restart", h.start, 0, 5],
     ],
-    () => h.calls.passes,
+    () => passes,
   )
 })
 
 it("holds while the window is shut, then claims once it opens and the link stays running till it ends", async () => {
   vi.useFakeTimers()
   let chainNow = OPENS
-  const h = harness({ chainSeconds: async () => chainNow })
+  const h = await harness({ chainSeconds: async () => chainNow })
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.claims.state.get().holds.get(FRAGMENT)).toEqual({ claimableFrom: OPENS })
+  expect(h.claims.state.get().holds.get(PAYLINK_FRAGMENT)).toEqual({ claimableFrom: OPENS })
   expect(h.calls.claims).toBe(0)
   chainNow = OPEN_AT
   await vi.advanceTimersByTimeAsync(5_000)
   const state = h.claims.state.get()
   expect(h.calls.claims).toBe(1)
-  expect(state.holds.has(FRAGMENT)).toBe(false)
-  expect(state.autoTried.has(FRAGMENT)).toBe(true)
-  expect(state.running.has(FRAGMENT)).toBe(false)
+  expect(state.holds.has(PAYLINK_FRAGMENT)).toBe(false)
+  expect(state.autoTried.has(PAYLINK_FRAGMENT)).toBe(true)
+  expect(state.running.has(PAYLINK_FRAGMENT)).toBe(false)
 })
 
 it("leaves a link another surface is claiming", async () => {
   vi.useFakeTimers()
-  const h = harness()
-  h.claims.start(FRAGMENT)
+  const h = await harness()
+  h.claims.start(PAYLINK_FRAGMENT)
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(10_000)
@@ -158,9 +195,9 @@ it("leaves a link another surface is claiming", async () => {
 
 it("starts no claim of a link another surface started while the pass waited", async () => {
   vi.useFakeTimers()
-  const h = harness({
+  const h = await harness({
     open: async () => {
-      h.claims.start(FRAGMENT)
+      h.claims.start(PAYLINK_FRAGMENT)
       return true
     },
   })
@@ -172,7 +209,7 @@ it("starts no claim of a link another surface started while the pass waited", as
 
 it("starts no claim once its run is let go while it waited", async () => {
   vi.useFakeTimers()
-  const h = harness({
+  const h = await harness({
     open: async () => {
       h.lose()
       return true
@@ -184,26 +221,26 @@ it("starts no claim once its run is let go while it waited", async () => {
   expect(h.calls.claims).toBe(0)
 })
 
-it("hands an email link to the review's tap", async () => {
+it("hands a link whose window closed to the review's tap", async () => {
   vi.useFakeTimers()
-  const h = harness({ link: () => link({ flavor: "email" }) })
+  const h = await harness({}, { claimableUntil: OPEN_AT - 1 })
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.claims.state.get().gaveUp.has(FRAGMENT)).toBe(true)
+  expect(h.claims.state.get().gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
   expect(h.calls.claims).toBe(0)
 })
 
 it("backs off after a failure a later try may get past, kept across a restart, and tries again", async () => {
   vi.useFakeTimers()
-  const h = harness()
+  const h = await harness()
   h.fail(new Error("voucher read", { cause: new TimeoutError(1) }))
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
   expect(h.calls.claims).toBe(1)
   const state = h.claims.state.get()
-  expect(state.gaveUp.has(FRAGMENT) || state.requested !== null).toBe(false)
+  expect(state.gaveUp.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
   h.stop()
   h.start()
   await vi.advanceTimersByTimeAsync(4_000)
@@ -218,15 +255,15 @@ describe("an automatic claim that ends without a claim", () => {
     ["a cancelled passkey", Object.assign(new Error("closed"), { name: "NotAllowedError" }), []],
   ])("on %s, asks Home for the review and runs no more", async (_, error, shown) => {
     vi.useFakeTimers()
-    const h = harness()
+    const h = await harness()
     h.fail(error)
     h.start()
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.gaveUp.has(FRAGMENT)).toBe(true)
-    expect(state.requested).toBe(FRAGMENT)
-    expect(state.failures.has(FRAGMENT)).toBe(shown.length > 0)
+    expect(state.gaveUp.has(PAYLINK_FRAGMENT)).toBe(true)
+    expect(state.requested).toBe(PAYLINK_FRAGMENT)
+    expect(state.failures.has(PAYLINK_FRAGMENT)).toBe(shown.length > 0)
     expect(h.calls.shown.length).toBe(shown.length)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.calls.claims).toBe(1)
@@ -234,14 +271,14 @@ describe("an automatic claim that ends without a claim", () => {
 
   it("is none for a claim the node already has: the bell follows it", async () => {
     vi.useFakeTimers()
-    const h = harness()
+    const h = await harness()
     h.fail(new TxInFlightError("0xclaim", new Error("lost")))
     h.start()
     h.ready()
     await vi.advanceTimersByTimeAsync(0)
     const state = h.claims.state.get()
-    expect(state.gaveUp.has(FRAGMENT) || state.requested !== null).toBe(false)
-    expect(state.running.has(FRAGMENT)).toBe(false)
+    expect(state.gaveUp.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+    expect(state.running.has(PAYLINK_FRAGMENT)).toBe(false)
   })
 })
 
@@ -249,16 +286,16 @@ it("keeps a claim running when its run is let go, so no second claim starts", as
   vi.useFakeTimers()
   let end: (hash: string) => void = () => {}
   let claims = 0
-  const h = harness({ claim: () => (claims++, new Promise((resolve) => (end = resolve))) })
+  const h = await harness({ claim: () => (claims++, new Promise((resolve) => (end = resolve))) })
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)
   h.lose()
   h.ready()
   await vi.advanceTimersByTimeAsync(10_000)
-  expect(h.claims.state.get().running.has(FRAGMENT)).toBe(true)
+  expect(h.claims.state.get().running.has(PAYLINK_FRAGMENT)).toBe(true)
   expect(claims).toBe(1)
   end("0xclaim")
   await vi.advanceTimersByTimeAsync(0)
-  expect(h.claims.state.get().running.has(FRAGMENT)).toBe(false)
+  expect(h.claims.state.get().running.has(PAYLINK_FRAGMENT)).toBe(false)
 })
