@@ -116,6 +116,8 @@ These designs are not implemented. Do not treat them as current product behavior
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
+| `proposal` | [`proposals/generic-asset-offering.md`](proposals/generic-asset-offering.md) | Positions: yield vaults and ETH as private balances on their own Oxide bridges, found from the manifest and allowlisted by the profile, moved through one position escrow. |
+| `proposal` | [`proposals/generic-asset-offering-work-plan.md`](proposals/generic-asset-offering-work-plan.md) | The Option A work plan for the generic asset offering: units, decisions, critical path and the Aave fit. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
 
 ## Notion upstream and contribution rule
