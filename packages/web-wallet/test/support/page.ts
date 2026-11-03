@@ -17,6 +17,9 @@ type Core = { database: Database; device: Device; sessionLock: SessionLock }
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
 
+/** A suite that never opens the wallet store loads no device keys. */
+const unopened = () => undefined
+
 /**
  * The suite's page database, device keys and session lock, built on first use. The device keys
  * load at once, ahead of every write made through the database.
@@ -26,7 +29,7 @@ export function testCore(): Core {
   if (!holder[TEST_PAGE]) {
     const database = openDatabase(opfsBackend)
     const device = deviceState(database)
-    void device.load()
+    void device.load().then(undefined, unopened)
     holder[TEST_PAGE] = { database, device, sessionLock: sessionLock() }
   }
   return holder[TEST_PAGE]
@@ -37,7 +40,7 @@ export function pageOver(database: Database): Core {
   const core = testCore()
   if (database === core.database) return core
   const device = deviceState(database)
-  void device.load()
+  void device.load().then(undefined, unopened)
   return { database, device, sessionLock: core.sessionLock }
 }
 
