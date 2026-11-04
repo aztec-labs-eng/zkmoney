@@ -1,5 +1,5 @@
 diff --git a/dest/contract_function_simulator/oracle/private_execution_oracle.js b/dest/contract_function_simulator/oracle/private_execution_oracle.js
-index 9d67c0a..db9e59a 100644
+index 9d67c0a57e1f33d544273de70bff5308dc804436..db9e59adc2fd65bc815bf0697c2f37e50ccee7c4 100644
 --- a/dest/contract_function_simulator/oracle/private_execution_oracle.js
 +++ b/dest/contract_function_simulator/oracle/private_execution_oracle.js
 @@ -141,7 +141,7 @@ import { UtilityExecutionOracle } from './utility_execution_oracle.js';
@@ -24,8 +24,105 @@ index 9d67c0a..db9e59a 100644
      }
      /** Resolves a wallet-provided {@link TaggingSecretStrategy} into the app-siloed secret handed to the contract. */ async #resolveTaggingSecretStrategy(strategy, sender, recipient) {
          // PXE only performs the derivation; it does not reject a strategy that is unsound for the delivery mode (e.g. an
+diff --git a/dest/node/caching_aztec_node.js b/dest/node/caching_aztec_node.js
+index f4973531f559e4fb9da1cb6c26daf8d026882a0b..83bc0ba7859896faf88932792f644311e512d974 100644
+--- a/dest/node/caching_aztec_node.js
++++ b/dest/node/caching_aztec_node.js
+@@ -13,8 +13,7 @@ import { withRecording } from './benchmarked_node.js';
+  * produced (see {@link hasImmutableAnswer}).
+  *
+  * Wiping (see {@link CachingAztecNode.wipeCache}) bounds memory. Correctness does not depend on it.
+- */ export function withCache(node) {
+-    const cache = new AztecNodeCache();
++ */ export function withCache(node, cache = new AztecNodeCache()) {
+     // The recording wrapper sits below the cache, so a recording sees only the reads the node answered: a read served
+     // from the cache appears nowhere in it. Every read below goes to `source` rather than to `node`, and
+     // `startRecording` passes through this wrapper untouched.
+@@ -88,6 +87,10 @@ import { withRecording } from './benchmarked_node.js';
+             if (prop === 'wipeCache') {
+                 return ()=>cache.wipe();
+             }
++            // zkmoney patch: a node group's reads go through this cache too.
++            if (prop === 'forGroup') {
++                return node.forGroup && ((group)=>withCache(node.forGroup(group), cache));
++            }
+             if (Object.hasOwn(cachedReads, prop)) {
+                 return cachedReads[prop];
+             }
+diff --git a/dest/tagging/get_all_logs_by_tags.js b/dest/tagging/get_all_logs_by_tags.js
+index 811856539321a33631e15bc4a194be73454593c2..531b2fb06c5c226756738d42486a5ce544a1471e 100644
+--- a/dest/tagging/get_all_logs_by_tags.js
++++ b/dest/tagging/get_all_logs_by_tags.js
+@@ -1,7 +1,14 @@
+ import { BlockNumber } from '@aztec-labs/foundation/branded-types';
++import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+ import { allToCompletion } from '@aztec-labs/foundation/promise';
+ import { MAX_RPC_LEN } from '@aztec-labs/stdlib/interfaces/api-limit';
+ import { queryAllPrivateLogsByTags, queryAllPublicLogsByTags } from '@aztec-labs/stdlib/logs';
++/**
++ * zkmoney patch: the node handle for one tagging secret's log queries, so a node that isolates groups never sees two
++ * counterparties' tags together. The group names a local hash of the secret, never the secret.
++ */ export function nodeForSecret(aztecNode, secret) {
++    return aztecNode.forGroup?.(`tags:${sha256ToField([secret.secret, secret.app]).toString().slice(-40)}`) ?? aztecNode;
++}
+ /**
+  * Splits tags into chunks of MAX_RPC_LEN, paginates each chunk via the stdlib per-tag cursor helper,
+  * then stitches the results back into a single array preserving the original tag order.
+diff --git a/dest/tagging/recipient_sync/sync_tagged_private_logs.js b/dest/tagging/recipient_sync/sync_tagged_private_logs.js
+index 3697a23b6140afd91c2f5429dc9a8dd16f480239..b729c7675acc63ef6f91c13afde97d674a5203c0 100644
+--- a/dest/tagging/recipient_sync/sync_tagged_private_logs.js
++++ b/dest/tagging/recipient_sync/sync_tagged_private_logs.js
+@@ -2,7 +2,7 @@ import { allToCompletion } from '@aztec-labs/foundation/promise';
+ import { isDefined } from '@aztec-labs/foundation/types';
+ import { AppTaggingSecretKind, SiloedTag } from '@aztec-labs/stdlib/logs';
+ import { INITIAL_CONSTRAINED_PROBE_LEN, UNFINALIZED_TAGGING_INDEXES_WINDOW_LEN, unfinalizedTaggingIndexesWindowEnd } from '../constants.js';
+-import { getAllPrivateLogsByTags } from '../get_all_logs_by_tags.js';
++import { getAllPrivateLogsByTags, nodeForSecret } from '../get_all_logs_by_tags.js';
+ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+ /**
+  * Fetches and syncs tagged private logs for multiple sender-recipient pairs, batching tag queries across all secrets
+@@ -139,13 +139,12 @@ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+                 extendedSecret: secret,
+                 index
+             })))));
+-    const allTags = tagsPerSecret.flat();
+     // getAllPrivateLogsByTags handles MAX_RPC_LEN chunking internally, and bounds the query at the anchor block so
+     // logs from later blocks are never returned. Recipient sync builds `PendingTaggedLog` from each log's note hashes
+-    // and first nullifier, so we opt into effects.
+-    const allResults = await getAllPrivateLogsByTags(aztecNode, allTags, anchor, {
+-        includeEffects: true
+-    });
++    // and first nullifier, so we opt into effects. zkmoney patch: one query per secret, through its own node group.
++    const allResults = (await allToCompletion(pending.map(({ secret }, i)=>getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, {
++            includeEffects: true
++        })))).flat();
+     // Split flat results back per secret using the known lengths
+     const logsPerSecret = [];
+     let offset = 0;
+diff --git a/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js b/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js
+index 00f344d8679e1fef1b31a936413f15703aa27f48..913a2ba829e4e55e5aaaeecb7e2bdd95b7f84ce7 100644
+--- a/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js
++++ b/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js
+@@ -1,7 +1,7 @@
+ import { allToCompletion } from '@aztec-labs/foundation/promise';
+ import { SiloedTag } from '@aztec-labs/stdlib/logs';
+ import { TxHash } from '@aztec-labs/stdlib/tx';
+-import { getAllPrivateLogsByTags } from '../../get_all_logs_by_tags.js';
++import { getAllPrivateLogsByTags, nodeForSecret } from '../../get_all_logs_by_tags.js';
+ /**
+  * Loads tagging indexes from the Aztec node and stores them in the tagging data provider. Returns the txs the
+  * window's logs carried, keyed by tx hash string, with the block each was mined in and the window indexes it used,
+@@ -24,7 +24,7 @@ import { getAllPrivateLogsByTags } from '../../get_all_logs_by_tags.js';
+             extendedSecret,
+             index: start + i
+         })));
+-    const allLogs = await getAllPrivateLogsByTags(aztecNode, siloedTagsForWindow, anchor);
++    const allLogs = await getAllPrivateLogsByTags(nodeForSecret(aztecNode, extendedSecret), siloedTagsForWindow, anchor);
+     if (allLogs.length !== siloedTagsForWindow.length) {
+         throw new Error(`Number of log arrays does not match number of tags. ${allLogs.length} !== ${siloedTagsForWindow.length}`);
+     }
 diff --git a/src/contract_function_simulator/oracle/private_execution_oracle.ts b/src/contract_function_simulator/oracle/private_execution_oracle.ts
-index 9e1425c..96fcc77 100644
+index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0fcf08aeb3 100644
 --- a/src/contract_function_simulator/oracle/private_execution_oracle.ts
 +++ b/src/contract_function_simulator/oracle/private_execution_oracle.ts
 @@ -219,7 +219,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
@@ -52,3 +149,118 @@ index 9e1425c..96fcc77 100644
        ? this.keyStore.hasAccount(recipient)
        : Promise.resolve(false);
    }
+diff --git a/src/node/caching_aztec_node.ts b/src/node/caching_aztec_node.ts
+index 54fdd10e942fa8bc3c1a10c98c7bc0276a00c86f..3b6dcaed836678e01935bb927063fbf8d4a12829 100644
+--- a/src/node/caching_aztec_node.ts
++++ b/src/node/caching_aztec_node.ts
+@@ -44,8 +44,7 @@ export interface CachingAztecNode extends BenchmarkedAztecNode {
+  *
+  * Wiping (see {@link CachingAztecNode.wipeCache}) bounds memory. Correctness does not depend on it.
+  */
+-export function withCache(node: AztecNode): CachingAztecNode {
+-  const cache = new AztecNodeCache();
++export function withCache(node: AztecNode, cache = new AztecNodeCache()): CachingAztecNode {
+   // The recording wrapper sits below the cache, so a recording sees only the reads the node answered: a read served
+   // from the cache appears nowhere in it. Every read below goes to `source` rather than to `node`, and
+   // `startRecording` passes through this wrapper untouched.
+@@ -189,6 +188,11 @@ export function withCache(node: AztecNode): CachingAztecNode {
+       if (prop === 'wipeCache') {
+         return () => cache.wipe();
+       }
++      // zkmoney patch: a node group's reads go through this cache too.
++      if (prop === 'forGroup') {
++        const grouped = node as AztecNode & { forGroup?(group: string): AztecNode };
++        return grouped.forGroup && ((group: string) => withCache(grouped.forGroup!(group), cache));
++      }
+       if (Object.hasOwn(cachedReads, prop)) {
+         return cachedReads[prop as keyof AztecNode];
+       }
+diff --git a/src/tagging/get_all_logs_by_tags.ts b/src/tagging/get_all_logs_by_tags.ts
+index 2a16711618149dae609faf7e03c7d99306f0ef74..ecdf39cde4168698d74ad2a20bc078fc090b2415 100644
+--- a/src/tagging/get_all_logs_by_tags.ts
++++ b/src/tagging/get_all_logs_by_tags.ts
+@@ -1,10 +1,12 @@
+ import { BlockNumber } from '@aztec-labs/foundation/branded-types';
++import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+ import { allToCompletion } from '@aztec-labs/foundation/promise';
+ import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+ import type { AnchoredBlockParameter } from '@aztec-labs/stdlib/block';
+ import { MAX_RPC_LEN } from '@aztec-labs/stdlib/interfaces/api-limit';
+ import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
+ import {
++  type AppTaggingSecret,
+   type LogIncludeOptions,
+   type LogResult,
+   type SiloedTag,
+@@ -13,6 +15,15 @@ import {
+   queryAllPublicLogsByTags,
+ } from '@aztec-labs/stdlib/logs';
+ 
++/**
++ * zkmoney patch: the node handle for one tagging secret's log queries, so a node that isolates groups never sees two
++ * counterparties' tags together. The group names a local hash of the secret, never the secret.
++ */
++export function nodeForSecret(aztecNode: AztecNode, secret: AppTaggingSecret): AztecNode {
++  const grouped = aztecNode as AztecNode & { forGroup?(group: string): AztecNode };
++  return grouped.forGroup?.(`tags:${sha256ToField([secret.secret, secret.app]).toString().slice(-40)}`) ?? aztecNode;
++}
++
+ /**
+  * The block a tag query is anchored to, built from one header with `BlockHeader.toBlockParameter()` so the range
+  * bound and the reorg check talk about the same block. Callers build it once and reuse it across every query
+diff --git a/src/tagging/recipient_sync/sync_tagged_private_logs.ts b/src/tagging/recipient_sync/sync_tagged_private_logs.ts
+index c81e4ba175d610d7c4ad8aa5abffac3abdc2b902..0b7f2b7d522d5574e98095e9080836b2b09d5e60 100644
+--- a/src/tagging/recipient_sync/sync_tagged_private_logs.ts
++++ b/src/tagging/recipient_sync/sync_tagged_private_logs.ts
+@@ -13,7 +13,7 @@ import {
+   UNFINALIZED_TAGGING_INDEXES_WINDOW_LEN,
+   unfinalizedTaggingIndexesWindowEnd,
+ } from '../constants.js';
+-import { type LogQueryAnchor, getAllPrivateLogsByTags } from '../get_all_logs_by_tags.js';
++import { type LogQueryAnchor, getAllPrivateLogsByTags, nodeForSecret } from '../get_all_logs_by_tags.js';
+ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+ 
+ /**
+@@ -197,12 +197,16 @@ async function fetchLogsForSecrets(
+     ),
+   );
+ 
+-  const allTags = tagsPerSecret.flat();
+-
+   // getAllPrivateLogsByTags handles MAX_RPC_LEN chunking internally, and bounds the query at the anchor block so
+   // logs from later blocks are never returned. Recipient sync builds `PendingTaggedLog` from each log's note hashes
+-  // and first nullifier, so we opt into effects.
+-  const allResults = await getAllPrivateLogsByTags(aztecNode, allTags, anchor, { includeEffects: true });
++  // and first nullifier, so we opt into effects. zkmoney patch: one query per secret, through its own node group.
++  const allResults = (
++    await allToCompletion(
++      pending.map(({ secret }, i) =>
++        getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, { includeEffects: true }),
++      ),
++    )
++  ).flat();
+ 
+   // Split flat results back per secret using the known lengths
+   const logsPerSecret: LogWithIndex[][] = [];
+diff --git a/src/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.ts b/src/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.ts
+index cb9147b2c9eff5a4cfe6c1b1b21a69cc4492eb67..528c75fa2f142391fe78d2f3a9b92fc6418b2d59 100644
+--- a/src/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.ts
++++ b/src/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.ts
+@@ -6,7 +6,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
+ 
+ import type { ChangeSetId } from '../../../storage/staged_write_coordinator.js';
+ import type { SenderTaggingStore } from '../../../storage/tagging_store/sender_tagging_store.js';
+-import { type LogQueryAnchor, getAllPrivateLogsByTags } from '../../get_all_logs_by_tags.js';
++import { type LogQueryAnchor, getAllPrivateLogsByTags, nodeForSecret } from '../../get_all_logs_by_tags.js';
+ 
+ /**
+  * Loads tagging indexes from the Aztec node and stores them in the tagging data provider. Returns the txs the
+@@ -37,7 +37,7 @@ export async function loadAndStoreNewTaggingIndexes(
+     Array.from({ length: end - start }, (_, i) => SiloedTag.compute({ extendedSecret, index: start + i })),
+   );
+ 
+-  const allLogs = await getAllPrivateLogsByTags(aztecNode, siloedTagsForWindow, anchor);
++  const allLogs = await getAllPrivateLogsByTags(nodeForSecret(aztecNode, extendedSecret), siloedTagsForWindow, anchor);
+   if (allLogs.length !== siloedTagsForWindow.length) {
+     throw new Error(
+       `Number of log arrays does not match number of tags. ${allLogs.length} !== ${siloedTagsForWindow.length}`,
