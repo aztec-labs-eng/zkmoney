@@ -1,5 +1,6 @@
 /**
- * Sky savings as a bridge of the sandbox deployment, laid out as staging's: mock USDS, DaiUsds and sUSDS, an sUSDS
+ * Sky savings as a bridge of the sandbox deployment, laid out as staging's: USDS, DaiUsds and sUSDS (mainnet's on a
+ * fork, mocks otherwise), an sUSDS
  * Portal from the deployment's own PortalFactory, the SkyWithdrawalExecutor that redeems the Portal's withdrawals to
  * DAI, and the SkyEscrowFactory that moves funds between the DAI and sUSDS Portals.
  */
@@ -40,17 +41,16 @@ export async function deploySkyBridge(params: {
   priceFeed: EthAddress
   /** Publishes the L2 token and deploys the Portal of `underlying` from the deployment's factory. */
   deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
+  /** Sky's mainnet contracts, used in place of the mocks. */
+  mainnet?: { usds: Address; sUsds: Address; daiUsds: Address }
 }): Promise<SkyBridge> {
   const { client, dai } = params
   const owner = params.owner.toString() as Address
   const deploy = async (abi: Abi, bytecode: Hex, args: readonly unknown[]): Promise<Address> =>
     (await deployL1Contract(client, abi, bytecode, args)).address.toString() as Address
 
-  console.log("Deploying the Sky L1 contracts...")
   const deployedAtBlock = String(await client.getBlockNumber())
-  const usds = await deploy(MintableTokenAbi, MintableTokenBytecode, ["USDS", "USDS", 18])
-  const daiUsds = await deploy(MockDaiUsdsAbi, MockDaiUsdsBytecode, [dai, usds, owner])
-  const sUsds = await deploy(MockSUsdsAbi, MockSUsdsBytecode, [usds, owner])
+  const { usds, daiUsds, sUsds } = params.mainnet ?? (await deployMockSky(deploy, dai, owner))
 
   console.log("Publishing zk-sUSDS and deploying its portal...")
   const { portal, l2Token } = await params.deployPortal(sUsds)
@@ -78,4 +78,16 @@ export async function deploySkyBridge(params: {
     proverSubsidy: proverSubsidy.toString() as Address,
     skyEscrowFactory,
   }
+}
+
+async function deployMockSky(
+  deploy: (abi: Abi, bytecode: Hex, args: readonly unknown[]) => Promise<Address>,
+  dai: Address,
+  owner: Address,
+): Promise<{ usds: Address; daiUsds: Address; sUsds: Address }> {
+  console.log("Deploying the mock Sky L1 contracts...")
+  const usds = await deploy(MintableTokenAbi, MintableTokenBytecode, ["USDS", "USDS", 18])
+  const daiUsds = await deploy(MockDaiUsdsAbi, MockDaiUsdsBytecode, [dai, usds, owner])
+  const sUsds = await deploy(MockSUsdsAbi, MockSUsdsBytecode, [usds, owner])
+  return { usds, daiUsds, sUsds }
 }
