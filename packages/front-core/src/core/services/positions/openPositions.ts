@@ -3,6 +3,7 @@ import { WalletError } from "../../../engine/errors"
 import { positionCatalog } from "../../../engine/positions"
 import type { PositionListing } from "../../../engine/positions"
 import type { Resource } from "../../../engine/resource"
+import { BOOT_WAIT_MS } from "../../../engine/milestones"
 import { task } from "../../../engine/runtime"
 import type { Task } from "../../../engine/runtime"
 import { memoryStore } from "../../../engine/store"
@@ -140,7 +141,8 @@ const figuresTask = (needs: Resource<unknown>, read: (signal: AbortSignal) => Pr
 
 /**
  * The settle and figures tasks over a session's service, which a resource builds once the
- * account is up; null where the deployment has no position.
+ * account is up; null where the deployment has no position. They wait for the first balance, so
+ * the service is not built while the session is still signing in.
  */
 export function positionsServiceTasks(
   service: Resource<Pick<PositionsService, "settle" | "readFigures"> | null>,
@@ -148,12 +150,14 @@ export function positionsServiceTasks(
   return [
     task("positionsSettle", {
       needs: { service },
+      after: { firstBalance: BOOT_WAIT_MS },
       every: POSITIONS_SETTLE_EVERY_MS,
       backoff: BACKOFF,
       run: async ({ service, signal }) => service?.settle(signal),
     }),
     task("positionsFigures", {
       needs: { service },
+      after: { firstBalance: BOOT_WAIT_MS },
       every: POSITIONS_FIGURES_EVERY_MS,
       backoff: BACKOFF,
       run: async ({ service, signal }) => service?.readFigures(signal),

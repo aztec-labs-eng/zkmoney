@@ -242,8 +242,14 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  // Each position feature, Sky's route among them; the `sky` feature's escrow path is no position.
-  const positions = positionFeatures(deployment).positions.map((position) => {
+  // Each position feature, Sky's route among them, in the vault list's order; the `sky` feature's
+  // escrow path is no position.
+  const rank = (id: string) =>
+    input.vaults?.findIndex(({ tag }) => id === `fea-vault-${tag}-${deployment.label}`) ?? -1
+  const features = [...positionFeatures(deployment).positions].sort(
+    (a, b) => rank(a.id) - rank(b.id),
+  )
+  const positions = features.map((position) => {
     const named = input.vaults?.find(
       ({ tag }) => position.id === `fea-vault-${tag}-${deployment.label}`,
     )

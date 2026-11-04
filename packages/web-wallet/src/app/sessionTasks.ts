@@ -12,6 +12,7 @@ import {
   memoryStore,
   oldVersionWithdrawalTask,
   positionsLookup,
+  positionsServiceTasks,
   resource,
   reorg,
   savingsLookup,
@@ -27,7 +28,6 @@ import type {
   Resource,
   SipaProcessingState,
 } from "@obsidion/front-core"
-import { positionsServiceTasks } from "@obsidion/front-core/positions"
 import type { PositionFigures, PositionMoves } from "@obsidion/front-core/positions"
 import {
   createWalletSyncSource,

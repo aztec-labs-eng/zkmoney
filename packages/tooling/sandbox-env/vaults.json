@@ -1,17 +1,5 @@
 [
   {
-    "tag": "svdai",
-    "name": "Sandbox Vault",
-    "riskText": "Funds in the Sandbox Vault carry the risk of a mock vault on a local chain.",
-    "conversion": "None",
-    "share": {
-      "mock": "svDAI"
-    },
-    "yield": {
-      "kind": "sharePrice"
-    }
-  },
-  {
     "tag": "sky",
     "name": "Sky Savings (route)",
     "riskText": "Funds in Sky Savings carry the risk of the Sky protocol's contracts.",
@@ -21,6 +9,18 @@
     },
     "yield": {
       "kind": "sky-ssr"
+    }
+  },
+  {
+    "tag": "svdai",
+    "name": "Sandbox Vault",
+    "riskText": "Funds in the Sandbox Vault carry the risk of a mock vault on a local chain.",
+    "conversion": "None",
+    "share": {
+      "mock": "svDAI"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {

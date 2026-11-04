@@ -18,3 +18,5 @@ export * from "./xmtp/RequestReceiver"
 export * from "./xmtp/inboxDriver"
 export * from "./xmtp/deviceSync"
 export * from "./oxide"
+// From the root, so a session's runtime and the tasks it starts share one module graph.
+export { positionsServiceTasks } from "./core/services/positions/openPositions"
