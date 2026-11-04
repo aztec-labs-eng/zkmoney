@@ -6,15 +6,18 @@ import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
   MISMATCH_REASON_TIMEOUT_MS,
+  resolveAccountlessRequest,
+} from "../../../src/features/requests/accountlessRequest"
+import {
   RequestDecimalsMismatchError,
   RequesterMismatchError,
   RequesterNotUpgradedError,
-  resolveAccountlessRequest,
-} from "../../../src/features/requests/accountlessRequest"
+} from "../../../src/features/requests/accountlessRequestErrors"
 import {
   buildErc20TransferUri,
   buildErc20TransferUriWithoutAmount,
 } from "../../../src/features/requests/eip681"
+import { recipientNotUpgradedCopy } from "../../../src/features/migration/upgradeCopy"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -381,7 +384,7 @@ describe("resolveAccountlessRequest", () => {
       deps(async () => ({ status: "staleRollup" })),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.tagWarning).toBe("@alice hasn't upgraded yet")
+    expect(result.tagWarning).toBe(recipientNotUpgradedCopy.title("alice"))
   })
 })
 

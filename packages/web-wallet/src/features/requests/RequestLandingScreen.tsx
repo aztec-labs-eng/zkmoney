@@ -46,13 +46,14 @@ import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
+import { resolveAccountlessRequest } from "./accountlessRequest"
+import type { AccountlessResolveResult } from "./accountlessRequest"
 import {
   RequestDecimalsMismatchError,
   RequesterMismatchError,
   RequesterNotUpgradedError,
-  resolveAccountlessRequest,
-} from "./accountlessRequest"
-import type { AccountlessResolveResult, RequesterMismatch } from "./accountlessRequest"
+} from "./accountlessRequestErrors"
+import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
@@ -65,10 +66,7 @@ import copy from "./RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
-const FINAL_CODES: ReadonlySet<ErrorCode> = new Set([
-  "contact.unregistered",
-  "contact.requestMismatch",
-])
+const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
 
 /**
  * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
@@ -94,22 +92,10 @@ const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
 /** A refused link offers no way on to pay, since the send sheet refuses it too. */
 const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
 
-const PROBLEM_COPY: Record<PayProblem, string | ((tag: string) => string)> = {
-  unknownPayee: "There's no zk.money account with this name.",
-  notUpgraded: recipientNotUpgradedCopy.payPageHint,
-  requesterMoved: (tag) => `@${tag} moved to a new account. Ask them for a new request link.`,
-  requesterChanged: (tag) => `@${tag} now belongs to a different account. Don't pay this link.`,
-  requesterMismatch: (tag) => `@${tag} no longer matches this payment request.`,
-  expired: "This payment request has expired.",
-  wrongNetwork: "This payment request is for a different network.",
-  wrongToken: "This payment request is for a token this wallet doesn't support.",
-  legacyUnverifiable:
-    "This link is from an older app version and can't be paid from the web without an account — sign up, or open it in the zk.money app.",
-}
-
 function problemCopy(problem: PayProblem, tag: string): string {
-  const copy = PROBLEM_COPY[problem]
-  return typeof copy === "string" ? copy : copy(tag)
+  return problem === "notUpgraded"
+    ? recipientNotUpgradedCopy.payPageHint
+    : fmt(copy.problems[problem], { tag })
 }
 
 /**
@@ -449,11 +435,7 @@ function AccountlessRequest({
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
           if (e instanceof WalletError && FINAL_CODES.has(e.code)) {
-            const final =
-              e.code === "contact.requestMismatch"
-                ? fmt(copy.requestMismatch, { tag: e.data?.tag ?? "" })
-                : errorMessage(e)
-            return { kind: "error", final }
+            return { kind: "error", final: errorMessage(e) }
           }
           console.error("Payment address failed to prepare", e)
           return { kind: "error" }
