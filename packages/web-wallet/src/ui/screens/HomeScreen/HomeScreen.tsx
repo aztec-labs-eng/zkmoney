@@ -45,7 +45,7 @@ import {
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
 import { usdAtomicFloor } from "../../format"
-import { useHideBalances } from "../../prefs"
+import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { BalanceSkeleton } from "../../Skeletons"
 import { customEndpointsLabel } from "../../EndpointsModal"
 import { HomeActions, type HomeAction } from "../HomeActions"
@@ -276,7 +276,8 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const [hideBal, setHideBal] = useHideBalances()
+  const { database, device } = useSession()
+  const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings()
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
@@ -463,7 +464,7 @@ function Home() {
             className="zkm-btn-reset"
             aria-label={copy.toggleBalance}
             style={{ display: "inline-flex", color: "inherit" }}
-            onClick={() => setHideBal(!hideBal)}
+            onClick={() => savePrefs(database, { hideBalances: String(!hideBal) })}
           >
             {phone && !hideBal ? (
               <PhoneIcon name="eye" size={18} />

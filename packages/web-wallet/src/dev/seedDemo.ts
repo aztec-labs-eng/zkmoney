@@ -30,8 +30,8 @@ import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
+import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
 import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
@@ -77,8 +77,6 @@ async function resetWalletStorage(): Promise<void> {
   // session are written directly.
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
-  // A hidden-balance pref left behind would blank the seeded figure.
-  deviceStorage.removeItem("webwallet.hide-balances")
 }
 
 /**
@@ -248,6 +246,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
 
   await resetWalletStorage()
   await page.device.load()
+  // A hidden-balance pref the load carried in would blank the seeded figure.
+  await writeDeviceKeys(page.database, { hideBalances: "false" })
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await followSavedSession(page.device, pageSessionDeps(page))

@@ -20,7 +20,6 @@ const h = vi.hoisted(() => {
     state: { signs: false, open: false, moving: false } as PreviousAccountState,
     listeners,
     changed,
-    hideBal: false,
     list: (async () => []) as () => Promise<unknown[]>,
     move: vi.fn<(opts: MoveOptions) => Promise<PreviousMoveOutcome>>(),
     refresh: vi.fn(async () => {}),
@@ -62,13 +61,14 @@ vi.mock("../../../src/ui/PasskeysModal", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [h.hideBal, () => {}] }))
 
 import {
   PreviousAccountLine,
   resetPreviousAccountLineForTests,
 } from "../../../src/features/backupPasskey/PreviousAccountLine"
 import { resetBackupRotationStoreForTests } from "../../../src/features/backupPasskey/backupRotationStore"
+import { seedDeviceKeys } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
 const CENT = 10n ** 16n
 const PREVIOUS = `0x${"0a".repeat(32)}`
@@ -125,7 +125,7 @@ beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
   h.state = { ...ROOT }
-  h.hideBal = false
+  openTestSession()
   h.list = async () => []
   h.listeners.clear()
   h.changed.clear()
@@ -185,7 +185,7 @@ describe("PreviousAccountLine", () => {
   })
 
   it("masks the amount while Home hides balances", async () => {
-    h.hideBal = true
+    await seedDeviceKeys({ hideBalances: "true" })
     await mount()
     expect(line()).toContain("$•••••• arrived at your previous account")
     expect(line()).not.toContain("12.34")

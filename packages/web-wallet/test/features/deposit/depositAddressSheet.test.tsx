@@ -120,6 +120,7 @@ const sheet = () => document.querySelector("dialog[aria-label='Deposit address']
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(
   () =>
     openTestSession({ wallet: aztec.obsidionWallet, sipaAddresses: gateway }).registrations.ready,
@@ -165,7 +166,7 @@ describe("DepositScreen with the address sheet", () => {
     layout.phone = false
     localStorage.clear()
     check = provideFakeDepositRail({ addresses: () => [ADDRESS], held, token: () => USDC as Hex })
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
+    await seedDeviceKeys({ hideDepositPrivacyDisclaimer: "true" })
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")

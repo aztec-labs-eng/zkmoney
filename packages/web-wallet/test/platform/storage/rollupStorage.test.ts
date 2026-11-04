@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { PASSKEY_ENVIRONMENT_KEY } from "../../../src/platform/auth/passkeyEnvironmentKey"
 import {
   __resetActiveRollupForTests,
   DEVICE_KEYS,
@@ -134,7 +133,7 @@ describe("rollupStorage", () => {
     })
 
     it("keeps the keys the wallet writes outside this module", () => {
-      expect(DEVICE_KEYS.has(PASSKEY_ENVIRONMENT_KEY)).toBe(true)
+      expect(DEVICE_KEYS.has("webwallet.passkeyEnv")).toBe(true)
       for (const key of ["zkm_bid", "zkm_sid", "zkm_rid"]) expect(DEVICE_KEYS.has(key)).toBe(true)
     })
 

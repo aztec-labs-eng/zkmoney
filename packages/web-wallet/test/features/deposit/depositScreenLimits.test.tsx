@@ -123,6 +123,7 @@ const FACTS = {
 
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(() => openTestSession({ wallet: {}, sipaAddresses: gateway }).registrations.ready)
 afterEach(closeSession)
 
@@ -200,7 +201,7 @@ describe("DepositScreen limits in the address sheet", () => {
     demo.failed = false
     capacity.rowTokens = []
     localStorage.clear()
-    localStorage.setItem("webwallet.hide-deposit-privacy-disclaimer", "true")
+    await seedDeviceKeys({ hideDepositPrivacyDisclaimer: "true" })
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)

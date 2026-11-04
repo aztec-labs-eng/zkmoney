@@ -147,11 +147,8 @@ async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "icloud") {
 }
 
 const store = new Map<string, string>()
-/**
- * What this browser holds, for asserting that a refusal wrote nothing. The environment record is
- * diagnostics, written for every ceremony whether refused or not, so it is left out.
- */
-const held = () => JSON.stringify([...store].filter(([k]) => k !== "webwallet.passkeyEnv").sort())
+/** What this browser holds in `localStorage`, for asserting that a refusal wrote nothing. */
+const held = () => JSON.stringify([...store].sort())
 
 beforeEach(() => {
   accounts = recordingAccounts()

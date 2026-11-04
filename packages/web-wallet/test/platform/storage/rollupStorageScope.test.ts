@@ -18,6 +18,8 @@ const ALLOWED = new Set([
   // Full-site reset clears every partition, and `/reset` boots without a profile.
   "platform/storage/clearSiteData.ts",
 ])
+/** Storage migrations read and remove what older builds kept there. */
+const MIGRATIONS = "platform/storage/storageMigrations/"
 
 /** The `localStorage` partition layer: only the Google relay uses it. */
 const PARTITION_LAYER_ALLOWED = new Set([
@@ -169,7 +171,7 @@ describe("localStorage stays inside the storage module", () => {
     const offenders: string[] = []
     for (const path of sourceFiles(SRC)) {
       const name = relative(SRC, path)
-      if (ALLOWED.has(name)) continue
+      if (ALLOWED.has(name) || name.startsWith(MIGRATIONS)) continue
       for (const line of localStorageAccesses(readFileSync(path, "utf8"), path)) {
         offenders.push(`${name}:${line}`)
       }

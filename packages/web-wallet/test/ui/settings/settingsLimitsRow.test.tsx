@@ -41,7 +41,6 @@ vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => (
   ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
 }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   useBackupRotation: () => null,
 }))
