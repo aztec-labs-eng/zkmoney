@@ -534,6 +534,7 @@ describe("settleSavingsMoves", () => {
 
   it("reads a move out again whose unknown came from the older lookup, from the release", async () => {
     const { store, deps, publicClient } = harness()
+    const reason = "no vault event on the escrow run"
     publicClient.getTransactionReceipt.mockResolvedValueOnce({
       logs: [vaultLog("Withdraw", 107n, 100n)],
     })
@@ -543,7 +544,7 @@ describe("settleSavingsMoves", () => {
         direction: "out",
         amount: "100",
         deposit: { inboxIndex: "12", amount: "106", claimed: true, txHash: RUN_TX },
-        vaultUnknown: "no vault event on the escrow run",
+        vaultUnknown: reason,
       }),
     )
     await settleSavingsMoves(store, deps, [burn({ phase: "done", finalizeTxHash: RELEASE_TX })])
@@ -552,7 +553,7 @@ describe("settleSavingsMoves", () => {
       assets: "107",
       shares: "100",
     })
-    expect((await store.get("w1"))?.vaultUnknown).toBe("no vault event on the escrow run")
+    expect((await store.get("w1"))?.vaultUnknown).toBe(reason)
     expect((await store.get("w1"))?.vaultLookup).toBe(2)
   })
 
@@ -674,7 +675,9 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, deps)
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect((await store.get("ok"))?.deposit?.claimed).toBe(true)
-    expect((await store.get("broken"))?.lastCheck?.message).toBe("search failed: logs unavailable")
+    expect((await store.get("broken"))?.lastCheck?.message).toMatch(
+      /^search failed: logs unavailable$/,
+    )
   })
 
   it("takes the vault event of its own escrow when several escrows ran in one transaction", async () => {
