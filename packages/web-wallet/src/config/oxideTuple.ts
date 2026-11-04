@@ -423,7 +423,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   return value
 }
 
-/** One L1 public client over the configured chain + RPC, for data that names no user. */
+/** One L1 public client over the configured chain + RPC, in the shared group. */
 export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return l1GroupClient(config, SHARED)
 }
