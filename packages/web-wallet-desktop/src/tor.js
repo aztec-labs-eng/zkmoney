@@ -67,6 +67,7 @@ function startTor({
   socksPort,
   geoipDirectory = null,
   bootstrapTimeoutMs = BOOTSTRAP_TIMEOUT_MS,
+  stopGraceMs = STOP_GRACE_MS,
   args = [],
   spawn = childProcess.spawn,
 }) {
@@ -119,7 +120,7 @@ function startTor({
   const timer = setTimeout(() => {
     settle(
       new Error(
-        `Tor did not connect within ${Math.round(bootstrapTimeoutMs / 1000)} s ` +
+        `Tor did not connect within ${(bootstrapTimeoutMs / 1000).toFixed(1)} s ` +
           `(stuck at ${percent}%)${lastProblem ? `: ${lastProblem}` : ""}`,
       ),
     )
@@ -145,6 +146,10 @@ function startTor({
       buffered = lines.pop()
       lines.forEach(onLine)
     })
+    stream.on("end", () => {
+      if (buffered) onLine(buffered)
+      buffered = ""
+    })
   }
 
   const onExit = (code, signal) => {
@@ -158,7 +163,8 @@ function startTor({
     )
     tor.emit("exit", code, signal)
   }
-  child.on("exit", onExit)
+  // "close", not "exit": it follows the end of output, so Tor's last [err] line has been read.
+  child.on("close", onExit)
   child.on("error", (error) => {
     lastProblem = error.message
     onExit(null, null)
@@ -177,7 +183,7 @@ function startTor({
       child.kill("SIGTERM")
       setTimeout(() => {
         if (!exited) child.kill("SIGKILL")
-      }, STOP_GRACE_MS).unref()
+      }, stopGraceMs).unref()
     })
   return tor
 }
