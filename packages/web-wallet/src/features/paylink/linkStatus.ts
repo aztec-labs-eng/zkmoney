@@ -1,6 +1,7 @@
 import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
+import { tabStash, type TabKey } from "../../platform/storage/tabStash"
 import { latestChainSeconds } from "./chainTime"
 import { peekClaimStash, peekTicketSignup } from "./claimStash"
 import { withExpiry } from "./claimWindow"
@@ -28,9 +29,9 @@ function noteRead(link: Partial<PaymentLink>): NoteRead | null {
   return { amount, claimableFrom, claimableUntil, memo, senderTag, txHash }
 }
 
-function cacheKey(fragment: string): string | null {
+function cacheKey(fragment: string): TabKey | null {
   try {
-    return READ_CACHE_PREFIX + linkIdentity(fragment)
+    return `${READ_CACHE_PREFIX}${linkIdentity(fragment)}`
   } catch {
     return null
   }
@@ -40,7 +41,7 @@ function cacheKey(fragment: string): string | null {
 function cachedRead(fragment: string): NoteRead | null {
   const key = cacheKey(fragment)
   try {
-    const raw = key && sessionStorage.getItem(key)
+    const raw = key && tabStash.get(key)
     return raw ? (JSON.parse(raw) as NoteRead) : null
   } catch {
     return null
@@ -52,8 +53,8 @@ function writeRead(fragment: string, read: NoteRead | null): void {
   if (!key) return
   try {
     const kept = read && noteRead(read)
-    if (kept) sessionStorage.setItem(key, JSON.stringify(kept))
-    else sessionStorage.removeItem(key)
+    if (kept) tabStash.set(key, JSON.stringify(kept))
+    else tabStash.remove(key)
   } catch {
     // A tab without storage reads the link again on the next page.
   }
@@ -61,7 +62,7 @@ function writeRead(fragment: string, read: NoteRead | null): void {
 
 /** What the visitor page read before a ticket signup, off its marker. */
 function markerRead(fragment: string): KnownRead | null {
-  const marker = peekTicketSignup()
+  const marker = peekTicketSignup(tabStash)
   if (!marker || marker.fragment !== fragment) return null
   const read = noteRead({
     amount:
@@ -155,7 +156,7 @@ export function watchLink(
  * the link's own signup instead. Null with none stashed, a closed link, or a failed read.
  */
 export async function openStashedLink(deps: ViewLinkDeps): Promise<string | null> {
-  const fragment = peekClaimStash()
+  const fragment = peekClaimStash(tabStash)
   if (!fragment) return null
   try {
     const [fresh, chainNow] = await Promise.all([

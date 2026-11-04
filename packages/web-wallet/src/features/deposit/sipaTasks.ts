@@ -20,11 +20,13 @@ import {
   selfSipaResolverKeys,
   stopIfAborted,
   task,
-  UpgradeActivity,
+  type UpgradeActivity,
   upsertDepositL1WalletContact,
   within,
   memoryStore,
   type CatchUp,
+  type Contacts,
+  type UpsertDepositL1WalletContactParams,
   type Database,
   type Milestones,
   type ReadonlyStore,
@@ -48,7 +50,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
@@ -132,10 +133,14 @@ export interface SipaPipelineDeps {
   /** A registration holds funds in signup's custody. */
   custody: ReadonlyStore<boolean>
   stamps: FundingStamps
+  /** Where each deposit's funding wallet is saved. */
+  contacts: Pick<Contacts, "upsertL1WalletContact">
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
   /** Owes the landed broadcast of `sipa` again from L2 block `sinceBlock`; false when none landed. */
   republish(sipa: Address, sinceBlock: number): Promise<boolean>
+  /** The upgrade runs, whose direct deposits each get a record. */
+  upgrades: Pick<UpgradeActivity, "directBatches">
 }
 
 /** A pass's inputs read once per run. */
@@ -206,7 +211,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       networkId: wallet.networkId,
       registrationScheduleFor: (sipa: string) =>
         registrationScheduleForSipa(deps.registrations, sipa),
-      onFundingWalletDetected: upsertDepositL1WalletContact,
+      onFundingWalletDetected: (funder: UpsertDepositL1WalletContactParams) =>
+        upsertDepositL1WalletContact(deps.contacts, funder),
       onSweptAddressFunded: async (sipa: Address) => {
         if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
           console.warn(`[sipa] ${sipa} has no landed broadcast to repeat; stuck exits remain`)
@@ -265,7 +271,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
       batches: async () =>
         (
-          await UpgradeActivity.get(webStorage).directBatches()
+          await deps.upgrades.directBatches()
         ).filter((batch) =>
           batch.run.toLowerCase().endsWith(`/${recipient.toString().toLowerCase()}`),
         ),

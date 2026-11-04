@@ -16,7 +16,7 @@ import {
   type WatchObservation,
 } from "../../../src/core/rotation/previousAccount"
 import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
-import type { PreviousAccountWatch } from "../../../src/core/storages/PreviousAccountWatchStore"
+import type { PreviousAccountWatch } from "../../../src/engine/previousAccountWatches"
 import type { PaylinkTransaction } from "../../../src/types/transactions"
 
 const A = "a1".repeat(64)
@@ -387,13 +387,5 @@ describe("refundOnItsWay", () => {
   it("is not one for a link another account made, or one naming no creator", () => {
     expect(refundOnItsWay(link({ obsidionAccountAddress: TWO_KEY }), ONE_KEY)).toBe(false)
     expect(refundOnItsWay(link({ obsidionAccountAddress: undefined }), ONE_KEY)).toBe(false)
-  })
-
-  it("is not one for a row that is not the link's creation", () => {
-    const claim = link({
-      action: PaylinkActionEnum.CLAIM,
-      emailPaymentAction: PaylinkActionEnum.CLAIM,
-    })
-    expect(refundOnItsWay(claim, ONE_KEY)).toBe(false)
   })
 })

@@ -13,7 +13,9 @@ import {
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
+import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
 import { PHONE_CREATION, type GateState } from "./ceremonyGate"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
@@ -102,22 +104,27 @@ function WarningMark() {
   )
 }
 
-/** What a key means for the wallet, behind a line like the advice above it. */
+/**
+ * What a passkey that keeps the only copy means for the wallet, a key's or Windows Hello's, behind
+ * a line like the advice above it.
+ */
 export function KeyWarningLine({
   warning,
+  testId = "phone-steps-key-warning",
 }: {
-  warning: { label: string; note: string; models: string }
+  warning: { label: string; note: string; models?: string }
+  testId?: string
 }) {
   return (
     <TipRow
-      testId="phone-steps-key-warning"
+      testId={testId}
       className="ww-phone-steps__tiprow"
       mark={<Icon name="info-circle" size={14} />}
       label={warning.label}
     >
       <strong>{warning.label}</strong>
       <p>{warning.note}</p>
-      <p>{warning.models}</p>
+      {warning.models && <p>{warning.models}</p>}
     </TipRow>
   )
 }
@@ -214,9 +221,10 @@ export function PhoneSteps({
   tag?: string
 }) {
   const pickerLabel = useId()
+  const refusals = useStore(useSession().device, (s) => s.localRefusals)
   const sheet = useRef<SignUpOptions>(undefined)
   if (!loading && !busy && sheet.current === undefined) {
-    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, reopened })
+    sheet.current = signUpSheetOptions({ creation, reach, preferred: openOn, reopened, refusals })
   }
   const [picked, setPicked] = useState<SignUpChoice>()
   const tagPill = tag && (
@@ -294,6 +302,9 @@ export function PhoneSteps({
           ))}
         </div>
         {option.keyWarning && <KeyWarningLine warning={option.keyWarning} />}
+        {option.helloWarning && (
+          <KeyWarningLine warning={option.helloWarning} testId="phone-steps-hello-warning" />
+        )}
       </div>
       <PrimaryGradientButton
         title={SIGN_UP_SHEET_COPY.continueLabel}

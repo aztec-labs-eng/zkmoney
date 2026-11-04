@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import type { MintedRequestLink } from "@obsidion/front-core"
+import {
+  createReceiveCodes,
+  memoryBackend,
+  openDatabase,
+  type MintedRequestLink,
+} from "@obsidion/front-core"
 import {
   CODE_LIFETIME_MS,
   currentCode,
@@ -18,12 +23,14 @@ const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 let seq = 0
 /** With `requester`, each code is minted for the account's address then. */
 function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
-  const key = `webwallet.receiveCode.test.${++seq}`
+  ++seq
+  const db = openDatabase(memoryBackend())
   const cancelled: string[] = []
   const minted: Array<{ amountInput: string; sipaAddress?: Address }> = []
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
-    key,
+    codes: createReceiveCodes({ db, legacy: db }),
+    id: "test.river",
     requester,
     readyAddress: async () => ready.shift() ?? null,
     mint: async (args) => {

@@ -3,8 +3,7 @@
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
 import type { Address } from "viem"
-import type { MintedRequestLink } from "@obsidion/front-core"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core"
 
 const DAY_MS = 86_400_000
 
@@ -20,26 +19,15 @@ export interface ReadyAddress {
   day: number
 }
 
-export interface ReceiveCode {
-  requestId: string
-  url: string
-  /** Dollars; 0 is any amount. */
-  amount: number
-  note?: string
-  address?: Address
-  day?: number
-  expiresAt: number
-  /** The L2 address the code pins. */
-  requester?: string
-}
-
 export interface CodeForm {
   amountInput: string
   noteInput: string
 }
 
 export interface CodeDeps {
-  key: string
+  codes: ReceiveCodes
+  /** The code's id: `<networkId>.<tag>`. */
+  id: string
   /** The account's L2 address now; a code pinned to another one is replaced. */
   requester?: string
   readyAddress(): Promise<ReadyAddress | null>
@@ -52,24 +40,7 @@ export interface CodeDeps {
   paid(code: ReceiveCode): Promise<boolean>
 }
 
-export const receiveCodeKey = (networkId: string, tag: string) =>
-  `webwallet.receiveCode.${networkId}.${tag}`
-
-function isReceiveCode(v: unknown): v is ReceiveCode {
-  const c = v as ReceiveCode
-  return (
-    typeof c?.requestId === "string" && typeof c.url === "string" && typeof c.expiresAt === "number"
-  )
-}
-
-export function readReceiveCode(key: string): ReceiveCode | null {
-  try {
-    const parsed = JSON.parse(walletStorage.getItem(key) ?? "null")
-    return isReceiveCode(parsed) ? parsed : null
-  } catch {
-    return null
-  }
-}
+export const receiveCodeId = (networkId: string, tag: string) => `${networkId}.${tag}`
 
 /**
  * Minted for another L2 address than the account's now: a backup passkey moves the account to a new
@@ -112,7 +83,7 @@ export async function replaceCode(
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
     requester: minted.row.requesterAddress,
   }
-  await walletStorage.commitItem(deps.key, JSON.stringify(code))
+  await deps.codes.put(deps.id, code)
   if (previous && !next.previousPaid) await deps.cancel(previous.requestId)
   return code
 }
@@ -129,7 +100,7 @@ const formOf = (code: ReceiveCode | null): CodeForm => ({
  * A code without an address takes one as soon as one is ready.
  */
 export async function currentCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
-  const code = readReceiveCode(deps.key)
+  const code = await deps.codes.get(deps.id)
   // Paid while Receive was closed: its address is spent.
   if (code && (await deps.paid(code))) return nextCode(deps, code, now)
   const good = code && !codeIsStale(code, now, deps.requester) ? code : null
@@ -141,7 +112,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
 
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
 export async function openCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
-  const code = readReceiveCode(deps.key)
+  const code = await deps.codes.get(deps.id)
   if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
     return currentCode(deps, now)
   if (await deps.paid(code)) return nextCode(deps, code, now)
@@ -159,7 +130,7 @@ export async function setCodeAmount(
   form: CodeForm,
   now: number = Date.now(),
 ): Promise<ReceiveCode> {
-  const code = readReceiveCode(deps.key)
+  const code = await deps.codes.get(deps.id)
   const ready =
     code?.address && code.day !== undefined && !mintedForOtherAccount(code, deps.requester)
       ? { address: code.address, day: code.day }

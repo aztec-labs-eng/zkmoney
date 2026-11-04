@@ -82,7 +82,9 @@ vi.mock("../../../../src/features/limits/AboutLimitsSheet", () => ({
   ),
 }))
 
-const { RegistrationSheet } = await import("../../../../src/features/onboarding/RegistrationSheet")
+const { RegistrationSheet } = await import(
+  "../../../../src/features/onboarding/RegistrationSheet/RegistrationSheet"
+)
 const { DEPOSIT_TERMS_PENDING, formatDepositAmount, swapAssetsLabel } = await import(
   "../../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 )
@@ -267,7 +269,8 @@ describe("the sheet asks the quoted deposit and settles on the floor", () => {
   })
 
   it("adds a line about the arrival for a deposit sent in another stablecoin", async () => {
-    const notes = () => container.querySelectorAll(".ww-reg-sheet__warn").length
+    const notes = () =>
+      container.querySelectorAll('[data-testid="registration-swap-warning"]').length
     await render({})
     expect(notes()).toBe(0)
     await render({ tokenSymbol: "USDC" })
@@ -282,7 +285,7 @@ describe("a table whose fee token is USDC", () => {
     await render({ tokenSymbol: "USDC" })
     const funding = container.querySelector('[data-testid="registration-sheet-funding"]')
     expect(funding?.textContent).toContain("USDC")
-    expect(container.querySelectorAll(".ww-reg-sheet__warn").length).toBe(0)
+    expect(container.querySelectorAll('[data-testid="registration-swap-warning"]').length).toBe(0)
     expect(container.textContent).not.toContain("DAI")
   })
 })

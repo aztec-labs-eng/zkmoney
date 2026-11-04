@@ -19,7 +19,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {
@@ -76,6 +76,7 @@ import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import copy from "./WithdrawFreshModal.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
@@ -120,7 +121,7 @@ export function WithdrawFreshModal({
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
+  const { balances, contacts, burnDurations } = useSession()
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
@@ -230,7 +231,7 @@ export function WithdrawFreshModal({
       })
     : undefined
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
+    wallet.live && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -301,12 +302,13 @@ export function WithdrawFreshModal({
       // (the prove-phase split rides tx_timing, flow "withdraw").
       const mined = record.phase !== "submitting"
       const durationMs = elapsed()
-      if (mined) void recordBurnDuration(durationMs)
+      if (mined) void recordBurnDuration(burnDurations, durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
-      void upsertSavedL1WalletContact({ address: recipient, name: walletName })
+      if (contacts)
+        void upsertSavedL1WalletContact(contacts, { address: recipient, name: walletName })
       if (!left.current) onDone()
     } catch (e) {
       if (e === cancellation || isPasskeyCancelled(e)) {
@@ -364,7 +366,10 @@ export function WithdrawFreshModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
-                {copy.available} <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
+                {copy.available}{" "}
+                <b className="ww-available" aria-busy={!wallet.live}>
+                  ${fixedCents(wallet.main && { ...wallet.main, decimals })}
+                </b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -387,6 +392,7 @@ export function WithdrawFreshModal({
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
+                  disabled={!wallet.live}
                   onClick={() => setMaxed(true)}
                 >
                   {copy.max}
@@ -475,8 +481,8 @@ export function WithdrawFreshModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={copy.review}
-            isDisabled={!valid || overspent || !cleared}
+            title={wallet.live ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.live || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

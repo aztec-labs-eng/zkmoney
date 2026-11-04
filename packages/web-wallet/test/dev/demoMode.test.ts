@@ -266,33 +266,39 @@ describe("seeded session", () => {
 
   it("seeds the token + balance pair the home figure hydrates from", async () => {
     await seed("fresh")
-    const { BalanceStorage, TokenStorage } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
     const { getConfig } = await import("../../src/config/env")
-    expect(await TokenStorage.get().getTokens()).toEqual([
+    const { tokenRows, balanceStore } = (await import("../../src/session/session")).session()
+    expect(await loadRecords(tokenRows!.view)).toEqual([
       { address: DEMO_L2_TOKEN, name: "DAI", symbol: "DAI", decimals: 18 },
     ])
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
-    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(DEMO_BALANCE_RAW)
+    await loadRecords(balanceStore!.view)
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(
+      DEMO_BALANCE_RAW,
+    )
   })
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
     await seed("empty")
-    const { BalanceStorage } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/dev/demoFixtures")
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
-    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    const { balanceStore } = (await import("../../src/session/session")).session()
+    await loadRecords(balanceStore!.view)
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(0n)
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
     expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 })
 
@@ -464,25 +470,27 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { ContactStorage, SEND_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
     const { session } = await import("../../src/session/session")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
-    const adapter = new WebStorageAdapter()
 
-    const transactions = await session().activity.all()
-    expect(transactions.map((tx) => tx.status)).toContain("pending")
+    const transactions = await session().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
-    // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = await session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
-    expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
-    const { walletStorage } = await import("../../src/platform/storage/walletStorage")
-    await walletStorage.flush()
-    expect(
-      (await session().activity.all()).filter((tx) => tx.status === "pending" && !tx.txHash),
-    ).toHaveLength(1)
+    // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
+    // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
+    const { operations } = session()
+    const sends = (state: string) =>
+      operations.view.get().records.filter((op) => op.kind === "send" && op.state === state)
+    const unsent = () => sends("local")
+    expect(sends("sent")).toHaveLength(1)
+    expect(unsent()).toHaveLength(2)
+    await operations.sweep(Date.now() - 60 * 60 * 1000)
+    expect(unsent().map((op) => op.operationId)).toEqual(["demo-send-proving"])
+    expect(await operations.get("demo-send-interrupted")).toMatchObject({
+      state: "failed",
+      cause: "interrupted",
+    })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
+    expect(await session().contacts?.all()).toHaveLength(6)
 
     const requests = session().requests.view.get()
     expect(
@@ -505,7 +513,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
     const rows = (
-      await (await import("../../src/session/session")).session().activity.all()
+      await (await import("../../src/session/session")).session().transfers.all()
     ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
@@ -529,12 +537,15 @@ describe("activity scenario", () => {
     const { creatorLinkAction } = await import("@obsidion/front-core")
     const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
 
-    const rows = (
-      await (await import("../../src/session/session")).session().activity.all()
-    ).filter((tx) => tx.action === "Pay To Email") as PaylinkTransaction[]
+    const { session } = await import("../../src/session/session")
+    const { linkedActivity } = await import("@obsidion/front-core")
+    const { transfers, paylinks, operations } = session()
+    const rows = (await linkedActivity(transfers, paylinks, operations)).filter(
+      (tx) => tx.action === "Pay To Email",
+    ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)
     const offered = rows.map((row) =>
-      creatorLinkAction(row, {
+      creatorLinkAction(row, row.status, {
         nowSec,
         liveStatus: paylinkStatusFor(row, nowSec),
         account: DEMO_L2_ADDRESS,
@@ -1048,6 +1059,7 @@ describe("withdrawal self-finalize", () => {
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
     const { createPublicClient, custom } = await import("viem")
+    const { testWagmi } = await import("../support/page")
 
     const store = await withdrawalStore()
     const record = store.list.get().records.find((r) => r.localId === "wdraw_demo_7")!
@@ -1056,6 +1068,7 @@ describe("withdrawal self-finalize", () => {
     // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
     // injected demo wallet rather than the app's RPC.
     const base = await injectedWalletChannel(getConfig(), {
+      wagmi: testWagmi,
       onStage: (s) => stages.push(s),
       readClient: createPublicClient({ transport: custom(window.ethereum!) }),
     })

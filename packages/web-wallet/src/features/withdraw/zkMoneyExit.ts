@@ -5,7 +5,11 @@
  */
 import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { runMetadataMigration, type OldVersionWithdrawal } from "@obsidion/front-core"
+import {
+  runMetadataMigration,
+  type OldVersionWithdrawal,
+  type SavingsMoves,
+} from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -79,9 +83,9 @@ async function inFlight() {
   return pendingRefundIds(records.list())
 }
 
-async function settled(id: string) {
+async function settled(moves: SavingsMoves, id: string) {
   for (const end = Date.now() + CONFIRM_TIMEOUT_MS; ; await pause(POLL_MS)) {
-    const record = await settleOldVersionWithdrawal(id)
+    const record = await settleOldVersionWithdrawal(moves, id)
     if (record?.phase === "done") return record
     if (record?.phase === "failed")
       throw new Error("Your withdrawal didn't go through. Nothing moved.")
@@ -92,7 +96,7 @@ async function settled(id: string) {
   }
 }
 
-export function zkMoneyExit(): ZkMoneyExit {
+export function zkMoneyExit(moves: SavingsMoves): ZkMoneyExit {
   return {
     async fee(reads) {
       const quote: ZkMoneyQuote = {
@@ -170,7 +174,7 @@ export function zkMoneyExit(): ZkMoneyExit {
         throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
-      const done = await settled(base.id)
+      const done = await settled(moves, base.id)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined
       return { sent: withdrawalSent(done), left, ...(hash ? { hash } : {}) }
     },

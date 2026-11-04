@@ -1,3 +1,6 @@
+import { http } from "viem"
+import { foundry } from "viem/chains"
+import { createConfig } from "wagmi"
 import { memoryStore, openDatabase, resource, type Database } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import {
@@ -5,16 +8,21 @@ import {
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
+import { createClaims } from "../../src/features/paylink/claims"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
+import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
+
+/** A suite that never opens the wallet store loads no device keys. */
+const unopened = () => undefined
 
 /**
  * The suite's page database, device keys and session lock, built on first use. The device keys
@@ -25,7 +33,7 @@ export function testCore(): Core {
   if (!holder[TEST_PAGE]) {
     const database = openDatabase(opfsBackend)
     const device = deviceState(database)
-    void device.load()
+    void device.load().then(undefined, unopened)
     holder[TEST_PAGE] = { database, device, sessionLock: sessionLock() }
   }
   return holder[TEST_PAGE]
@@ -36,7 +44,7 @@ export function pageOver(database: Database): Core {
   const core = testCore()
   if (database === core.database) return core
   const device = deviceState(database)
-  void device.load()
+  void device.load().then(undefined, unopened)
   return { database, device, sessionLock: core.sessionLock }
 }
 
@@ -47,6 +55,15 @@ export const committed = () => testCore().device.get()
 export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
   new WebAlphaAuthService({ ...testCore(), rpId: "localhost", ...options })
 
+/** No connectors: a suite connects no L1 wallet. */
+export const testWagmi = createConfig({
+  chains: [foundry],
+  connectors: [],
+  multiInjectedProviderDiscovery: false,
+  transports: { [foundry.id]: http() },
+  storage: null,
+})
+
 /** A visible page over the test's wallet database, with `auth` in place of its own service. */
 export function testPage(auth?: unknown): Page {
   return {
@@ -55,9 +72,12 @@ export function testPage(auth?: unknown): Page {
     visible: memoryStore(true).readonly,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash),
+    pastUser: createPastUser(tabStash, testWagmi),
+    claims: createClaims(),
+    rollup: rollupMigrationStores(),
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
+    wagmi: testWagmi,
     contractService: () =>
       resource(
         "contractService",

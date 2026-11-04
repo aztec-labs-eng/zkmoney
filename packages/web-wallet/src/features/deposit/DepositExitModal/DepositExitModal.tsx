@@ -63,7 +63,7 @@ import {
   WalletPromptOpenError,
   type WalletPromptToken,
 } from "../walletPrompt"
-import { DepositProcessingNotice } from "../DepositProcessingNotice"
+import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../sipaProcessing"
 import { heldDepositLine } from "../processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
@@ -240,6 +240,7 @@ export function DepositExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
+      wagmi: l1.wagmi,
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,
       onHelperOpened: setSubmitUrl,

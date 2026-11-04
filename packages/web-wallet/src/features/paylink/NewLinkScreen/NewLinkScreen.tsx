@@ -60,6 +60,7 @@ import { paylinkRowUrl } from "../../shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 type Phase = "amount" | "options" | "confirm" | "working"
@@ -79,6 +80,7 @@ export function NewLinkScreen() {
   const back = useBack("/send")
   const deps = usePaylinkDeps()
   const balance = useStore(useSession().balances.view)
+  const device = useStore(useSession().device)
   const main = balance.main
   const decimals = useResource(useSession().token)?.metadata.decimals
 
@@ -89,7 +91,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity } = useSession()
+  const { identity, paylinkSweep } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -110,6 +112,8 @@ export function NewLinkScreen() {
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
     const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
+    if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })
   }
 
@@ -127,9 +131,9 @@ export function NewLinkScreen() {
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
   const overspent =
-    !hasPendingDeposits() &&
+    !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
-  const canNext = validAmount && !overspent
+  const canNext = balance.live && validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
@@ -262,7 +266,7 @@ export function NewLinkScreen() {
                 <div className="ww-pay__field">
                   <span className="ww-pay__available">
                     {copy.available}{" "}
-                    <b>
+                    <b className="ww-available" aria-busy={!balance.live}>
                       ${fixedCents(main && { ...main, decimals: decimals ?? DEFAULT_DECIMALS })}
                     </b>
                   </span>
@@ -285,6 +289,7 @@ export function NewLinkScreen() {
                       <button
                         type="button"
                         className="zkm-btn-reset ww-pay__max"
+                        disabled={!balance.live}
                         onClick={() =>
                           main &&
                           decimals !== undefined &&
@@ -310,7 +315,7 @@ export function NewLinkScreen() {
                   </span>
                 )}
                 <PrimaryGradientButton
-                  title={copy.next}
+                  title={balance.live ? copy.next : balanceCopy.checking}
                   isDisabled={!canNext}
                   onClick={() => setPhase("options")}
                 />

@@ -49,12 +49,15 @@ function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): Passk
   }
 }
 
+/** The page's relying party and network. */
+export type AuthConfig = { network: Network; rpId: string; rpName: string }
+
 /**
  * The page's auth service over its database, device keys and session lock: `onSessionSaved`
- * follows each saved session change.
+ * follows each saved session change. `backupPasskeySettings` says a backup passkey can be added.
  */
 export function createAuthService(
-  config: { network: Network; rpId: string; rpName: string },
+  config: AuthConfig & { backupPasskeySettings: boolean },
   page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock">,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
@@ -80,6 +83,8 @@ export function createAuthService(
     ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, page.database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
+    // Windows Hello keeps the only copy, so it is offered only where a backup can be added.
+    withdrawnManagers: config.backupPasskeySettings ? undefined : ["windows_hello"],
     onSessionSaved,
   })
 }

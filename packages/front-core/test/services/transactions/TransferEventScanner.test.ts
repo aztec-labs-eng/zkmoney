@@ -10,7 +10,7 @@ import {
   type TransferScanPass,
   scannedRow,
 } from "../../../src/core/services/transactions/TransferEventScanner"
-import { seededActivity } from "../../utils/activityFixture"
+import { seededActivity } from "../../utils/transferFixture"
 import type { MemoryBackend } from "../../../src/engine/memoryBackend"
 import { syncCatchUp } from "../../../src/engine/catchUp"
 
@@ -50,7 +50,7 @@ function harness(opts: {
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
 }) {
-  const activity = seededActivity(
+  const transfers = seededActivity(
     (opts.otherRowHashes ?? []).map((txHash) => ({
       action: PaylinkActionEnum.CLAIM,
       emailPaymentAction: PaylinkActionEnum.CLAIM,
@@ -59,11 +59,11 @@ function harness(opts: {
       status: "success",
     })) as Transaction[],
   )
-  const { backend } = activity
+  const { backend } = transfers
   const adds: Transaction[] = []
   const payouts: Transaction[] = []
-  const record = activity.record.bind(activity)
-  vi.spyOn(activity, "record").mockImplementation(async (row, recordOpts, w) => {
+  const record = transfers.record.bind(transfers)
+  vi.spyOn(transfers, "record").mockImplementation(async (row, recordOpts, w) => {
     if (opts.addThrows?.()) throw STORE_WRITE_FAILED
     ;(recordOpts?.replaces === TokenActionEnum.RECEIVE ? payouts : adds).push(row)
     return record(row, recordOpts, w)
@@ -79,12 +79,11 @@ function harness(opts: {
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
-  const cursor = async () =>
-    Number(backend.entries.get(`@obsidion/transfer-scan/cursor/v1/net/${ME}`) ?? 0)
+  const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
     source,
-    db: activity.db,
-    transactionStore: activity,
+    db: transfers.db,
+    transactionStore: transfers,
     tags: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
@@ -100,7 +99,7 @@ function harness(opts: {
   /** A full pass unless told otherwise: a wake, as the runtime runs on start, show and refresh. */
   const pass = (o: TransferScanPass = {}, c: typeof ctx & { endpointScope?: string } = ctx) =>
     scanner.pass(c, { full: true, ...o })
-  return { scanner, ctx, pass, adds, payouts, activity, registered, listIncoming, cursor, backend }
+  return { scanner, ctx, pass, adds, payouts, transfers, registered, listIncoming, cursor, backend }
 }
 
 describe("TransferEventScanner", () => {
@@ -132,7 +131,7 @@ describe("TransferEventScanner", () => {
   it("upgrades a payout filed as a plain receive before its lane was read", async () => {
     const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
     const h = harness({ events: [event({ paylinkPayout: lane })] })
-    await h.activity.record(
+    await h.transfers.record(
       scannedRow({
         txHash: event().txHash,
         from: ALICE,
@@ -587,10 +586,10 @@ describe("TransferEventScanner", () => {
 })
 
 describe("TransferEventScanner cursor scope", () => {
-  const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
-  const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
+  const UNSCOPED_KEY = `acct/transferScanCursor/net/${ME}`
+  const SCOPED_KEY = `acct/transferScanCursor/net/A/${ME}`
   const cursorKeys = (backend: MemoryBackend) =>
-    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
+    [...backend.entries.keys()].filter((k) => k.startsWith("acct/transferScanCursor/"))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })

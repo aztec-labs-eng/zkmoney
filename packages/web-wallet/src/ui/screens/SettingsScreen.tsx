@@ -14,24 +14,22 @@ import {
   type IconName,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
-import { saveSetting } from "../../platform/storage/deviceKeys"
+import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { ContractAddressesModal } from "../ContractAddressesModal"
-import { PasskeysModal } from "../PasskeysModal"
-import { useBackupRotation } from "../../features/backupPasskey/backupRotationStore"
-import { openMigrationDialog } from "../../features/migration/migrationDialog"
+import { PasskeysSheet } from "../PasskeysSheet/PasskeysSheet"
+import { useBackupRotation } from "../../features/backupPasskey/backupRotations"
 import { allowanceRowValue } from "../../features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
-import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal"
+import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
-import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
@@ -72,8 +70,8 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 export function SettingsScreen() {
   const navigate = useNavigate()
   const config = getConfig()
-  const [hideBal, setHideBal] = useHideBalances()
   const { database, device, identity: entered } = useSession()
+  const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
@@ -144,7 +142,12 @@ export function SettingsScreen() {
           <SettingsRow
             icon="eye-off"
             label="Hide balance"
-            trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
+            trailing={
+              <GradientToggle
+                isOn={hideBal}
+                onChange={(on) => savePrefs(database, { hideBalances: String(on) })}
+              />
+            }
           />
           <SettingsRow
             icon="database"
@@ -307,21 +310,7 @@ export function SettingsScreen() {
       {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
       {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {modal === "passkeys" && (
-        <PasskeysModal
-          onClose={() => setModal(undefined)}
-          onAction={(action) => {
-            if (action === "sponsorship") setModal("allowance")
-            else if (action === "activity") {
-              setModal(undefined)
-              navigate("/activity")
-            } else {
-              setModal(undefined)
-              openMigrationDialog()
-            }
-          }}
-        />
-      )}
+      {modal === "passkeys" && <PasskeysSheet onClose={() => setModal(undefined)} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

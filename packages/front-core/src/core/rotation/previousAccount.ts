@@ -2,15 +2,14 @@
  * The one-key account a rotated wallet left, and the watch that keeps reading it for money that
  * still arrives there.
  */
-import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { normalizePubkeyHex, type RecoveryMetadata } from "@obsidion/sdk"
-import type { PaylinkTransaction } from "../../types/transactions"
+import type { LinkFacts } from "../../types/transactions"
 import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type SipaDeposit,
 } from "../../engine/sipaDeposits"
-import type { PreviousAccountWatch } from "../storages/PreviousAccountWatchStore"
+import type { PreviousAccountWatch } from "../../engine/previousAccountWatches"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long the watch stays open after the account last held something or was moved from. */
@@ -79,9 +78,11 @@ export function recordHoldsMoney(record: SipaDeposit, row: MovedTokenRow, dust: 
 }
 
 /** Whether a refund of a paylink `creator` made was sent and has not landed. */
-export function refundOnItsWay(paylink: PaylinkTransaction, creator: string): boolean {
+export function refundOnItsWay(
+  paylink: Pick<LinkFacts, "obsidionAccountAddress" | "refundTxHash" | "isRefunded">,
+  creator: string,
+): boolean {
   return (
-    paylink.action === PaylinkActionEnum.PAY &&
     !!paylink.obsidionAccountAddress &&
     sameAddress(paylink.obsidionAccountAddress, creator) &&
     !!paylink.refundTxHash &&

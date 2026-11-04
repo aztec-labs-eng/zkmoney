@@ -41,10 +41,6 @@ vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => (
   ChooseNameSheet: ({ tag }: { tag: string }) => <div data-testid="choose-name">{tag}</div>,
 }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
-  useBackupRotation: () => null,
-}))
 vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
 }))
@@ -67,9 +63,12 @@ vi.mock("../../../src/ui/EndpointsModal", () => ({
   customEndpointsLabel: () => undefined,
 }))
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
-  StrandedRecoveryModal: () => null,
-}))
+vi.mock(
+  "../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal",
+  () => ({
+    StrandedRecoveryModal: () => null,
+  }),
+)
 // The wallet container reads the chain; the row only needs a real sheet to open and close.
 vi.mock("../../../src/features/limits/AboutLimitsSheet", async () => {
   const { Modal } = await import("../../../src/ui/Modal")

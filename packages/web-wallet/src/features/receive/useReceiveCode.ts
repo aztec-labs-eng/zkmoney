@@ -5,14 +5,15 @@ import {
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useContactsDirectory,
   useContractServiceContext,
-  type Activity,
+  type Transfers,
   type ContactRow,
+  type ReceiveCode,
   type Requests,
   useResource,
   useStore,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { session, useSession } from "../../session/session"
@@ -25,11 +26,10 @@ import {
   currentCode,
   nextCode,
   openCode,
-  receiveCodeKey,
+  receiveCodeId,
   setCodeAmount,
   type CodeDeps,
   type CodeForm,
-  type ReceiveCode,
 } from "./receiveCode"
 
 /** How often a failed or address-less code is retried. */
@@ -64,12 +64,12 @@ export function watchRequestPayment(
   code: ReceiveCode,
   deps: {
     requests: Pick<Requests, "view">
-    activity: Pick<Activity, "query">
+    transfers: Pick<Transfers, "query">
     contacts: () => readonly ContactRow[]
     onPaid: (found: Omit<PaidCode, "hadAddress">) => void
   },
 ): () => void {
-  const { requests, activity } = deps
+  const { requests, transfers } = deps
   let done = false
   // One read at a time; a failed one lets the next update try again.
   let reading = false
@@ -79,7 +79,7 @@ export function watchRequestPayment(
     reading = true
     try {
       const hash = row.fulfillmentTxHash?.toLowerCase()
-      const paying = await loadRecords(activity.query("request", code.requestId.toLowerCase()))
+      const paying = await loadRecords(transfers.query("request", code.requestId.toLowerCase()))
       const receives = receivesForRequest(paying, code.requestId)
       const tx = receives.find((r) => r.txHash?.toLowerCase() === hash)
       if (!tx) {
@@ -122,11 +122,12 @@ export function useReceiveCode(enabled: boolean) {
   const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
-  const { activity, requests, sipaDeposits, sipaAddresses } = useSession()
+  const { transfers, requests, sipaDeposits, sipaAddresses, receiveCodes } = useSession()
+  /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
-  const contacts = useContactsDirectory()
+  const contacts = useContactDirectory()
   const directory = useRef(contacts)
   directory.current = contacts
 
@@ -146,11 +147,13 @@ export function useReceiveCode(enabled: boolean) {
       !obsidionWallet ||
       !contractService ||
       !tokenService ||
-      !sipaAddresses
+      !sipaAddresses ||
+      !receiveCodes
     )
       return null
     return {
-      key: receiveCodeKey(rollupAddress, tag),
+      codes: receiveCodes,
+      id: receiveCodeId(rollupAddress, tag),
       requester: identity?.address,
       readyAddress: () =>
         sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
@@ -195,16 +198,17 @@ export function useReceiveCode(enabled: boolean) {
     requests,
     sipaDeposits,
     sipaAddresses,
+    receiveCodes,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag) return
+    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag || !receiveCodes) return
     void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
-      setDemoDeps(demoCodeDeps(tag))
+      setDemoDeps(demoCodeDeps(tag, receiveCodes))
       setPayment(demoPayment(location.search))
     })
-  }, [enabled, tag])
+  }, [enabled, tag, receiveCodes])
   const deps = demoDeps ?? walletDeps
 
   // One write at a time: two mints would show one code and leave the other's request behind.
@@ -283,11 +287,11 @@ export function useReceiveCode(enabled: boolean) {
     if (!code || payment) return
     return watchRequestPayment(code, {
       requests,
-      activity,
+      transfers,
       contacts: () => directory.current.contacts,
       onPaid: (found) => paid(code, found),
     })
-  }, [code, payment, paid, activity, requests])
+  }, [code, payment, paid, transfers, requests])
 
   const setAmount = useCallback(
     async (form: CodeForm) => {

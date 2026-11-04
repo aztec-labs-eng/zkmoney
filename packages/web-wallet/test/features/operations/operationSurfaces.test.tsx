@@ -10,7 +10,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { provingProgress } from "@obsidion/proving-progress"
 import {
   INTERRUPTED_ERRORS,
   OPERATIONS_STORAGE_KEY,
@@ -18,13 +17,9 @@ import {
   type OperationRecord,
 } from "@obsidion/front-core"
 import { PAYLINK_NOT_CLAIMABLE_YET_MESSAGE } from "../../../src/features/paylink/claimWindow"
-import {
-  followOperationScope,
-  getOperationStore,
-} from "../../../src/features/operations/operations"
 import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { operationEntry } from "../../support/operations"
+import { operationEntry, operationRecord, testOperations } from "../../support/operations"
 import {
   NotificationsPanel,
   useNotificationList,
@@ -33,7 +28,6 @@ import { OPERATION_COPY } from "../../../src/features/operations/operationCopy"
 import { tabLineText } from "../../../src/features/operations/TabLine"
 import copy from "../../../src/ui/notifications.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 
 const deviceDb = testPage().database
@@ -63,15 +57,15 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  // Every test starts from an empty panel.
+  await testOperations().dismissEnded()
   closeSession()
   await writeSessionTuple(deviceDb, NO_SESSION)
-  // Every test starts from an empty panel for the visitor scope.
-  await getOperationStore().dismissEnded(null)
 })
 
-async function begin(operationId: string, flow = "send", scope: string | null = null) {
+async function begin(operationId: string, flow = "send") {
   await act(async () => {
-    await getOperationStore().begin({ operationId, flow, summary: SUMMARY, scope })
+    await testOperations().begin({ operationId, flow, summary: SUMMARY })
   })
 }
 
@@ -103,7 +97,6 @@ describe("the panel", () => {
       operationId: "op-earlier",
       flow: "send",
       summary: "$9 to @bob",
-      scope: null,
       state: "settled",
       startedAt: 1,
       endedAt: 2,
@@ -126,12 +119,11 @@ describe("the panel", () => {
     expect(running?.textContent).toContain("Receiving")
     expect(running?.textContent).toContain(tabLineText("keep"))
     expect(running?.querySelector('[role="note"]')).toBeNull()
-    await act(async () => {
-      provingProgress.emitTxHashSaved("op-panel", hash)
-      await new Promise((r) => setTimeout(r, 0))
-    })
+    await act(async () => testOperations().apply("op-panel", { type: "sent", txHash: hash }))
     expect(running?.textContent).toContain(tabLineText("safe"))
-    await act(async () => getOperationStore().settle("op-panel", hash))
+    await act(async () =>
+      testOperations().apply("op-panel", { type: "settled", txHash: hash, at: Date.now() }),
+    )
     expect(container.querySelector('.ww-notifications__item[role="status"]')).toBeNull()
     expect(itemText("$25 to @alice")?.textContent).toContain("Received")
   })
@@ -141,22 +133,24 @@ describe("the panel", () => {
     await renderPanel()
     const running = () => container.querySelector('.ww-notifications__item[role="status"]')
     expect(running()?.textContent).toContain(stageLine(copy.panel.preparing))
-    await act(async () => getOperationStore().markProving("op-stage"))
+    await act(async () => testOperations().apply("op-stage", { type: "proving", at: Date.now() }))
     expect(running()?.textContent).toContain(stageLine(copy.panel.proving))
-    await act(async () => getOperationStore().markSent("op-stage", hash))
+    await act(async () => testOperations().apply("op-stage", { type: "sent", txHash: hash }))
     expect(running()?.textContent).not.toContain(copy.panel.proving)
     expect(running()?.textContent).toContain(tabLineText("safe"))
-    await act(async () => getOperationStore().settle("op-stage", hash))
+    await act(async () =>
+      testOperations().apply("op-stage", { type: "settled", txHash: hash, at: Date.now() }),
+    )
   })
 
   it("shows a boot-sweep failure with its cause", async () => {
-    const store = getOperationStore()
-    const lost = { operationId: "op-lost", flow: "send", summary: "$3 to @bob", scope: null }
+    const store = testOperations()
+    const lost = { operationId: "op-lost", flow: "send", summary: "$3 to @bob" }
     await store.begin(lost, 1)
-    await store.markProving("op-lost", 1)
+    await store.apply("op-lost", { type: "proving", at: 1 })
     store.release("op-lost")
     await renderPanel()
-    await act(async () => store.failInterrupted(2))
+    await act(async () => store.sweep(2))
     const row = itemText("$3 to @bob")?.textContent
     expect(row).toContain(OPERATION_COPY.send.failed)
     expect(row).toContain(INTERRUPTED_ERRORS.send)
@@ -164,35 +158,43 @@ describe("the panel", () => {
 
   it("hides an ended operation once dismissed, and marks it read once opened", async () => {
     await begin("op-dismiss")
-    await act(async () => getOperationStore().settle("op-dismiss", hash))
+    await act(async () =>
+      testOperations().apply("op-dismiss", { type: "settled", txHash: hash, at: Date.now() }),
+    )
     await renderPanel()
     await click(itemText("$25 to @alice")?.querySelector('[aria-label="Dismiss"]'))
     expect(itemText("$25 to @alice")).toBeUndefined()
-    expect(getOperationStore().get("op-dismiss")?.dismissedAt).toBeDefined()
+    expect(operationRecord("op-dismiss")?.dismissedAt).toBeDefined()
 
     await begin("op-open")
-    await act(async () => getOperationStore().settle("op-open", hash))
+    await act(async () =>
+      testOperations().apply("op-open", { type: "settled", txHash: hash, at: Date.now() }),
+    )
     await click(itemText("$25 to @alice")?.querySelector(".ww-notifications__row"))
-    expect(getOperationStore().get("op-open")?.readAt).toBeDefined()
+    expect(operationRecord("op-open")?.readAt).toBeDefined()
   })
 
   it("clears ended operations and keeps running ones", async () => {
     await begin("op-cleared")
-    await act(async () => getOperationStore().settle("op-cleared", hash))
+    await act(async () =>
+      testOperations().apply("op-cleared", { type: "settled", txHash: hash, at: Date.now() }),
+    )
     await begin("op-still-running")
     await renderPanel()
     const buttons = [...container.querySelectorAll("button")]
     const clear = buttons.find((b) => b.textContent === "Clear all")
     await click(clear)
-    expect(getOperationStore().get("op-cleared")?.dismissedAt).toBeDefined()
+    expect(operationRecord("op-cleared")?.dismissedAt).toBeDefined()
     expect(container.querySelector('.ww-notifications__item[role="status"]')).not.toBeNull()
-    await act(async () => getOperationStore().remove("op-still-running"))
+    await act(async () => testOperations().remove("op-still-running"))
   })
 
   it("keeps a reorg notice its failed send covers hidden once the send is cleared", async () => {
     await begin("op-dropped")
-    await act(async () => getOperationStore().markSent("op-dropped", hash))
-    await act(async () => getOperationStore().fail("op-dropped", "boom"))
+    await act(async () => testOperations().apply("op-dropped", { type: "sent", txHash: hash }))
+    await act(async () =>
+      testOperations().apply("op-dropped", { type: "failed", error: "boom", at: Date.now() }),
+    )
     const notice = reorgEvent({ type: "failed", txHash: hash }, Date.now(), () => false)!
     await act(async () =>
       switchSession(
@@ -203,23 +205,9 @@ describe("the panel", () => {
     await renderPanel()
     expect(items()).toHaveLength(1)
     await click(items()[0].querySelector('[aria-label="Dismiss"]'))
-    expect(getOperationStore().get("op-dropped")?.dismissedAt).toBeDefined()
+    expect(operationRecord("op-dropped")?.dismissedAt).toBeDefined()
     expect(items()).toHaveLength(0)
     await act(async () => session().notifications.retract(notice.id))
-  })
-
-  it("never lists another account's operations", async () => {
-    followOperationScope(testCore().device)
-    await writeDeviceKeys(deviceDb, { storageId: "acct-b" })
-    await begin("op-of-a", "send", "acct-a")
-    await act(async () => getOperationStore().settle("op-of-a", hash))
-    await begin("op-a-running", "send", "acct-a")
-    await renderPanel()
-    expect(items()).toHaveLength(0)
-    await act(async () => writeDeviceKeys(deviceDb, { storageId: "acct-a" }))
-    expect(items()).toHaveLength(2)
-    await act(async () => getOperationStore().remove("op-a-running"))
-    await getOperationStore().dismissEnded("acct-a")
   })
 
   it("shows no ended row for a flow whose own record reports its ending", async () => {
@@ -227,9 +215,11 @@ describe("the panel", () => {
     await renderPanel()
     expect(container.querySelector('.ww-notifications__item[role="status"]')).not.toBeNull()
     // A sent withdrawal is already its record's live row.
-    await act(async () => getOperationStore().markSent("op-burn", hash))
+    await act(async () => testOperations().apply("op-burn", { type: "sent", txHash: hash }))
     expect(items()).toHaveLength(0)
-    await act(async () => getOperationStore().fail("op-burn", "boom"))
+    await act(async () =>
+      testOperations().apply("op-burn", { type: "failed", error: "boom", at: Date.now() }),
+    )
     expect(items()).toHaveLength(0)
   })
 })
@@ -239,16 +229,16 @@ describe("an ended operation's entry", () => {
     title: OPERATION_COPY["paylink-reclaim"].failed,
     description: described(SUMMARY, OPERATION_COPY["paylink-reclaim"].causes.dropped),
   }
-  const record = (patch: Partial<OperationRecord>): OperationRecord => ({
-    operationId: "op",
-    flow: "send",
-    summary: SUMMARY,
-    scope: null,
-    state: "settled",
-    startedAt: 1,
-    endedAt: 2,
-    ...patch,
-  })
+  const record = (patch: Partial<OperationRecord>): OperationRecord =>
+    ({
+      operationId: "op",
+      flow: "send",
+      summary: SUMMARY,
+      state: "settled",
+      startedAt: 1,
+      endedAt: 2,
+      ...patch,
+    } as OperationRecord)
 
   it("opens a settled send's transaction, and is read once the panel showed it", () => {
     expect(operationEntry(record({ txHash: hash }))).toMatchObject({
@@ -305,13 +295,13 @@ describe("an ended operation's entry", () => {
   })
 
   it("reads a dropped transaction off the store's resolver", async () => {
-    const store = getOperationStore()
+    const store = testOperations()
     await begin("op-dropped", "paylink-reclaim")
     // A field element, as a tx hash is.
-    await store.markSent("op-dropped", `0x${"0a".repeat(32)}`)
+    await store.apply("op-dropped", { type: "sent", txHash: `0x${"0a".repeat(32)}` })
     store.release("op-dropped")
     await store.resolveSent({ getTxReceipt: async () => ({ status: TxStatus.DROPPED } as never) })
-    expect(operationEntry(store.get("op-dropped")!)).toMatchObject(reclaimDropped)
+    expect(operationEntry(operationRecord("op-dropped")!)).toMatchObject(reclaimDropped)
   })
 
   // The publish runs before the burn: one the store ended moved nothing, and the move comes back.

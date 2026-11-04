@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
+import { isDust, useStore, type BackupRotationRecord } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { usdAtomicFloor } from "../../ui/format"
 import { PasskeysModal } from "../../ui/PasskeysModal"
-import { useHideBalances } from "../../ui/prefs"
+import { reloadPage } from "../../platform/storage/walletStorage"
+import { useSession } from "../../session/session"
 import {
   previousAccountActions,
   previousAccountCopy,
   type PreviousAccountView,
 } from "./backupPasskeyCopy"
-import { useBackupRotations, type BackupRotations } from "./backupRotationStore"
+import { useBackupRotations, type SavedRotations } from "./backupRotations"
 import {
   getPreviousAccountWatcher,
   type PreviousAccountState,
@@ -39,15 +40,17 @@ const finished = (record: BackupRotationRecord) =>
 
 function viewOf(
   state: PreviousAccountState,
-  rotations: BackupRotations,
+  rotations: SavedRotations,
   { refusals, cap }: { refusals: number; cap?: bigint },
 ): PreviousAccountView | undefined {
+  if (state.unreadable) return "unreadable"
   if (state.moving) return "moving"
   const { amount, dust, address } = state
   if (!state.open || !address || amount === undefined || dust === undefined) return undefined
-  if (isDust(amount, dust)) return undefined
+  if (isDust(amount, dust) && !state.savings) return undefined
   if (!state.signs) return "backupSession"
-  if (typeof rotations === "string") return "unchecked"
+  if (rotations === "unreadable") return "unreadable"
+  if (rotations === "loading") return "unchecked"
   const owns = (record: BackupRotationRecord) =>
     record.rotation?.builtOver.l2Address.toLowerCase() === address.toLowerCase()
   // Two movers would ask for two prompts: an unfinished rotation keeps moving this balance itself.
@@ -60,15 +63,16 @@ function viewOf(
 }
 
 /**
- * Home's line for money that reached the account the wallet ran on before its backup passkey, with
- * the one action this session has over it. Leaving Home stops a move before its next prompt.
+ * Home's line for money that reached the account the wallet ran on before its backup passkey,
+ * Savings shares included, with the one action this session has over it. Leaving Home stops a
+ * move before its next prompt.
  */
 export function PreviousAccountLine() {
   const watcher = getPreviousAccountWatcher()
   const state = useSyncExternalStore(watcher.subscribe, watcher.getSnapshot)
   const tries = useSyncExternalStore(streak.subscribe, streak.get)
   const rotations = useBackupRotations()
-  const [hideBal] = useHideBalances()
+  const hideBal = useStore(useSession().device, (s) => s.hideBalances)
   const [sheet, setSheet] = useState(false)
   const leave = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
@@ -79,8 +83,9 @@ export function PreviousAccountLine() {
   }, [watcher])
 
   const view = viewOf(state, rotations, tries)
+  const main = state.dust !== undefined && !isDust(state.amount ?? 0n, state.dust)
   const amount = hideBal ? HIDDEN : usdAtomicFloor(state.amount ?? 0n)
-  const copy = view && previousAccountCopy(view, amount)
+  const copy = view && previousAccountCopy(view, main ? amount : undefined, !!state.savings)
   const move = () =>
     void watcher
       .move({ cap: tries.cap, signal: leave.current?.signal })
@@ -102,7 +107,13 @@ export function PreviousAccountLine() {
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__link"
-              onClick={copy.action === "resume" ? () => setSheet(true) : move}
+              onClick={
+                copy.action === "resume"
+                  ? () => setSheet(true)
+                  : copy.action === "reload"
+                  ? () => void reloadPage()
+                  : move
+              }
             >
               {previousAccountActions[copy.action]}
             </button>
