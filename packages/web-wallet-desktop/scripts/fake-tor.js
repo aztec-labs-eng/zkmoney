@@ -143,7 +143,9 @@ async function startSocks() {
         const rest = buffer.subarray(4 + addrLength + 2)
         stage = "open"
         client.off("data", onData)
-        const target = net.connect(record.port, record.host, () => {
+        // `*.test` names stand for a remote host; they reach the local upstream.
+        const host = record.host.endsWith(".test") ? "127.0.0.1" : record.host
+        const target = net.connect(record.port, host, () => {
           record.relayPort = target.localPort
           connections.push(record)
           client.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]))
@@ -223,4 +225,4 @@ function post(port, pathname, { upstream, body = "{}", headers = {} } = {}) {
   })
 }
 
-module.exports = { listen, post, startLauncher, startSocks, startUpstream, waitFor }
+module.exports = { cert, key, listen, post, startLauncher, startSocks, startUpstream, waitFor }

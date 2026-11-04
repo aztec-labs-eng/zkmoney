@@ -22,12 +22,16 @@ async function withRetry(attempt) {
 //                   shipped-configuration setting gets past it
 // Identity, network and schema checks stay with the wallet: a document that
 // fails them is a build problem, not an outage.
-async function probeConfigProfile(url, { fetchImpl = fetch, now = () => new Date() } = {}) {
+// `timeoutMs` is per attempt; Tor's latency needs more (R10).
+async function probeConfigProfile(
+  url,
+  { fetchImpl = fetch, now = () => new Date(), timeoutMs = PROBE_TIMEOUT_MS } = {},
+) {
   let response
   let signal
   try {
     response = await withRetry(() => {
-      signal = AbortSignal.timeout(PROBE_TIMEOUT_MS)
+      signal = AbortSignal.timeout(timeoutMs)
       return fetchImpl(url, { headers: { accept: "application/json" }, signal })
     })
   } catch (error) {
@@ -59,4 +63,4 @@ async function probeConfigProfile(url, { fetchImpl = fetch, now = () => new Date
   return { state: "ok", detail: null }
 }
 
-module.exports = { probeConfigProfile }
+module.exports = { PROBE_TOR_TIMEOUT_MS: 30_000, probeConfigProfile }
