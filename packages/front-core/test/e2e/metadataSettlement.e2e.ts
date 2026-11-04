@@ -114,8 +114,8 @@ import { prepareV5FrozenSource, type V5FrozenSource } from "./metadataMigration/
  * portal as a direct deposit with no tip. The deposit rail learns of each one from its L2 announcement and claims it.
  * `two-rollup-deposits` freezes a portal holding only deposits.
  *
- * Needs `aztec start --local-network` and the sandbox relayer runtime with its test signer (`pnpm build:test` in
- * packages/tooling/sandbox-env/oxide-relayer); run via `pnpm test:e2e:metadata-settlement`. The two-rollup modes need
+ * Needs `aztec start --local-network` and the sandbox relayer runtime; the relayer fixture builds the runtime's test
+ * signer when it is missing. Run via `pnpm test:e2e:metadata-settlement`. The two-rollup modes need
  * `pnpm --filter @obsidion/oxide-build build:refund-circuits` and two local networks on one anvil
  * (`destinationRollup.sh` in sandbox-env): set `METADATA_SOURCE_NODE_URL` to the source rollup's node, and
  * `AZTEC_NODE_URL` and `AZTEC_NODE_ADMIN_URL` to the destination's.

@@ -65,7 +65,7 @@ The public root `package.json` is generated from the private root manifest by `p
 
 ## Workflow rule: bootstrap a fresh worktree with `pnpm bootstrap`
 
-A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. Do not copy artifacts from a sibling worktree; they may come from other sources.
+A new checkout or worktree has no `vendor/oxide` submodule, no `node_modules`, and no compiled contract artifacts, so a plain `pnpm i` followed by any `pnpm build:*` fails. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and read code while it runs, then wait for the task's completion notice. Do not wait with a `pgrep` or `ps` loop: its pattern also matches the loop's own command line, so the loop never ends. It checks out the submodule before installing, puts Foundry and the pinned Aztec toolchain (`~/.aztec/versions/<pin>`) on `PATH`, reuses compiled contract artifacts and Oxide forge output from `~/.cache/obsidion-wallet` when their sources match, fails when the regenerated contract bindings differ from the commit, and runs `build:web-deps`. Pass other root targets to build those instead, for example `pnpm bootstrap build:sdk`. The deploys prepare through the same script: `OXIDE_REFUND_CIRCUITS=required` compiles Oxide's refund circuits, and `REQUIRE_SOURCE_GENERATIONS=true` also puts the v5 bundle in place (it needs `GH_TOKEN`). Do not copy artifacts from a sibling worktree; they may come from other sources.
 
 ## Workflow rule: run the narrow tests first and the full suite once
 
@@ -257,7 +257,10 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
 read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
-only through `requestTransition`), and the pure
+only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
+owes, which change only
+through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
+route and notices, which change only through `registrationTransition`), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -265,13 +268,27 @@ never a `*Mount` component; web's `openSession` starts each session's tasks. The
 hooks and mounts still here predate that; new view code reads engine state through
 `useStore(store, selector)` and adds no hook that loads or subscribes on its own.
 
-**5. `web-wallet/src/`** — The browser wallet app. The `web-wallet/src/platform/` subtree holds the
-browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP); the rest of `src/` is the
-React app surface that composes front-core services with those adapters. Top of the stack — nothing
-imports from here. Feed rows render from `selectFeed` items (`ui/activity/`), and
-`ActivityDetailHost` owns every detail and exit sheet a row opens, plus the router deep links into
-them. Migrated views take their words from a colocated `Foo.copy.ts` (a plain object, `as const`)
-and fill `{placeholders}` with `fmt` (`src/lib/fmt.ts`), which type-checks them.
+**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+Its layout is the [preamble's](./docs/proposals/web-wallet-refactor-preamble.md), and each slice
+moves the code it converts into it:
+
+- `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
+  builds its feature tasks, services and views.
+- `session/` holds `openSession` and the shared state over it (the account identity, the L1
+  wallet). It imports no feature.
+- `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
+  imports only `platform/`.
+- `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
+  `registration` is the headless registration rail, and `onboarding` holds its screens. `sipa` is
+  the SIPA L1 code that registration and deposit share.
+
+`node scripts/slice-check.mjs` fails on an import that breaks these rules unless
+`scripts/slice-check-layout-baseline.txt` lists it.
+
+Feed rows render from `selectFeed` items (`ui/activity/`), and `ActivityDetailHost` owns every
+detail and exit sheet a row opens, plus the router deep links into them. Migrated views take their
+words from a colocated `Foo.copy.ts` (a plain object, `as const`) and fill `{placeholders}` with
+`fmt` (`src/lib/fmt.ts`), which type-checks them.
 
 ### Where the config-client leaf sits
 
@@ -329,7 +346,7 @@ never the reverse.
 
 **Belongs in `core`:**
 
-- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY` and friends — small,
+- `Network` enum, `L1_CHAIN_ID`, `QueueStatus` and friends — small,
   runtime-free constants and enums imported by every other package.
 - DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
   front-core, and web-wallet all need to agree on).
@@ -351,10 +368,7 @@ never the reverse.
 
 **Belongs in `front-core`:**
 
-- `SIPADepositStore` — persists SIPA deposit records via `IStorageAdapter`. No contract calls.
-- `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
-  `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
-  RPC, not contract interaction — it stays in front-core.
+- `createSipaDeposits` — the session's SIPA deposit records on the `Database`, each changed only through `sipaDepositTransition`. No contract calls.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
@@ -383,9 +397,7 @@ never the reverse.
    method calls justify sdk placement.
 
 2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core. Most are pure-DTO persistence; `NetworkStorage` additionally
-   calls `createAztecNodeClient` to validate a node URL via RPC, which is fine under gotcha #1 —
-   node RPC is not contract interaction.
+   storage classes live in front-core.
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date

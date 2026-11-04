@@ -276,7 +276,7 @@ variable "web_wallet_android_apps" {
 }
 
 variable "web_wallet_apex_links" {
-  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex is the site: prod's short links ride a function on the site's distribution (iac/accounts/prod)."
+  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex has its own distribution (iac/accounts/prod/apex-links.tf)."
   type        = bool
   default     = false
   nullable    = false

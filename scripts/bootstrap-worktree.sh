@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Prepares a fresh checkout or worktree for local builds and tests: submodule, install, contract artifacts, and a
-# root build target (default build:web-deps). Contract artifacts and Oxide's forge output are shared across worktrees
-# through caches keyed by their sources and toolchain versions, so only the first worktree pays the Noir and Solidity
-# compiles.
+# Prepares a checkout for builds, tests and deploys: submodule, install, contract artifacts, a root build target
+# (default build:web-deps) and, when asked, the v5 source generation. Laptops, deployctl and the deploy workflows all
+# prepare through it. Contract artifacts and Oxide's forge output are shared across worktrees through caches keyed by
+# their sources and toolchain versions, so only the first worktree pays the Noir and Solidity compiles.
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
+#        OXIDE_PAT=<token>                     check out Oxide over HTTPS with this token (CI has no SSH key)
+#        OXIDE_REFUND_CIRCUITS=required        compile Oxide's refund circuits instead of stubbing them
+#        REQUIRE_SOURCE_GENERATIONS=true       fetch the v5 bundle (GH_TOKEN), building it when none is published
 set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -23,12 +26,31 @@ export PATH
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(build:web-deps)
 
-step() { echo "==> $*"; }
+# Each phase reports how long it took when the next one starts.
+PHASE="" PHASE_START=$SECONDS
+step() {
+  [ -z "$PHASE" ] || echo "    ${PHASE}: $((SECONDS - PHASE_START))s"
+  PHASE=$* PHASE_START=$SECONDS
+  echo "==> $*"
+}
+
+# Tokens reach only the commands that need them, never install scripts or builds.
+oxide_git=()
+if [ -n "${OXIDE_PAT:-}" ]; then
+  # A header, not the URL: git drops URL credentials on a libcurl with the CVE-2026-94266 fix.
+  auth=$(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$auth"
+  oxide_git=(env GIT_CONFIG_COUNT=2
+    GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/
+    GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/oxide.git.extraheader
+    GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth")
+fi
+export -n OXIDE_PAT GH_TOKEN GITHUB_TOKEN
 
 # The submodule must exist before install: pnpm links vendor/oxide workspace members only if they are on disk, and the
 # root `prepare` that checks it out runs after linking.
 step "submodules"
-git submodule update --init --recursive
+${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
 pnpm install --frozen-lockfile
 
@@ -126,14 +148,21 @@ compile_contracts() {
   TARGETS=(build:contracts "${TARGETS[@]}")
 }
 
+NOIR_STORE=$CACHE_ROOT/noir
+noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
+  node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
+# The source key a complete artifact set was built from, stamped by build_contracts.sh, this script, or the CI job that
+# compiled a set this checkout downloaded.
+NOIR_STAMP=packages/contracts/src/artifacts/target/.noir-store-key
+NOIR_KEY=$(noir_cache store-key)
 # Compiled Noir packages, cached per package under CI's keys, so only changed packages compile.
-if [ "$CACHE_ROOT" = off ]; then
+if [ "$(cat "$NOIR_STAMP" 2>/dev/null)" = "$NOIR_KEY" ]; then
+  step "contract artifacts: current"
+  if targets_build_oxide; then start_oxide_build; fi
+elif [ "$CACHE_ROOT" = off ]; then
   step "contract artifacts: compiling"
   compile_contracts
 else
-  NOIR_STORE=$CACHE_ROOT/noir
-  noir_cache() { env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY AZTEC_VERSION="$AZTEC_VERSION" \
-    node .github/scripts/noir-cache.mjs "$@" --store "$NOIR_STORE"; }
   out=$(noir_cache restore)
   grep -v '=' <<<"$out" || true
   if grep -qx 'all-hit=true' <<<"$out"; then
@@ -158,8 +187,12 @@ else
     done
   fi
   # build_contracts.sh stamps only an unfiltered build; the desktop build rebuilds every contract without it.
-  noir_cache store-key > packages/contracts/src/artifacts/target/.noir-store-key
+  echo "$NOIR_KEY" > "$NOIR_STAMP"
 fi
+# A bad cache, a different toolchain or uncommitted contract changes all show up as generated bindings that differ
+# from the commit.
+step "contract artifacts: drift check"
+.github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
 if [ -n "$OXIDE_PID" ]; then
   step "waiting for oxide-build"
@@ -184,4 +217,25 @@ fi
 if [ "$(cat "$OXIDE_L1_DIST/.vendor-sha" 2>/dev/null)" = "$(git -C vendor/oxide rev-parse HEAD)" ]; then
   store oxide-forge "$FK" "$OXIDE_L1_DIST"
 fi
-step "done"
+
+# A build that requires source generations fails without the v5 bundle.
+if [ "${REQUIRE_SOURCE_GENERATIONS:-}" = true ]; then
+  step "v5 source generation"
+  v5=0
+  GH_TOKEN=${GH_TOKEN:-${GITHUB_TOKEN:-}} pnpm --filter @obsidion/generation-v5 fetch:bundle || v5=$?
+  # 2: the release holds no bundle for this checkout's inputs yet.
+  if [ "$v5" = 2 ]; then
+    V5_AZTEC=$(node -p 'require("./packages/generation-v5/source.json").aztecVersion')
+    if [ ! -x "$HOME/.aztec/versions/$V5_AZTEC/bin/aztec" ]; then
+      # The installer expects noirup in ~/.nargo and makes its own version current.
+      env -u NARGO_HOME "$HOME/.aztec/bin/aztec-up" install "$V5_AZTEC"
+      "$HOME/.aztec/bin/aztec-up" use "$AZTEC_VERSION"
+    fi
+    # Its v5 checkout pulls its own Oxide submodule.
+    ${oxide_git[@]+"${oxide_git[@]}"} pnpm --filter @obsidion/generation-v5 build:bundle
+  elif [ "$v5" != 0 ]; then
+    exit "$v5"
+  fi
+  pnpm --filter @obsidion/generation-v5 check:bundle
+fi
+step "done in ${SECONDS}s"
