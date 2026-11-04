@@ -83,6 +83,7 @@ export default migrated({
     "src/app/sessionTasks.ts",
     "src/app/withdrawReports.ts",
     "src/platform/wallet.ts",
+    "src/platform/pagePace.ts",
     "src/platform/storage/mapRange.ts",
     "src/platform/storage/storageMigrations/**/*.ts",
     "src/ui/activity/feedSources.ts",
@@ -222,6 +223,8 @@ export default migrated({
     "src/features/deposit/WalletPromptNote/WalletPromptNote.tsx",
   ],
   tests: [
+    "e2e/support/test.ts",
+    "e2e/support/worldRoute.ts",
     "test/app/sessionDeps.test.ts",
     "test/features/deposit/walletPromptNote.test.tsx",
     "test/session/walletPrompt.test.tsx",

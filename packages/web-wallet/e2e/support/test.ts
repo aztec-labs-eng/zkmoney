@@ -85,7 +85,9 @@ export const test = SNAPSHOT
   ? base.extend<{ world: E2EWorld }, { routedBrowser: Browser; warmWorld: void; wallet: string }>({
       // The built wallet at an origin of its own, for every context in this worker.
       wallet: [
-        async ({}, use) => {
+        // Playwright reads a fixture's needs from its first parameter's pattern, which may not be empty.
+        async ({ playwright }, use) => {
+          void playwright
           const { origin, close } = await serveDist()
           walletOrigin = origin
           await use(origin)
@@ -99,7 +101,8 @@ export const test = SNAPSHOT
       // migrated database template): seconds of CPU, which all workers spend at once. Spent here, before any test,
       // it never overlaps a test's page boot, and every test's world is a warm one.
       warmWorld: [
-        async ({}, use) => {
+        async ({ wallet }, use) => {
+          void wallet
           const startE2EWorld = await loadWorld()
           await (await startE2EWorld(SNAPSHOT)).stop()
           await use()
@@ -120,7 +123,8 @@ export const test = SNAPSHOT
         { scope: "worker", auto: true },
       ],
       world: [
-        async ({}, use) => {
+        async ({ warmWorld }, use) => {
+          void warmWorld
           const startE2EWorld = await loadWorld()
           const world = await startE2EWorld(SNAPSHOT)
           current = world
