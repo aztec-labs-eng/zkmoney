@@ -77,6 +77,7 @@ vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
 import { sent, signedRecord } from "../../support/backupAdd"
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
 const { openTestSession } = await import("../../support/session")
+const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(() => openTestSession().registrations.ready)
 const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
   "../../../src/features/backupPasskey/backupRotationStore"
@@ -148,5 +149,19 @@ describe("SettingsScreen Passkeys row with the backup flag off", () => {
     await mount()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(passkeys().textContent).toBe("Pending")
+  })
+})
+
+describe("SettingsScreen Account history row with the backup flag off", () => {
+  const history = () => container.querySelector('[data-row="Account history"]')
+
+  it("hides an account's empty history, and shows an earlier address's", async () => {
+    await seedDeviceKeys({ storageId: "a1" })
+    const account = openTestSession()
+    await mount()
+    expect(history()).toBeNull()
+
+    await act(() => account.savedPreviousAccount.save(`0x${"0a".repeat(32)}`))
+    expect(history()?.textContent).toBe("1 change")
   })
 })
