@@ -272,6 +272,16 @@ describe("createPaylinks: the move out of activity", () => {
     expect(decodeRecord(backend.entries.get(`${NS}acct/operations/op-2`)!)).toEqual(saved)
   })
 
+  it("keeps a failed funding whose row names no operation, so the link reads failed", async () => {
+    const backend = seed([linkRow({ status: "failed", operationId: undefined })])
+    await openStores(backend).ready
+    const ops = [...backend.entries]
+      .filter(([key]) => key.startsWith(`${NS}acct/operations/`))
+      .map(([, raw]) => decodeRecord(raw) as OperationRecord)
+    expect(ops).toMatchObject([{ state: "failed", txHash: "0xfund" }])
+    expect(operationIndex(ops).byHash.get("0xfund")?.state).toBe("failed")
+  })
+
   it("files one link for two rows of the same escrow, keeping what either knew", async () => {
     const rebuilt = linkRow({
       id: "0xfund",

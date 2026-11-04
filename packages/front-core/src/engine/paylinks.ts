@@ -210,9 +210,11 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
  */
 async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Promise<void> {
   for (const row of rows) {
-    const { operationId, txHash } = row
+    const { txHash } = row
     if (row.status !== "failed" || !txHash) continue
-    if (!operationId || (await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
+    // An older build's row may name no operation: the link then joins this one by its hash.
+    const operationId = row.operationId ?? `legacy-${row.id}`
+    if ((await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
     const at = row.endTime ?? row.timestamp
     const op: OperationRecord = {
       operationId,
