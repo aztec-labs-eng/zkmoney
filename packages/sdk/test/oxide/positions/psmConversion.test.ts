@@ -5,6 +5,7 @@ import {
   DAI,
   FEATURE,
   MAKER_PSM_ADAPTER,
+  POSITION,
   UNISWAP_V3_ADAPTER,
   USDC,
   USDC_SCALE,
@@ -16,7 +17,7 @@ const ONE_DAI = 10n ** 18n
 const ONE_USDC = 10n ** 6n
 
 const bind = (chain: PublicClient = psmChain(), feature = FEATURE) =>
-  psmConversion.bind(chain, feature, 1n)
+  psmConversion.bind(chain, feature, 1n, POSITION)
 
 describe("psmConversion", () => {
   it("buys USDC from the PSM moving in, and swaps it back moving out", async () => {

@@ -55,12 +55,13 @@ interface PositionBase {
  */
 export type Position =
   | (PositionBase & { kind: "sky"; sky: SkySavings; factory: string })
-  | (PositionBase & {
-      kind: PositionKind
-      conversion: PositionConversion
-      /** Set on every vault: core rejects a vault position without one. */
-      executor: MultiStepFeature | undefined
-    })
+  | (PositionBase &
+      Pick<PositionFeature, "curvePool"> & {
+        kind: PositionKind
+        conversion: PositionConversion
+        /** Set on every vault: core rejects a vault position without one. */
+        executor: MultiStepFeature | undefined
+      })
 
 export interface PositionConfigError extends Failure {
   featureId: string

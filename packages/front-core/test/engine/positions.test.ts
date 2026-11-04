@@ -155,7 +155,7 @@ describe("positionCatalog", () => {
   })
 
   it("reports why a listed position's feature is malformed", () => {
-    const unknown = "Curve"
+    const unknown = "Teleport"
     const d = deployment()
     const morpho = d.features!.find((f) => f.id === MORPHO.featureId)!
     const broken = { ...d, features: [{ ...morpho, variables: { conversion: unknown } }] }
