@@ -22,17 +22,30 @@ function recorder() {
 }
 
 describe("spreadOver", () => {
-  it("in the Desktop build, starts each group at a random time within the window", async () => {
+  it("in the Desktop build, starts each group in its own slot of the window, in shuffled order", async () => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "true")
-    const draws = [0.1, 0.6, 0.9]
-    const spread = spreadOver(10_000, () => draws.shift()!)
+    // Two shuffle draws (swap c with a, then keep b), then one draw within each slot.
+    const draws = [0, 0.9, 0.5, 0.1, 0.9]
+    const spread = spreadOver(9_000, () => draws.shift()!)
     const { startedAt, run } = recorder()
 
     const pass = spread(["a", "b", "c"], run)
+    await vi.advanceTimersByTimeAsync(9_000)
+    await pass
+
+    expect(Object.fromEntries(startedAt)).toEqual({ c: 1_500, b: 3_300, a: 8_700 })
+  })
+
+  it("in the Desktop build, never starts two groups in one slot", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    const items = Array.from({ length: 10 }, (_, i) => `g${i}`)
+    const { startedAt, run } = recorder()
+    const pass = spreadOver(10_000)(items, run)
     await vi.advanceTimersByTimeAsync(10_000)
     await pass
 
-    expect(Object.fromEntries(startedAt)).toEqual({ a: 1_000, b: 6_000, c: 9_000 })
+    const slots = [...startedAt.values()].map((ms) => Math.floor(ms / 1_000)).sort((x, y) => x - y)
+    expect(slots).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   })
 
   it("in the Desktop build, starts a lone group at once", async () => {

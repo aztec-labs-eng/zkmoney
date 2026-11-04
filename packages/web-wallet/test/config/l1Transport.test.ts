@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** What leaves for the L1 RPC when reads of two groups are made in the same tick. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPublicClient, type Address } from "viem"
+import { createPublicClient, TimeoutError, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
 import { depositGroup, SHARED, type IsolationGroup } from "../../src/config/isolation"
@@ -76,6 +76,45 @@ describe("l1Transport", () => {
     expect(l1Transport({ ...config, l1RpcUrl: `${RPC}/2` }, SHARED)).not.toBe(
       l1Transport(config, SHARED),
     )
+  })
+
+  it("in the Desktop build, keeps a caller's signalled request out of other groups' batches", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    const signal = new AbortController().signal
+    const a = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
+    const b = l1Transport(config, depositGroup(B))({ chain: foundry, retryCount: 0 })
+    await Promise.all([
+      a.request({ method: "eth_getBalance", params: [A, "latest"] }, { signal }),
+      b.request({ method: "eth_getBalance", params: [B, "latest"] }, { signal }),
+      b.request({ method: "eth_getBalance", params: [B, "latest"] }),
+    ])
+
+    expect(posts.every((p) => named(p.body).size === 1)).toBe(true)
+    expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [B]])
+  })
+
+  it("in the Desktop build, gives up on an unanswered request at the timeout", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+            ),
+        ),
+      )
+      const transport = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
+      const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
+      const settled = expect(read).rejects.toBeInstanceOf(TimeoutError)
+      await vi.advanceTimersByTimeAsync(14_999)
+      await vi.advanceTimersByTimeAsync(1)
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("in a browser build, sends every group in the one batch it sends today", async () => {

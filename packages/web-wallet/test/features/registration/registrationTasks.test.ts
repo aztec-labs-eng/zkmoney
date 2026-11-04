@@ -447,6 +447,24 @@ describe("registrationRefunds", () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(r.reconcile).toHaveBeenCalledTimes(3)
   })
+
+  it("in the Desktop build, spreads the records over the interval, and a hide cancels the wait", async () => {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    try {
+      const r = refunds([pendingRecord(), pendingRecord({ sipaAddress: "0xc4" })])
+      r.h.start()
+      await flush()
+      expect(r.reconcile).not.toHaveBeenCalled()
+      r.h.hide()
+      await vi.advanceTimersByTimeAsync(4 * 15_000)
+      expect(r.reconcile).not.toHaveBeenCalled()
+      r.h.show()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(r.reconcile).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })
 
 describe("sponsoredRail", () => {

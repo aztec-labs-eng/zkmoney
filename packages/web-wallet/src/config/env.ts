@@ -29,7 +29,7 @@ import {
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http, type HttpTransport } from "viem"
+import { http, TimeoutError, type HttpTransport } from "viem"
 import { groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -614,11 +614,13 @@ export function l1Transport(config: WebWalletConfig, group: IsolationGroup): Htt
   const key = `${config.l1RpcUrl}|${group}`
   let transport = groupTransports.get(key)
   if (!transport) {
-    transport = ownBatch(http(config.l1RpcUrl, { timeout: 15_000, batch: true }))
+    transport = groupTransport(config.l1RpcUrl, L1_TIMEOUT_MS)
     groupTransports.set(key, transport)
   }
   return transport
 }
+
+const L1_TIMEOUT_MS = 15_000
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const groupTransports = new Map<string, HttpTransport>()
@@ -630,10 +632,12 @@ export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
 
 /**
  * viem batches every transport of one URL and abort signal together, so each group's requests carry
- * a signal of their own that never aborts.
+ * a signal of their own that never aborts; a caller's signal makes its request unbatched. A request
+ * signal replaces viem's timeout, so `fetchFn` enforces it.
  */
-function ownBatch(base: HttpTransport): HttpTransport {
+function groupTransport(url: string, timeoutMs: number): HttpTransport {
   const own = new AbortController().signal
+  const base = http(url, { timeout: timeoutMs, batch: true, fetchFn: timedFetch(timeoutMs) })
   return (params) => {
     const transport = base(params)
     return {
@@ -643,6 +647,25 @@ function ownBatch(base: HttpTransport): HttpTransport {
           ...options,
           signal: options?.signal ? AbortSignal.any([own, options.signal]) : own,
         }),
+    }
+  }
+}
+
+/** `fetch` that fails with viem's `TimeoutError` once `ms` pass. */
+function timedFetch(ms: number): typeof fetch {
+  return async (input, init) => {
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), ms)
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
+    try {
+      return await fetch(input, { ...init, signal })
+    } catch (err) {
+      if (!timeout.signal.aborted || init?.signal?.aborted) throw err
+      const url = input instanceof Request ? input.url : String(input)
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      throw new TimeoutError({ body, url })
+    } finally {
+      clearTimeout(timer)
     }
   }
 }
