@@ -15,8 +15,8 @@
 //   - [ ] Delete the placeholder copy. <!-- resolved-when: absent "TODO(copy)" in src/copy.ts -->
 //
 // `absent "<text>"` holds when no tracked file contains the text, or, with `in <pathspec>...`, no
-// tracked file those git pathspecs match; pathspecs that match no tracked file are an error. An
-// item with no condition is resolved when its box is ticked.
+// tracked file those git pathspecs match; each pathspec must match a tracked file. An item with no
+// condition is resolved when its box is ticked.
 //
 // Usage: node merge-requirements.mjs [check|sync] [--body-file <path|->] [--repo <dir>]
 //
@@ -81,24 +81,34 @@ function parseRequirements(body) {
   return { lines, items, first: before === '' };
 }
 
+// Runs git in `repo` for its exit status (0 or 1) and stderr; throws on any other outcome.
+function git(repo, args) {
+  const result = spawnSync('git', ['-C', repo, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  if (result.status === 0 || result.status === 1) return result;
+  const reason = (result.stderr || result.error?.message || '').trim();
+  throw new Error(`git ${args[0]} failed: ${reason}`);
+}
+
 // Whether `condition` holds in the checkout at `repo`. Throws on a condition it cannot evaluate.
 function holds(condition, repo) {
   const absent = ABSENT.exec(condition);
   if (!absent) throw new Error(`unknown condition "${condition}"`);
   const [, text, pathspecs] = absent;
-  const args = ['-C', repo, 'grep', '-q', '-F', '-e', text];
-  if (pathspecs) {
-    const specs = pathspecs.trim().split(/\s+/);
-    // git grep finds nothing in a mistyped or deleted path, which would resolve the item.
-    const files = spawnSync('git', ['-C', repo, 'ls-files', '--', ...specs], { encoding: 'utf8' });
-    if (files.status !== 0) throw new Error(`git ls-files failed: ${(files.stderr || '').trim()}`);
-    if (files.stdout.trim() === '') throw new Error(`no tracked file matches ${specs.join(' ')}`);
-    args.push('--', ...specs);
+  const specs = pathspecs ? ['--', ...pathspecs.trim().split(/\s+/)] : [];
+  if (git(repo, ['grep', '-q', '-F', '-e', text, ...specs]).status === 0) return false;
+  if (specs.length) {
+    // git grep finds nothing in a mistyped or deleted path either, which must not resolve the item.
+    const files = git(repo, ['ls-files', '--error-unmatch', ...specs]);
+    if (files.status === 1) {
+      const unmatched = [...files.stderr.matchAll(/pathspec '(.*?)' did not match/g)];
+      const names = unmatched.map((m) => m[1]).join(' ') || pathspecs.trim();
+      throw new Error(`no tracked file matches ${names}`);
+    }
   }
-  const result = spawnSync('git', args, { encoding: 'utf8' });
-  if (result.status === 0) return false;
-  if (result.status === 1) return true;
-  throw new Error(`git grep failed: ${(result.stderr || result.error?.message || '').trim()}`);
+  return true;
 }
 
 function resolveItems(items, repo) {
