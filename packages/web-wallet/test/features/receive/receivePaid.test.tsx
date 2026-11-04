@@ -1,19 +1,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: ({ label }: { label: string }) => <span>{label}</span>,
-  GradientInitialAvatar: () => null,
-  Icon: () => null,
-  PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
-    <button disabled={isDisabled}>{title}</button>
-  ),
-  avatarColors: () => [],
-}))
-vi.mock("../../../src/ui/StyledQr", () => ({ StyledQr: () => <svg /> }))
-
-const { ReceivePaid } = await import("../../../src/features/receive/ReceiveCodeFace")
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { ReceivePaid } from "../../../src/features/receive/ReceiveCodeFace"
 
 let container: HTMLDivElement
 let root: Root

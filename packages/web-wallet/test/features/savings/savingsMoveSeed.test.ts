@@ -3,6 +3,7 @@
  * seed through `runBurn`, and follows the seed's fate when the burn never goes out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore } from "../../support/page"
 import {
   SavingsMoveStorage,
   type SavingsMoveRecord,
@@ -24,17 +25,19 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => undefined }),
-}))
+const fakeAuth = () => ({ getSecretKey: async () => undefined })
 
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../../../src/features/savings/SavingsMoveRow")
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../src/platform/session"
+const { activeNamespace, closeSession, switchSession, session } = await import(
+  "../../../src/session/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 
@@ -71,7 +74,7 @@ const moveOf = (record: WithdrawalRecord): SavingsMoveRecord => ({
 
 describe("a Savings move's row during its burn", () => {
   const op = { operationId: "op-1", leaveToChain: vi.fn() } as never
-  const wallet = { node: {} } as never
+  const wallet = { networkId: "0xnet", node: {} } as never
   let moves: SavingsMoveStorage
   beforeEach(async () => {
     moves = new SavingsMoveStorage(new InMemoryStorageAdapter())

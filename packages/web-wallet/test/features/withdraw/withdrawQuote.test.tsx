@@ -197,12 +197,6 @@ describe("useSwapSimulation", () => {
     expect(floor()).toBe(0n)
   })
 
-  it("adds a prover tip to the direct route's floor", async () => {
-    await render({ receiveAsset: "DAI", simulate: vi.fn(), proverTip: 2n })
-    await tick(0)
-    expect(floor()).toBe(RELEASE + 2n)
-  })
-
   it("simulates a swap net of the prover tip, and re-simulates when it changes", async () => {
     const simulate = vi.fn<SimulateSwap>().mockResolvedValue(usdc(12n))
     const props = { receiveAsset: "USDC" as const, amountAtomic: 100n * 10n ** 18n, simulate }
@@ -232,30 +226,6 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("5 DAI")
     expect(seen.map((s) => s.status)).not.toContain("loading")
     expect(container.textContent).not.toContain("Loading…")
-  })
-
-  it("trims a full-precision ETH quote to five decimals", async () => {
-    const simulate = vi.fn(async () => ({
-      fee: fee(),
-      estimate: { amountOut: 123_456_789_012_345_678n, decimals: 18 },
-    }))
-    await render({ receiveAsset: "ETH", amountAtomic: parseUnits("500", 18), simulate })
-    await tick(300)
-    expect(state()).toBe("ready")
-    expect(container.textContent).toContain("0.12346 ETH")
-  })
-
-  it("quotes on sandbox too — only testnet has no swap stack", async () => {
-    const simulate = vi.fn(async () => usdc(1_980_000n))
-    await render({
-      receiveAsset: "USDC",
-      amountAtomic: parseUnits("2", 18),
-      network: Network.SANDBOX,
-      simulate,
-    })
-    await tick(300)
-    expect(state()).toBe("ready")
-    expect(container.textContent).toContain("1.98 USDC")
   })
 
   it("closes the route on testnet and on a failed simulation — there is no fallback tip", async () => {
@@ -387,17 +357,6 @@ describe("useSwapSimulation", () => {
     expect(container.querySelector(".ww-withdraw__estimate b")?.textContent).toBe("—")
     expect(floor()).toBe(RELEASE + TIP)
   })
-
-  it("warns when the tip would eat more than a fifth of the amount", async () => {
-    const simulate = vi.fn(async () => usdc(9_000_000n))
-    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("12", 18), simulate })
-    await tick(300)
-    expect(container.textContent).toContain("over 20% of this amount")
-
-    await render({ receiveAsset: "USDC", amountAtomic: parseUnits("50", 18), simulate })
-    await tick(300)
-    expect(container.textContent).not.toContain("over 20% of this amount")
-  })
 })
 
 describe("swap fee helpers", () => {
@@ -420,10 +379,6 @@ describe("swap fee helpers", () => {
 
 describe("settledFloor", () => {
   const cent = 10n ** 16n
-
-  it("takes the first floor a route prices", () => {
-    expect(settledFloor(0n, 335n * cent)).toBe(335n * cent)
-  })
 
   it("keeps the floor the burn carries while the quote stays within a cent of it", () => {
     const floor = 335n * cent

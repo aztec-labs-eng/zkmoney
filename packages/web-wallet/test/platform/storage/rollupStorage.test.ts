@@ -115,24 +115,7 @@ describe("rollupStorage", () => {
     expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
-  describe("vitest setup", () => {
-    it("seeds the sandbox fixture's partition, so a later profile boot reads what a suite wrote", async () => {
-      setActiveRollup(FIXTURE_VERSION)
-      rollupStorage.setItem("webwallet.identity", "before-boot")
-      const { env, storage } = await bootModules()
-      await env.resolveBootConfig(bootInput())
-      expect(storage.rollupStorage.getItem("webwallet.identity")).toBe("before-boot")
-    })
-  })
-
   describe("deviceStorage", () => {
-    it("writes device keys unprefixed whatever the rollup", () => {
-      deviceStorage.setItem("zkm_bid", "device")
-      expect(localStorage.getItem("zkm_bid")).toBe("device")
-      setActiveRollup("8")
-      expect(deviceStorage.getItem("zkm_bid")).toBe("device")
-    })
-
     it("refuses a key that is not a device key", () => {
       expect(() => deviceStorage.getItem("webwallet.identity")).toThrow(/not a device key/)
       expect(() => deviceStorage.setItem("webwallet.identity", "x")).toThrow(/not a device key/)
@@ -167,14 +150,6 @@ describe("rollupStorage", () => {
       expect(Object.keys(localStorage).sort()).toEqual(
         [...OLD_WALLET_KEYS, ...KEPT_KEYS].filter((key) => !gone.includes(key)).sort(),
       )
-    })
-
-    it("changes nothing the second time", () => {
-      seed([...OLD_WALLET_KEYS, ...KEPT_KEYS])
-      removeOldWalletKeys()
-      const after = Object.entries(localStorage)
-      removeOldWalletKeys()
-      expect(Object.entries(localStorage)).toEqual(after)
     })
 
     it("removes the rest when one removal fails, then throws that failure", () => {

@@ -1,4 +1,5 @@
 import type { DatabaseBackend, RangeOptions } from "./database"
+import { WalletError } from "./errors"
 
 /** The entries of `entries` a `range(prefix, opts)` returns. */
 export function selectRange(
@@ -37,7 +38,7 @@ export function memoryBackend(entries: Map<string, string> = new Map()): MemoryB
     getMany: (keys) => read(() => keys.map((key) => entries.get(key))),
     range: (prefix, opts) => read(() => selectRange(entries, prefix, opts)),
     async apply(ops) {
-      if (backend.failing.commits) throw new Error("commit failed")
+      if (backend.failing.commits) throw new WalletError("unknown", "commit failed")
       for (const [key, value] of ops) {
         if (value === null) entries.delete(key)
         else entries.set(key, value)

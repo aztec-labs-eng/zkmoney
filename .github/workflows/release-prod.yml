@@ -1,4 +1,4 @@
-# Creates an immutable production release tag at the exact next commit the operator approved.
+# Creates an immutable production release tag at the exact main commit the operator approved.
 # The GitHub App token is the only identity allowed to create release tags; the tag push starts
 # the production deployment, and no branch moves as part of a release.
 
@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       commit:
-        description: "Commit to release (blank = next's tip at dispatch)"
+        description: "Commit to release (blank = main's tip at dispatch)"
         required: false
         type: string
 
@@ -37,12 +37,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require next
+      - name: Require main
         env:
           REF: ${{ github.ref }}
         run: |
-          if [ "$REF" != refs/heads/next ]; then
-            echo "::error::Release Prod must be dispatched from next, not $REF"
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Release Prod must be dispatched from main, not $REF"
             exit 1
           fi
 
@@ -63,7 +63,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           BOOTSTRAP: ${{ inputs.bootstrap }}
           COMMIT: ${{ inputs.commit }}
-          EXPECTED_NEXT_SHA: ${{ github.sha }}
+          EXPECTED_MAIN_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh
 
   release:
@@ -93,5 +93,5 @@ jobs:
           VERSION: ${{ inputs.version }}
           BOOTSTRAP: ${{ inputs.bootstrap }}
           COMMIT: ${{ inputs.commit }}
-          EXPECTED_NEXT_SHA: ${{ github.sha }}
+          EXPECTED_MAIN_SHA: ${{ github.sha }}
         run: .github/scripts/release-prod.sh

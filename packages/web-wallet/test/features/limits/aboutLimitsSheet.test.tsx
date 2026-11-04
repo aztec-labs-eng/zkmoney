@@ -1,15 +1,10 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AllowanceSnapshot, PortalCapacityKey } from "@obsidion/front-core"
-import type { DepositTokenOption, DepositTokens } from "../../../src/features/deposit/loadDepositFacts"
-import type { AboutLimitsFacts } from "../../../src/features/limits/aboutLimitsView"
 import * as copy from "../../../src/features/limits/limitsCopy"
-import { LIMIT } from "../../support/publicLimit"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
-const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const ACTIVE_KEY = { chainId: 1, portal: "0x1111111111111111111111111111111111111111", token: DAI }
 const freshState = {
   status: "fresh",
@@ -36,45 +31,8 @@ const freshStore = {
   retry: vi.fn(),
 }
 
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Icon: ({ name }: { name: string }) => <svg data-icon={name} />,
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
-}))
-vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "mainnet", l1ChainId: 1 }) }))
-const DAI_OPTION: DepositTokenOption = {
-  symbol: "DAI",
-  address: DAI,
-  decimals: 18,
-  icon: "",
-  settlesIn: DAI,
-  swapped: false,
-}
-const USDC_OPTION: DepositTokenOption = {
-  symbol: "USDC",
-  address: USDC,
-  decimals: 6,
-  icon: "",
-  settlesIn: DAI,
-  swapped: true,
-}
-/** sUSDS is Savings' row: accepted, but not Main's to offer. */
-const SUSDS_OPTION: DepositTokenOption = {
-  ...DAI_OPTION,
-  symbol: "sUSDS",
-  address: SUSDS,
-  settlesIn: SUSDS,
-}
-const ACCEPTED: DepositTokens = {
-  options: [DAI_OPTION, USDC_OPTION, SUSDS_OPTION],
-  offered: [DAI_OPTION, USDC_OPTION],
-  settlement: DAI_OPTION,
-}
-const tokens = vi.hoisted(() => ({ read: undefined as unknown }))
-vi.mock("../../../src/features/deposit/loadDepositFacts", () => ({
-  useDepositTokens: () => tokens.read,
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
+  useDepositTokens: () => ({ settlement: { symbol: "DAI" } }),
 }))
 const allowance = vi.hoisted(() => ({
   snapshot: { status: "loading", scope: "s" } as unknown,
@@ -89,15 +47,15 @@ vi.mock("../../../src/features/deposit/capacityStore", () => ({
   depositCapacityStore: capacity.store,
 }))
 const observer = vi.hoisted(() => ({ retry: vi.fn() }))
-vi.mock("../../../src/features/deposit/sipaProcessing", () => ({
-  sipaProcessingObserver: () => observer,
-}))
 vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
   useSponsoredAllowance: () => ({ snapshot: allowance.snapshot, refresh: allowance.refresh }),
 }))
 
-const { LimitsInfoButton, AboutLimitsSheet, PendingLimitsLink, WalletAboutLimitsSheet } =
-  await import("../../../src/features/limits/AboutLimitsSheet")
+const { LimitsInfoButton, PendingLimitsLink, WalletAboutLimitsSheet } = await import(
+  "../../../src/features/limits/AboutLimitsSheet"
+)
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 
 let root: Root
 let container: HTMLDivElement
@@ -106,7 +64,7 @@ beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
-  tokens.read = ACCEPTED
+  freshState.fetchedAt = Date.now()
   allowance.refresh.mockReset()
   capacity.activeKey.mockReset().mockResolvedValue(ACTIVE_KEY)
   capacity.store.mockReset().mockReturnValue(freshStore)
@@ -117,62 +75,12 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   vi.restoreAllMocks()
+  closeSession()
 })
 
-const facts: AboutLimitsFacts = {
-  product: {
-    deposit: { maximumUsd: String(LIMIT) },
-    withdrawal: { maximumUsd: String(LIMIT) },
-    send: { maximumUsd: String(LIMIT) },
-  },
-  sponsorship: { state: "loading" },
-}
 const dialog = () =>
   document.querySelector<HTMLDialogElement>(`dialog[aria-label="${copy.SHEET_TITLE}"]`)
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-
-describe("AboutLimitsSheet", () => {
-  it("opens as a named dialog holding the three sections", async () => {
-    await act(async () => root.render(<AboutLimitsSheet facts={facts} onClose={vi.fn()} />))
-    expect(dialog()?.open).toBe(true)
-    expect(dialog()?.contains(byTestId("about-limits-sheet"))).toBe(true)
-    expect(document.querySelectorAll('[data-testid="about-limits-sheet"] section')).toHaveLength(3)
-    expect(dialog()?.textContent).toContain(copy.SHEET_TITLE)
-  })
-
-  it("closes with Escape and with the Close button", async () => {
-    const onClose = vi.fn()
-    await act(async () => root.render(<AboutLimitsSheet facts={facts} onClose={onClose} />))
-    await act(async () => {
-      dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    })
-    expect(onClose).toHaveBeenCalledTimes(1)
-    await act(async () =>
-      dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click(),
-    )
-    expect(onClose).toHaveBeenCalledTimes(2)
-  })
-
-  it("keeps Tab inside the sheet", async () => {
-    const retry = vi.fn()
-    await act(async () =>
-      root.render(
-        <AboutLimitsSheet
-          facts={{ ...facts, sponsorship: { state: "unavailable" } }}
-          onClose={vi.fn()}
-          onRetrySponsorship={retry}
-        />,
-      ),
-    )
-    const close = dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!
-    const last = byTestId("about-limits-more")!
-    last.focus()
-    await act(async () => {
-      dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))
-    })
-    expect(document.activeElement).toBe(close)
-  })
-})
 
 describe("WalletAboutLimitsSheet", () => {
   it("reads the allowance again on opening, with the active bucket's capacity", async () => {
@@ -279,6 +187,7 @@ describe("PendingLimitsLink", () => {
 
   it("retries a failed portal lookup through the processing observer", async () => {
     observer.retry.mockClear()
+    openTestSession({ sipaProcessingObserver: observer })
     await act(async () =>
       root.render(
         <PendingLimitsLink

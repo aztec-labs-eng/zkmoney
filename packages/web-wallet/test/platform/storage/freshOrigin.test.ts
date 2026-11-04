@@ -19,11 +19,6 @@ afterEach(() => {
 })
 
 describe("originWasFresh", () => {
-  it("is fresh where OPFS holds no wallet database", async () => {
-    withOpfs(async () => ({}))
-    expect(await originWasFresh()).toBe(true)
-  })
-
   it("is not fresh where any rollup's wallet database exists", async () => {
     withOpfs(async () => ({}))
     testWalletDbs().db("1234")

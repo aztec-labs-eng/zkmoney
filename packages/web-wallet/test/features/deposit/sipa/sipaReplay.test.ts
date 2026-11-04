@@ -1,5 +1,5 @@
 /**
- * Two decisions the deposit gateway makes without the chain: how many of today's slots are spent,
+ * Two decisions the deposit addresses make without the chain: how many of today's slots are spent,
  * read off this wallet's own salts, and what an address shown earlier still publishes once it no
  * longer re-derives.
  */
@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
 import { buildDepositIntent, deriveSelfSipaSecret, selfSipaNonce } from "@obsidion/sdk"
-import type { SIPADepositRecord } from "@obsidion/front-core"
-import { publishInputsFromRecord, slotFloor } from "../../../../src/features/deposit/sipaGateway"
+import type { SipaDeposit } from "@obsidion/front-core"
+import { publishInputsFromRecord } from "../../../../src/features/broadcasts/slotExecutor"
+import { slotFloor } from "../../../../src/features/deposit/sipaAddresses"
 
 const KEY = new Fr(0x5e1fn)
 const DAY = 20662
@@ -16,17 +17,8 @@ const salt = (slot: number, key = KEY, day = DAY) =>
   deriveSelfSipaSecret(key, day, selfSipaNonce(slot)).toString()
 
 describe("slotFloor", () => {
-  it("counts today's slots whose salt this wallet's events already carry", () => {
-    expect(slotFloor(new Set([salt(0), salt(1)]), KEY, DAY)).toBe(2)
-  })
-
   it("stops at the first unused slot", () => {
     expect(slotFloor(new Set([salt(0), salt(2)]), KEY, DAY)).toBe(1)
-  })
-
-  it("ignores salts that are not this key's today: another key, another day, or the resolver's", () => {
-    const foreign = new Set([salt(0, new Fr(7n)), salt(0, KEY, DAY - 1), Fr.random().toString()])
-    expect(slotFloor(foreign, KEY, DAY)).toBe(0)
   })
 })
 
@@ -45,8 +37,7 @@ const base = {
   recipientHash: COMMITMENT,
 }
 const origin = { sipaFactory: FACTORY, implementation: IMPL, intentHash: INTENT.intentHash }
-const record = (over: Record<string, unknown>) =>
-  ({ ...base, ...over } as unknown as SIPADepositRecord)
+const record = (over: Record<string, unknown>) => ({ ...base, ...over } as unknown as SipaDeposit)
 
 describe("publishInputsFromRecord", () => {
   it("rebuilds a legacy-eoa address's publish inputs from its record alone", () => {

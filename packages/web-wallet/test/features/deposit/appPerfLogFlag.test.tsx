@@ -13,7 +13,10 @@ vi.mock("wagmi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("wagmi")>()),
   WagmiProvider: () => null,
 }))
-vi.mock("../../../src/features/deposit/wagmi", () => ({ wagmiConfig: () => ({}), rainbowkitTheme: {} }))
+vi.mock("../../../src/session/wagmi", () => ({
+  wagmiConfig: () => ({}),
+  rainbowkitTheme: {},
+}))
 vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
   prefetchLiveSavingsApy: () => {},
@@ -25,9 +28,12 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 
 vi.stubEnv("VITE_PROVE_TX_PERF_LOGS", "true")
 const { App } = await import("../../../src/App")
+const { openTestSession } = await import("../../support/session")
 afterAll(() => vi.unstubAllEnvs())
 
 it("hands VITE_PROVE_TX_PERF_LOGS to the sdk once the wallet's config loads", async () => {
+  // The active tab opens the session before the app renders.
+  openTestSession()
   const root = createRoot(document.createElement("div"))
   const activeTab = { node: {}, pxeBoot: { kind: "none" }, activeSince: 0 } as never
   await act(async () => root.render(<App boot={{} as never} activeTab={activeTab} />))

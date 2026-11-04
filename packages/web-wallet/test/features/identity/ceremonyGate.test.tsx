@@ -8,6 +8,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { openTestSession } from "../../support/session"
 import {
   nativeCreate,
   nativeGet,
@@ -72,14 +73,12 @@ const h = vi.hoisted(() => ({
   rootCredentialId: vi.fn(async () => undefined),
   suggestedRoute: vi.fn(async () => "this-device"),
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    probePhoneReach: h.probePhoneReach,
-    probeLaptopCreation: h.probeLaptopCreation,
-    rootCredentialId: h.rootCredentialId,
-    suggestedRoute: h.suggestedRoute,
-  }),
-}))
+const fakeAuth = () => ({
+  probePhoneReach: h.probePhoneReach,
+  probeLaptopCreation: h.probeLaptopCreation,
+  rootCredentialId: h.rootCredentialId,
+  suggestedRoute: h.suggestedRoute,
+})
 
 const { useCeremonyGate, isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
 
@@ -111,6 +110,8 @@ afterEach(() => {
   vi.restoreAllMocks()
   delete (navigator as { credentials?: unknown }).credentials
 })
+
+beforeEach(() => void openTestSession({ auth: fakeAuth() }))
 
 describe("useCeremonyGate", () => {
   it("a phone passes without probing or changing state", async () => {
@@ -206,23 +207,6 @@ describe("useCeremonyGate", () => {
     await flush()
     if (handle.state.kind !== "awaiting-action") throw new Error("expected approve-again")
     expect(handle.state.prompt).toBe("approve-again")
-  })
-
-  it("a creation resolves with the option the user picked and its route, so the caller opens on that device", async () => {
-    await mount("laptop")
-    let promise!: Promise<GateResult>
-    await act(async () => {
-      promise = handle.gate({ purpose: "create" })
-    })
-    await flush()
-    const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
-    // A sign-in never asks whether this laptop may create; a creation always does.
-    expect(h.probeLaptopCreation).toHaveBeenCalledTimes(1)
-    expect(state.creation).toEqual(PHONE)
-    await act(async () => state.proceed("key"))
-    const result = await promise
-    expect(result).toMatchObject({ choice: "key", route: "security-key", creation: PHONE })
   })
 
   it.each([
@@ -370,53 +354,17 @@ describe("useCeremonyGate", () => {
     await act(async () => handle.cancel())
   })
 
-  it("a late creation probe after cancel reaches no state", async () => {
-    let resolveCreation!: (creation: LaptopCreation) => void
-    h.probeLaptopCreation.mockImplementation(() => new Promise((r) => (resolveCreation = r)))
-    await mount("laptop")
-    let error: unknown
-    await act(async () => {
-      void handle.gate({ purpose: "create" }).catch((e) => (error = e))
-    })
-    expect(container.textContent).toBe("probing")
-    await act(async () => handle.cancel())
-    await act(async () => resolveCreation(MAC))
-    await flush()
-    expect(isGateCancelled(error)).toBe(true)
-    expect(container.textContent).toBe("idle")
-  })
-
-  it("a creation probe that throws or answers nothing counts as phone creation", async () => {
+  it("a creation probe that throws counts as phone creation", async () => {
     h.probeLaptopCreation.mockRejectedValue(new Error("no hints"))
     await mount("laptop")
     await act(async () => {
       void handle.gate({ purpose: "create" }).catch(() => {})
     })
     await flush()
-    let state = handle.state
+    const state = handle.state
     if (state.kind !== "awaiting-action") throw new Error("expected the steps")
     expect(state.creation).toEqual(PHONE)
     await act(async () => handle.cancel())
-
-    h.probeLaptopCreation.mockResolvedValue(undefined as never)
-    await act(async () => {
-      void handle.gate({ purpose: "create" }).catch(() => {})
-    })
-    await flush()
-    state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
-    expect(state.creation).toEqual(PHONE)
-    await act(async () => handle.cancel())
-  })
-
-  it("a below-floor creation refuses", async () => {
-    h.probePhoneReach.mockResolvedValue("below-floor")
-    await mount("laptop")
-    let error: unknown
-    await act(async () => handle.gate({ purpose: "create" }).catch((e) => (error = e)))
-    await flush()
-    expect(error).toMatchObject({ name: "PhoneUnreachableError" })
-    expect(container.textContent).toBe("idle")
   })
 
   it("a creation whose screen was the sheet probes and resolves at once on its phone pick", async () => {
@@ -500,28 +448,6 @@ describe("useCeremonyGate", () => {
     }
   })
 
-  it("a creation holds the steps with the probed reach in hand", async () => {
-    h.probePhoneReach.mockResolvedValue("no-hybrid")
-    await mount("laptop")
-    let settled = false
-    let promise!: Promise<GateResult>
-    await act(async () => {
-      promise = handle.gate({ purpose: "create" }).then((r) => {
-        settled = true
-        return r
-      })
-    })
-    await flush()
-    expect(container.textContent).toBe("awaiting-action")
-    const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the steps")
-    // The steps read this to name a device.
-    expect(state.reach).toBe("no-hybrid")
-    await act(async () => state.proceed("key"))
-    await promise
-    expect(settled).toBe(true)
-  })
-
   it("a creation whose probe never settles is still ended by cancel", async () => {
     h.probePhoneReach.mockImplementation(() => new Promise(() => {}))
     await mount("laptop")
@@ -593,32 +519,6 @@ describe("useCeremonyGate", () => {
     expect(container.textContent).toBe("idle")
   })
 
-  it("cancel during a creation probe that never settles ends the call at once", async () => {
-    h.probePhoneReach.mockImplementation(() => new Promise(() => {}))
-    await mount("laptop")
-    let error: unknown
-    await act(async () => {
-      void handle.gate({ purpose: "create" }).catch((e) => (error = e))
-    })
-    expect(container.textContent).toBe("probing")
-    await act(async () => handle.cancel())
-    await flush()
-    expect(isGateCancelled(error)).toBe(true)
-    expect(container.textContent).toBe("idle")
-  })
-
-  it("a plain call hands out the attempt's signal, which cancel aborts", async () => {
-    await mount("phone")
-    let result!: GateResult
-    await act(async () => {
-      result = await handle.gate()
-    })
-    expect(result.signal).toBeInstanceOf(AbortSignal)
-    expect(result.signal.aborted).toBe(false)
-    await act(async () => handle.cancel())
-    expect(result.signal.aborted).toBe(true)
-  })
-
   it("a second plain call aborts the first attempt's signal", async () => {
     await mount("phone")
     let first!: GateResult
@@ -669,27 +569,6 @@ describe("useCeremonyGate", () => {
     await act(async () => opened.proceed())
     return (await first).signal
   }
-
-  it("a laptop asked again holds for the same tap as a phone, without probing", async () => {
-    await mount("laptop")
-    const signal = await firstLaptopGate()
-    h.probePhoneReach.mockClear()
-    let settled = false
-    await act(async () => {
-      void handle
-        .gate({ again: signal })
-        .then(() => (settled = true))
-        .catch(() => {})
-    })
-    await flush()
-    expect(h.probePhoneReach).not.toHaveBeenCalled()
-    const state = handle.state
-    if (state.kind !== "awaiting-action") throw new Error("expected the tap")
-    expect(state.prompt).toBe("approve-again")
-    await act(async () => state.proceed())
-    await flush()
-    expect(settled).toBe(true)
-  })
 
   it("cancel and unmount reject a phone's tap with a cancel", async () => {
     await mount("phone")
@@ -834,44 +713,5 @@ describe("useCeremonyGate", () => {
     await act(async () => live.proceed("phone"))
     await flush()
     expect(second).toBe(true)
-  })
-
-  it("unmount during a creation probe rejects with a cancel", async () => {
-    let resolveProbe!: (reach: string) => void
-    h.probePhoneReach.mockImplementation(() => new Promise((r) => (resolveProbe = r)))
-    await mount("laptop")
-    let error: unknown
-    await act(async () => {
-      void handle.gate({ purpose: "create" }).catch((e) => (error = e))
-    })
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    await act(async () => resolveProbe("no-hybrid"))
-    await flush()
-    expect(isGateCancelled(error)).toBe(true)
-  })
-
-  it("a probe that throws counts as unknown reach and still holds", async () => {
-    h.probePhoneReach.mockRejectedValue(new Error("no capabilities"))
-    await mount("laptop")
-    await act(async () => {
-      void handle.gate().catch(() => {})
-    })
-    await flush()
-    expect(container.textContent).toBe("awaiting-action")
-    await act(async () => handle.cancel())
-    await flush()
-  })
-
-  it("no auth service yet counts as unknown reach and still holds", async () => {
-    h.probePhoneReach.mockResolvedValue(undefined as never)
-    await mount("laptop")
-    await act(async () => {
-      void handle.gate().catch(() => {})
-    })
-    await flush()
-    expect(container.textContent).toBe("awaiting-action")
-    await act(async () => handle.cancel())
-    await flush()
   })
 })

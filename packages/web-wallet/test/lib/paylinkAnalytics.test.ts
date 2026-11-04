@@ -10,12 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  amountBucket,
-  ANALYTICS_CONSENT_COPY,
-  ANALYTICS_SETTINGS_COPY,
-  paylinkPh,
-} from "../../src/lib/analytics"
+import { amountBucket, ANALYTICS_CONSENT_COPY, paylinkPh } from "../../src/lib/analytics"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")
@@ -57,14 +52,6 @@ const KEY = new Fr(0x11)
 const OTHER_KEY = new Fr(0x22)
 
 describe("paylinkPh", () => {
-  it("matches between the creator's secret and the claimant's decoded copy", async () => {
-    const decoded = Fr.fromBuffer(Buffer.from(KEY.toBuffer()))
-    const created = await paylinkPh({ rollupAddress: ROLLUP, secret: KEY })
-    const claimed = await paylinkPh({ rollupAddress: ROLLUP, secret: decoded })
-    expect(claimed).toBe(created)
-    expect(created).toMatch(/^[0-9a-f]{64}$/)
-  })
-
   // Distinct secrets are what separates one link from another, flavors included: flavor is an
   // input to the deterministic derivation, so a direct and an email link never share a secret
   // (pinned by the sdk's paylinkKeys test).
@@ -205,17 +192,13 @@ describe("firePaylinkEvent", () => {
 
 describe("consent disclosure copy", () => {
   it("discloses ranged amount buckets instead of claiming amounts are never sent", () => {
-    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
-      expect(copy).toMatch(/range/i)
-      expect(copy).toMatch(/exact amounts/i)
-      expect(copy).not.toMatch(/never addresses, tags, amounts/i)
-    }
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/range/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/exact amounts/i)
+    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/never addresses, tags, amounts/i)
   })
 
   it("names the signup counts as always on, outside the opt-in", () => {
-    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
-      expect(copy).toMatch(/signup and login steps are always counted/i)
-      expect(copy).not.toMatch(/onboarding progress/i)
-    }
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/signup and login steps are always counted/i)
+    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/onboarding progress/i)
   })
 })

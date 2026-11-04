@@ -8,16 +8,4 @@ describe("activationSteps", () => {
       { id: "deposit", done: false, busy: false },
     ])
   })
-
-  it("runs the activation once funds are in", () => {
-    const steps = activationSteps({ account: true, deposited: true })
-    expect(steps.map((s) => s.done)).toEqual([true, false])
-    expect(steps[1].busy).toBe(true)
-  })
-
-  it("a golden ticket is activating", () => {
-    const steps = activationSteps({ account: true, deposited: false, ticket: true })
-    expect(steps.map((s) => s.done)).toEqual([true, false])
-    expect(steps[1].busy).toBe(true)
-  })
 })

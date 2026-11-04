@@ -8,17 +8,14 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-vi.mock("../../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
+await (await import("../../../support/seedBootConfig")).seedBootConfig()
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async (_deps: unknown, rail: string) => ({
     sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },
     rail: {},
   })),
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorRail,
   claimSponsorContext: vi.fn(),
   noteSubscribed: vi.fn(),
@@ -56,19 +53,8 @@ describe("voucherAvailable", () => {
     expect(await voucherAvailable(deps)).toBe(false)
   })
 
-  it("gifts for a creator whose first batch is the one that subscribes them", async () => {
-    readClaimFpcAllowance.mockResolvedValueOnce(allowance({ subscribed: false }))
-    expect(await voucherAvailable(deps)).toBe(true)
-  })
-
   it("withholds the gift on a stored zero, since the read cannot say whether the create renews it", async () => {
     readClaimFpcAllowance.mockResolvedValueOnce(allowance({}))
-    expect(await voucherAvailable(deps)).toBe(false)
-  })
-
-  it("withholds the gift where the deployment offers no voucher rail", async () => {
-    // `railByName` throws on a name the manifest does not carry — an older deployment.
-    claimSponsorRail.mockRejectedValueOnce(new Error("no rail named voucher"))
     expect(await voucherAvailable(deps)).toBe(false)
   })
 

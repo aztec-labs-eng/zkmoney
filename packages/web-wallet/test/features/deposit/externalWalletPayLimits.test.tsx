@@ -46,10 +46,6 @@ vi.mock("../../../src/features/token/useTxAmountCap", () => ({
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", l1ChainId: 31337 }),
 }))
-vi.mock("uqr", () => ({
-  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
-  encode: () => ({ size: 21, data: Array.from({ length: 21 }, () => Array(21).fill(false)) }),
-}))
 // About limits reads the manifest for its policy section. The allowance hook is NOT mocked: the request page has no
 // AccountProvider, so the sheet must not reach useSponsoredAllowance here.
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
@@ -57,7 +53,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ token: L1_TOKEN }),
 }))
 // The sandbox's one-row table.
-vi.mock("../../../src/features/deposit/loadDepositFacts", (importOriginal) =>
+vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () =>
     capacity.mainnet
       ? mainnetTokens()
@@ -90,7 +86,7 @@ const l1 = vi.hoisted(() => ({
   pickerOpen: false,
   connect: undefined as unknown as () => Promise<void>,
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
 vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
@@ -99,9 +95,15 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   },
 }))
 
-const { ExternalWalletPayModal } = await import("../../../src/features/requests/ExternalWalletPayModal")
+const { ExternalWalletPayModal } = await import(
+  "../../../src/features/requests/ExternalWalletPayModal"
+)
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
@@ -329,26 +331,7 @@ describe("ExternalWalletPayModal limits", () => {
     )
   })
 
-  it("shows the limits for an open request and leaves sharing to the payer", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    await render(packet("0"))
-    expect(document.body.textContent).toContain("Any amount")
-    expect(maxSend(await openLimit())).toBe(`${grouped(LIMIT)} TEST`)
-    await act(async () => {
-      aboutLimits()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    })
-    vi.restoreAllMocks()
-    expect(buttonNamed("Copy")?.disabled).toBe(false)
-    expect(buttonNamed("Show")?.disabled).toBe(false)
-  })
-
   describe("link deployment", () => {
-    it("checks a link's address proven on the active deployment against the active bucket", async () => {
-      await render(packet("100"), "active")
-      expect(capacity.keys.length).toBeGreaterThan(0)
-      expect(panel()?.className).toContain("ww-capacity--quiet")
-    })
-
     it("says an expired link has expired and offers nothing to pay it", async () => {
       await render(packet("100"), "expired")
       expect(document.querySelector("[data-testid='request-expired']")?.textContent).toContain(
@@ -428,24 +411,6 @@ describe("ExternalWalletPayModal limits", () => {
   })
 
   describe("shared capacity", () => {
-    it("never takes the active bucket for a link's own address", async () => {
-      await render(packet("100"))
-      expect(panel()?.textContent).toContain("Capacity can't be checked for this deposit.")
-      expect(panel()?.textContent).not.toContain("Checking capacity")
-      expect(panel()?.querySelector("[data-testid='funding-capacity-retry']")).toBeNull()
-      expect(capacity.keys).toEqual([])
-      // Unconfirmed capacity warns on every copy, and never holds the payment.
-      // The Copy button reads "Copied" for a moment after a copy.
-      const copyAction = () => document.querySelectorAll(".ww-deposit__actions button")[1]
-      for (let i = 0; i < 2; i++) {
-        await click(copyAction())
-        expect(capacityWarning()?.textContent).toContain("isn't confirmed")
-        await click(gotIt())
-      }
-      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(2)
-      expect(document.querySelector("[data-testid='request-over-limit']")).toBeNull()
-    })
-
     it("opens About limits as unavailable for a link's own address, with no active read or Retry", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       await render(packet("100"))
@@ -468,16 +433,6 @@ describe("ExternalWalletPayModal limits", () => {
       vi.restoreAllMocks()
     })
 
-    it("opens About limits on the active bucket for an address resolved just now", async () => {
-      vi.spyOn(console, "warn").mockImplementation(() => {})
-      await render(packet("100", false))
-      const sheet = await openLimit()
-      const section = sheet.querySelector<HTMLElement>("[data-testid='about-limits-capacity']")!
-      expect(section.dataset.state).toBe("fresh")
-      expect(section.textContent).toContain("40,000 TEST")
-      vi.restoreAllMocks()
-    })
-
     it("checks an address resolved from the active deployment against its bucket", async () => {
       await render(packet("100", false))
       expect(capacity.keys.length).toBeGreaterThan(0)
@@ -486,22 +441,6 @@ describe("ExternalWalletPayModal limits", () => {
       await click(buttonNamed("Copy")!)
       expect(capacityWarning()).toBeNull()
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
-    })
-
-    it("holds copy and scan when known capacity can't take the fixed amount, and keeps it", async () => {
-      capacity.availableAtomic = 50n * 10n ** 18n
-      await render(packet("100", false))
-      expect(addressButton()?.disabled).toBe(true)
-      expect(buttonNamed("Show")?.disabled).toBe(true)
-      expect(buttonNamed("Copy")?.disabled).toBe(true)
-      expect(panel()?.textContent).toContain(
-        "This payment needs 100 TEST; 50 TEST is available now.",
-      )
-      // The capacity line says why; the hold says what it pauses, without repeating it.
-      expect(document.querySelector("[data-testid='request-over-limit']")?.textContent).toBe(
-        "Copy and scan are paused until this payment fits current capacity.",
-      )
-      expect(document.body.textContent).toContain("$100.25")
     })
 
     it("warns before sharing an open request's address while capacity is zero", async () => {

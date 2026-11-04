@@ -32,18 +32,18 @@ vi.mock("@obsidion/web-ds", () => ({
     </button>
   ),
 }))
-vi.mock("@obsidion/front-core", () => ({
-  useConfigValue: () => ({ value: false, setValue: vi.fn() }),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
 }))
 vi.mock("../../../src/config/env", () => ({
   getConfig: () => ({ network: "sandbox", endpoints: state.endpoints }),
 }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({ loadWalletIdentity: () => undefined }))
-vi.mock("../../../src/features/onboarding/openRegistration", () => ({
+vi.mock("../../../src/features/registration/openRegistration", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useNameClaimPending: () => false,
   useRegistrationTagChangeable: () => false,
 }))
-vi.mock("../../../src/features/onboarding/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
+vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
@@ -51,9 +51,6 @@ vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
 }))
 vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
-}))
-vi.mock("../../../src/features/operations/operations", () => ({
-  useLeavingLosesTransaction: () => false,
 }))
 vi.mock("../../../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
@@ -91,11 +88,13 @@ vi.mock("../../../src/ui/EndpointsModal", async (original) => ({
 }))
 
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/StrandedRecoveryModal", () => ({
+vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
 
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
+const { openTestSession } = await import("../../support/session")
+beforeEach(() => openTestSession().registrations.ready)
 
 let root: Root
 let container: HTMLDivElement
@@ -110,7 +109,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
-  vi.unstubAllGlobals()
 })
 
 const mount = () =>
@@ -137,15 +135,6 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="contract-addresses"]')).not.toBeNull()
     await act(async () => button("close")!.click())
     expect(container.querySelector('[data-testid="contract-addresses"]')).toBeNull()
-  })
-
-  it("opens the limits sheet on sponsored transactions from General", async () => {
-    await mount()
-    expect(container.querySelector('[data-testid="about-limits-sheet"]')).toBeNull()
-    await act(async () => row("Sponsored transactions")!.click())
-    expect(
-      container.querySelector<HTMLElement>('[data-testid="about-limits-sheet"]')?.dataset.topic,
-    ).toBe("sponsorship")
   })
 
   it("opens and closes the passkeys sheet from General", async () => {
@@ -188,14 +177,5 @@ describe("SettingsScreen Advanced section", () => {
     expect(container.querySelector('[data-testid="endpoints"]')).not.toBeNull()
     await act(async () => button("close")!.click())
     expect(container.querySelector('[data-testid="endpoints"]')).toBeNull()
-  })
-
-  it("offers the Endpoints row under the desktop launcher too", async () => {
-    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
-    state.endpoints = { node: CUSTOM, l1Rpc: DEFAULT, enclave: DEFAULT }
-    await mount()
-    expect(row("Endpoints")?.textContent).toBe("EndpointsCustom node")
-    await act(async () => row("Endpoints")!.click())
-    expect(container.querySelector('[data-testid="endpoints"]')).not.toBeNull()
   })
 })

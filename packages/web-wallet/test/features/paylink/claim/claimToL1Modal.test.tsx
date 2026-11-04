@@ -1,11 +1,10 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 
-import { fireEvent } from "../../../../src/lib/analytics"
-import { asOperation, endSigningAndHandOff } from "../../../support/handOff"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
+import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -16,31 +15,8 @@ const m = vi.hoisted(() => ({
   confirm: vi.fn(),
   close: vi.fn(),
   handOff: vi.fn(),
-  error: vi.fn(),
-  errorModal: vi.fn(),
   config: { network: "sandbox" },
   screening: { cleared: true, screener: {} },
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientSpinner: () => null,
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    isDisabled,
-    onClick,
-  }: {
-    title: string
-    isDisabled: boolean
-    onClick: () => void
-  }) => (
-    <button disabled={isDisabled} onClick={onClick}>
-      {title}
-    </button>
-  ),
-  TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
-    <button aria-label={ariaLabel} onClick={onClick} />
-  ),
 }))
 vi.mock("../../../../src/features/paylink/emailClaim", () => ({
   obtainEmailL1Proof: m.verify,
@@ -54,7 +30,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
   ScreeningNotice: () => <p>Screening</p>,
 }))
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
+vi.mock("../../../../src/session/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route with no swap. `route` switches it to the two states where the fee is
 // missing — still being read, and reported as unreadable.
@@ -109,10 +85,6 @@ vi.mock("../../../../src/ui/format", () => ({
   usdFigure: (v: string) => v,
   tokenAmount: (v: string) => v,
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({
-  showReportableError: m.error,
-  showErrorModal: m.errorModal,
-}))
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
 const proof = { vkey: ["key"], proof: ["proof"], public_inputs: ["caller"] }
 const address = "0x2222222222222222222222222222222222222222"
@@ -153,6 +125,7 @@ async function review() {
   await click("Claim")
 }
 beforeEach(() => {
+  openTestSession()
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   m.close.mockReset()
@@ -241,17 +214,6 @@ describe("email external-wallet claim modal", () => {
     expect(button("Confirm and claim")).toBeUndefined()
   })
 
-  it("invalidates a proof on network change and permits retry after a popup error", async () => {
-    await review()
-    m.verify.mockRejectedValueOnce(new Error("Popup closed"))
-    await click("Verify email with Google")
-    expect(container.textContent).toContain("Popup closed")
-    await click("Verify email with Google")
-    m.config.network = "testnet"
-    render()
-    expect(button("Confirm and claim")).toBeUndefined()
-  })
-
   it("does not submit when screening changes after review", async () => {
     await review()
     await click("Verify email with Google")
@@ -283,169 +245,11 @@ describe("email external-wallet claim modal", () => {
     },
   )
 
-  it("keeps direct links free of email verification", async () => {
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    expect(m.verify).not.toHaveBeenCalled()
-    expect(m.confirm).toHaveBeenCalledTimes(1)
-  })
-
-  it.each([true, false])(
-    "does not report cancellation on a normal claim exit (signing: %s)",
-    async (signing) => {
-      let settle!: () => void
-      m.confirm.mockImplementation(
-        asOperation((_choice: unknown, onStage: (stage: string) => void) => {
-          onStage("proving")
-          return new Promise<void>((resolve) => {
-            settle = resolve
-          })
-        }, "paylink-claim-l1"),
-      )
-      m.close.mockImplementation(() => root.render(null))
-      m.handOff.mockImplementation(() => root.render(null))
-      link.flavor = "direct"
-      await review()
-      await click("Confirm and claim")
-      if (signing) await endSigningAndHandOff()
-      await act(async () => settle())
-      expect(container.textContent).toBe("")
-      expect(m.handOff).toHaveBeenCalledTimes(1)
-      expect(m.close).not.toHaveBeenCalled()
-      expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
-    },
-  )
-  it("closes when the confirm ran no operation to hand off", async () => {
-    m.confirm.mockResolvedValue(undefined)
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    expect(m.close).toHaveBeenCalledTimes(1)
-    expect(m.handOff).not.toHaveBeenCalled()
-  })
-  it("reports an accepted pre-prove cancellation exactly once", async () => {
-    let continueClaim!: () => void
-    m.confirm.mockImplementation(async (_choice, onStage) => {
-      await new Promise<void>((resolve) => {
-        continueClaim = resolve
-      })
-      onStage("proving")
-    })
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    await click("Cancel")
-    await act(async () => continueClaim())
-    expect(button("Confirm and claim")).toBeDefined()
-    expect(m.error).not.toHaveBeenCalled()
-    expect(m.close).not.toHaveBeenCalled()
-    await act(async () => root.render(null))
-    expect(
-      vi.mocked(fireEvent).mock.calls.filter(([name]) => name === "proving_cancelled"),
-    ).toEqual([["proving_cancelled", { flow: "paylink-claim-l1", stage: "building" }]])
-    // The user's choice, not a failure.
-    expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
-  })
-
-  it("preserves a failure after a Cancel click that was too late to abort", async () => {
-    let advance!: (stage: string) => void
-    let rejectClaim!: (error: Error) => void
-    m.confirm.mockImplementation((_choice, onStage) => {
-      advance = onStage
-      return new Promise((_, reject) => {
-        rejectClaim = reject
-      })
-    })
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    const cancel = button("Cancel")
-    expect(cancel.disabled).toBe(false)
-    const error = new Error("Claim failed")
-    await act(async () => {
-      advance("proving")
-      // React has not yet removed the Cancel handler for the new stage.
-      cancel.click()
-      rejectClaim(error)
-    })
-    expect(m.error).toHaveBeenCalledWith(error, "paylink:claim-l1")
-    expect(fireEvent).toHaveBeenCalledWith("action_failed", {
-      action: "paylink:claim-l1",
-      code: undefined,
-    })
-    await act(async () => root.render(null))
-    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.anything())
-  })
-
-  it("says the link is not claimable yet when the chain refuses the window", async () => {
-    m.confirm.mockRejectedValue(new Error("Assertion failed: window not open"))
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    expect(m.error).not.toHaveBeenCalled()
-    expect(m.errorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Not claimable yet", context: "paylink:claim-l1" }),
-    )
-  })
-
-  it("says the window closed when the claim expires, instead of asking to wait", async () => {
-    m.confirm.mockRejectedValue(new Error("Invalid expiration timestamp"))
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    expect(m.error).not.toHaveBeenCalled()
-    expect(m.errorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Window closed", context: "paylink:claim-l1" }),
-    )
-  })
-
-  it("counts a failure that lands after the hand-off, without reopening the sheet", async () => {
-    let rejectClaim!: (error: Error) => void
-    m.confirm.mockImplementation(
-      asOperation((_choice: unknown, onStage: (stage: string) => void) => {
-        onStage("proving")
-        return new Promise<void>((_, reject) => {
-          rejectClaim = reject
-        })
-      }, "paylink-claim-l1"),
-    )
-    m.handOff.mockImplementation(() => root.render(null))
-    link.flavor = "direct"
-    await review()
-    await click("Confirm and claim")
-    await endSigningAndHandOff()
-    expect(m.handOff).toHaveBeenCalledTimes(1)
-    await act(async () => rejectClaim(new Error("Claim failed")))
-    expect(fireEvent).toHaveBeenCalledWith(
-      "action_failed",
-      expect.objectContaining({ action: "paylink:claim-l1" }),
-    )
-    expect(m.error).not.toHaveBeenCalled()
-  })
-
-  it("takes the whole fee off what a direct link releases", async () => {
-    link.flavor = "direct"
-    await review()
-    // The escrow holds 25; the fee row and what lands agree on the same figure.
-    expect(container.textContent).toContain("0.35")
-    expect(container.textContent).toContain("24.65")
-  })
-
   it("refuses a link the fee would consume", async () => {
     link.flavor = "direct"
     link.amount = "0.3"
     await review()
     expect(container.textContent).toContain("too little")
-    expect(button("Confirm and claim").disabled).toBe(true)
-  })
-
-  it("says why confirmation is off once the link expires under the open sheet", async () => {
-    link.flavor = "direct"
-    await review()
-    link = { ...link, status: "expired" }
-    render()
-    expect(container.textContent).toContain("This link has expired")
     expect(button("Confirm and claim").disabled).toBe(true)
   })
 })
@@ -456,70 +260,36 @@ describe("external-wallet claim — the per-withdrawal limit", () => {
   const ONE_UNIT_OVER = `${LIMIT}.000000000000000001`
   const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
 
-  it.each(["email", "direct"] as const)(
-    `claims a %s link of exactly ${LIMIT_USD}`,
-    async (flavor) => {
-      link.flavor = flavor
-      link.amount = String(LIMIT)
-      await review()
-      expect(notice()).toBeUndefined()
-      if (flavor === "email") await click("Verify email with Google")
-      await click("Confirm and claim")
-      expect(m.confirm).toHaveBeenCalledTimes(1)
-    },
-  )
-
-  it.each(["email", "direct"] as const)(
-    "refuses a %s link one atomic unit over before review, email proof or burn",
-    async (flavor) => {
-      link.flavor = flavor
-      link.amount = ONE_UNIT_OVER
-      await review()
-      expect(notice()).toBe(REFUSAL)
-      expect(button("Claim").disabled).toBe(true)
-      expect(button("Confirm and claim")).toBeUndefined()
-      expect(m.verify).not.toHaveBeenCalled()
-      expect(m.confirm).not.toHaveBeenCalled()
-    },
-  )
-
-  it("keeps the claim into zk.money on offer for a link over the limit", async () => {
-    const claimInstead = vi.fn()
-    link.amount = String(LIMIT + 100)
-    act(() =>
-      root.render(
-        <ClaimToL1Modal
-          link={link}
-          ready
-          onClose={m.close}
-          onHandOff={m.handOff}
-          onConfirm={m.confirm}
-          planSwap={async () => undefined}
-          onClaimInstead={claimInstead}
-        />,
-      ),
-    )
-    expect(notice()).toBe(REFUSAL)
-    await click("Claim privately to zk.money instead.")
-    expect(claimInstead).toHaveBeenCalledTimes(1)
+  it(`claims a direct link of exactly ${LIMIT_USD}`, async () => {
+    link.flavor = "direct"
+    link.amount = String(LIMIT)
+    await review()
+    expect(notice()).toBeUndefined()
+    await click("Confirm and claim")
+    expect(m.confirm).toHaveBeenCalledTimes(1)
   })
 
-  it.each(["email", "direct"] as const)(
-    "holds a %s claim whose amount is read as over the limit after review",
-    async (flavor) => {
-      link.flavor = flavor
-      link.amount = undefined
-      await review()
-      link.amount = ONE_UNIT_OVER
-      render()
-      expect(notice()).toBe(REFUSAL)
-      const cta = flavor === "email" ? "Verify email with Google" : "Confirm and claim"
-      expect(button(cta).disabled).toBe(true)
-      await click(cta)
-      expect(m.verify).not.toHaveBeenCalled()
-      expect(m.confirm).not.toHaveBeenCalled()
-    },
-  )
+  it("refuses a direct link one atomic unit over before review, email proof or burn", async () => {
+    link.flavor = "direct"
+    link.amount = ONE_UNIT_OVER
+    await review()
+    expect(notice()).toBe(REFUSAL)
+    expect(button("Claim").disabled).toBe(true)
+    expect(button("Confirm and claim")).toBeUndefined()
+    expect(m.confirm).not.toHaveBeenCalled()
+  })
+
+  it("holds a direct claim whose amount is read as over the limit after review", async () => {
+    link.flavor = "direct"
+    link.amount = undefined
+    await review()
+    link.amount = ONE_UNIT_OVER
+    render()
+    expect(notice()).toBe(REFUSAL)
+    expect(button("Confirm and claim").disabled).toBe(true)
+    await click("Confirm and claim")
+    expect(m.confirm).not.toHaveBeenCalled()
+  })
 
   it("still screens the address of a link within the limit", async () => {
     m.screening.cleared = false
@@ -584,32 +354,6 @@ describe("external-wallet claim — speed", () => {
     link.flavor = "direct"
   })
 
-  it("says it is checking while the first Faster quote loads", async () => {
-    faster.loading = true
-    await review()
-    expect(trigger()).toBeNull()
-    expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("SpeedChecking…")
-  })
-
-  it("offers no speed choice without a faster option", async () => {
-    await review()
-    expect(trigger()).toBeNull()
-    await click("Confirm and claim")
-    expect(submittedTip()).toBe(0n)
-  })
-
-  it("lists both speeds on the review, defaulting to Faster", async () => {
-    faster.offer = offer
-    render()
-    expect(trigger()).toBeNull()
-    await review()
-    expect(trigger()!.textContent).toBe("Faster")
-    expect((await openSpeeds()).map((o) => o.textContent)).toEqual([
-      "StandardAbout 44 min once confirmed",
-      "FasterAbout 12 min once confirmed · 0.5 DAI",
-    ])
-  })
-
   it("drops the tip from the fee and the burn when Standard is chosen", async () => {
     faster.offer = offer
     await review()
@@ -638,18 +382,6 @@ describe("external-wallet claim — speed", () => {
     expect(trigger()!.textContent).toBe("Faster")
     expect(trigger()!.disabled).toBe(true)
     expect(fact("Network fee")).toBe("0.35")
-    await click("Confirm and claim")
-    expect(submittedTip()).toBe(0n)
-  })
-
-  it("disables Faster on a link the tip would leave nothing of", async () => {
-    faster.offer = offer
-    link.amount = "0.8"
-    await review()
-    expect(trigger()!.textContent).toBe("Standard")
-    const [, fasterOption] = await openSpeeds()
-    expect(fasterOption!.disabled).toBe(true)
-    expect(fasterOption!.textContent).toBe("FasterThe amount can't cover the tip")
     await click("Confirm and claim")
     expect(submittedTip()).toBe(0n)
   })

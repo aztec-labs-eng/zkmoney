@@ -16,6 +16,7 @@ import {
   SWAP_UNAVAILABLE_COPY,
 } from "../../../src/features/withdraw/withdrawQuote"
 import type { FakeSwapControl } from "../../fixtures/fakeSwapSimulator"
+import { openTestSession } from "../../support/session"
 
 const control = vi.hoisted<FakeSwapControl>(() => ({ relayerTip: 3n * 10n ** 18n, calls: [] }))
 const submit = vi.hoisted(() => vi.fn())
@@ -36,14 +37,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({
-    tokenService: {},
-    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
-  }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
-  upsertSavedL1WalletContact: vi.fn(),
 }))
 vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   submitSponsoredWithdrawal: submit,
@@ -96,7 +90,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { WithdrawToWalletModal } = await import("../../../src/features/withdraw/WithdrawToWalletModal")
+const { WithdrawToWalletModal } = await import(
+  "../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -105,6 +101,15 @@ declare global {
 
 const RECIPIENT = `0x${"dd".repeat(20)}` as const
 const HIGH_TIP_WARNING = /over 20% of this amount/
+
+beforeEach(() => {
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: balancesOf({ main: 500n * 10n ** 18n, live: true, known: true }),
+  })
+})
 
 describe("WithdrawToWalletModal — swap fee note", () => {
   let container: HTMLDivElement

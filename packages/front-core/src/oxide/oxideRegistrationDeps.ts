@@ -10,8 +10,6 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  type AuthKeyEntry,
-  type R1PublicKeyArg,
   type SipaDeployArgs,
   NamePortalAbi,
   OxideAccountAbi,
@@ -33,11 +31,11 @@ import type { OxideEnvTuple, RegistrationIntent, RegistrationSchedule } from "@o
 import { registrationFloor } from "@obsidion/core/constants"
 import { requireNonZeroL1Address, sipaIntentToken } from "@obsidion/core/oxide"
 import { readResolverOperatorRecords } from "./resolverOperatorRecords"
-import type { SIPADepositStore } from "../core/services/deposits/SIPADepositStore"
+import type { SipaDeposits } from "../engine/sipaDeposits"
 import {
   MAX_NONCE,
   deriveRecoveryAddress,
-  Network,
+  type Network,
   SipaSelfResolver,
   deriveSharedSecret,
   readDepositFee,
@@ -48,9 +46,8 @@ import {
   type SipaK1Point,
   type SipaResolverOperatorRecord,
 } from "@obsidion/sdk"
-import { logger } from "src/utils/logger"
+import { logger } from "../utils/logger"
 
-import { AccountStorage } from "../core/storages/AccountStorage"
 import type {
   BoundedAuthKeys,
   OxideL1Reader,
@@ -64,7 +61,6 @@ import {
   encodeUserRecord,
   registrationCommitment,
 } from "./oxideRegistrationData"
-import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
  * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
@@ -197,6 +193,43 @@ export function legacyRegistrationSalt(
   const { day, nonce } = registrationDayNonce(nameHash)
   const scalar = deriveStealthKey(masterSecret).scalar
   return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
+}
+
+/**
+ * The salt and recipient commitment of each registration address this wallet may have handed out for
+ * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
+ * portal deposit is found from these alone. The same resolution as the deriver's.
+ */
+export async function registrationCommitments(
+  masterSecret: FieldLike,
+  nameHash: Hex,
+  l2Address: Hex,
+  resolverPublicKeys: readonly SipaK1Point[],
+): Promise<{ salt: Hex; commitment: Hex }[]> {
+  const { day, nonce } = registrationDayNonce(nameHash)
+  const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(masterSecret))
+  const recipient = AztecAddress.fromStringUnsafe(l2Address)
+  const salts = [
+    undefined,
+    ...resolverPublicKeys.map((key) => legacyRegistrationSalt(masterSecret, key, nameHash)),
+  ]
+  const found = await Promise.all(
+    salts.map(async (salt) => {
+      // The recovery account shapes only the recovery commitment, which is not read here.
+      const resolution = await selfResolver.resolve(
+        recipient,
+        day,
+        nonce,
+        EthAddress.ZERO,
+        salt === undefined ? undefined : Fr.fromHexString(salt),
+      )
+      return {
+        salt: resolution.messageSecret.toString() as Hex,
+        commitment: resolution.recipientHash.toString() as Hex,
+      }
+    }),
+  )
+  return [...new Map(found.map((f) => [f.salt, f])).values()]
 }
 
 /**
@@ -362,12 +395,9 @@ export function createRegistrationDepositReader(deps: {
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
   /** The rail's records, one per SIPA, the registration address's among them. */
-  store: Pick<SIPADepositStore, "get" | "load">
+  store: Pick<SipaDeposits, "get">
 }): RegistrationDepositReader {
-  const recordOf = async (sipa: Address) => {
-    await deps.store.load()
-    return deps.store.get(sipa)
-  }
+  const recordOf = (sipa: Address) => deps.store.get(sipa)
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
@@ -419,7 +449,7 @@ export function createRegistrationDepositReader(deps: {
       if (record?.sweeps?.length) return record.sweeps.map((s) => ({ txHash: s.sweepTxHash }))
       return record?.sweepTxHash ? [{ txHash: record.sweepTxHash }] : []
     },
-    floor: async (token, account) => {
+    floor: async (_token, account) => {
       const terms = deps.termsFor?.(account)
       const [schedule, sweep] = await Promise.all([
         terms
@@ -514,23 +544,4 @@ async function readAuthKeysBounded(
     ),
   )
   return { entries, authKeyCount }
-}
-
-/**
- * The current account's passkey public key as an oxide r1 key, or undefined if none is
- * stored yet. Reads the STORED key only — no passkey ceremony — so registration installs
- * the first r1 key popup-free in the sponsored batch.
- */
-export async function resolveStoredR1Key(): Promise<R1PublicKeyArg | undefined> {
-  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
-  return data ? pubkeyToR1KeyArg(data.pubkey) : undefined
-}
-
-/**
- * The current account's passkey credential id — the install's `addAuthKey` metadata. Reads the
- * STORED value only, so registration installs the first r1 key popup-free.
- */
-export async function resolveStoredCredentialId(): Promise<string | undefined> {
-  const data = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
-  return data?.credentialId
 }

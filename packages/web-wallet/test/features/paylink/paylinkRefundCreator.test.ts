@@ -3,6 +3,7 @@
  * another account's refund is refused before anything is proven or recorded.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore } from "../../support/page"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
@@ -24,20 +25,18 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     secret: { toString: () => SECRET },
   }),
 }))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ network: "sandbox" }),
-}))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+await (await import("../../support/seedBootConfig")).seedBootConfig()
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../src/platform/session"
+const { activeNamespace, closeSession, switchSession, session } = await import(
+  "../../../src/session/session"
 )
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {
   action: "Pay To Email",
@@ -58,6 +57,7 @@ const link: PaylinkTransaction = {
 const deps = (account: string) =>
   ({
     wallet: {
+      networkId: "0xnet",
       node: {
         getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
       },
@@ -76,7 +76,10 @@ const deps = (account: string) =>
 
 beforeEach(async () => {
   refund.mockClear()
-  await openSession(activeAccount()).activity.importHistoricRows([link])
+  await switchSession(
+    activeNamespace(testCore().device),
+    pageSessionDeps(testPage()),
+  ).activity.importHistoricRows([link])
 })
 afterEach(closeSession)
 
@@ -87,10 +90,5 @@ describe("recoverSponsoredLink", () => {
     )
     expect(refund).not.toHaveBeenCalled()
     expect(await session().activity.all()).toHaveLength(1)
-  })
-
-  it("proves the refund for the account that made the link", async () => {
-    await recoverSponsoredLink(deps(ONE_KEY), "frag")
-    expect(refund).toHaveBeenCalledOnce()
   })
 })

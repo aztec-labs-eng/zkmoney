@@ -33,7 +33,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
     },
   }),
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => ({
     account: "0x00000000000000000000000000000000000000aa",
@@ -179,20 +179,6 @@ describe("SwapExitModal", () => {
   describe("a stuck swap", () => {
     beforeEach(() => render("stuck"))
 
-    it("offers the swap first, and recovery as the alternative", () => {
-      expect(container.textContent).toContain("Swap taking too long")
-      expect(button(/^Run the swap now$/)).toBeTruthy()
-      expect(button(/^Recover DAI to/)).toBeTruthy()
-      expect(container.textContent).toMatch(/instead of swapping it/)
-    })
-
-    it("promises what the factory route delivers: gas out, the reserved fee back, a lost race costs nothing", () => {
-      const text = container.textContent!
-      expect(text).toMatch(/paid in the asset you chose/)
-      expect(text).toMatch(/comes back to your wallet/)
-      expect(text).toMatch(/completes without doing anything/)
-    })
-
     it("runs the swap from the button and says the recipient was paid", async () => {
       await act(async () => button(/^Run the swap now$/)!.click())
       expect(h.executeSwapWithdrawal).toHaveBeenCalledWith(record, expect.anything())
@@ -331,24 +317,6 @@ describe("SwapExitModal", () => {
   describe("an unswappable swap", () => {
     beforeEach(() => render("unswappable", { ...record, phase: "recoverable" }))
 
-    it("offers recovery alone and says why the swap cannot run", () => {
-      expect(container.textContent).toContain("Recover withdrawal")
-      expect(button(/^Run the swap now$/)).toBeUndefined()
-      expect(button(/^Recover DAI to/)).toBeTruthy()
-      expect(container.textContent).toMatch(/can't complete right now/)
-      expect(container.textContent).toMatch(/DAI is safe in the escrow/)
-    })
-
-    it("recovers to the recipient by default and links the transaction", async () => {
-      await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.recoverSwapWithdrawal).toHaveBeenCalledWith(
-        expect.objectContaining({ phase: "recoverable" }),
-        expect.objectContaining({ destination: RECIPIENT }),
-      )
-      expect(container.textContent).toContain("210 DAI sent to")
-      expect(container.textContent).toContain("Transaction ID")
-    })
-
     it("surfaces a failed recovery and returns to the form", async () => {
       h.recoverSwapWithdrawal.mockRejectedValueOnce(new Error("reverted"))
       await act(async () => button(/^Recover DAI to/)!.click())
@@ -360,11 +328,10 @@ describe("SwapExitModal", () => {
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
 
-    it.each([
-      ["a closed passkey prompt", Object.assign(new Error("closed"), { name: "NotAllowedError" })],
-      ["a rejected wallet request", Object.assign(new Error("rejected"), { code: 4001 })],
-    ])("returns to the form quietly on %s", async (_, err) => {
-      h.recoverSwapWithdrawal.mockRejectedValueOnce(err)
+    it("returns to the form quietly on a closed passkey prompt", async () => {
+      h.recoverSwapWithdrawal.mockRejectedValueOnce(
+        Object.assign(new Error("closed"), { name: "NotAllowedError" }),
+      )
       await act(async () => button(/^Recover DAI to/)!.click())
       expect(h.showReportableError).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()

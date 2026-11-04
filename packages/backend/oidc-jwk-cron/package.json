@@ -13,6 +13,7 @@
     "script:remove-jwk": "tsx src/scripts/remove_jwk.ts"
   },
   "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
     "@types/node-cron": "^3.0.11",
     "vitest": "^3.0.0"
   },

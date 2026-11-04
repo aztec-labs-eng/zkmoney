@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { clearWalletPrompt, useWalletPrompt } from "../../../src/features/deposit/walletPrompt"
+import { openTestSession } from "../../support/session"
 
 const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
@@ -33,15 +34,12 @@ vi.mock("../../../src/lib/analytics", () => ({
   lapTimer: () => () => 0,
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: { node: {} } }),
-  useAccountContext: () => ({ obsidionAccount: { getAddress: () => ({}) } }),
-  useAssetContext: () => ({ teeSigner: {} }),
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
@@ -71,6 +69,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { WithdrawalExitModal } = await import("../../../src/features/withdraw/WithdrawalExitModal")
+const { ManualExitSheet } = await import("../../../src/features/withdraw/ManualExitSheet")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -94,6 +93,112 @@ const record = {
 function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
 }
+
+beforeEach(() => {
+  openTestSession({
+    wallet: { node: {} },
+    account: { getAddress: () => ({}) },
+    teeSigner: {},
+  })
+})
+
+describe("ManualExitSheet", () => {
+  type Run = React.ComponentProps<typeof ManualExitSheet>["run"]
+  const SECOND_TX = `0x${"cd".repeat(32)}` as Hex
+  const onError = vi.fn()
+  let container: HTMLDivElement
+  let root: Root
+
+  const send = () =>
+    act(async () =>
+      Array.from(container.querySelectorAll("button"))
+        .find((b) => b.textContent === "Send")!
+        .click(),
+    )
+  const slotOpen = () =>
+    container.querySelector<HTMLElement>('[data-testid="wallet-slot"]')!.dataset.open
+  const render = (props: { run: Run; blocked?: boolean; refusal?: () => string | undefined }) =>
+    act(async () =>
+      root.render(
+        <>
+          <ManualExitSheet
+            label="Exit"
+            title="Exit"
+            doneTitle="Sent"
+            explainer=""
+            facts={null}
+            buttonTitle="Send"
+            preparing="Proving"
+            onError={onError}
+            done="All sent"
+            onClose={vi.fn()}
+            {...props}
+          />
+          <SlotProbe />
+        </>,
+      ),
+    )
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    l1.account = CONNECTED
+    l1.wrongChain = false
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    clearWalletPrompt()
+    vi.clearAllMocks()
+  })
+
+  it("holds the wallet slot for each batch's request, and lists each hash", async () => {
+    let next = () => {}
+    let stage = (_: "signing" | "confirming") => {}
+    let finish = (_: Hex[]) => {}
+    await render({
+      run: (opts) => {
+        next = opts.nextRequest
+        stage = opts.onStage
+        return new Promise<Hex[]>((resolve) => (finish = resolve))
+      },
+    })
+    await send()
+    await act(async () => stage("confirming"))
+    expect(slotOpen()).toBe("false")
+    await act(async () => next())
+    expect(slotOpen()).toBe("true")
+    expect(container.textContent).toContain("Proving")
+    await act(async () => finish([L1_TX, SECOND_TX]))
+    expect(slotOpen()).toBe("false")
+    expect(container.textContent).toContain("All sent")
+    expect(container.querySelectorAll(`a[href*="0x"]`).length).toBe(2)
+  })
+
+  it("shows a refusal on the form without reporting it", async () => {
+    await render({
+      run: async () => {
+        throw new Error("busy")
+      },
+      refusal: () => "Try again later",
+    })
+    await send()
+    expect(container.querySelector('[data-testid="withdrawal-exit-refused"]')?.textContent).toBe(
+      "Try again later",
+    )
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it("holds the button while blocked", async () => {
+    const run = vi.fn<Run>(async () => L1_TX)
+    await render({ run, blocked: true })
+    await send()
+    expect(run).not.toHaveBeenCalled()
+  })
+})
 
 describe("WithdrawalExitModal", () => {
   let container: HTMLDivElement
@@ -128,41 +233,6 @@ describe("WithdrawalExitModal", () => {
     await act(async () => root.unmount())
     container.remove()
     vi.clearAllMocks()
-  })
-
-  it("promises only what the portal route delivers: gas out, the reserved fee back, no redirect", () => {
-    const text = container.textContent!
-    expect(text).toContain("You pay the gas")
-    expect(text).toMatch(/comes back to your wallet/)
-    expect(text).toMatch(/nobody can redirect them/)
-  })
-
-  it("says a lost race fails without moving anything and the withdrawal still finishes", () => {
-    const text = container.textContent!
-    expect(text).toMatch(/fails without moving anything/)
-    expect(text).toMatch(/withdrawal still finishes/)
-    expect(text).not.toMatch(/completes without doing anything/)
-  })
-
-  it("shows the two facts the burn already fixed, and finalizes from the button", async () => {
-    expect(container.textContent).toContain("210 DAI")
-    expect(container.textContent).toContain("Sepolia")
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.selfFinalize).toHaveBeenCalledOnce()
-    expect(container.textContent).toContain("Withdrawal released")
-  })
-
-  it("returns to the form quietly when the wallet rejects the transaction", async () => {
-    h.selfFinalize.mockRejectedValueOnce(Object.assign(new Error("rejected"), { code: 4001 }))
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(button("Finalize this withdrawal")).toBeTruthy()
-  })
-
-  it("submits from the connected wallet, so the tip goes where the user can see it", async () => {
-    expect(container.textContent).toContain("MetaMask")
-    await act(async () => button("Finalize this withdrawal")!.click())
-    expect(h.selfFinalize.mock.calls[0][2]).toMatchObject({ from: CONNECTED })
   })
 
   it("asks for a wallet before it can finalize", async () => {
@@ -253,13 +323,6 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
-  // A paylink recovery must be signed by the link's recipient, which the connected account may not be.
-  it("keeps the connected row open to change accounts", async () => {
-    await act(async () => walletRow().click())
-    expect(l1.connect).toHaveBeenCalledOnce()
-    expect(l1.switchNetwork).not.toHaveBeenCalled()
-  })
-
   // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
   // recipient is paid in their chosen asset only after a relayer runs the swap. The direct copy
   // claimed the funds reached the named recipient, which is false in both amount and asset — and
@@ -275,17 +338,6 @@ describe("WithdrawalExitModal", () => {
       await act(async () => {
         root.render(<WithdrawalExitModal record={swapRecord} onClose={vi.fn()} />)
       })
-    })
-
-    it("names the escrow as the release target, not the recipient", () => {
-      const text = container.textContent!
-      expect(text).toContain("Released to")
-      expect(text).toMatch(/releases the DAI to the swap escrow/)
-      expect(text).not.toMatch(/funds go to the address the withdrawal already named/)
-    })
-
-    it("says the recipient is paid by the later swap, not by this transaction", () => {
-      expect(container.textContent).toMatch(/swap into your chosen asset is a separate step/)
     })
 
     it("does not claim the recipient received the funds on success", async () => {

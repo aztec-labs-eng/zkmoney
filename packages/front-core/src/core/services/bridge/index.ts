@@ -39,9 +39,6 @@ export type { WithdrawalPhaseCopy } from "./withdrawalCopy"
 export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
-  WithdrawalTrackingService,
-  revivePendingWithdrawal,
-  trackWithdrawalSubmission,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
   canRecoverSwap,
@@ -49,19 +46,7 @@ export {
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
-} from "./WithdrawalTrackingService"
-export type {
-  WithdrawalTrackerNode,
-  WithdrawalTrackingServiceOptions,
-} from "./WithdrawalTrackingService"
-
-export {
-  ActivityFeed,
-  BridgeActivityFeed,
-  isBridgeActivityItem,
-  itemStartTime,
-} from "./BridgeActivityFeed"
-export type { ActivityItem, BridgeActivityItem, SipaProcessingSource } from "./BridgeActivityFeed"
+} from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

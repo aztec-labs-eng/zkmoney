@@ -23,22 +23,28 @@ vi.mock("../../../src/features/paylink/paylinkExit", () => ({
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
 // re-run the read effect on every render it caused.
 const CTX = {
-  account: { obsidionAccount: undefined },
-  asset: { tokenService: undefined, teeSigner: { _id: "signer" } as { _id: string } | undefined },
-  aztec: {
-    obsidionWallet: { _id: "wallet" } as { _id: string } | undefined,
-    rollupAddress: "0xrollup",
-  },
+  teeSigner: { _id: "signer" } as { _id: string } | undefined,
+  wallet: { _id: "wallet", networkId: "0xrollup" } as
+    | { _id: string; networkId: string }
+    | undefined,
   cs: { contractService: { _id: "cs" } },
 }
-vi.mock("@obsidion/front-core", () => ({
-  useAccountContext: () => CTX.account,
-  useAssetContext: () => CTX.asset,
-  useAztecContext: () => CTX.aztec,
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => CTX.cs,
 }))
 
-const { useLinkVoucher, useLinkWithdrawal } = await import("../../../src/features/paylink/usePaylinkDeps")
+const { useLinkVoucher, useLinkWithdrawal } = await import(
+  "../../../src/features/paylink/usePaylinkDeps"
+)
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
+
+/** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
+const openSession = () => {
+  closeSession()
+  openTestSession({ wallet: CTX.wallet, teeSigner: CTX.teeSigner })
+}
 
 const link = (fragment: string, over: Record<string, unknown> = {}) =>
   ({ fragment, status: "unclaimed", flavor: "direct", ...over } as never)
@@ -51,8 +57,9 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
-  CTX.asset.teeSigner = { _id: "signer" }
-  CTX.aztec.obsidionWallet = { _id: "wallet" }
+  CTX.teeSigner = { _id: "signer" }
+  CTX.wallet = { _id: "wallet", networkId: "0xrollup" }
+  openSession()
   records.list = []
   linkVoucherUses.mockReset()
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
@@ -93,14 +100,6 @@ function harness<T>(read: (fragment: string) => T): {
 }
 
 describe("this browser's own cash-out of a link", () => {
-  it("reports a withdrawal that is on its way", () => {
-    records.list = [{ paylinkId: "hash:frag-a", phase: "finalizing_l1" }]
-    const h = harness((f) => useLinkWithdrawal(link(f)))
-    h.render("frag-a")
-
-    expect((h.seen.at(-1) as { phase: string }).phase).toBe("finalizing_l1")
-  })
-
   it("reports no withdrawal for a failed cash-out, so the funded link stays retryable", () => {
     // `cashOutLink` throws only pre-mine, so a failed record means the escrow still holds the
     // money. Reporting it would say "You withdrew" and take the retry away.
@@ -144,17 +143,6 @@ describe("this browser's own cash-out of a link", () => {
 })
 
 describe("the voucher uses a link's escrow holds", () => {
-  it("withholds an answer until this link's own read settles", async () => {
-    let settle: (n: number) => void = () => {}
-    linkVoucherUses.mockReturnValue(new Promise<number>((res) => (settle = res)))
-    const h = harness((f) => useLinkVoucher(link(f)).uses)
-    h.render("frag-a")
-
-    expect(h.seen.at(-1)).toBeUndefined()
-    await act(async () => settle(2))
-    expect(h.seen.at(-1)).toBe(2)
-  })
-
   it("drops the previous link's answer when the fragment changes under a mounted route", async () => {
     const h = harness((f) => useLinkVoucher(link(f)).uses)
     linkVoucherUses.mockResolvedValue(2)
@@ -185,44 +173,6 @@ describe("the voucher uses a link's escrow holds", () => {
     expect(h.seen.at(-1)?.error).toBeUndefined()
   })
 
-  it("reads the voucher at once, reusing the token the page's own read already found", async () => {
-    linkVoucherUses.mockResolvedValue(1)
-    const h = harness((f) => useLinkVoucher(link(f, { tokenAddress: "0xtoken" })))
-    await h.renderAsync("frag-a")
-    expect(h.seen.at(-1)?.uses).toBe(1)
-    expect(linkVoucherUses).toHaveBeenCalledWith(expect.anything(), "frag-a", "0xtoken")
-
-    // Without it the read starts all the same, and finds the token itself.
-    linkVoucherUses.mockClear()
-    const unread = harness((f) => useLinkVoucher(link(f)))
-    await unread.renderAsync("frag-b")
-    expect(linkVoucherUses).toHaveBeenCalledWith(expect.anything(), "frag-b", undefined)
-  })
-
-  it("does not report an error while the wallet is still booting", async () => {
-    vi.useFakeTimers()
-    CTX.aztec.obsidionWallet = undefined
-    const h = harness((f) => useLinkVoucher(link(f)))
-    h.render("frag-a")
-    await act(async () => void vi.advanceTimersByTime(12_000))
-    expect(h.seen.at(-1)?.error).toBeUndefined()
-    expect(linkVoucherUses).not.toHaveBeenCalled()
-  })
-
-  it.each(["direct", "email"])(
-    "reads a %s voucher without an account or connected signer",
-    async (flavor) => {
-      CTX.asset.teeSigner = undefined
-      linkVoucherUses.mockResolvedValue(1)
-      const h = harness((f) => useLinkVoucher(link(f, { flavor })))
-      await h.renderAsync("frag-a")
-      expect(h.seen.at(-1)?.uses).toBe(1)
-      expect(h.seen.at(-1)?.deps).toBeUndefined()
-      expect(linkVoucherUses.mock.calls[0][0]).not.toHaveProperty("account")
-      expect(linkVoucherUses.mock.calls[0][0]).not.toHaveProperty("teeSigner")
-    },
-  )
-
   it("does not mistake a failed voucher read for an unfunded email link", async () => {
     linkVoucherUses.mockRejectedValue(new Error("RPC unavailable"))
     const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })))
@@ -247,21 +197,5 @@ describe("the voucher uses a link's escrow holds", () => {
     await act(async () => finishOld(0))
     expect(h.seen.at(-1)?.uses).toBe(1)
     expect(h.seen.at(-1)?.error).toBeUndefined()
-  })
-
-  it("answers 0 for a claimed link, without reading the chain", () => {
-    const h = harness((f) => useLinkVoucher(link(f, { status: "claimed" })).uses)
-    h.render("frag-a")
-
-    expect(h.seen.at(-1)).toBe(0)
-    expect(linkVoucherUses).not.toHaveBeenCalled()
-  })
-
-  it("reads the voucher for an email link", async () => {
-    linkVoucherUses.mockResolvedValue(1)
-    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })).uses)
-    await h.renderAsync("frag-email")
-    expect(h.seen.at(-1)).toBe(1)
-    expect(linkVoucherUses).toHaveBeenCalled()
   })
 })

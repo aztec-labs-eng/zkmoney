@@ -2,11 +2,18 @@ import React, { act, StrictMode, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const fireEvent = vi.hoisted(() => vi.fn())
-vi.mock("../../src/lib/analytics", () => ({ fireEvent, failureCode: vi.fn() }))
-vi.mock("../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
+const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response())
+const { bindAnalyticsConsent } = await import("../../src/lib/analytics")
+const { useProvingOutcome } = await import("../../src/ui/hooks")
+bindAnalyticsConsent(() => true)
 
-import { useProvingOutcome } from "../../src/ui/hooks"
+/** Each event posted so far, with the props under test. */
+const sent = () =>
+  fetchSpy.mock.calls.map(([, init]) => {
+    const { event, props } = JSON.parse(String(init?.body))
+    return [event, { flow: props.flow, stage: props.stage }]
+  })
 
 let outcome: ReturnType<typeof useProvingOutcome>
 function Probe() {
@@ -18,7 +25,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
-  fireEvent.mockClear()
+  fetchSpy.mockClear()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -39,11 +46,7 @@ describe("useProvingOutcome", () => {
     outcome.start("building")
     outcome.updateStage("proving")
     leave()
-    expect(fireEvent).toHaveBeenCalledTimes(1)
-    expect(fireEvent).toHaveBeenCalledWith("proving_cancelled", {
-      flow: "send",
-      stage: "proving",
-    })
+    expect(sent()).toEqual([["proving_cancelled", { flow: "send", stage: "proving" }]])
   })
 
   it("finishes synchronously when the parent removes the screen in the same event", () => {
@@ -69,7 +72,7 @@ describe("useProvingOutcome", () => {
     act(() => container.querySelector("button")!.click())
     expect(container.textContent).toBe("")
     pagehide()
-    expect(fireEvent).not.toHaveBeenCalled()
+    expect(sent()).toEqual([])
   })
 
   it("does not resume tracking on rerenders or progress updates after a handoff", () => {
@@ -80,7 +83,7 @@ describe("useProvingOutcome", () => {
     outcome.updateStage("submitting")
     pagehide()
     leave()
-    expect(fireEvent).not.toHaveBeenCalled()
+    expect(sent()).toEqual([])
   })
 
   it("reports an accepted cancel once even if the screen later closes", () => {
@@ -90,11 +93,7 @@ describe("useProvingOutcome", () => {
     outcome.cancel()
     pagehide()
     leave()
-    expect(fireEvent).toHaveBeenCalledTimes(1)
-    expect(fireEvent).toHaveBeenCalledWith("proving_cancelled", {
-      flow: "send",
-      stage: "building",
-    })
+    expect(sent()).toEqual([["proving_cancelled", { flow: "send", stage: "building" }]])
   })
 
   it("reports page abandonment once without also reporting cancellation", () => {
@@ -104,11 +103,7 @@ describe("useProvingOutcome", () => {
     pagehide()
     pagehide()
     leave()
-    expect(fireEvent).toHaveBeenCalledTimes(1)
-    expect(fireEvent).toHaveBeenCalledWith("proving_abandoned", {
-      flow: "send",
-      stage: "submitting",
-    })
+    expect(sent()).toEqual([["proving_abandoned", { flow: "send", stage: "submitting" }]])
   })
 
   it("tracks retries independently after a cancellation or a finished attempt", () => {
@@ -119,7 +114,7 @@ describe("useProvingOutcome", () => {
     outcome.finish()
     outcome.start("resolving")
     pagehide()
-    expect(fireEvent.mock.calls).toEqual([
+    expect(sent()).toEqual([
       ["proving_cancelled", { flow: "send", stage: "building" }],
       ["proving_abandoned", { flow: "send", stage: "resolving" }],
     ])
@@ -133,6 +128,6 @@ describe("useProvingOutcome", () => {
     )
     pagehide()
     leave()
-    expect(fireEvent).not.toHaveBeenCalled()
+    expect(sent()).toEqual([])
   })
 })

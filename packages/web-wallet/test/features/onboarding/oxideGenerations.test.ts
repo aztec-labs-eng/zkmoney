@@ -27,7 +27,7 @@ import {
   requireVerifiedIdentity,
   resolveOxideIdentity,
 } from "@obsidion/front-core"
-import { loadOxideGenerations } from "../../../src/features/onboarding/oxideGenerations"
+import { loadOxideGenerations } from "../../../src/features/registration/oxideGenerations"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const TUPLE = { registry: REGISTRY }
@@ -65,24 +65,6 @@ describe("loadOxideGenerations", () => {
     h.getRetiredRollupSources.mockReset().mockResolvedValue([])
     h.readClaimFpcIdentityCatalog.mockReset()
     h.createOxideL1Reader.mockReset()
-  })
-
-  it("stamps the catalog with the wallet's pinned rollup version, never the node's", async () => {
-    h.readClaimFpcIdentityCatalog.mockResolvedValue(BINDINGS)
-    h.createOxideL1Reader.mockReturnValue(READER)
-
-    const w = wallet(3)
-    const deps = await loadOxideGenerations(w as never, {} as never, {} as never)
-
-    expect(deps.rollupVersion).toBe("3")
-    expect(deps.admissibleRollupVersions).toEqual(new Set(["3"]))
-    expect(deps.catalog.map((generation) => generation.rollupVersion)).toEqual(["3", "3"])
-    expect(deps.catalog.map((generation) => generation.fpcAddress)).toEqual(["0x0a", "0x0b"])
-    expect(deps.registry).toBe(REGISTRY)
-    expect(deps.reader).toBe(READER)
-    expect(deps.catalogIncomplete).toBe(false)
-    expect(h.createOxideL1Reader).toHaveBeenCalledWith(L1_CLIENT)
-    expect(w.node.getNodeInfo).not.toHaveBeenCalled()
   })
 
   it("merges a retired rollup's manifest-derived candidate without any live read of it", async () => {

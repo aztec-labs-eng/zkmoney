@@ -52,7 +52,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
   getSponsoredFPCInstance,
-  getSponsoredFeePaymentMethod,
+  type getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
@@ -933,7 +933,7 @@ export async function ensureSponsoredFpcPublished(params: {
 }
 
 /**
- * Deploy the band-invariant L1 contracts (the alternative to adopting them from a v4 manifest).
+ * Deploy the band-invariant L1 contracts (the alternative to adopting them from a source manifest).
  * Builds its own clients from the same relayer key the caller uses, so the deployer/owner match
  * and the viem client types are the proven inferred ones.
  */
@@ -1162,7 +1162,7 @@ export async function deployLocalOxideSandbox(params: {
   aztecNodeUrl: string
   /** The enclave image this deployment's TeeRegistry admits. */
   pcr0: Buffer
-  /** Adopt these shared L1 contracts (from a v4 band manifest) instead of deploying them. */
+  /** Adopt these shared L1 contracts (the source band's) instead of deploying them. */
   adoptShared?: SharedAddresses
   /** With `adoptShared`: keep only its accounts and token, and deploy a new name-core (another Oxide generation). */
   newNameCore?: boolean
@@ -1232,9 +1232,9 @@ export async function deployLocalOxideSandbox(params: {
     )
   }
 
-  // Shared L1 contracts: adopt the v4 band's set (both bands then share one token/registry/
-  // factory set — the migration reclaim needs the exited token to be the v5 portal's underlying),
-  // or deploy fresh when running a standalone band.
+  // Shared L1 contracts: adopt the source band's set (both bands then share one token/registry/
+  // factory set — the migration reclaim needs the exited token to be the destination portal's
+  // underlying), or deploy fresh when running a standalone band.
   let shared =
     params.adoptShared ??
     (await deploySharedContracts({
@@ -1633,9 +1633,9 @@ for the DAI bridge from those supplied addresses.`)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
-  // Partial adoption: point the v5 band at the v4 band's manifest to reuse its shared L1
-  // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
-  // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
+  // Partial adoption: point the destination band at the source band's manifest to reuse its shared
+  // L1 contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
+  // share one token, so the migration's exited source token IS the destination portal's underlying.
   const adoptSharedFrom = env("OXIDE_SANDBOX_ADOPT_SHARED_FROM")
   const adoptShared = adoptSharedFrom
     ? extractSharedAddresses(await loadManifestJson(adoptSharedFrom))

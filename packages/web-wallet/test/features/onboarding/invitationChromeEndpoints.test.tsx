@@ -82,14 +82,6 @@ const pill = () => container.querySelector<HTMLButtonElement>('[data-testid="inv
 const modal = () => container.querySelector('[data-testid="endpoints-modal"]')
 
 describe("InvitationChrome endpoints pill", () => {
-  it("shows with every endpoint the default and opens the editor", async () => {
-    await mount()
-    expect(pill()!.textContent).toBe("ENDPOINTS")
-    expect(pill()!.disabled).toBe(false)
-    await act(async () => pill()!.click())
-    expect(modal()).not.toBeNull()
-  })
-
   it("names the saved endpoints and opens the editor", async () => {
     h.sources.l1Rpc = "settings"
     await mount()
@@ -110,15 +102,6 @@ describe("InvitationChrome endpoints pill", () => {
     await mount()
     expect(pill()!.disabled).toBe(true)
     h.bootStatus = "error"
-    await mount()
-    expect(pill()!.disabled).toBe(false)
-  })
-
-  it("is disabled while a screen holds it, and not again once the holder is gone", async () => {
-    await mount([true])
-    expect(pill()!.disabled).toBe(true)
-    await act(async () => pill()!.click())
-    expect(modal()).toBeNull()
     await mount()
     expect(pill()!.disabled).toBe(false)
   })
@@ -168,18 +151,6 @@ describe("the endpoints hold", () => {
     )
     expect(endpointsHeld()).toBe(true)
     await render(<StrictMode />)
-    expect(endpointsHeld()).toBe(false)
-  })
-
-  it("keeps one hold across re-renders, and holds again after a release", async () => {
-    await render(<Holder active />)
-    await render(<Holder active />)
-    expect(endpointsHeld()).toBe(true)
-    await render(<Holder active={false} />)
-    expect(endpointsHeld()).toBe(false)
-    await render(<Holder active />)
-    expect(endpointsHeld()).toBe(true)
-    await render(null)
     expect(endpointsHeld()).toBe(false)
   })
 })

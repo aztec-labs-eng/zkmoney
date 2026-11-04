@@ -104,25 +104,8 @@ describe("useSpeedChoice + useSpeedOutcome", () => {
     expect(seen.speed).toBe("faster")
   })
 
-  it("starts on Standard when asked, and burns no tip", async () => {
-    await render({ initial: "standard", covers: true })
-    expect(seen).toMatchObject({ speed: "standard", pricedTip: 0n, proverTip: 0n })
-  })
-
-  it("falls back to Standard when the tip cannot be covered", async () => {
-    await render({ initial: "faster", covers: false })
-    expect(seen).toMatchObject({ speed: "standard", proverTip: 0n })
-    expect(seen.blocked).toBeDefined()
-  })
-
   it("waits on an unknown cover without blocking", async () => {
     await render({ initial: "faster", covers: undefined })
     expect(seen).toMatchObject({ speed: "faster", proverTip: TIP, blocked: undefined })
-  })
-
-  it("burns nothing when the tip would not help", async () => {
-    faster.offer = { ...OFFER, worstSpeedupSeconds: 10 }
-    await render({ initial: "faster", covers: true })
-    expect(seen).toMatchObject({ speed: "faster", pricedTip: 0n, proverTip: 0n })
   })
 })

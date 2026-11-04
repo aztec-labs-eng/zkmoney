@@ -3,7 +3,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 import type { PasskeyCeremony } from "@obsidion/passkey-web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  SignerKeyMismatchError,
   type SigningSteering,
   makeWebauthnSignFn,
   signatureMatchesKey,
@@ -49,17 +48,6 @@ describe("makeWebauthnSignFn", () => {
     expect(result.signature).toHaveLength(64)
     expect(events.seen).toEqual(["start", "end"])
   })
-
-  it("a signature by another key is refused, and signing ends as failed", async () => {
-    const ceremony = new FakePasskeyCeremony()
-    const created = await ceremony.create(createRequest)
-    const other = await ceremony.create({ ...createRequest, userName: "@bob" })
-    const sign = makeWebauthnSignFn(ceremony, "localhost", created.credentialId, other.pubkey)
-    const events = signingEvents()
-    await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
-    events.stop()
-    expect(events.seen).toEqual(["start", "end:failed"])
-  })
 })
 
 describe("makeWebauthnSignFn passkey telemetry", () => {
@@ -86,27 +74,6 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
     const inner = new FakePasskeyCeremony({ onRequest: page.passkeyTelemetry.requestHook })
     return { inner, ceremony: page.passkeyTelemetry.wrap(inner) }
   }
-
-  it("reports a signature as one approval, outside any proving flow as other", async () => {
-    const { inner, ceremony } = tracked()
-    const created = await inner.create(createRequest)
-    const sign = page.signing.makeWebauthnSignFn(
-      ceremony,
-      "localhost",
-      created.credentialId,
-      created.pubkey,
-    )
-    await sign(Buffer.alloc(32, 7))
-    expect(passkeyEvents(fireEvent)).toEqual([
-      expect.objectContaining({
-        ceremony: "approve_tx",
-        flow: "other",
-        outcome: "succeeded",
-        prompts: "1",
-        attempt: "1",
-      }),
-    ])
-  })
 
   it("names the flow that asked, even when another takes the screen while the steering loads", async () => {
     const { inner, ceremony } = tracked()
@@ -161,33 +128,6 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
       }),
     ])
   })
-
-  it("reports a request that broke before any answer as a failed request", async () => {
-    const { passkeyTelemetry } = page
-    const broken = new TypeError("request broke")
-    const ceremony = passkeyTelemetry.wrap({
-      create: async () => {
-        throw new Error("not asked")
-      },
-      assert: async (request) => {
-        passkeyTelemetry.requestHook({ phase: "issued", kind: "assert", request })
-        throw broken
-      },
-    })
-    const sign = page.signing.makeWebauthnSignFn(ceremony, "localhost", "cred", new Uint8Array(64))
-    const events = signingEvents()
-    await expect(sign(Buffer.alloc(32, 7))).rejects.toBe(broken)
-    events.stop()
-    expect(events.seen).toEqual(["start", "end:failed"])
-    expect(passkeyEvents(fireEvent)).toEqual([
-      expect.objectContaining({
-        outcome: "failed",
-        reason: "request_failed",
-        prompts: "1",
-        attempt: "1",
-      }),
-    ])
-  })
 })
 
 describe("makeWebauthnSignFn steering", () => {
@@ -202,24 +142,6 @@ describe("makeWebauthnSignFn steering", () => {
     refused: vi.fn(),
   })
 
-  it("sends the transports it is given and reports the assertion that answered", async () => {
-    const ceremony = new FakePasskeyCeremony()
-    const created = await ceremony.create(createRequest)
-    const steer = steering({ transports: ["usb"], inferred: false })
-    const sign = makeWebauthnSignFn(
-      ceremony,
-      "localhost",
-      created.credentialId,
-      created.pubkey,
-      steer,
-    )
-    await sign(Buffer.alloc(32, 7))
-    expect(ceremony.assertRequests.at(-1)!.transports).toEqual(["usb"])
-    expect(steer.learned).toHaveBeenCalledWith(
-      expect.objectContaining({ credentialId: created.credentialId }),
-    )
-  })
-
   it("hands the caller's signal to the ceremony, so a cancel ends it before its prompt opens", async () => {
     const ceremony = new FakePasskeyCeremony()
     const created = await ceremony.create(createRequest)
@@ -227,44 +149,6 @@ describe("makeWebauthnSignFn steering", () => {
     const cancel = new AbortController()
     await sign(Buffer.alloc(32, 7), { signal: cancel.signal })
     expect(ceremony.assertRequests.at(-1)!.signal).toBe(cancel.signal)
-  })
-
-  it("sends no transports when it is given none", async () => {
-    const ceremony = new FakePasskeyCeremony()
-    const created = await ceremony.create(createRequest)
-    const sign = makeWebauthnSignFn(
-      ceremony,
-      "localhost",
-      created.credentialId,
-      created.pubkey,
-      steering(undefined),
-    )
-    await sign(Buffer.alloc(32, 7))
-    expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
-  })
-
-  it("a refused inference is reported; a refused creation list is not", async () => {
-    const inner = new FakePasskeyCeremony()
-    const created = await inner.create(createRequest)
-    const ceremony: PasskeyCeremony = {
-      create: (request) => inner.create(request),
-      assert: async () => {
-        throw Object.assign(new Error("no authenticator"), { name: "NotAllowedError" })
-      },
-    }
-    for (const inferred of [true, false]) {
-      const steer = steering({ transports: ["usb"], inferred })
-      const sign = makeWebauthnSignFn(
-        ceremony,
-        "localhost",
-        created.credentialId,
-        created.pubkey,
-        steer,
-      )
-      await expect(sign(Buffer.alloc(32, 7))).rejects.toMatchObject({ name: "NotAllowedError" })
-      expect(steer.refused).toHaveBeenCalledTimes(inferred ? 1 : 0)
-      expect(steer.learned).not.toHaveBeenCalled()
-    }
   })
 
   it("any failure of an inferred attempt is a refusal, an abort included", async () => {

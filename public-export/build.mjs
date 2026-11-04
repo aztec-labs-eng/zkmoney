@@ -122,6 +122,7 @@ oxideRoots.push(...manifest.oxideSourceRoots)
 
 mkdirSync(output, { recursive: true })
 
+const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const projectFiles = [
   "scripts/update_versions.sh",
   "scripts/passkeys/assert-target.mjs",
@@ -197,7 +198,6 @@ const packagePaths = [...wallet].filter((name) => name !== "@obsidion/auth-web")
 const oxidePaths = [...oxidePackages].map((name) => `vendor/oxide/${oxideIndex.get(name).dir}`)
 writeFileSync(join(output, "pnpm-workspace.yaml"), `packages:\n${[...packagePaths, ...oxidePaths].sort().map((path) => `  - ${path}`).join("\n")}\n`)
 
-const privatePackage = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"))
 const aztecVersion = walletIndex.get("@obsidion/web-wallet").data.dependencies["@aztec-labs/aztec.js"]
 const scripts = Object.fromEntries(manifest.publicRootScripts.map((name) => {
   const value = privatePackage.scripts[name]
@@ -224,9 +224,27 @@ const rootPackage = {
   },
   license: "MIT",
 }
-writeFileSync(join(output, "package.json"), `${JSON.stringify(rootPackage, null, 2)}\n`)
+function lockRootPackage() {
+  writeFileSync(join(output, "package.json"), `${JSON.stringify(rootPackage, null, 2)}\n`)
+  execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: output, stdio: "inherit" })
+}
 copyFile(repo, "pnpm-lock.yaml")
-execFileSync("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], { cwd: output, stdio: "inherit" })
+lockRootPackage()
+// pnpm refuses a patch for a package the install never reaches, such as a deploy tool's dependency,
+// so a patch ships only when the public lockfile holds its package.
+const lockedPackages = new Set(
+  readFileSync(join(output, "pnpm-lock.yaml"), "utf8").split("\n").map((line) => /^  '?([^'\s(]+)'?:$/.exec(line)?.[1]),
+)
+const publicPatches = Object.entries(privatePackage.pnpm.patchedDependencies ?? {}).filter(([key]) => {
+  if (lockedPackages.has(key)) return true
+  console.log(`Not exporting the ${key} patch: the public install does not reach it`)
+  return false
+})
+if (publicPatches.length) {
+  for (const [, path] of publicPatches) copyFile(repo, path)
+  rootPackage.pnpm.patchedDependencies = Object.fromEntries(publicPatches)
+  lockRootPackage()
+}
 
 assertCommittedSources()
 assertTrackedOverlay()

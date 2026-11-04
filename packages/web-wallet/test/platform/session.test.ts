@@ -2,13 +2,24 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createActivity,
   encodeRecord,
+  loadRecords,
   memoryBackend,
   openDatabase,
   scannedRow,
   type Database,
   type MemoryBackend,
 } from "@obsidion/front-core"
-import { closeSession, openSession, openedSession, session } from "../../src/platform/session"
+import {
+  closeSession,
+  openSession,
+  openedSession,
+  session,
+  switchSession,
+  type Namespace,
+  type Session,
+} from "../../src/session/session"
+import { pageSessionDeps } from "../../src/app/sessionDeps"
+import { testPage } from "../support/page"
 
 // A page serves one account: every test here opens "a" as it.
 const a = { id: "a", prefix: "a." }
@@ -26,6 +37,7 @@ const token = {
 const pending = (id: string) => ({
   id,
   operationId: id,
+  networkId: "0xnet",
   action: "send" as const,
   token,
   amountAtomic: 1_000_000n,
@@ -36,7 +48,20 @@ const pending = (id: string) => ({
 
 /** A row another writer saves under an account's namespace. */
 const commitRow = (db: Database, prefix: string, id: string) =>
-  createActivity({ db: db.scoped(prefix), networkId: () => undefined }).insertPending(pending(id))
+  createActivity({ db: db.scoped(prefix) }).insertPending(pending(id))
+
+const deps = pageSessionDeps(testPage())
+const opened: Session[] = []
+/** The namespace's session over `db`, not current. */
+const sessionOn = (namespace: Namespace, db: Database) => {
+  // Assigned, not spread: the deps' getters read config only when the session does.
+  const open = openSession(Object.assign(deps(namespace), { database: db }))
+  opened.push(open)
+  return open
+}
+
+/** The database `switchSession` opens sessions over. */
+const pageDb = () => deps(anonymous).database
 
 /** A fresh page's storage. */
 const page = () => {
@@ -46,54 +71,52 @@ const page = () => {
 
 afterEach(() => {
   closeSession()
+  for (const open of opened.splice(0)) open.close()
   vi.restoreAllMocks()
 })
 
-describe("openSession", () => {
+describe("switchSession", () => {
   it("keeps the account's rows under its namespace", async () => {
     const { backend, db } = page()
-    await openSession(a, db).activity.insertPending(pending("op-a"))
+    await sessionOn(a, db).activity.insertPending(pending("op-a"))
     expect(backend.entries.get("a.acct/activity/op-a")).toBeDefined()
-    closeSession()
-    expect(await openSession(anonymous, db).activity.all()).toEqual([])
+    expect(await sessionOn(anonymous, db).activity.all()).toEqual([])
   })
 
   it("returns the open session for the same account", () => {
-    const { db } = page()
-    const first = openSession(a, db)
-    expect(openSession(a, db)).toBe(first)
+    const first = switchSession(a, deps)
+    expect(switchSession(a, deps)).toBe(first)
     expect(session()).toBe(first)
   })
 
   it("never opens another account's session on this page, and says so", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const { db } = page()
-    const first = openSession(a, db)
-    expect(openSession({ id: "b", prefix: "b." }, db)).toBe(first)
+    const first = switchSession(a, deps)
+    expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(first)
     // Signed out in between: the page still served "a".
     closeSession()
-    const open = openSession(anonymous, db)
-    expect(openSession({ id: "b", prefix: "b." }, db)).toBe(open)
-    expect(openedSession.get()?.account.id).toBeNull()
+    const open = switchSession(anonymous, deps)
+    expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(open)
+    expect(openedSession.get()?.namespace.id).toBeNull()
     expect(error).toHaveBeenCalledTimes(2)
   })
 
   it("replaces the anonymous session with the first account's, and the old one stops hearing", async () => {
-    const { db } = page()
-    const before = openSession(anonymous, db)
+    const before = switchSession(anonymous, deps)
     await vi.waitFor(() => expect(before.activity.view.get().loaded).toBe(true))
-    const after = openSession(a, db)
-    expect(after).not.toBe(before)
+    const after = switchSession(a, deps)
+    expect(after === before).toBe(false)
     expect(session()).toBe(after)
-    await commitRow(db, "", "op-late")
+    await commitRow(pageDb(), "", "op-late")
     expect(before.activity.view.get().records).toEqual([])
   })
 
   it("starts an anonymous session's bell writer only once its bell is read", async () => {
     const { db } = page()
-    const open = openSession(anonymous, db)
+    const open = sessionOn(anonymous, db)
     await open.activity.record(
       scannedRow({
+        networkId: "0xnet",
         action: "receive",
         txHash: "0xbacc",
         from: "alice",
@@ -113,8 +136,8 @@ describe("openSession", () => {
   })
 
   it("hears its namespace until it closes", async () => {
-    const { db } = page()
-    const open = openSession(a, db)
+    const db = pageDb()
+    const open = switchSession(a, deps)
     await vi.waitFor(() => expect(open.activity.view.get().loaded).toBe(true))
     await commitRow(db, "a.", "op-1")
     expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
@@ -122,6 +145,39 @@ describe("openSession", () => {
     await commitRow(db, "a.", "op-2")
     expect(open.activity.view.get().records.map((r) => r.id)).toEqual(["op-1"])
     expect(session).toThrow()
+  })
+
+  it("carries an account's registrations with the page's side keys, and refuses a visitor's", async () => {
+    const { backend, db } = page()
+    const sipa = "0x00000000000000000000000000000000000000a1"
+    const record = {
+      account: "0xacct",
+      tag: "alice",
+      nameHash: "0x11",
+      l2Address: "0x22",
+      l1ChainId: 1,
+      sipaAddress: sipa,
+      fee: "10",
+      beneficiary: "0xbe",
+      depositToken: "0xdai",
+      broadcast: true,
+      phase: "awaiting_deposit",
+      retries: 0,
+      startTime: 1,
+    }
+    backend.entries.set(
+      "a.@obsidion/pending-registration/records",
+      JSON.stringify({ "0xacct": record }),
+    )
+    backend.entries.set("webwallet.registration.confirmed", JSON.stringify([sipa]))
+
+    const account = sessionOn(a, db).registrations
+    expect(await loadRecords(account.view)).toEqual([{ ...record, tagConfirmed: true }])
+    const visitor = sessionOn(anonymous, db).registrations
+    await visitor.ready
+    await expect(visitor.apply(sipa, { type: "retried" })).rejects.toMatchObject({
+      code: "wallet.notReady",
+    })
   })
 
   describe("the bell's rows", () => {
@@ -135,18 +191,16 @@ describe("openSession", () => {
         token,
         amountAtomic: 1n,
         timestamp,
+        networkId: "0xnet",
       })
     /** A state row as the previous version kept it, which the store carries over at open. */
-    const entry = (backend: MemoryBackend, id: string, firstSeenAt: number, readAt?: number) => {
+    const entry = (backend: MemoryBackend, id: string, firstSeenAt: number) => {
       backend.entries.set("a.acct/meta/notificationState", "1")
-      backend.entries.set(
-        `a.acct/notificationState/${id}`,
-        encodeRecord({ id, firstSeenAt, readAt }),
-      )
+      backend.entries.set(`a.acct/notificationState/${id}`, encodeRecord({ id, firstSeenAt }))
     }
     /** The rows the bell reads, once they include one received now. */
     const bellRows = async (db: Database) => {
-      const open = openSession(a, db)
+      const open = sessionOn(a, db)
       await open.activity.record(receive("0xnew", Date.now()))
       const stop = open.bell.subscribe(() => {})
       const ids = () => open.bell.get().sources.rows.map((row) => row.id)
@@ -158,30 +212,22 @@ describe("openSession", () => {
     it("reach back to an unread receive, never to an older entry of another kind", async () => {
       const { db, backend } = page()
       const now = Date.now()
-      const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
+      const activity = createActivity({ db: db.scoped("a.") })
       await activity.record(receive("0xold", now - 3 * DAY))
       await activity.record(receive("0xancient", now - 30 * DAY))
       entry(backend, "transfer:receive:0xold", now - 3 * DAY)
       entry(backend, "bridge:deposit:0xsipa", now - 90 * DAY)
       expect(await bellRows(db)).toEqual(["0xold"])
     })
-
-    it("leave a read receive outside the window", async () => {
-      const { db, backend } = page()
-      const now = Date.now()
-      const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
-      await activity.record(receive("0xread", now - 3 * DAY))
-      entry(backend, "transfer:receive:0xread", now - 3 * DAY, now - 3 * DAY)
-      expect(await bellRows(db)).toEqual([])
-    })
   })
   it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
     const { db } = page()
     const now = Date.now()
-    const activity = createActivity({ db: db.scoped("a."), networkId: () => undefined })
+    const activity = createActivity({ db: db.scoped("a.") })
     const link = (txHash: string, over: object) =>
       activity.record({
         id: txHash,
+        networkId: "0xnet",
         action: "Pay To Email",
         emailPaymentAction: "Pay To Email",
         flavor: "direct",
@@ -197,6 +243,7 @@ describe("openSession", () => {
     for (let i = 0; i < 12; i++) {
       await activity.record(
         scannedRow({
+          networkId: "0xnet",
           txHash: `0x${i + 10}`,
           from: "alice",
           senderL2Address: "0xa11ce",
@@ -207,7 +254,7 @@ describe("openSession", () => {
         }),
       )
     }
-    const open = openSession(a, db)
+    const open = sessionOn(a, db)
     const stop = open.feed.subscribe(() => {})
     await vi.waitFor(() => expect(open.feed.get().rows.loaded).toBe(true))
     const ids = open.feed.get().rows.records.map((row) => row.id)

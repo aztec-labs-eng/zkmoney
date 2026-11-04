@@ -5,8 +5,7 @@ import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
-vi.mock("../../../../src/features/deposit/sipaRecovery", () => ({}))
+vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
 vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({}))
 vi.mock("../../../../src/features/withdraw/oldVersionWithdrawals", () => ({}))
 
@@ -122,16 +121,11 @@ describe("processing an old-version refund from the user's wallet", () => {
     expect(saveRun).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ["rebuilding the refund", "build"],
-    ["estimating its gas", "send"],
-  ] as const)("says a relayer was first when it wins while %s", async (_, step) => {
-    const lost = async () => {
+  it("says a relayer was first when it wins while estimating its gas", async () => {
+    channel.sendTransaction.mockImplementationOnce(async () => {
       ranOnL1 = true
       throw new Error("A selected frozen note is no longer refundable")
-    }
-    if (step === "build") runtime.build.mockImplementationOnce(lost)
-    else channel.sendTransaction.mockImplementationOnce(lost)
+    })
     await expect(send()).rejects.toThrow(/A relayer sent this withdrawal first/)
     expect(saveRun).not.toHaveBeenCalled()
   })

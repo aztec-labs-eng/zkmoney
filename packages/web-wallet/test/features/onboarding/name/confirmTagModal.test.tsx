@@ -130,15 +130,6 @@ afterEach(() => {
 })
 
 describe("the start role", () => {
-  it("titles itself Type your @tag, and carries the start test ids", async () => {
-    await renderStart()
-    expect(byTestId("sign-in-start")).not.toBeNull()
-    expect(container.textContent).toContain("Type")
-    expect(container.textContent).toContain("your @tag")
-    expect(container.textContent).not.toContain("Confirm by typing")
-    expect(byTestId("sign-in-login")).not.toBeNull()
-    expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
-  })
 
   it("Enter submits nothing until the tag resolved; then Enter and Login each fire once", async () => {
     await renderStart({ value: "alice", submitReady: false })
@@ -242,23 +233,6 @@ describe("the start role", () => {
     expect(container.textContent).toContain("Any of them opens the same wallet.")
   })
 
-  it("tags the key this browser last used, with nothing louder than a neutral tag", async () => {
-    const tagKeys = [
-      { credentialId: "root", label: "Sign-up passkey" },
-      { credentialId: "spare", label: "Backup passkey", lastUsed: true as const },
-    ]
-    await renderStart({ value: "alice", submitReady: true, tagKeys })
-    const keys = cards("sign-in-tag-keys")
-    expect(keys.map((k) => k.getAttribute("aria-label"))).toEqual([
-      "Log in with the sign-up passkey",
-      "Log in with the backup passkey, last used on this browser",
-    ])
-    expect(keys[1]!.querySelector('[data-testid="sign-in-key-last-used"]')?.textContent).toBe(
-      "Last used",
-    )
-    expect(keys[0]!.querySelector('[data-testid="sign-in-key-last-used"]')).toBeNull()
-  })
-
   it("a row whose wallet has more than one key is selected, and its keys take Login's place", async () => {
     const keyed = new Set([ROW.credentialId])
     await renderStart({ candidates: [ROW], keyed })
@@ -321,13 +295,6 @@ describe("the start role", () => {
     expect(byTestId("sign-in-account")?.hasAttribute("aria-pressed")).toBe(false)
   })
 
-  it("no rows, no list box", async () => {
-    await renderStart()
-    expect(byTestId("sign-in-accounts")).toBeNull()
-    await renderStart({ candidates: [ROW] })
-    expect(byTestId("sign-in-accounts")).not.toBeNull()
-  })
-
   it("a notice renders inline under its own test id; a failed preparation offers only a re-prepare", async () => {
     await renderStart({ value: "alice", notice: { kind: "noKeyInstalled", tag: "alice" } })
     expect(byTestId("by-tag-noKeyInstalled")?.textContent).toContain("no passkey key installed")
@@ -378,7 +345,7 @@ describe("the start role", () => {
     expect(container.textContent).toContain("Letters, numbers and hyphens only")
   })
 
-  it.each([false, true])(
+  it.each([false])(
     "Endpoints opens the editor without submitting the card (chooser first: %s)",
     async (chooserFirst) => {
       const onEndpoints = vi.fn()

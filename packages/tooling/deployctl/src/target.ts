@@ -34,6 +34,18 @@ function endpoint(value: string | undefined, label: string): string | undefined 
   return value.replace(/\/$/, "")
 }
 
+// Shell readers take fields with `jq -r .field`, which prints "null" for a missing one.
+const REQUIRED_TARGET_FIELDS = [
+  "target",
+  "awsAccountId",
+  "awsRegion",
+  "network",
+  "ssmPrefix",
+  "l1RpcUrl",
+  "domain",
+  "zkmoneyApi",
+] as const
+
 export function resolveTarget(
   root: string,
   selection: string,
@@ -41,18 +53,30 @@ export function resolveTarget(
   env: Values = process.env,
 ): ResolvedTarget {
   if (["dev", "staging", "prod"].includes(selection)) {
-    const base = JSON.parse(readFileSync(join(root, `targets/${selection}.json`), "utf8"))
+    const file = `targets/${selection}.json`
+    const base = JSON.parse(readFileSync(join(root, file), "utf8"))
+    for (const field of REQUIRED_TARGET_FIELDS) {
+      if (base[field] == null || base[field] === "") throw new Error(`${file} lacks ${field}`)
+    }
+    const selectedGeneration = generation ?? generationForSource(root)
+    const { domain } = base
     return {
       ...base,
       target: selection,
       environment: selection,
       deployment: null,
-      generation: generation ?? generationForSource(root),
+      generation: selectedGeneration,
       profilePrefix: selection,
       resourcePrefix: `obsidion-${selection}`,
       stateBucket: selection === "dev" ? "zkmoney-tfstate-dev" : `obsidion-tfstate-${selection}`,
       stateKey: `iac/envs/${selection}/app/terraform.tfstate`,
       terraformRoot: "zkmoney-app",
+      walletOrigin: `https://wallet.${domain}`,
+      configProfileUrl: `https://cdn.${domain}/profiles/${selectedGeneration}/current.json`,
+      expectedProfileId: `${selection}-${selectedGeneration}`,
+      paylinkDomain: `https://paylink.${domain}`,
+      accountServiceUrl: `https://account.${domain}`,
+      zkmoneyApiUrl: base.zkmoneyApi ? `https://api.${domain}` : null,
     }
   }
   env = {
@@ -104,6 +128,9 @@ export function resolveTarget(
     configProfileUrl: `https://cdn.${domain}/profiles/${selectedGeneration}/current.json`,
     expectedProfileId: `${prefix}-${selectedGeneration}`,
     paylinkDomain: `https://wallet.${domain}`,
+    accountServiceUrl: `https://account.${domain}`,
+    zkmoneyApi: false,
+    zkmoneyApiUrl: null,
     listenerPriority,
     registrationMode: "test",
     l1RpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",

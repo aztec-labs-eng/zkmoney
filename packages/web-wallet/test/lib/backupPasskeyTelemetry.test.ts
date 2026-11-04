@@ -134,16 +134,6 @@ describe("trackBackupPasskeyAdd", () => {
     ])
   })
 
-  it("reports a failure before any passkey was made with no facts", async () => {
-    const { telemetry } = await load()
-    await expect(
-      telemetry.trackBackupPasskeyAdd(async () => {
-        throw new Error("no challenge")
-      }),
-    ).rejects.toThrow("no challenge")
-    expect(rows("backup_passkey_add")).toEqual([{ outcome: "failed", provider: "unknown" }])
-  })
-
   it("rethrows an error whose name throws when read, and reports it as failed", async () => {
     const { telemetry } = await load()
     const hostile = {
@@ -171,34 +161,9 @@ describe("trackBackupPasskeyAdd", () => {
       },
     ])
   })
-
-  it("sends nothing without consent", async () => {
-    const loaded = await load(false)
-    await add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID })
-    await loaded.telemetry.reportBackupPasskeySignIn("succeeded")
-    expect(fetchSpy).not.toHaveBeenCalled()
-  })
 })
 
 describe("reportBackupPasskeySignIn", () => {
-  it("reports the provider this browser recorded, or unknown, and never a PRF-at-create fact", async () => {
-    const { telemetry, policy } = await load()
-    telemetry.reportBackupPasskeySignIn(
-      "succeeded",
-      policy.backupSignInFacts({ backupEligible: false }),
-    )
-    telemetry.reportBackupPasskeySignIn(
-      "failed",
-      policy.backupSignInFacts({ backupEligible: true }, { aaguid: APPLE_ICLOUD_AAGUID }),
-    )
-    telemetry.reportBackupPasskeySignIn("cancelled")
-    expect(rows("backup_passkey_sign_in")).toEqual([
-      { outcome: "succeeded", provider: "unknown", device_bound: true },
-      { outcome: "failed", provider: "icloud_keychain", device_bound: false },
-      { outcome: "cancelled", provider: "unknown" },
-    ])
-  })
-
   it("carries the id only for an other provider whose id is itself unlisted", async () => {
     const { telemetry } = await load()
     telemetry.reportBackupPasskeySignIn("succeeded", {

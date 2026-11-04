@@ -49,7 +49,7 @@ applies it as a whole-bundle pass, which the dev server has no equivalent of).
 
 To profile the deployed bundle itself — CDN asset latency included, which is the one thing the local
 loop cannot show — bake the flag into a deploy: `VITE_PROFILER` alongside the other `VITE_*` in the
-build step of `deploy-web-wallet.yml` (staging only) or `ci-web-wallet-preview.yml`, whose previews
+deploy step of `deploy-new-version.yml` (staging only) or `ci-web-wallet-preview.yml`, whose previews
 already share staging's backend. Never on the production environment.
 
 Every report stamps the network, node URL, app version, origin, core count and whether zone tracking
@@ -85,7 +85,7 @@ it.
 Neither needs a marker in the sdk. `finalize` arrives as a property of the options bag
 `wallet.sendTx` takes, so the profiler wraps it in transit while wrapping `sendTx` — a plain object
 literal only, since spreading a class instance would drop its prototype. The signer is caught one
-layer out at `ServiceBase.setTeeSigner`, the point `useAsset` fans it into TokenService and
+layer out at `ServiceBase.setTeeSigner`, the point the session's token takes it, as do
 PaylinkService. A signer passed straight to a service constructor rather than through `setTeeSigner`
 would not be wrapped; nothing currently does that.
 

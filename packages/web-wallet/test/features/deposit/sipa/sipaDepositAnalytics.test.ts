@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest"
-import type { SIPADepositRecord } from "@obsidion/front-core"
-import { failureCode } from "../../../../src/lib/analytics"
+import type { SipaDeposit } from "@obsidion/front-core"
 import {
   createClaimSweepReporter,
   createSyncFailureReporter,
-  newlyClaimedRecords,
-  settlesBootBalance,
-} from "../../../../src/features/deposit/useSipaDeposits"
+} from "../../../../src/features/deposit/sipaTasks"
 
-function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
+function record(over: Partial<SipaDeposit>): SipaDeposit {
   return {
     sipaAddress: "0xaaaa",
     recipientL2Address: "0x1",
@@ -22,28 +19,8 @@ function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
     startTime: 1_000,
     endTime: 61_000,
     ...over,
-  } as SIPADepositRecord
+  } as SipaDeposit
 }
-
-describe("newlyClaimedRecords", () => {
-  it("reports a claim exactly once across repeated snapshots", () => {
-    const seen = new Set<string>()
-    const snapshot = [record({})]
-    expect(newlyClaimedRecords(snapshot, seen)).toHaveLength(1)
-    expect(newlyClaimedRecords(snapshot, seen)).toHaveLength(0)
-  })
-
-  it("ignores non-terminal phases and pre-seeded history", () => {
-    const seen = new Set<string>(["0xold"])
-    const snapshot = [
-      record({ sipaAddress: "0xold" }),
-      record({ sipaAddress: "0xpending", phase: "pendingClaim" }),
-      record({ sipaAddress: "0xnew" }),
-    ]
-    const fresh = newlyClaimedRecords(snapshot, seen)
-    expect(fresh.map((r) => r.sipaAddress)).toEqual(["0xnew"])
-  })
-})
 
 describe("createClaimSweepReporter", () => {
   const SINCE = 100_000
@@ -51,17 +28,11 @@ describe("createClaimSweepReporter", () => {
   const history = record({ sipaAddress: "0xhistory" })
   const settledNow = record({ sipaAddress: "0xnew", startTime: SINCE, endTime: SINCE + 5_000 })
 
-  // The gateway delivers an empty list first and the loaded history second, so the second
-  // delivery must not read as live claims.
-  it("ignores history whenever it arrives", () => {
-    const report = createClaimSweepReporter(SINCE)
-    expect(report([])).toEqual([])
-    expect(report([history])).toEqual([])
-  })
-
   it("reports a claim that settles after `since`, exactly once", () => {
     const report = createClaimSweepReporter(SINCE)
-    report([history])
+    expect(report([history, record({ sipaAddress: "0xpending", phase: "pendingClaim" })])).toEqual(
+      [],
+    )
     expect(report([history, settledNow]).map((r) => r.sipaAddress)).toEqual(["0xnew"])
     expect(report([history, settledNow])).toEqual([])
   })
@@ -78,50 +49,9 @@ describe("createClaimSweepReporter", () => {
   })
 })
 
-describe("deposit failure codes", () => {
-  it("labels a stale-identity resolve without echoing the tag", () => {
-    expect(failureCode(new Error("execution reverted: UserNotFound(alice)"))).toBe(
-      "user_not_registered",
-    )
-  })
-
-  it("labels a locked-session resolve", () => {
-    expect(
-      failureCode(new Error("no account for this session — enter with your passkey first")),
-    ).toBe("wallet_locked")
-  })
-})
-
-describe("settlesBootBalance", () => {
-  const result = (failed: number) => ({
-    discovered: 2,
-    active: 0,
-    skipped: 0,
-    claimed: 1,
-    pendingSettlement: 0,
-    recoverable: 0,
-    reconciled: 0,
-    failed,
-    complete: failed === 0,
-  })
-
-  it("settles on a clean pass only", () => {
-    expect(settlesBootBalance(result(0))).toBe(true)
-    expect(settlesBootBalance(result(1))).toBe(false)
-    expect(settlesBootBalance(null)).toBe(false)
-  })
-})
-
 describe("createSyncFailureReporter", () => {
-  it("reports a run of failing syncs once", () => {
+  it("reports a run of failing syncs once, and again once a clean sync comes between", () => {
     const report = createSyncFailureReporter()
-    expect([report(1), report(1), report(1)]).toEqual([true, false, false])
-  })
-
-  it("reports again once a clean sync comes between", () => {
-    const report = createSyncFailureReporter()
-    expect(report(1)).toBe(true)
-    expect(report(0)).toBe(false)
-    expect(report(2)).toBe(true)
+    expect([1, 1, 1, 0, 2].map(report)).toEqual([true, false, false, false, true])
   })
 })

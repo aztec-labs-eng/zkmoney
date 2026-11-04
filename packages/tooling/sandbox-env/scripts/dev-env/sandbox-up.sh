@@ -205,8 +205,9 @@ else
   # `aztec start --local-network` always spawns its own bare anvil (aztec.sh), and --l1-rpc-urls
   # only redirects the node, not that spawn. Left on 8545 it races ours: on linux it just fails to
   # bind, but on macOS a 127.0.0.1 bind wins over our 0.0.0.0 one and every L1 call silently lands
-  # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way.
-  ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
+  # on a chain with no P256 precompile. ANVIL_PORT parks it out of the way. A tx waits
+  # P2P_MIN_TX_POOL_AGE_MS (2s) before automine builds it, which a node with no peers does not need.
+  P2P_MIN_TX_POOL_AGE_MS=0 ANVIL_PORT=8546 PATH="$AZTEC_BIN_DIR:$PATH" nohup aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545 > "$LOG_DIR/aztec.log" 2>&1 &
   # Readiness is waited on below, after the oxide build. Nothing between here and there touches
   # the node: the manifest guard probes L1, and building @oxide/* and generating
   # noir-contracts.js are compile steps. So its startup runs underneath that work.

@@ -13,8 +13,6 @@ const account = { getAddress: () => "0xuser" }
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: wallet }),
-  useAccountContext: () => ({ obsidionAccount: account }),
   useContractServiceContext: () => ({ contractService: {} }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -32,7 +30,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     return { request: async () => ({ calls: [] }) }
   },
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} }),
   noteSubscribed: () => {},
 }))
@@ -46,7 +44,8 @@ const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
 const { getOperationStore } = await import("../../../src/features/operations/operations")
 const { operationEntry } = await import("../../support/operations")
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 
 /** The bell's record of the latest publish. */
 const lastPublish = () =>
@@ -69,6 +68,9 @@ function seedOf(url: string): string {
   return hex(decodeLinkFragment(url.slice(url.indexOf("#") + 1))!.seed)
 }
 
+/** Every mounted probe: each unmounts before its session closes. */
+const roots: ReturnType<typeof createRoot>[] = []
+
 async function mount() {
   let seen: ReturnType<typeof useShortRequestLink> | undefined
   const Probe = () => {
@@ -76,6 +78,7 @@ async function mount() {
     return null
   }
   const root = createRoot(document.createElement("div"))
+  roots.push(root)
   await act(async () => root.render(<Probe />))
   const hook = () => seen!
   hook.unmount = () => act(async () => root.unmount())
@@ -89,10 +92,11 @@ describe("useShortRequestLink", () => {
     h.announced.length = 0
     h.sendTx.mockReset()
     h.enabled = true
-    setShortLink = vi.spyOn(openSession(activeAccount()).requests, "setShortLink")
+    setShortLink = vi.spyOn(openTestSession({ wallet, account }).requests, "setShortLink")
   })
-  afterEach(() => {
+  afterEach(async () => {
     setShortLink.mockRestore()
+    await act(async () => roots.splice(0).forEach((root) => root.unmount()))
     closeSession()
   })
 

@@ -5,9 +5,8 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  useAccountContext,
-  useAztecContext,
   useContractServiceContext,
+  useResource,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -31,10 +30,10 @@ import {
   claimSponsorContext,
   noteSubscribed,
   type ClaimSponsorDeps,
-} from "../onboarding/claimSponsorship"
-import { RAIL_REGISTERED } from "../onboarding/rails"
+} from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { session } from "../../platform/session"
+import { session, useSession } from "../../session/session"
 import type { ReceiveCode } from "../receive/receiveCode"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
@@ -155,8 +154,8 @@ const changed = () => listeners.forEach((listener) => listener())
  * that states no locator, and in the QR until the short one resolves.
  */
 export function useShortRequestLink(code: ShareableRequest | undefined) {
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
   const { contractService } = useContractServiceContext()
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {

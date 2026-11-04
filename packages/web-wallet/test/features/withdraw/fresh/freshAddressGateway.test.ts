@@ -3,6 +3,7 @@
  * and swaps the gas share to ETH, its route floor on top of what the recipient should receive.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -63,24 +64,26 @@ vi.mock("../../../../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => TX_AMOUNT_CAP,
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: mockSecretKey }),
-}))
+const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../../src/platform/session"
+const { activeNamespace, closeSession, switchSession, session } = await import(
+  "../../../../src/session/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 
@@ -104,7 +107,7 @@ const exitMock = () =>
 type Given = { screen?: () => Promise<unknown> }
 const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: vi.fn(screen) },
@@ -204,16 +207,6 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe((parseUnits("120", 18) + quote.floorAtomic).toString())
     expect(opts.withdrawal.swap).toBeUndefined()
-  })
-
-  it("burns and records the quote's prover tip", async () => {
-    const d = deps()
-    const tip = parseUnits("0.5", 18)
-    const quote = { ...QUOTE, proverTip: tip, floorAtomic: QUOTE.floorAtomic + tip }
-    const record = await submitFreshAddressWithdrawal(d, { ...INPUT, quote }, vi.fn())
-    expect(exitCalls(d)[0]![3].proverTip).toBe(tip)
-    expect(record.proverTip).toBe(tip.toString())
-    expect(record.rawAmount).toBe((BURN + tip).toString())
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })

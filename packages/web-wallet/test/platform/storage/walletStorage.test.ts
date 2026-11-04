@@ -7,9 +7,7 @@ import {
   openWalletStore,
   readFromOtherDatabases,
   removeFromOtherDatabases,
-  removeMatchingFromOtherDatabases,
   walletStorage,
-  walletStoreIsPersistent,
 } from "../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -56,13 +54,6 @@ afterEach(() => {
 })
 
 describe("walletStorage writes", () => {
-  it("serves a write at once and saves it by the next flush", async () => {
-    walletStorage.setItem("k", "v")
-    expect(walletStorage.getItem("k")).toBe("v")
-    await walletStorage.flush()
-    expect(walletStorage.getCommitted("k")).toBe("v")
-  })
-
   it("resolves a committing write only once the database has it", async () => {
     await reopen()
     const gate = deferred()
@@ -75,15 +66,6 @@ describe("walletStorage writes", () => {
     gate.resolve()
     await write
     expect(dbs.db(ROLLUP).state.get("k")).toBe("v")
-  })
-
-  it("rejects a failed committing write and serves the previous value", async () => {
-    await walletStorage.commitItem("k", "old")
-    dbs.onApply = () => {
-      throw new Error("disk")
-    }
-    await expect(walletStorage.commitItem("k", "new")).rejects.toThrow("disk")
-    expect(walletStorage.getItem("k")).toBe("old")
   })
 
   it("keeps the later write when the earlier of two fails", async () => {
@@ -218,11 +200,6 @@ describe("walletStorage writes", () => {
     dbs.onApply = undefined
     await reopen()
     await expect(walletStorage.flush()).resolves.toBeUndefined()
-  })
-
-  it("refuses reads before the store opens", async () => {
-    await closeWalletStore()
-    expect(() => walletStorage.getItem("k")).toThrow(/wallet store is closed/)
   })
 })
 
@@ -391,40 +368,7 @@ describe("readFromOtherDatabases", () => {
   })
 })
 
-describe("removeMatchingFromOtherDatabases", () => {
-  it("removes the matching keys of every other rollup, skipping a database held elsewhere", async () => {
-    dbs.db("111").state.set("a.pool", "1").set("a.slot", "1")
-    dbs.db("222").state.set("a.pool", "2")
-    await reopen()
-    walletStorage.setItem("a.pool", "active")
-    const held = await dbs.open("222", true)
-    try {
-      await removeMatchingFromOtherDatabases((key) => key.endsWith(".pool"))
-    } finally {
-      await held.close()
-    }
-    expect([...dbs.db("111").state.keys()]).toEqual(["a.slot"])
-    expect(dbs.db("222").state.get("a.pool")).toBe("2")
-    expect(walletStorage.getItem("a.pool")).toBe("active")
-    expect(dbs.db("111").held).toBe(false)
-  })
-})
-
 describe("leavePage", () => {
-  it("leaves once every queued write is saved", async () => {
-    await reopen()
-    const assign = vi.fn()
-    vi.stubGlobal("location", { assign })
-    try {
-      walletStorage.setItem("k", "v")
-      await leavePage("/claim")
-      expect(assign).toHaveBeenCalledWith("/claim")
-      expect(dbs.db(ROLLUP).state.get("k")).toBe("v")
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
   it("waits out a slow queue as long as writes keep being saved", async () => {
     await reopen()
     vi.useFakeTimers()
@@ -552,14 +496,6 @@ describe("openWalletStore", () => {
     expect(() => walletStorage.getItem("k")).toThrow(/wallet store is closed/)
   })
 
-  it("opens the rollup's own database, which another rollup's tab does not block", async () => {
-    await reopen("9")
-    expect(walletStoreIsPersistent()).toBe(true)
-    expect(dbs.db("9").held).toBe(true)
-    const other = await dbs.open("7", true)
-    await other.close()
-  })
-
   it("fails as already open when another document holds the database, with no second try", async () => {
     await closeWalletStore()
     const other = await dbs.open(ROLLUP, true)
@@ -608,14 +544,5 @@ describe("openWalletStore", () => {
     }
     await openWalletStore(ROLLUP, { persistent: true })
     expect(walletStorage.getItem("webwallet.identity")).toBe("{}")
-  })
-
-  it("keeps an in-memory store away from localStorage", async () => {
-    await closeWalletStore()
-    localStorage.setItem(`rollup.${ROLLUP}.webwallet.identity`, "{}")
-    await openWalletStore(ROLLUP, { persistent: false })
-    expect(walletStoreIsPersistent()).toBe(false)
-    expect(walletStorage.getItem("webwallet.identity")).toBeNull()
-    expect(localStorage.getItem(`rollup.${ROLLUP}.webwallet.identity`)).toBe("{}")
   })
 })

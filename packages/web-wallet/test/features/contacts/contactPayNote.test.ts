@@ -4,6 +4,7 @@
  * and the activity row the rail writes before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testPage, testCore } from "../../support/page"
 import type { Activity } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 
@@ -45,7 +46,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
       removeEntry: h.removeEntry,
     }),
   },
-  getActiveNetworkId: () => "0xrollup",
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
   trackSubmission: () => ({
     get txHash() {
@@ -81,10 +81,10 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbo
 vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpSender: () => ({}),
   getXmtpUiState: () => ({}),
-  xmtpUnavailableMessage: () => "unavailable",
+  xmtpUnavailableCode: () => "messaging.starting",
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: () => {} }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ subscribe: false }),
   noteSubscribed: () => {},
 }))
@@ -98,11 +98,14 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
 const { runContactPay, RecipientNotUpgradedError } = await import(
   "../../../src/features/contacts/contactPay"
 )
-const { activeAccount, closeSession, openSession } = await import("../../../src/platform/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../src/session/session"
+)
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 
 beforeEach(() => {
-  const opened = openSession(activeAccount())
+  const opened = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   h.activity = opened.activity
   vi.spyOn(h.activity, "insertPending")
   h.requestAdd = vi.spyOn(opened.requests, "add")
@@ -133,7 +136,7 @@ describe("recipient upgrade check", () => {
           deps: {
             tokenService: token as never,
             account: { makeSpendMetadataResolver: async () => () => {} } as never,
-            wallet: {} as never,
+            wallet: { networkId: "0xnet" } as never,
             contractService: {} as never,
           },
           tag: "stale",
@@ -153,7 +156,7 @@ describe("contact pay note", () => {
     await runContactPay(
       {
         mode: "request",
-        deps: { tokenService: token as never },
+        deps: { tokenService: token as never, wallet: { networkId: "0xrollup" } as never },
         tag: "alice",
         senderTag: "bob",
         amountDisplay: "5",
@@ -172,7 +175,7 @@ describe("contact pay note", () => {
         deps: {
           tokenService: token as never,
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
-          wallet: {} as never,
+          wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
         },
         tag: "alice",
@@ -205,7 +208,7 @@ describe("contact pay note", () => {
         deps: {
           tokenService: { ...token, sendTokenSponsored } as never,
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
-          wallet: {} as never,
+          wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
         },
         tag: "alice",
@@ -243,7 +246,7 @@ describe("contact pay note", () => {
         deps: {
           tokenService: token as never,
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
-          wallet: {} as never,
+          wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
         },
         tag: "alice",
@@ -269,7 +272,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
       deps: {
         tokenService: token as never,
         account: { makeSpendMetadataResolver: async () => () => {} } as never,
-        wallet: {} as never,
+        wallet: { networkId: "0xnet" } as never,
         contractService: {} as never,
       },
       tag: "alice",
@@ -288,7 +291,7 @@ describe("approving an unsaved requester", () => {
     deps: {
       tokenService: token as never,
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
-      wallet: {} as never,
+      wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
     },
     tag: "alice",
@@ -351,7 +354,7 @@ describe("the row a failed send added", () => {
     deps: {
       tokenService: token as never,
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
-      wallet: {} as never,
+      wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
     },
     tag: "alice",
@@ -412,7 +415,7 @@ describe("contact send cancellation and failure identity", () => {
     deps: {
       tokenService: token as never,
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
-      wallet: {} as never,
+      wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
     },
     tag: "alice",

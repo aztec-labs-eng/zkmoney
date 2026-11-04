@@ -1,5 +1,5 @@
 # Runs .github/scripts/web-wallet-maintenance.sh from the Actions UI. Staging and prod dispatch from
-# next, dev from any branch. Prod waits for a `maintenance-production` reviewer.
+# main, dev from any branch. Prod waits for a `maintenance-production` reviewer.
 name: Web Wallet Maintenance
 run-name: Web wallet ${{ inputs.page }} ${{ inputs.mode }} (${{ inputs.target }})
 
@@ -36,16 +36,16 @@ jobs:
     name: ${{ inputs.mode }} ${{ inputs.page }} (${{ inputs.target }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'maintenance-production' || inputs.target }}
-    # The wallet publish mutex: a publish deletes the parked pages this swap relies on.
+    # The tier's deploy lock: a wallet publish deletes the parked pages this swap relies on.
     concurrency:
-      group: deploy-web-${{ inputs.target }}
+      group: deploy-${{ inputs.target }}
       cancel-in-progress: false
     timeout-minutes: 10
     steps:
-      - name: Require next
-        if: inputs.target != 'dev' && github.ref != 'refs/heads/next'
+      - name: Require main
+        if: inputs.target != 'dev' && github.ref != 'refs/heads/main'
         run: |
-          echo "::error::${TARGET} dispatches from next, not ${GITHUB_REF}"
+          echo "::error::${TARGET} dispatches from main, not ${GITHUB_REF}"
           exit 1
         env:
           TARGET: ${{ inputs.target }}
