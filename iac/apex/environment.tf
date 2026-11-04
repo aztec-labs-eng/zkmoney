@@ -38,8 +38,8 @@ module "apex_tier" {
   zone_id     = data.aws_route53_zone.apex.zone_id
   wallet_host = "wallet.${local.domain}"
   comment     = var.environment == "prod" ? "zk.money + www: short links and everything else to the wallet" : "${local.domain}: short links and the site"
-  # The prod tier's *.zk.money certificate publishes the apex's validation record.
-  skip_validation_names = var.environment == "prod" ? [local.domain] : []
+  # The tier's *.<zone> certificate (iac/zkmoney-app) publishes the apex's validation record.
+  skip_validation_names = [local.domain]
   hosts_live            = true
   serve_site            = local.serve_site
   # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the

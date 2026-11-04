@@ -19,7 +19,7 @@ variable "comment" {
 }
 
 variable "skip_validation_names" {
-  description = "Hosts whose ACM validation record another root already publishes."
+  description = "Hosts whose ACM validation record another root publishes. A name and its wildcard share one record, so the tier's *.<zone> certificate owns the apex's."
   type        = list(string)
   default     = []
 }

@@ -60,9 +60,6 @@ resource "aws_route53_record" "apex_cert_validation" {
   type    = each.value.resource_record_type
   records = [each.value.resource_record_value]
   ttl     = 60
-  # Staging's apex record is also published by the tier's edge certificate. Null keeps prod's
-  # imported record unchanged.
-  allow_overwrite = var.serve_site ? true : null
 }
 
 resource "aws_acm_certificate_validation" "apex" {

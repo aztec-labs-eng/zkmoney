@@ -15,7 +15,7 @@ The zone apex and `www`: one CloudFront distribution answered by its viewer-requ
 - `serve_site` (staging): everything else is the site in the tier's bucket (`function/apex-site.js`), unknown paths 404, and `/.well-known/assetlinks.json` is answered by the function for the Android apps.
 - Otherwise (prod): everything else redirects to the wallet's root, and the origin is a placeholder no request reaches (`function/apex-links.js`, exercised by `node --test iac/modules/apex-tier/function/apex-links.test.mjs`).
 
-The certificate covers every host. Prod's apex validation record is published by the prod tier's `*.zk.money` certificate (`iac/modules/app-tier/dns.tf`), so this root creates only `www`'s.
+The certificate covers every host. A name and its wildcard share one ACM validation record, so the apex's is published by the tier's `*.<zone>` certificate (`iac/modules/app-tier/dns.tf`) and this root creates only the others (prod's `www`). Tearing down the tier's `zkmoney-app` stops this certificate renewing.
 
 ## Publish the site
 
