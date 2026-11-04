@@ -68,6 +68,15 @@ describe("accountHistory", () => {
     expect(accountHistory(noneFound, PREVIOUS, [])).toMatchObject({ status: { kind: "unchecked" } })
   })
 
+  it("says funds may wait on a backup session whose check found nothing but couldn't claim", () => {
+    const unclaimed = { holdings: [main(0n)], check: "incomplete" as const, claimsIncomplete: true }
+    expect(status({ ...unclaimed, signs: false })).toEqual({ kind: "unclaimed" })
+    expect(status(unclaimed)).toEqual({ kind: "incomplete" })
+    expect(status({ ...unclaimed, holdings: undefined, signs: false })).toEqual({
+      kind: "incomplete",
+    })
+  })
+
   it("keeps funds a cut-short check found, and offers to move them", () => {
     expect(status({ check: "incomplete" })).toEqual({
       kind: "found",

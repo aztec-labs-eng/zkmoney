@@ -93,6 +93,8 @@ export interface SignInDeps {
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
+    /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
+    locate(wallet: ObsidionWallet): Promise<string | undefined>
     /** The account once the PXE can read its events; undefined while there is none. */
     registeredAddress(): Promise<string | undefined>
     /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */

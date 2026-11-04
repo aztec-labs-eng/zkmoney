@@ -134,8 +134,8 @@ export interface FeedContext {
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
   /**
-   * A rotated wallet's previous account. Transfers from it leave the feed; deposits still waiting
-   * there show on its own Home line.
+   * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
+   * waiting there, which the Passkeys panel's check finds.
    */
   previousAccount?: string
 }

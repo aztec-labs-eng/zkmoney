@@ -14,6 +14,7 @@ import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
 import {
   PREVIOUS_ACCOUNT_SCAN_MS,
+  previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
   savingsLookup,
@@ -361,5 +362,40 @@ describe("previousAccountHistory task", () => {
     expect(reads()).toBe(2)
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(reads()).toBe(2)
+  })
+})
+
+describe("previousAccountFind task", () => {
+  const ends: (() => void)[] = []
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    for (const end of ends.splice(0)) end()
+    vi.useRealTimers()
+  })
+
+  it("finds once a session as it opens, waiting on no milestone, and again after a failure", async () => {
+    const milestones = createMilestones({ catchUp: createCatchUp() })
+    ends.push(() => milestones.stop())
+    const h = sessions(startRuntime, milestones)
+    const wallet = {} as ObsidionWallet
+    const find = vi.fn<(wallet: ObsidionWallet) => Promise<string>>()
+    find.mockRejectedValueOnce(new Error("identity map locked")).mockResolvedValue("0xprevious")
+    h.tasks.push(
+      previousAccountFind({
+        wallet: fixed("wallet", wallet),
+        account: fixed("account", ME),
+        find,
+      }),
+    )
+    ends.push(h.end)
+    h.start()
+    await flush()
+    expect(find).toHaveBeenCalledTimes(1)
+    expect(find).toHaveBeenCalledWith(wallet)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(find).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(find).toHaveBeenCalledTimes(2)
   })
 })

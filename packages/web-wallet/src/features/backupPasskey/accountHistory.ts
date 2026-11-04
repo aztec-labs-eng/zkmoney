@@ -18,6 +18,7 @@ export type CheckStatus =
   | { kind: "unchecked" }
   | { kind: "checking" }
   | { kind: "incomplete" }
+  | { kind: "unclaimed" }
   | { kind: "empty" }
   | {
       kind: "found"
@@ -65,6 +66,10 @@ function checkStatus(
     // A cut-short check can't tell an empty address from one it failed to read, and a check
     // that found no account read none.
     if (state.check === "complete" && state.address) return { kind: "empty" }
+    // Only the first passkey claims the account's deposits, so a backup session can't finish.
+    if (state.check === "incomplete" && state.holdings && state.claimsIncomplete && !state.signs) {
+      return { kind: "unclaimed" }
+    }
     if (state.check === "incomplete") return { kind: "incomplete" }
     return { kind: "unchecked" }
   }
