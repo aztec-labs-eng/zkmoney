@@ -9,19 +9,10 @@ export default {
   walletName: "Transak",
   status: {
     title: "Withdrawal sent to Transak",
-    body: "The funds reach Transak's address in about 15 to 40 minutes. Transak then pays out.",
+    body: "The funds reach Transak's address in about 15 to 40 minutes. The bell tracks the withdrawal. Transak staging takes only ETH on Sepolia, so this order stays unpaid and expires.",
     order: "Transak order",
     expires: "Order expires",
     payout: "Payout",
-    settlement: "Demo settlement",
     done: "Done",
-  },
-  settlement: {
-    "watching": "Waiting for the withdrawal to land",
-    "sending": "Paying the order in Sepolia ETH",
-    "sent": "Paid in Sepolia ETH",
-    "failed": "Sepolia ETH payment failed",
-    "gave-up": "The withdrawal didn't land in 2 hours",
-    "off": "Not started: {reason}",
   },
 } as const

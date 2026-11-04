@@ -6,7 +6,7 @@ import spyIcon from "../../assets/withdraw/spy-line.svg"
 import { fireEvent } from "../../lib/analytics"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
 import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
-import { TRANSAK_DEMO_HARNESS_URL } from "./transak"
+import { transakRamp } from "./transak"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -198,7 +198,7 @@ export function WithdrawMethodScreen() {
                 </span>
               </MethodOption>
             )}
-            {TRANSAK_DEMO_HARNESS_URL && (
+            {transakRamp && (
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
                 title="Withdraw to fiat"

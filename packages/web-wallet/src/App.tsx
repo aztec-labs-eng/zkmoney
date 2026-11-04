@@ -54,6 +54,7 @@ import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
 import { WithdrawTransakScreen } from "./features/withdraw/WithdrawTransakScreen/WithdrawTransakScreen"
+import { transakRamp } from "./features/withdraw/transak"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
 import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
@@ -450,10 +451,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             path="etherfi"
                                             element={<WithdrawEtherfiScreen />}
                                           />
-                                          <Route
-                                            path="fiat"
-                                            element={<WithdrawTransakScreen />}
-                                          />
+                                          {transakRamp && (
+                                            <Route
+                                              path="fiat"
+                                              element={<WithdrawTransakScreen />}
+                                            />
+                                          )}
                                         </Route>
                                         <Route path="fresh" element={<WithdrawFreshScreen />} />
                                       </Route>

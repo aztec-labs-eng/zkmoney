@@ -35,6 +35,8 @@ import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
+import { createTransakRouter } from "./src/routes/transak.js"
+import { resolveTransak } from "./src/transak.js"
 
 dotenv.config()
 
@@ -74,6 +76,10 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   const mailer = resolveMailer()
   if (!mailer) console.warn("[feedback] Mailgun not configured; /feedback disabled")
 
+  // Optional the same way: without the Transak vars the ramp routes answer 503.
+  const transak = resolveTransak()
+  if (!transak) console.warn("[transak] Transak not configured; /v1/ramp/transak disabled")
+
   // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
   app.use("/v1/usage/events", ingestGate, createEventsRouter(pool, posthog ?? undefined))
   app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
@@ -83,6 +89,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     ingestGate,
     createPaylinkEventsRouter(pool, pepper, pepperVersion),
   )
+  app.use("/v1/ramp/transak", ingestGate, createTransakRouter(transak))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

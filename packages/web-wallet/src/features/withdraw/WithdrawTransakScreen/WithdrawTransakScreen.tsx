@@ -1,24 +1,18 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { getAddress, parseUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { TransakOrderStatus } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { l1TxUrl } from "../../../ui/detailRows"
 import { shortL1Addr } from "../../../ui/format"
 import { useBack } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
 import { WithdrawToWalletModal } from "../WithdrawToWalletModal/WithdrawToWalletModal"
-import { useOxideTuple } from "../useOxideTuple"
 import {
   demoWithdrawAmount,
-  mintTransakSession,
   parseTransakOrderEvent,
-  readTransakOrder,
-  startTransakSettlement,
+  transakRamp,
   type TransakOrder,
-  type TransakOrderStatus,
 } from "../transak"
 import copy from "./WithdrawTransakScreen.copy"
 
@@ -28,22 +22,19 @@ const reason = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /**
  * Demo withdrawal to fiat through Transak staging: the widget takes the user through the sell
- * order, then `WithdrawToWalletModal` pays the order's deposit address the order's amount. The
- * local harness settles the order in Sepolia ETH once the withdrawal lands (see `transak.ts`).
+ * order, then `WithdrawToWalletModal` pays the order's deposit address the order's amount.
  */
 export function WithdrawTransakScreen() {
   const navigate = useNavigate()
   const close = useBack("/withdraw")
-  const tuple = useOxideTuple()
   const [widgetUrl, setWidgetUrl] = useState<string>()
   const [error, setError] = useState<string>()
   const [order, setOrder] = useState<TransakOrder>()
   const [sent, setSent] = useState(false)
-  const [settleError, setSettleError] = useState<string>()
 
   useEffect(() => {
     let live = true
-    mintTransakSession().then(
+    transakRamp?.openSession().then(
       (url) => live && setWidgetUrl(url),
       (e: unknown) => live && setError(fmt(copy.sessionFailed, { reason: reason(e) })),
     )
@@ -68,23 +59,8 @@ export function WithdrawTransakScreen() {
 
   const amount = order && demoWithdrawAmount(order)
 
-  const settle = (paid: TransakOrder, paidAmount: string) => {
-    setSent(true)
-    if (!tuple) {
-      setSettleError("the Oxide manifest did not load")
-      return
-    }
-    startTransakSettlement(
-      paid.orderId,
-      getAddress(tuple.token),
-      parseUnits(paidAmount, DEFAULT_DECIMALS),
-    ).catch((e: unknown) => setSettleError(reason(e)))
-  }
-
   if (order && sent) {
-    return (
-      <TransakOrderProgress order={order} settleError={settleError} onDone={() => navigate("/")} />
-    )
+    return <TransakOrderProgress order={order} onDone={() => navigate("/")} />
   }
 
   if (order && amount) {
@@ -94,7 +70,7 @@ export function WithdrawTransakScreen() {
         walletName={copy.walletName}
         fixedAmount={amount}
         onClose={close}
-        onDone={() => settle(order, amount)}
+        onDone={() => setSent(true)}
       />
     )
   }
@@ -130,22 +106,14 @@ export function WithdrawTransakScreen() {
   )
 }
 
-/** The order after the burn: Transak's status and the harness's demo settlement. */
-function TransakOrderProgress({
-  order,
-  settleError,
-  onDone,
-}: {
-  order: TransakOrder
-  settleError?: string
-  onDone: () => void
-}) {
+/** The order after the burn: Transak's status. */
+function TransakOrderProgress({ order, onDone }: { order: TransakOrder; onDone: () => void }) {
   const [status, setStatus] = useState<TransakOrderStatus>()
 
   useEffect(() => {
     let live = true
     const poll = () =>
-      readTransakOrder(order.orderId).then(
+      transakRamp?.readOrder(order.orderId).then(
         (next) => live && setStatus(next),
         (e: unknown) => console.warn("[transak] order read failed:", e),
       )
@@ -157,13 +125,6 @@ function TransakOrderProgress({
     }
   }, [order.orderId])
 
-  const settlement = status?.settlement
-  const settlementText = settleError
-    ? fmt(copy.settlement.off, { reason: settleError })
-    : settlement
-    ? copy.settlement[settlement.state as keyof typeof copy.settlement] ?? settlement.state
-    : "…"
-  const settlementTx = settlement?.txHash ? l1TxUrl(settlement.txHash) : undefined
   const expires = status?.autoExpiresAt
     ? new Date(status.autoExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : "…"
@@ -174,7 +135,6 @@ function TransakOrderProgress({
     [copy.status.order, `${status?.status ?? "…"} · ${shortL1Addr(order.depositAddress)}`],
     [copy.status.expires, expires],
     [copy.status.payout, payout],
-    [copy.status.settlement, settlementText],
   ]
 
   return (
@@ -195,12 +155,6 @@ function TransakOrderProgress({
             <b style={{ fontSize: 14 }}>{value}</b>
           </div>
         ))}
-        {settlementTx && (
-          <a className="ww-fund__label" href={settlementTx} target="_blank" rel="noreferrer">
-            {settlement?.txHash}
-          </a>
-        )}
-        {settlement?.lastError && <span className="ww-pay__error">{settlement.lastError}</span>}
       </div>
       <PrimaryGradientButton
         title={copy.status.done}
