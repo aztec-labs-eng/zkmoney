@@ -1,6 +1,7 @@
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
+import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
@@ -67,10 +68,10 @@ export interface StoredRequest {
 export interface PaymentRequest extends Omit<StoredRequest, "status"> {
   status: RequestStatus
   /**
-   * The deposit payment a fulfilled request counts: its address, and its sweep's hash when it has
-   * one. Activity shows the request link in its place.
+   * The deposit payment a fulfilled request counts: its address, and its sweep's inbox index when
+   * it has one. Activity and the CSV export show the request in its place.
    */
-  paidByDeposit?: { sipaAddress: string; sweepTxHash?: string }
+  paidByDeposit?: { sipaAddress: string; inboxIndex?: string }
 }
 
 export interface Requests {
@@ -96,7 +97,15 @@ export interface Requests {
 
 type SipaEvidence = Pick<
   SipaDeposit,
-  "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "sweepTxHash" | "sweeps"
+  | "phase"
+  | "sipaAddress"
+  | "amount"
+  | "netAmount"
+  | "fee"
+  | "sweepTxHash"
+  | "sweeps"
+  | "inboxIndex"
+  | "claimedInboxIndexes"
 > &
   /** When the payment was funded: chain time, or when this device first saw it, never before. */
   Partial<Pick<SipaDeposit, "startTime">> & {
@@ -104,17 +113,21 @@ type SipaEvidence = Pick<
     l2Token?: string
   }
 
-/** Each claimed sweep at a deposit address is one payment; an address funded again keeps its past ones. */
+/**
+ * Each claimed sweep at a deposit address is one payment, split from its record as Activity splits
+ * it (`sipaCredits`); an address funded again keeps its past ones.
+ */
 function sipaPayments(record: SipaEvidence): SipaEvidence[] {
-  const current = record.sweepTxHash?.toLowerCase()
+  const current = sipaPaymentIndex(record)
   const past = (record.sweeps ?? [])
-    .filter((sweep) => sweep.sweepTxHash.toLowerCase() !== current)
+    .filter((sweep) => sweep.inboxIndex !== current)
     .map((sweep) => ({
       phase: "claimed" as const,
       sipaAddress: record.sipaAddress,
       amount: "0",
       netAmount: sweep.netAmount,
       sweepTxHash: sweep.sweepTxHash,
+      inboxIndex: sweep.inboxIndex,
       startTime: sweep.settledAt,
       l2Token: sweep.l2Token,
     }))
@@ -402,7 +415,7 @@ export function resolveRequests(
       status: "fulfilled",
       fulfillmentTxHash: paid.get(request.id),
       ...(deposit && {
-        paidByDeposit: { sipaAddress: deposit.sipaAddress, sweepTxHash: deposit.sweepTxHash },
+        paidByDeposit: { sipaAddress: deposit.sipaAddress, inboxIndex: deposit.inboxIndex },
       }),
     }
   })

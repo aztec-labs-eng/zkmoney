@@ -93,7 +93,11 @@ const DEPOSIT_KINDS: Record<
   "deposit": [{}, {}, "Deposit"],
   "registration": [{}, { intent: "registration" }, "Name registration"],
   "user-op": [{}, { intent: "user-op" }, "Backup passkey added"],
-  "request": [{ requests: [{ sipaAddress: SIPA } as never] }, {}, "Payment request paid"],
+  "request": [
+    { requests: [{ paidByDeposit: { sipaAddress: SIPA, inboxIndex: "7" } } as never] },
+    {},
+    "Payment request paid",
+  ],
   "migration": [
     {
       items: [
@@ -287,6 +291,26 @@ describe("deposits", () => {
       },
     ])
     expect(rows[0]?.aztecTxHash).toBeUndefined()
+  })
+
+  it("reports only the payment that paid a request as the request's", () => {
+    const paid = { sipaAddress: SIPA, paidByDeposit: { sipaAddress: SIPA, inboxIndex: "7" } }
+    const rows = buildActivityCsvRows({
+      ...EMPTY,
+      // A second request at the address that no payment paid.
+      requests: [paid as never, { sipaAddress: SIPA } as never],
+      items: [
+        deposit({
+          inboxIndex: "9",
+          claimedInboxIndexes: ["7", "9"],
+          sweeps: [
+            sweep("7", "20", "19", { settledAt: T0 + 1000 }),
+            sweep("9", "5", "4.5", { settledAt: T0 + 5000 }),
+          ],
+        }),
+      ],
+    })
+    expect(rows.map((r) => r.type)).toEqual(["Payment request paid", "Deposit"])
   })
 })
 

@@ -153,6 +153,15 @@ describe("an address paid twice", () => {
     sweeps: [first, second],
     endTime: SECOND_AT + 1_000,
   } as never)
+  // A reorg dropped the second sweep: the record reads as its claimed one, sweeping what it holds.
+  const reorged = deposit({
+    ...swept,
+    phase: "sweeping",
+    amount: "9.75",
+    netAmount: first.netAmount,
+    inboxIndex: "7",
+    sweepTxHash: first.sweepTxHash,
+  } as never)
   // As a fresh device replays it: dated by the first funding, ended at the last sweep.
   const replayed = deposit({
     ...twice,
@@ -220,7 +229,7 @@ describe("an address paid twice", () => {
     })
     const code = { ...link, unlisted: true, amountAtomic: "0" }
     for (const stored of [link, code]) {
-      for (const record of [paidAgain, tooSmall, twice]) {
+      for (const record of [paidAgain, tooSmall, reorged, twice]) {
         const requests = resolveRequests([stored as never], { rows: [], deposits: [record] })
         const items = feedOf({ requests, deposits: [record] }).items
         expect(items.map((i) => `${i.kind}:${i.id}`)).toEqual([`deposit:${SIPA}`, "paidLink:link"])
@@ -258,7 +267,7 @@ describe("an address paid twice", () => {
       fulfillmentTxHash: "0xclaim",
     })
     const requests = resolveRequests([link as never], { rows: [], deposits: [twice] })
-    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, sweepTxHash: first.sweepTxHash })
+    expect(requests[0].paidByDeposit).toEqual({ sipaAddress: SIPA, inboxIndex: "7" })
     expect(kinds(feedOf({ requests, deposits: [twice] }).items)).toEqual([
       `deposit:${SIPA}`,
       "paidLink:link",

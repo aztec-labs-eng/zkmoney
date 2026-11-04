@@ -56,6 +56,7 @@ import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   bridgeItemTime,
   depositExitOffer,
+  depositRowPayment,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -410,7 +411,7 @@ type DepositView = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
 
 /**
  * The deposit row a paid request link stands for: the payment `resolveRequests` counted for it, by
- * its sweep, or the address's own row when that payment has no sweep hash.
+ * its sweep's inbox index, or the address's own row when that payment has none.
  */
 function paidLinkDeposit(
   { paidByDeposit: paid }: PaymentRequest,
@@ -418,11 +419,10 @@ function paidLinkDeposit(
 ): DepositView | undefined {
   if (!paid) return undefined
   const address = lower(paid.sipaAddress)
-  const hash = paid.sweepTxHash && lower(paid.sweepTxHash)
   return views.find(
-    ({ record, payment }) =>
-      lower(record.sipaAddress) === address &&
-      (hash ? !!record.sweepTxHash && lower(record.sweepTxHash) === hash : !payment),
+    (view) =>
+      lower(view.record.sipaAddress) === address &&
+      (paid.inboxIndex ? depositRowPayment(view) === paid.inboxIndex : !view.payment),
   )
 }
 

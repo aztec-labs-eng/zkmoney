@@ -323,7 +323,7 @@ export function bridgeItemTime(item: BridgeActivityItem): number {
 type DepositBridgeItem = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
 
 /** The inbox index of the payment a deposit row shows, once its sweep is seen. */
-const depositRowPayment = (item: { record: SipaDeposit; payment?: string }) =>
+export const depositRowPayment = (item: { record: SipaDeposit; payment?: string }) =>
   item.payment ?? sipaPaymentIndex(item.record)
 
 /**

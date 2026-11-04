@@ -11,7 +11,6 @@ import { formatUnits } from "viem"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
-import { requestLinkedSipaAddresses } from "../../paymentRequest/sipaRequestFulfillment"
 import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
 import type { WithdrawalRecord } from "../bridge/types"
@@ -224,8 +223,12 @@ type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
 interface ItemContext {
   walletToken: ActivityCsvToken
   migrationArrivals: ReadonlySet<string>
-  requestAddresses: ReadonlySet<string>
+  /** The deposit payments fulfilled requests count, by `paymentKey`. */
+  requestPayments: ReadonlySet<string>
 }
+
+const paymentKey = (address: string, inboxIndex: string | undefined) =>
+  `${address.toLowerCase()}:${inboxIndex ?? ""}`
 
 /** Feed items by kind. Transfer kinds are reported from the stored transactions instead. */
 const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
@@ -266,7 +269,11 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
         i.kind === "upgrade.batch" ? [i.batch.recipient.toLowerCase()] : [],
       ),
     ]),
-    requestAddresses: requestLinkedSipaAddresses(sources.requests),
+    requestPayments: new Set(
+      sources.requests.flatMap(({ paidByDeposit: paid }) =>
+        paid ? [paymentKey(paid.sipaAddress, paid.inboxIndex)] : [],
+      ),
+    ),
   }
   const txRows = sources.transactions.flatMap((tx) => {
     const row = TRANSACTION_ACTION[tx.action]
@@ -453,15 +460,13 @@ function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
 /** One row per claimed sweep: a re-used address is credited once per sweep. */
 function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
   const address = record.sipaAddress.toLowerCase()
-  const type =
-    DEPOSIT_TYPE[
-      record.intent ??
-        (ctx.migrationArrivals.has(address)
-          ? "migration"
-          : ctx.requestAddresses.has(address)
-          ? "request"
-          : "deposit")
-    ]
+  const kind = (sweep: Partial<SIPASweep>): DepositKind =>
+    record.intent ??
+    (ctx.migrationArrivals.has(address)
+      ? "migration"
+      : ctx.requestPayments.has(paymentKey(address, sweep.inboxIndex))
+      ? "request"
+      : "deposit")
   const counterparty: Counterparty | undefined = record.fundingFromAddress
     ? { address: record.fundingFromAddress, network: "Ethereum" }
     : undefined
@@ -481,7 +486,7 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     return {
       // Dated at the sweep, when the funds it settled left the address and were credited.
       timestampMs: sweep.settledAt ?? record.startTime,
-      type,
+      type: DEPOSIT_TYPE[kind(sweep)],
       received: money(gross ?? net ?? 0n, decimals, currency),
       fee: gross === undefined ? undefined : money(gross - net!, decimals, currency),
       counterparty,
