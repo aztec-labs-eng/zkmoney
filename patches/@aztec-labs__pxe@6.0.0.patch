@@ -164,7 +164,7 @@ index 811856539321a33631e15bc4a194be73454593c2..531b2fb06c5c226756738d42486a5ce5
   * Splits tags into chunks of MAX_RPC_LEN, paginates each chunk via the stdlib per-tag cursor helper,
   * then stitches the results back into a single array preserving the original tag order.
 diff --git a/dest/tagging/recipient_sync/sync_tagged_private_logs.js b/dest/tagging/recipient_sync/sync_tagged_private_logs.js
-index 3697a23b6140afd91c2f5429dc9a8dd16f480239..b729c7675acc63ef6f91c13afde97d674a5203c0 100644
+index 3697a23b6140afd91c2f5429dc9a8dd16f480239..bd896510b0a306434bf8f5c688ee65f32bf52e24 100644
 --- a/dest/tagging/recipient_sync/sync_tagged_private_logs.js
 +++ b/dest/tagging/recipient_sync/sync_tagged_private_logs.js
 @@ -2,7 +2,7 @@ import { allToCompletion } from '@aztec-labs/foundation/promise';
@@ -176,24 +176,31 @@ index 3697a23b6140afd91c2f5429dc9a8dd16f480239..b729c7675acc63ef6f91c13afde97d67
  import { findHighestIndexes } from './utils/find_highest_indexes.js';
  /**
   * Fetches and syncs tagged private logs for multiple sender-recipient pairs, batching tag queries across all secrets
-@@ -139,13 +139,12 @@ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+@@ -69,7 +69,8 @@ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+  * Instead of running one RPC call per secret, we merge tags from all pending secrets (both constrained and
+  * unconstrained) into a single flat array, make one batched `getAllPrivateLogsByTags` call (which internally
+  * chunks at MAX_RPC_LEN), then split results back per secret using tracked offsets. Only secrets whose window
+- * advanced are kept for the next iteration.
++ * advanced are kept for the next iteration. zkmoney patch: a node that isolates groups (`forGroup`) is instead queried
++ * once per secret, each through its own group, so it never sees two counterparties' tags together.
+  */ export async function syncTaggedPrivateLogs(secrets, aztecNode, taggingStore, anchorBlockHeader, finalizedBlockNumber, changeSetId) {
+     if (secrets.length === 0) {
+         return [];
+@@ -139,11 +140,12 @@ import { findHighestIndexes } from './utils/find_highest_indexes.js';
                  extendedSecret: secret,
                  index
              })))));
 -    const allTags = tagsPerSecret.flat();
      // getAllPrivateLogsByTags handles MAX_RPC_LEN chunking internally, and bounds the query at the anchor block so
      // logs from later blocks are never returned. Recipient sync builds `PendingTaggedLog` from each log's note hashes
--    // and first nullifier, so we opt into effects.
+     // and first nullifier, so we opt into effects.
 -    const allResults = await getAllPrivateLogsByTags(aztecNode, allTags, anchor, {
--        includeEffects: true
--    });
-+    // and first nullifier, so we opt into effects. zkmoney patch: one query per secret, through its own node group.
-+    const allResults = (await allToCompletion(pending.map(({ secret }, i)=>getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, {
++    const allResults = typeof aztecNode.forGroup === 'function' ? (await allToCompletion(pending.map(({ secret }, i)=>getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, {
 +            includeEffects: true
-+        })))).flat();
++        })))).flat() : await getAllPrivateLogsByTags(aztecNode, tagsPerSecret.flat(), anchor, {
+         includeEffects: true
+     });
      // Split flat results back per secret using the known lengths
-     const logsPerSecret = [];
-     let offset = 0;
 diff --git a/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js b/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js
 index 00f344d8679e1fef1b31a936413f15703aa27f48..913a2ba829e4e55e5aaaeecb7e2bdd95b7f84ce7 100644
 --- a/dest/tagging/sender_sync/utils/load_and_store_new_tagging_indexes.js
@@ -304,7 +311,7 @@ index 2a16711618149dae609faf7e03c7d99306f0ef74..ecdf39cde4168698d74ad2a20bc078fc
   * The block a tag query is anchored to, built from one header with `BlockHeader.toBlockParameter()` so the range
   * bound and the reorg check talk about the same block. Callers build it once and reuse it across every query
 diff --git a/src/tagging/recipient_sync/sync_tagged_private_logs.ts b/src/tagging/recipient_sync/sync_tagged_private_logs.ts
-index c81e4ba175d610d7c4ad8aa5abffac3abdc2b902..0b7f2b7d522d5574e98095e9080836b2b09d5e60 100644
+index c81e4ba175d610d7c4ad8aa5abffac3abdc2b902..949b95c6ddda6db09887252090d4487d58bb65d6 100644
 --- a/src/tagging/recipient_sync/sync_tagged_private_logs.ts
 +++ b/src/tagging/recipient_sync/sync_tagged_private_logs.ts
 @@ -13,7 +13,7 @@ import {
@@ -316,7 +323,17 @@ index c81e4ba175d610d7c4ad8aa5abffac3abdc2b902..0b7f2b7d522d5574e98095e9080836b2
  import { findHighestIndexes } from './utils/find_highest_indexes.js';
  
  /**
-@@ -197,12 +197,16 @@ async function fetchLogsForSecrets(
+@@ -81,7 +81,8 @@ import { findHighestIndexes } from './utils/find_highest_indexes.js';
+  * Instead of running one RPC call per secret, we merge tags from all pending secrets (both constrained and
+  * unconstrained) into a single flat array, make one batched `getAllPrivateLogsByTags` call (which internally
+  * chunks at MAX_RPC_LEN), then split results back per secret using tracked offsets. Only secrets whose window
+- * advanced are kept for the next iteration.
++ * advanced are kept for the next iteration. zkmoney patch: a node that isolates groups (`forGroup`) is instead queried
++ * once per secret, each through its own group, so it never sees two counterparties' tags together.
+  */
+ export async function syncTaggedPrivateLogs(
+   secrets: AppTaggingSecret[],
+@@ -197,12 +198,21 @@ async function fetchLogsForSecrets(
      ),
    );
  
@@ -324,16 +341,20 @@ index c81e4ba175d610d7c4ad8aa5abffac3abdc2b902..0b7f2b7d522d5574e98095e9080836b2
 -
    // getAllPrivateLogsByTags handles MAX_RPC_LEN chunking internally, and bounds the query at the anchor block so
    // logs from later blocks are never returned. Recipient sync builds `PendingTaggedLog` from each log's note hashes
--  // and first nullifier, so we opt into effects.
+   // and first nullifier, so we opt into effects.
 -  const allResults = await getAllPrivateLogsByTags(aztecNode, allTags, anchor, { includeEffects: true });
-+  // and first nullifier, so we opt into effects. zkmoney patch: one query per secret, through its own node group.
-+  const allResults = (
-+    await allToCompletion(
-+      pending.map(({ secret }, i) =>
-+        getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, { includeEffects: true }),
-+      ),
-+    )
-+  ).flat();
++  const allResults =
++    typeof (aztecNode as { forGroup?: unknown }).forGroup === 'function'
++      ? (
++          await allToCompletion(
++            pending.map(({ secret }, i) =>
++              getAllPrivateLogsByTags(nodeForSecret(aztecNode, secret), tagsPerSecret[i], anchor, {
++                includeEffects: true,
++              }),
++            ),
++          )
++        ).flat()
++      : await getAllPrivateLogsByTags(aztecNode, tagsPerSecret.flat(), anchor, { includeEffects: true });
  
    // Split flat results back per secret using the known lengths
    const logsPerSecret: LogWithIndex[][] = [];

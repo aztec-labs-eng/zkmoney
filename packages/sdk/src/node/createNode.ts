@@ -1,6 +1,7 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { defaultFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { isProtocolContract } from "@aztec-labs/protocol-contracts"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
@@ -109,7 +110,10 @@ function withoutText(error: unknown, text: string): unknown {
 
 /** A node whose log queries can be bound to one isolation group. */
 export interface GroupedAztecNode extends AztecNode {
-  /** This node, with every tag query sent as `group`. The PXE binds one per tagging secret. */
+  /**
+   * This node, with every tag query sent as `group`. The PXE binds one per tagging secret and uses
+   * the handle for log queries alone; its other calls route as on this node.
+   */
   forGroup(group: string): GroupedAztecNode
 }
 
@@ -118,7 +122,10 @@ export interface GroupedNodeOptions {
   clientFor: (group: string) => AztecNode
   /** Leaf buckets per tree. */
   bucketCount?: number
-  /** A group's first request after an idle spell waits a random part of this, spreading groups. */
+  /**
+   * A group's first request after it has been idle this long waits a random part of it, spreading
+   * groups. Requests that follow while the group is busy, or within this of its last answer, do not.
+   */
   jitterMs?: number
   random?: () => number
 }
@@ -148,14 +155,20 @@ function bucketOf(value: string, count: number): number {
 
 type Named = { toString(): string }
 type TagEntry = Named | { tag: Named }
-type GroupClient = { node: AztecNode; idleAt: number; ready: Promise<void> | undefined }
+type GroupClient = {
+  node: AztecNode
+  inFlight: number
+  idleAt: number
+  ready: Promise<void> | undefined
+}
 
 /**
  * An `AztecNode` that sends each call through the client of the isolation group its method and
  * arguments name, so a node behind per-group circuits cannot join a user's transactions,
  * counterparties and notes. A transaction's calls go to `tx:<hash>`; each queried leaf to
- * `leaf:<tree>:<bucket>`, with a bucket space per tree so a note hash and its nullifier never share
- * one; public storage to `account`; tag queries to the group `forGroup` binds, else
+ * `leaf:<tree>:<bucket>` (block hashes to the archive tree's), with a bucket space per tree so a
+ * note hash and its nullifier never share one; public storage and non-protocol instances to
+ * `account`; tag queries to the group `forGroup` binds, else
  * `tags:bucket-<n>` per tag; everything else to `shared`. Per-leaf and per-tag calls are split and
  * their answers put back in order. Errors never name a group.
  */
@@ -173,26 +186,33 @@ export function createGroupedNode({
     let client = clients.get(group)
     if (client) clients.delete(group)
     else {
-      client = { node: clientFor(group), idleAt: 0, ready: undefined }
+      client = { node: clientFor(group), inFlight: 0, idleAt: 0, ready: undefined }
       if (clients.size >= MAX_GROUP_CLIENTS) clients.delete(clients.keys().next().value!)
     }
     clients.set(group, client)
     return client
   }
 
-  const send = <T>(group: string, call: (node: AztecNode) => Promise<T>): Promise<T> => {
+  const send = <T>(
+    group: string,
+    call: (node: AztecNode) => Promise<T>,
+    { jitter = true } = {},
+  ): Promise<T> => {
     if (group === SHARED_NODE_GROUP) return call(shared)
     const client = clientOf(group)
-    if (jitterMs > 0) {
-      const now = Date.now()
-      if (now >= client.idleAt) {
-        const delay = random() * jitterMs
-        client.ready = new Promise((resolve) => setTimeout(resolve, delay))
-      }
-      client.idleAt = now + jitterMs
+    if (jitterMs <= 0 || !jitter) return call(client.node)
+    if (client.inFlight === 0 && Date.now() >= client.idleAt) {
+      const delay = random() * jitterMs
+      client.ready = new Promise((resolve) => setTimeout(resolve, delay))
     }
-    const { ready, node } = client
-    return ready ? ready.then(() => call(node)) : call(node)
+    client.inFlight++
+    const settle = () => {
+      client.inFlight--
+      client.idleAt = Date.now() + jitterMs
+    }
+    const answer = client.ready!.then(() => call(client.node))
+    answer.then(settle, settle)
+    return answer
   }
 
   /** Sends `values` in one call per group and answers in their order. */
@@ -236,7 +256,8 @@ export function createGroupedNode({
       simulatePublicCalls: (tx, ...rest) =>
         send(txGroup(tx.getTxHash()), (n) => n.simulatePublicCalls(tx, ...rest)),
       isValidTx: (tx, options) => send(txGroup(tx.getTxHash()), (n) => n.isValidTx(tx, options)),
-      sendTx: (tx) => send(txGroup(tx.getTxHash()), (n) => n.sendTx(tx)),
+      // Not delayed: the active-tab gate checks just before the send.
+      sendTx: (tx) => send(txGroup(tx.getTxHash()), (n) => n.sendTx(tx), { jitter: false }),
       getTxReceipt: (txHash, options) =>
         send(txGroup(txHash), (n) => n.getTxReceipt(txHash, options)),
       getTxEffect: (txHash) => send(txGroup(txHash), (n) => n.getTxEffect(txHash)),
@@ -283,6 +304,20 @@ export function createGroupedNode({
           n.getL1ToL2MessageIndex(message),
         ),
 
+      getBlockHashMembershipWitness: (block, blockHash) =>
+        send(leafGroup(MerkleTreeId.ARCHIVE, blockHash), (n) =>
+          n.getBlockHashMembershipWitness(block, blockHash),
+        ),
+      getBlockHashMembershipWitnessAtArchive: (reference, blockHash) =>
+        send(leafGroup(MerkleTreeId.ARCHIVE, blockHash), (n) =>
+          n.getBlockHashMembershipWitnessAtArchive(reference, blockHash),
+        ),
+
+      // A protocol contract names no user; any other instance may be the user's own.
+      getContract: (address, block) =>
+        send(isProtocolContract(address) ? SHARED_NODE_GROUP : ACCOUNT_NODE_GROUP, (n) =>
+          n.getContract(address, block),
+        ),
       getPublicStorageAt: (block, contract, slot) =>
         send(ACCOUNT_NODE_GROUP, (n) => n.getPublicStorageAt(block, contract, slot)),
       getPublicDataWitness: (block, leafSlot) =>
