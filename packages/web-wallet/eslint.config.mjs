@@ -119,6 +119,7 @@ export default migrated({
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
+    "src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.tsx",
     "src/features/backupPasskey/BackupReminderLine/BackupReminderLine.tsx",
     "src/features/contacts/ChatBubble/ChatBubble.tsx",
     "src/features/contacts/ContactDetailScreen/ContactDetailScreen.tsx",
@@ -143,7 +144,6 @@ export default migrated({
     "src/features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen.tsx",
     "src/features/withdraw/WithdrawFreshModal/WithdrawFreshModal.tsx",
     "src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal.tsx",
-    "src/ui/AccountHistorySheet/AccountHistorySheet.tsx",
     "src/ui/AppShell/AppShell.tsx",
     "src/ui/NotificationsBell/NotificationsBell.tsx",
     "src/ui/NotificationsPanel/NotificationsPanel.tsx",

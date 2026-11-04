@@ -44,7 +44,7 @@ const finished = (record: BackupRotationRecord) =>
 const worthMoving = (holding: PreviousHolding) => !isDust(holding.amount, holding.dust)
 
 /** `saved` is the earlier address an earlier session found, known before this one finds it. */
-export function accountHistory(
+export function selectAccountHistory(
   state: PreviousAccountState,
   saved: string | undefined,
   rotations: BackupRotations,
@@ -95,7 +95,7 @@ function checkStatus(
 }
 
 /** What the found funds are worth in Main's unit; undefined while Savings' shares have no price. */
-export function heldTotal(held: readonly PreviousHolding[]): bigint | undefined {
+export function selectHeldTotal(held: readonly PreviousHolding[]): bigint | undefined {
   let total = 0n
   for (const holding of held) {
     const value = holding.kind === "main" ? holding.amount : holding.value

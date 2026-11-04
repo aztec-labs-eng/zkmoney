@@ -8,18 +8,18 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import { bestEffort, useResource, useStore } from "@obsidion/front-core"
+import { useSession } from "../../../session/session"
+import { shortAddr, usdAtomicFloor } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { useHideBalances } from "../../../ui/prefs"
 import {
-  accountHistory,
-  heldTotal,
+  selectAccountHistory,
+  selectHeldTotal,
   type AccountHistory,
   type CheckStatus,
-} from "../../features/backupPasskey/accountHistory"
-import { useBackupRotations } from "../../features/backupPasskey/backupRotationStore"
-import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
-import { useSession } from "../../session/session"
-import { shortAddr, usdAtomicFloor } from "../format"
-import { Modal } from "../Modal"
-import { useHideBalances } from "../prefs"
+} from "../accountHistory"
+import { useBackupRotations } from "../backupRotationStore"
+import { getPreviousAccountWatcher } from "../previousAccountWatcher"
 import copy from "./AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
@@ -27,7 +27,7 @@ import styles from "./AccountHistorySheet.module.css"
 export function useAccountHistory(): AccountHistory {
   const state = useStore(getPreviousAccountWatcher().state)
   const saved = useStore(useSession().savedPreviousAccount.address)
-  return accountHistory(state, saved, useBackupRotations())
+  return selectAccountHistory(state, saved, useBackupRotations())
 }
 
 /**
@@ -47,7 +47,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
     return () => controller.abort()
   }, [])
   const check = wallet ? () => void bestEffort("unknown", watcher.check(wallet)) : undefined
-  const move = () => void bestEffort("unknown", watcher.move({ signal: leave.current?.signal }))
+  const move = () => void watcher.move({ signal: leave.current?.signal })
   const amount = (atomic: bigint) => (hideBal ? copy.hidden : usdAtomicFloor(atomic))
   const rotation = history.kind === "rotation"
   return (
@@ -160,7 +160,7 @@ function Status({
     case "moving":
       return <Busy title={copy.moving} />
     case "found": {
-      const total = heldTotal(status.held)
+      const total = selectHeldTotal(status.held)
       return (
         <>
           {total !== undefined && (

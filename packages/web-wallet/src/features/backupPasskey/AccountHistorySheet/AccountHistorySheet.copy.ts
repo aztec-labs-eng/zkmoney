@@ -1,3 +1,4 @@
+// Proposed copy, pending review.
 export default {
   title: "Account history",
   row: {

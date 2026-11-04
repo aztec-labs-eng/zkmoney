@@ -35,8 +35,11 @@ import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import { AccountHistorySheet, useAccountHistory } from "../AccountHistorySheet/AccountHistorySheet"
-import historyCopy from "../AccountHistorySheet/AccountHistorySheet.copy"
+import {
+  AccountHistorySheet,
+  useAccountHistory,
+} from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
+import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
 const FAQ_URL = "https://docs.zk.money/docs/faq"

@@ -42,9 +42,6 @@ vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => (
 }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
 vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
-  useBackupRotation: () => null,
-}))
 vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
 }))
@@ -61,10 +58,6 @@ vi.mock("../../../src/features/allowance/useSponsoredAllowance", () => ({
 }))
 vi.mock("../../../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
 vi.mock("../../../src/ui/PasskeysModal", () => ({ PasskeysModal: () => null }))
-vi.mock("../../../src/ui/AccountHistorySheet/AccountHistorySheet", () => ({ // slice-check-ignore: this suite stubs every Settings sheet, as it does PasskeysModal
-  AccountHistorySheet: () => null,
-  useAccountHistory: () => ({ kind: "none" }),
-}))
 vi.mock("../../../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../../../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,

@@ -1,10 +1,14 @@
+// @vitest-environment node
 /**
  * Settings → Account history as the session's previous-account state reads: whether there is an
  * event, where its check stands, and what a find offers.
  */
 import { describe, expect, it } from "vitest"
 import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core"
-import { accountHistory, heldTotal } from "../../../src/features/backupPasskey/accountHistory"
+import {
+  selectAccountHistory,
+  selectHeldTotal,
+} from "../../../src/features/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
   PreviousHolding,
@@ -36,20 +40,24 @@ const FOUND: PreviousAccountState = {
   refusals: 0,
 }
 const status = (state: Partial<PreviousAccountState>, rotations: unknown = []) => {
-  const history = accountHistory({ ...FOUND, ...state }, undefined, rotations as never)
+  const history = selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never)
   if (history.kind !== "rotation") throw new Error("expected the rotation's event")
   return history.status
 }
 
-describe("accountHistory", () => {
+describe("selectAccountHistory", () => {
   it("has no event while neither this session nor an earlier one found a previous account", () => {
-    expect(accountHistory({ signs: false, moving: false, refusals: 0 }, undefined, [])).toEqual({
+    expect(
+      selectAccountHistory({ signs: false, moving: false, refusals: 0 }, undefined, []),
+    ).toEqual({
       kind: "none",
     })
   })
 
   it("lists the saved earlier address before this session finds it, unchecked", () => {
-    expect(accountHistory({ signs: false, moving: false, refusals: 0 }, PREVIOUS, [])).toEqual({
+    expect(
+      selectAccountHistory({ signs: false, moving: false, refusals: 0 }, PREVIOUS, []),
+    ).toEqual({
       kind: "rotation",
       earlier: PREVIOUS,
       status: { kind: "unchecked" },
@@ -65,7 +73,9 @@ describe("accountHistory", () => {
     expect(status({ holdings: [main(CENT - 1n), savings(0n, 0n)] })).toEqual({ kind: "empty" })
     expect(status({ holdings: [], check: "incomplete" })).toEqual({ kind: "incomplete" })
     const noneFound = { signs: false, moving: false, refusals: 0, check: "complete" as const }
-    expect(accountHistory(noneFound, PREVIOUS, [])).toMatchObject({ status: { kind: "unchecked" } })
+    expect(selectAccountHistory(noneFound, PREVIOUS, [])).toMatchObject({
+      status: { kind: "unchecked" },
+    })
   })
 
   it("says funds may wait on a backup session whose check found nothing but couldn't claim", () => {
@@ -122,9 +132,9 @@ describe("accountHistory", () => {
   })
 })
 
-describe("heldTotal", () => {
+describe("selectHeldTotal", () => {
   it("adds Main's amount to Savings' value, and has none while the shares have no price", () => {
-    expect(heldTotal([main(2n * CENT), savings(5n, 3n * CENT)])).toBe(5n * CENT)
-    expect(heldTotal([main(2n * CENT), savings(5n)])).toBeUndefined()
+    expect(selectHeldTotal([main(2n * CENT), savings(5n, 3n * CENT)])).toBe(5n * CENT)
+    expect(selectHeldTotal([main(2n * CENT), savings(5n)])).toBeUndefined()
   })
 })
