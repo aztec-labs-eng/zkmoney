@@ -138,6 +138,8 @@ function move(
         priorityFee: 1_000_000_000n,
         routed: amount - tips,
         conversionFee: 0n,
+        conversionOut: amount - tips,
+        conversionMinOut: amount - tips,
         expectedOut: ((amount - tips) * 94n) / 100n,
         minOut: ((amount - tips) * 93n) / 100n,
         routeGas: 250_000n,
