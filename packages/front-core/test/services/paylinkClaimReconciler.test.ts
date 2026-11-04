@@ -54,6 +54,18 @@ describe("PaylinkClaimReconciler", () => {
     expect((await at(storage, 0)).isClaimed).toBe(true)
   })
 
+  it("writes nothing once its pass is aborted during the spend check", async () => {
+    const storage = makeStorage([row(), row({ txHash: "0xold", isClaimed: true })])
+    const pass = new AbortController()
+    const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
+      pass.abort()
+      return new Map(rows.map((r) => [r.txHash, r.txHash === "0xrow"]))
+    })
+    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET, pass.signal)
+    expect((await at(storage, 0)).isClaimed).toBeUndefined()
+    expect((await at(storage, 1)).isClaimed).toBe(true)
+  })
+
   it("does not flip when the note is not spent", async () => {
     const storage = makeStorage([row()])
     await new PaylinkClaimReconciler({ checkSpent: spentCheck([]), storage }).reconcile(NET)

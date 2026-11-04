@@ -48,7 +48,8 @@ export const NO_SWEEP: Omit<PaylinkSweep, "task"> = {
 export interface SweepPass {
   /** Whether the rebuild read every link the account made. */
   rescan(signal: AbortSignal): Promise<boolean>
-  reconcile(): Promise<void>
+  /** Writes nothing once `signal` aborts. */
+  reconcile(signal: AbortSignal): Promise<void>
 }
 
 export type SweepNeeds = {
@@ -80,7 +81,7 @@ export function paylinkSweep(
       const complete = (await bestEffort("unknown", rescan)) ?? false
       if (signal.aborted) return
       rescanned.set(complete)
-      await within(pass.reconcile(), "paylink sweep", { signal })
+      await within(pass.reconcile(signal), "paylink sweep", { signal })
     },
   })
   let asked = 0
@@ -136,10 +137,10 @@ export const chainPass =
         })
         return complete
       },
-      reconcile: () =>
+      reconcile: (signal) =>
         new PaylinkClaimReconciler({
           checkSpent: checkSpentViaPaylinkService(paylinkService),
           storage: deps.activity,
-        }).reconcile(wallet.networkId),
+        }).reconcile(wallet.networkId, signal),
     }
   }

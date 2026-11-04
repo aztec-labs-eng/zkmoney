@@ -141,3 +141,23 @@ it("a pass aborted mid-rebuild ends at once, records nothing and sweeps nothing"
   expect([h.sweep.rescanned.get(), calls.reconciles]).toEqual([undefined, 0])
   expect(h.sweep.checking.get()).toBe(false)
 })
+
+it("hands the run's signal to the sweep, so a hidden page's pass stops writing", async () => {
+  vi.useFakeTimers()
+  const heard: AbortSignal[] = []
+  const pass: SweepPass = {
+    rescan: async () => true,
+    reconcile: (signal) => {
+      heard.push(signal)
+      return new Promise(() => {})
+    },
+  }
+  const h = harness(pass)
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(heard.map((s) => s.aborted)).toEqual([false])
+  h.hide()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(heard.map((s) => s.aborted)).toEqual([true])
+})
