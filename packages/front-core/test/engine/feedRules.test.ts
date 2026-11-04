@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
+import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
+  canSelfSweep,
   depositDetailOffer,
   depositExitOffer,
   migrationAmounts,
+  recoveryReasonFor,
   registrationTagForDeposit,
   type RegistrationRef,
 } from "../../src/engine/feedRules"
@@ -24,7 +27,7 @@ const stuck = {
   tokenSymbol: "DAI",
   phase: "sweeping",
   startTime: NOW - 10 * 60_000,
-} as SIPADepositRecord
+} as SipaDeposit
 
 const blocked: SipaProcessingState = {
   reason: {
@@ -120,6 +123,61 @@ describe("depositDetailOffer", () => {
       expect(depositExitOffer(rotation, at)).toBeNull()
       expect(depositDetailOffer(rotation, at)).toBeNull()
     }
+  })
+})
+
+describe("recoveryReasonFor", () => {
+  const at = (patch: Partial<SipaDeposit>) => ({
+    ...stuck,
+    startTime: NOW - STUCK_SWEEP_MS,
+    ...patch,
+  })
+
+  it("always offers the exit to a deposit that can never be swept, however fresh", () => {
+    expect(recoveryReasonFor(at({ phase: "recoverable", startTime: NOW }), NOW)).toBe("unsweepable")
+  })
+
+  it.each(["sweeping", "broadcast"] as const)(
+    "offers a %s deposit the exit only once it is stuck",
+    (phase) => {
+      expect(recoveryReasonFor(at({ phase }), NOW)).toBe("stuck")
+      expect(recoveryReasonFor(at({ phase, startTime: NOW - STUCK_SWEEP_MS + 1 }), NOW)).toBeNull()
+    },
+  )
+
+  it("offers nothing without the note's message secret", () => {
+    // Half the recovery key derives from it.
+    expect(recoveryReasonFor(at({ messageSecret: "" }), NOW)).toBeNull()
+    expect(recoveryReasonFor(at({ messageSecret: "", phase: "recoverable" }), NOW)).toBeNull()
+  })
+
+  it("offers nothing on every other phase", () => {
+    for (const phase of [
+      "resolved",
+      "funding",
+      "funded",
+      "pendingClaim",
+      "claimed",
+      "failed",
+      "recovered",
+    ] as const) {
+      expect(recoveryReasonFor(at({ phase, startTime: 0 }), NOW)).toBeNull()
+    }
+  })
+})
+
+describe("canSelfSweep", () => {
+  it("offers the sweep to a stuck deposit", () => {
+    expect(canSelfSweep(stuck, NOW)).toBe(true)
+  })
+
+  it("withholds it from a deposit under the fee floor, where Recover is the only exit", () => {
+    expect(canSelfSweep({ ...stuck, phase: "recoverable", startTime: 0 }, NOW)).toBe(false)
+  })
+
+  it("withholds it without the derived inputs the CREATE2 address is bound to", () => {
+    expect(canSelfSweep({ ...stuck, recipientHash: "" }, NOW)).toBe(false)
+    expect(canSelfSweep({ ...stuck, recoveryAddress: "" }, NOW)).toBe(false)
   })
 })
 

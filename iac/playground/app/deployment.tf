@@ -13,6 +13,8 @@ variable "profile_generation" {
   }
 }
 variable "deployment_listener_priority" { type = number }
+variable "service_domain" { type = string }
+variable "enable_zkmoney_api" { type = bool }
 variable "account_service_track_deployed_image" { default = true }
 variable "zkmoney_api_track_deployed_image" { default = true }
 data "aws_ssm_parameter" "foundation" {
@@ -20,7 +22,7 @@ data "aws_ssm_parameter" "foundation" {
   with_decryption = false
 }
 locals {
-  domain = "${var.deployment}.plyg.zk.money"
+  domain = var.service_domain
   prefix = "/obsidion/plyg/deployments/${var.deployment}"
 }
 module "app_tier" {
@@ -58,7 +60,7 @@ module "app_tier" {
   l2_network                           = "testnet"
   account_service_chain_id             = "11155111"
   address_registry_bucket_name         = "obsidion-plyg-${var.deployment}-address-registry"
-  enable_zkmoney_api                   = false
+  enable_zkmoney_api                   = var.enable_zkmoney_api
   enable_config_service                = true
   web_wallet_proxy_lambda_zip_path     = "../../scripts/lambda-stub.zip"
   enable_web_wallet                    = true

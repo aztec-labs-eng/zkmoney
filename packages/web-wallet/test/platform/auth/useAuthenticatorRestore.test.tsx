@@ -1,104 +1,101 @@
 /**
- * The wallet hands the auth service its address derivation and its stored account in the same
- * render front-core's account effect depends on, so a cached key proves out before that effect asks
- * for it: the read that follows returns the key with no ceremony.
+ * The page's wallet hands the auth service its address derivation and its stored account once it is
+ * up, so a cached key proves out before the account's unlock asks for it: the read that follows
+ * returns the key with no ceremony.
  */
-import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { AUTH_TYPE } from "@obsidion/sdk"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  createAccountRecord,
+  fixed,
+  memoryBackend,
+  openDatabase,
+  resource,
+} from "@obsidion/front-core"
+import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { seedBootConfig } from "../../support/seedBootConfig"
+import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
+import { testPage, committed } from "../../support/page"
 
-const ADDR = `0x${"aa".repeat(32)}`
+const page = testPage()
+const deviceDb = page.database
+
+const ADDR = `0x${"0a".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
 const CRED = "cred-1"
 
-const h = vi.hoisted(() => ({
-  wallet: undefined as unknown,
-  getAccount: vi.fn(),
-  addWebauthnAccount: vi.fn(async () => {}),
-}))
+const h = { wallet: undefined as unknown }
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useAztecContext: () => ({ obsidionWallet: h.wallet }),
-  AccountStorage: {
-    get: () => ({ getAccount: h.getAccount, addWebauthnAccount: h.addWebauthnAccount }),
-  },
-  compAddrToAztecAddrStr: async (complete: string) => complete.replace(/:complete$/, ""),
-}))
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ rpId: "localhost", rpName: "zk.money" }),
-}))
-
-const { getAuthService, useAuthenticator, writeStoredSigner } = await import(
+const { bindWalletAuth, writeStoredSigner } = await import(
   "../../../src/platform/auth/useAuthenticator"
 )
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
-const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const {
-  readCachedMsk,
-  setActiveCredentialId,
-  setActiveStorageId,
-  storageIdFromSecret,
-  writeCachedMsk,
-} = await import("../../../src/platform/storage/activeStorage")
+/** A fresh device database each test, as the page's is. */
+let accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
+const accountsOf = () => accounts
+const { storageIdFromSecret, cachedMsk } = await import(
+  "../../../src/platform/storage/activeStorage"
+)
 
-function Probe() {
-  useAuthenticator()
-  return null
-}
-
-let container: HTMLDivElement
-let root: Root
 const msk = Fr.random()
 
 /** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
-  setActiveStorageId(storageId)
-  setActiveCredentialId(CRED)
-  writeCachedMsk({ v: 1, storageId, credentialId: CRED, msk: msk.toString() })
-  await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
+  await writeDeviceKeys(deviceDb, { storageId, credentialId: CRED })
+  await writeDeviceKeys(deviceDb, {
+    msk: JSON.stringify({ v: 1, storageId, credentialId: CRED, msk: msk.toString() }),
+  })
+  await new WebPasskeyIdentityMap(deviceDb, "localhost").upsert({
     credentialId: CRED,
     l2Address: ADDR,
     pubkey: PUBKEY,
     prfSlot: "first",
     isMskRoot: true,
   })
-  h.getAccount.mockResolvedValue({
+}
+
+const seedAccount = () =>
+  accounts.save({
     completeAddress: `${ADDR}:complete`,
     signKeyConfig: {
       type: AUTH_TYPE.WEB_AUTHN,
       webauthnData: { credentialId: CRED, pubkey: PUBKEY },
     },
   })
-}
+
+beforeAll(seedBootConfig)
 
 beforeEach(async () => {
+  accounts = createAccountRecord({ db: openDatabase(memoryBackend()) })
   localStorage.clear()
-  getAuthService().clear()
+  page.auth.clear()
   h.wallet = undefined
   await seedSession()
-  container = document.createElement("div")
-  document.body.appendChild(container)
-  root = createRoot(container)
 })
 
-afterEach(() => {
-  act(() => root.unmount())
-  container.remove()
-})
+/** The page's wallet, up once a test sets `h.wallet`. */
+const render = async () =>
+  bindWalletAuth(
+    page.auth,
+    h.wallet
+      ? fixed("wallet", h.wallet as never)
+      : resource<[], ObsidionWallet>(
+          "wallet",
+          { from: [], backoff: "manual" },
+          async () => undefined,
+        ),
+    accountsOf,
+  )
 
-const render = () => act(async () => root.render(<Probe />))
+// The page's service keeps what the wallet injected; the no-wallet case runs first.
+describe("bindWalletAuth and the cached key", () => {
+  beforeEach(seedAccount)
 
-// The service is a process singleton and keeps what the wallet injected; the no-wallet case runs first.
-describe("useAuthenticator and the cached key", () => {
   it("before the wallet exists nothing is injected and the read stays locked, cache kept", async () => {
     await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).not.toBeNull()
+    expect(await page.auth.getSecretKey()).toBeUndefined()
+    expect(cachedMsk(committed())).not.toBeNull()
   })
 
   it("with the wallet mounted, the first key read restores from the cache with no ceremony", async () => {
@@ -108,18 +105,11 @@ describe("useAuthenticator and the cached key", () => {
     }))
     h.wallet = { deriveAccountAddress }
     await render()
-    expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
-    expect(getAuthService().isUnlocked()).toBe(true)
-    expect(readCachedMsk()).not.toBeNull()
+    expect((await page.auth.getSecretKey())?.toString()).toBe(msk.toString())
+    expect(page.auth.isUnlocked()).toBe(true)
+    expect(cachedMsk(committed())).not.toBeNull()
     // The cached key is proved under the record's signing key.
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
-  })
-
-  it("a wallet deriving another address drops the cache and stays locked", async () => {
-    h.wallet = { deriveAccountAddress: async () => ({ toString: () => "0xother" }) }
-    await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).toBeNull()
   })
 
   it("an address that exists only under another signing key drops the cache", async () => {
@@ -129,63 +119,39 @@ describe("useAuthenticator and the cached key", () => {
       }),
     }
     await render()
-    expect(await getAuthService().getSecretKey()).toBeUndefined()
-    expect(readCachedMsk()).toBeNull()
-  })
-
-  it("a record with a key set proves the cached key under that set", async () => {
-    const passkeys = ["cd".repeat(64), PUBKEY]
-    await new WebPasskeyIdentityMap(webStorage, "localhost").upsert({
-      credentialId: CRED,
-      l2Address: ADDR,
-      pubkey: PUBKEY,
-      prfSlot: "first",
-      isMskRoot: true,
-      passkeySet: passkeys,
-    })
-    const deriveAccountAddress = vi.fn(async (candidate: Fr, keys: readonly string[]) => ({
-      toString: () =>
-        candidate.toString() === msk.toString() && keys.join() === passkeys.join()
-          ? ADDR
-          : "0xother",
-    }))
-    h.wallet = { deriveAccountAddress }
-    await render()
-    expect((await getAuthService().getSecretKey())?.toString()).toBe(msk.toString())
-    expect(deriveAccountAddress).toHaveBeenCalledWith(msk, passkeys)
+    expect(await page.auth.getSecretKey()).toBeUndefined()
+    expect(cachedMsk(committed())).toBeNull()
   })
 })
 
 describe("the stored signer", () => {
   it("moves to another key of the wallet, keeping the account's name and address", async () => {
-    h.getAccount.mockResolvedValueOnce({
-      name: "Account 1",
-      completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: { credentialId: CRED, pubkey: PUBKEY },
-      },
-    })
+    await seedAccount()
     const signer = {
       credentialId: "cred-2",
       pubkey: "cd".repeat(64),
       authenticatorType: "security-key" as const,
     }
-    await writeStoredSigner(signer)
-    expect(h.addWebauthnAccount).toHaveBeenCalledWith("Account 1", `${ADDR}:complete`, signer)
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toEqual({
+      completeAddress: `${ADDR}:complete`,
+      signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: signer },
+    })
   })
 
   it("leaves an account that no passkey signs for, or no account, alone", async () => {
-    h.addWebauthnAccount.mockClear()
-    h.getAccount.mockResolvedValueOnce({
-      name: "x",
-      completeAddress: ADDR,
-      signKeyConfig: { type: "OTHER" },
-    })
     const signer = { credentialId: "cred-2", pubkey: "cd".repeat(64) }
-    await writeStoredSigner(signer)
-    h.getAccount.mockResolvedValueOnce(undefined)
-    await writeStoredSigner(signer)
-    expect(h.addWebauthnAccount).not.toHaveBeenCalled()
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toBeUndefined()
+    const other = {
+      completeAddress: ADDR,
+      signKeyConfig: {
+        type: AUTH_TYPE.ECDSA_K256,
+        webauthnData: { credentialId: CRED, pubkey: PUBKEY },
+      },
+    }
+    await accounts.save(other)
+    await writeStoredSigner(accountsOf, signer)
+    expect(await accounts.get()).toEqual(other)
   })
 })

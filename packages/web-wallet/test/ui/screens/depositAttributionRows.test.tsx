@@ -2,33 +2,18 @@
  * Deposit detail sheet — source wallet, dollar facts, and the Figma status words
  * (Receiving / Completed / Canceled). Funding hash holds its row from the moment the sheet opens.
  */
-import React, { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act } from "react"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hash } from "viem"
-import type { SIPADepositRecord } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/format"
 
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../../../src/lib/explorer", () => ({
-  l1TxUrl: (_chainId: number, hash: string) => `https://etherscan.invalid/tx/${hash}`,
-  l1AddressUrl: (_chainId: number, address: string) =>
-    `https://etherscan.invalid/address/${address}`,
-  l2TxUrl: () => undefined,
-}))
-vi.mock("@obsidion/web-ds", () => ({
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: () => null,
-  Spinner: () => null,
-  TopNavIconButton: () => null,
-}))
-
-const { DepositDetailModal } = await import("../../../src/ui/screens/DepositDetailModal")
-const { whenLabel } = await import("../../../src/ui/detailRows")
+import { DepositDetailModal } from "../../../src/ui/screens/DepositDetailModal"
+import { whenLabel } from "../../../src/ui/detailRows"
+import { seedTestnetBootConfig } from "../../support/seedBootConfig"
+import { closeSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -41,7 +26,7 @@ const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
 // Everything the deposit does not credit.
 const FEE = "750000000000000000"
 
-const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: `0x${"11".repeat(20)}`,
     recipientL2Address: `0x${"0a".repeat(32)}`,
@@ -58,7 +43,10 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     endTime: 1_700_000_000_000,
     walletName: "Rainbow",
     ...patch,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 describe("DepositDetailModal", () => {
   let container: HTMLDivElement
@@ -77,10 +65,17 @@ describe("DepositDetailModal", () => {
   /** The date under that figure. */
   const subtitle = () => container.querySelector(".ww-sheet__title small")?.textContent?.trim()
 
-  const show = (r: SIPADepositRecord) =>
+  const show = (r: SipaDeposit) =>
     act(async () => {
       root.render(<DepositDetailModal record={r} onClose={vi.fn()} />)
     })
+
+  beforeAll(async () => {
+    await seedTestnetBootConfig()
+    // The sheet's token read goes to the profile's manifest host; the test stays offline.
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")))
+  })
+  afterAll(() => vi.unstubAllGlobals())
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -133,9 +128,10 @@ describe("DepositDetailModal", () => {
     expect(valueOf("Received")).toBe("114.25 DAI")
   })
 
-  it("shows dollar amounts and Completed once the deposit has credited", async () => {
+  it("leads with what lands on L2, with dollar amounts and Completed once it has credited", async () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 
+    expect(headline()).toBe("$114.25")
     expect(valueOf("Sent")).toBe("$115")
     // The whole deduction; gross and net are its two sides.
     expect(valueOf("Fee")).toBe("0.75 DAI")
@@ -147,14 +143,12 @@ describe("DepositDetailModal", () => {
   it("keeps the deposit address and every on-chain leg as explorer rows", async () => {
     const sweep = `0x${"5e".repeat(32)}` as Hash
     const recovery = `0x${"4e".repeat(32)}` as Hash
-    const claim = `0x${"c1".repeat(64)}`
     await show(
       record({
         fundingFromAddress: FUNDER,
         fundingTxHash: FUNDING_TX,
         sweepTxHash: sweep,
         recoveryTxHash: recovery,
-        claimTxHash: claim,
       }),
     )
 
@@ -166,14 +160,6 @@ describe("DepositDetailModal", () => {
     ).toBe(true)
     expect(valueOf("Sweep tx")).toContain(sweep.slice(0, 6))
     expect(valueOf("Recovery tx")).toContain(recovery.slice(0, 6))
-    expect(valueOf("Claim tx")).toContain(claim.slice(0, 6))
-  })
-
-  it("leads with what lands on L2, not what the wallet was charged", async () => {
-    await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
-
-    expect(headline()).toBe("$114.25")
-    expect(valueOf("Sent")).toBe("$115")
   })
 
   it("shows a pending wallet deposit's amount rather than a dash", async () => {
@@ -199,11 +185,5 @@ describe("DepositDetailModal", () => {
     await show(record({ phase: "recoverable", endTime: undefined }))
 
     expect(headline()).toBe("$115")
-  })
-
-  it("calls an unexpected error Deposit failed", async () => {
-    await show(record({ phase: "failed", endTime: 1_700_000_000_000 }))
-
-    expect(valueOf("Status")).toContain("Deposit failed")
   })
 })

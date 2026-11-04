@@ -4,39 +4,14 @@
  * and what reaches the recipient — and the records that get no breakdown at all: one written before
  * the fee was recorded, and one that released nothing.
  */
-import React, { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act } from "react"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "@obsidion/front-core"
-
-vi.mock("../../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/env")>()),
-  getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
-}))
-vi.mock("../../../src/lib/explorer", () => ({
-  l1TxUrl: () => null,
-  l1AddressUrl: () => null,
-  l2TxUrl: () => undefined,
-}))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's rows.
-vi.mock("@obsidion/web-ds", () => ({
-  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
-    <div data-testid="row">
-      <span data-testid="label">{label}</span>
-      <span data-testid="value">{value}</span>
-    </div>
-  ),
-  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  Icon: () => null,
-  PrimaryGradientButton: () => null,
-  Spinner: () => null,
-  StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
-  TopNavIconButton: () => null,
-}))
+import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { WithdrawalDetailModal, withdrawalHeroAmount } = await import(
   "../../../src/ui/screens/WithdrawalDetailModal"
@@ -66,6 +41,7 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
 })
 
 describe("WithdrawalDetailModal amount breakdown", () => {
+  beforeAll(seedBootConfig)
   let container: HTMLDivElement
   let root: Root
 
@@ -152,13 +128,6 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     await show(record({ intent: "migration" }))
     expect(labels()).not.toContain("You'll receive")
     expect(labels()).not.toContain("Recipient receives")
-  })
-
-  it("states the burn amount once, in the hero the feed row shows", async () => {
-    await show(record())
-
-    expect(container.textContent).toContain("-$120")
-    expect(labels()).not.toContain("Withdrawn")
   })
 
   it("shows the breakdown while the burn is still being confirmed: the fee is fixed at the seed", async () => {

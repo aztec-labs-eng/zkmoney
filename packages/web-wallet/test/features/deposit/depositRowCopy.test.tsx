@@ -3,9 +3,9 @@
  * input names the token it is swapped into. Over a two-row table (DAI and USDC, each its own row) no USDC copy names
  * DAI.
  */
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
@@ -17,48 +17,13 @@ import {
   usdcFeeTokens,
 } from "../../support/depositTokens"
 
-vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
-    <div>
-      {label}
-      <span>{value}</span>
-    </div>
-  ),
-  Icon: () => null,
-}))
-
-const { depositCreditNote, settlementOf, settlementToken } = await import(
-  "../../../src/features/deposit/loadDepositFacts"
-)
+const { settlementToken } = await import("../../../src/features/sipa/loadDepositFacts")
 const { tokenFigure } = await import("../../../src/ui/format")
-const { AddressLimitsDetail } = await import("../../../src/features/deposit/AddressLimits")
 const { DepositTermsRows, fundingAssetsLabel, swapAssetsLabel } = await import(
-  "../../../src/features/onboarding/steps/DepositTermsRows"
+  "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 )
-
-const [dai, usdc] = twoRowTokens().options as [
-  ReturnType<typeof twoRowTokens>["options"][number],
-  ReturnType<typeof twoRowTokens>["options"][number],
-]
 
 describe("what a row's token credits", () => {
-  it("says a row's own token credits itself one to one, less the fee", () => {
-    expect(depositCreditNote(usdc, settlementOf(twoRowTokens(), usdc))).toBe(
-      "Each USDC you send is credited as 1 USDC, less the fee.",
-    )
-    expect(depositCreditNote(dai, settlementOf(twoRowTokens(), dai))).toBe(
-      "Each DAI you send is credited as 1 DAI, less the fee.",
-    )
-  })
-
-  it("names the swap only for a swap input", () => {
-    const tokens = mainnetTokens()
-    const swapped = tokens.options[1]!
-    expect(depositCreditNote(swapped, settlementOf(tokens, swapped))).toBe(
-      "USDC is swapped to DAI at the market rate, so the DAI credited can differ.",
-    )
-  })
-
   it("finds the row a funding token settles on", () => {
     expect(settlementToken(twoRowTokens(), ROW_USDC)).toBe(ROW_USDC)
     expect(settlementToken(mainnetTokens(), MAINNET_USDC)).toBe(MAINNET_DAI)
@@ -96,22 +61,6 @@ describe("copy over a two-row table", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-  })
-
-  it("states a USDC address's limit details in USDC, with no swap", async () => {
-    await act(async () => {
-      root.render(
-        <AddressLimitsDetail
-          symbol="USDC"
-          decimals={6}
-          maxSendAtomic={2_500n * 10n ** 6n}
-          maxCreditAtomic={2_499_900_000n}
-        />,
-      )
-    })
-    expect(container.textContent).toContain("2,499.9 USDC")
-    expect(container.textContent).not.toContain("swapped")
-    expect(container.textContent).not.toContain("DAI")
   })
 
   it("quotes a USDC fee token's registration terms with no swap note", async () => {

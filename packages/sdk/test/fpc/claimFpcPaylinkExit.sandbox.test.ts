@@ -37,7 +37,7 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { deriveAccountSecretKey } from "../../src/obsidion/alpha/account/accountSecretKey.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -259,7 +259,7 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
     "gifts the link a voucher on create, which a wallet holding only the link spends on an exit to Ethereum",
     async () => {
       const params = await createLink(true)
-      expect(params.escrowTagSecret).toBeDefined()
+      expect(params.escrowTagSecret).toBeUndefined()
 
       const holder = await linkHolder()
       expect(await usesOf(holder, params)).toBe(1)

@@ -11,6 +11,7 @@ import {
 } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS, readDeploymentTable } from "@obsidion/sdk"
 import {
+  WalletError,
   deploymentScanRange,
   fetchSignupResolverRecord,
   loadOxideManifestTuple,
@@ -36,6 +37,9 @@ export const oxideProfileKey = (config: WebWalletConfig) =>
 
 /** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
 export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
+  // The manifest parser's check, which a fixture skips: the SIPA derivation binds to it.
+  if (!/^\d+$/.test(tuple.rollupVersion))
+    throw new WalletError("config.invalid", `non-numeric rollupVersion "${tuple.rollupVersion}"`)
   cached = { key: oxideProfileKey(config), tuple: Promise.resolve(tuple) }
 }
 
@@ -367,15 +371,6 @@ export function getPortalTuple(
     tuple = made
   }
   return tuple
-}
-
-/** The manifest tuple of the profile asset `symbol`; undefined where the profile lists no such asset. */
-export function getAssetTuple(
-  config: WebWalletConfig,
-  symbol: string,
-): Promise<OxideEnvTuple> | undefined {
-  const asset = config.assets.find((candidate) => candidate.symbol === symbol)
-  return asset && getPortalTuple(config, asset.portal, asset.expectedGitSha)
 }
 
 // TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract

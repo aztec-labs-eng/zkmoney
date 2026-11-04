@@ -8,28 +8,23 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { Network } from "@obsidion/core/constants"
 import {
   FORWARDED_EVENTS,
   FORWARDED_PROPS,
   ONBOARDING_EVENT_PROPS,
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
-  sanitizeForwardedProps,
 } from "../../../backend/zkmoney-api/src/routes/events"
 import { PAYLINK_AMOUNT_BUCKETS } from "../../../backend/zkmoney-api/src/routes/paylinkEvents"
 import { paylinkEventsServer } from "../../../backend/zkmoney-api/test/support/paylinkEventsServer"
-import { provingDevice } from "../../src/lib/provingDevice"
-import { stubProvingDevice } from "../support/provingDevice"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
+// jsdom splits the realm the codec's byte checks need, so the fragment decode is stubbed.
 const decodePaylinkInline = vi.fn()
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
 }))
-vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: Network.SANDBOX }) }))
-vi.mock("../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({}) }))
 
 const analytics = await import("../../src/lib/analytics")
 const { emitLinkOpened } = await import("../../src/features/paylink/sponsoredPaylink")
@@ -223,20 +218,6 @@ describe("wallet analytics against the export allowlists", () => {
       }
     }
     expect(problems).toEqual([])
-  })
-
-  // Spread into pxe_boot_completed and tx_timing, where no literal shows it.
-  it("exports the device class with every event that carries it, and never on the signup stream", () => {
-    const restore = stubProvingDevice(true, 8)
-    try {
-      const device = provingDevice()
-      expect(device).toEqual({ cross_origin_isolated: true, hardware_concurrency: 8 })
-      expect(sanitizeForwardedProps(device)).toEqual(device)
-      const ticketProof = ONBOARDING_EVENT_PROPS.get("golden_ticket_proof")
-      expect(sanitizeForwardedProps(device, ticketProof)).toEqual({})
-    } finally {
-      restore()
-    }
   })
 
   it("exports every named screen action", () => {

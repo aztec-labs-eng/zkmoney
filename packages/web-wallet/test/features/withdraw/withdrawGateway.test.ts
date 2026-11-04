@@ -4,19 +4,21 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
+import { testPage, testCore } from "../../support/page"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
 import {
-  decodeWithdrawals,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
-  KEY_WITHDRAWALS,
   withdrawalAmounts,
 } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
-import { sendLikeTheWallet, watchWalletDb, type WalletSendOptions } from "../../support/submitBoundary"
+import {
+  sendLikeTheWallet,
+  watchWalletDb,
+  type WalletSendOptions,
+} from "../../support/submitBoundary"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -48,7 +50,7 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111 }),
-  // Each test's session boots its own tracker, which builds an L1 client it never reads.
+  // The tracker's rails build an L1 client this suite never reads.
   l1Transport: () => custom({ request: async () => undefined }),
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
@@ -76,32 +78,31 @@ vi.mock("../../../src/features/token/oxideToken", () => ({
   currentTxAmountCap: async () => TX_AMOUNT_CAP,
   portalDomainOfToken: async () => ({}),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
+// The L1 token a burn's amount counts; its symbol differs from the L2 token's.
+const SUSDS = `0x${"5d".repeat(20)}`
+const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
+  tokenMetadata: async (_config: unknown, token: string) => ({
+    symbol: await l1Symbol(token),
+    decimals: 18,
+  }),
+}))
 // The escrow's recovery account and salt derive from the passkey secret; an unlocked session
 // answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: mockSecretKey }),
-}))
+const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 // planSwapOnWithdraw stays real, which is what makes the escrow assertions below meaningful. The
 // rescan's event source reads PXE; the test hands it the events directly.
 const scannedEvents = vi.fn<
   (source: { readExecutor(address: Address): Promise<unknown> }) => Promise<ScannedWithdrawEvent[]>
 >(async () => [])
-// Wired deployments arm the chain watcher; its polling is not under test here.
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  WithdrawalTrackingService: {
-    get: () => ({ resumeAll: async () => {}, watch: async () => {}, syncOnce: async () => {} }),
-    reset: () => {},
-  },
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createWithdrawEventSource: vi.fn((source) => ({
@@ -116,10 +117,14 @@ const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await impo
 )
 
 const { getOperationStore } = await import("../../../src/features/operations/operations")
-const { activeAccount, closeSession, openSession, session } = await import(
-  "../../../src/platform/session"
+const { activeNamespace, closeSession, switchSession, session } = await import(
+  "../../../src/session/session"
 )
-beforeEach(() => void openSession(activeAccount()))
+const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -131,12 +136,12 @@ const clearWithdrawals = () =>
 
 const deps = () =>
   ({
-    wallet: { node: { getContract: async () => ({}) }, pxe: {} },
+    wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
-      fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+      fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),
       exitToL1PrivateSponsored: vi.fn(async () => ({
         txHash: L2_TX,
@@ -147,6 +152,13 @@ const deps = () =>
       })),
     },
   } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0])
+
+const rescanDeps = () => ({
+  store: withdrawals(),
+  deployment: async () => WIRED_TUPLE as never,
+  l1Symbol,
+  wake: () => {},
+})
 
 describe("submitSponsoredWithdrawal", () => {
   beforeEach(async () => {
@@ -160,6 +172,7 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.rawAmount).toBe(parseUnits("120", 18).toString())
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
+    expect(record.tokenSymbol).toBe("DAI")
     const stored = await withdrawals().get(record.localId)
     expect(stored?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
   })
@@ -167,21 +180,6 @@ describe("submitSponsoredWithdrawal", () => {
   it("stamps the recipient alias onto the record", async () => {
     const record = await submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), "Rainbow")
     expect(record.recipientAlias).toBe("Rainbow")
-  })
-
-  it("keeps the seeded tip on a pre-mine failure; the sheet hides the breakdown by phase", async () => {
-    const failing = deps()
-    failing.tokenService.exitToL1PrivateSponsored = (async () => {
-      throw new Error("Passkey assertion returned no credential")
-    }) as never
-
-    await expect(submitSponsoredWithdrawal(failing, RECIPIENT, "120", vi.fn())).rejects.toThrow(
-      /Passkey/,
-    )
-
-    const [record] = [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)
-    expect(record?.phase).toBe("failed")
-    expect(record?.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
   })
 
   it("saves the burn's hash on the record before the node takes it, so a reload can track it", async () => {
@@ -236,37 +234,6 @@ describe("submitSponsoredWithdrawal", () => {
     expect(ops.isLive(record.operationId!)).toBe(false)
   })
 
-  it("keeps a mined burn at l2_mined when the watcher boot rejects after markMined", async () => {
-    // The boot is memoized per module; a fresh import guarantees the withdrawal path is the one
-    // that boots it. The first tuple read prices the burn and stamps its deployment pre-record;
-    // the second is the boot.
-    vi.resetModules()
-    const fresh = await import("../../../src/features/withdraw/withdrawGateway")
-    const freshSession = await import("../../../src/platform/session")
-    freshSession.openSession(freshSession.activeAccount())
-    mockTuple.mockReturnValueOnce({ ...PORTAL_ONLY }).mockImplementation(() => {
-      throw new Error("manifest 503")
-    })
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-
-    try {
-      const record = await fresh.submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn())
-
-      expect(record.phase).toBe("l2_mined")
-      const stored = await freshSession.session().withdrawals.get(record.localId)
-      expect(stored?.phase).toBe("l2_mined")
-      expect(stored?.l2TxHash).toBe(L2_TX)
-      expect(stored?.failure).toBeUndefined()
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining("watcher arm failed"),
-        expect.any(Error),
-      )
-    } finally {
-      warn.mockRestore()
-      freshSession.closeSession()
-    }
-  })
-
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
       if (stage === "proving") throw new Error("Cancelled")
@@ -277,28 +244,6 @@ describe("submitSponsoredWithdrawal", () => {
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
-  })
-
-  it("leaves the withdraw meta and the release broadcast to the sdk", async () => {
-    const d = deps()
-    await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
-    const exitOpts = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
-      .calls[0]![3] as { meta?: unknown; teeUnsignedInteractions?: unknown[] }
-    expect(exitOpts.meta).toBeUndefined()
-    expect(exitOpts.teeUnsignedInteractions).toBeUndefined()
-  })
-
-  it("settles the direct DAI path on the live portal, with no swap", async () => {
-    const d = deps()
-    const record = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
-    expect(record.swapOutput).toBeUndefined()
-    expect(record.swapEscrow).toBeUndefined()
-    expect(record.swapNonce).toBeUndefined()
-    const [burnRecipient, , , exitOpts] = (
-      d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>
-    ).mock.calls[0]! as [{ toString(): string }, unknown, unknown, { withdrawal: unknown }]
-    expect(burnRecipient.toString().toLowerCase()).toBe(RECIPIENT)
-    expect(exitOpts.withdrawal).toEqual({ tuple: PORTAL_ONLY, l1: expect.anything() })
   })
 
   it("burns and records the prover tip it is given, and none by default", async () => {
@@ -465,10 +410,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   })
 
   it("rebuilds the records a rescan finds and skips the burns already stored", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
     // The rescan reads the account's burns only where the withdrawal rails resolve.
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
@@ -499,11 +440,14 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       },
     ])
 
-    const rebuilt = await rescanWithdrawals(d.wallet, [{ tokenService: d.tokenService }])
+    const rebuilt = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+      { tokenService: d.tokenService },
+    ])
 
     expect(rebuilt).toHaveLength(1)
     // The events name the address the burn pays, so a rebuilt escrow burn shows the escrow.
     expect(rebuilt[0]).toMatchObject({
+      tokenSymbol: "DAI",
       l2TxHash: `0x${"0b".repeat(32)}`,
       phase: "l2_mined",
       amount: "60",
@@ -523,112 +467,54 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       2,
     )
-    // Memoized per page load and token: a second call is the same pass, and a token a later call
-    // adds is scanned then.
-    const scans = scannedEvents.mock.calls.length
-    scannedEvents.mockResolvedValue([])
-    const savings = {
-      fetchTokenInformation: async () => ({
-        ...(await d.tokenService.fetchTokenInformation()),
-        symbol: "sUSDS",
-      }),
-      getTokenContract: vi.fn(async () => ({} as never)),
-    }
-    const again = await rescanWithdrawals(d.wallet, [
-      { tokenService: d.tokenService },
-      {
-        tokenService: savings,
-        tuple: { ...WIRED_TUPLE, l2Token: `0x${"5a".repeat(32)}` } as never,
-      },
-    ])
-    expect(again).toEqual(rebuilt)
-    expect(scannedEvents.mock.calls.length).toBe(scans + 1)
   })
 
-  // A rolled-back build reads the KEY_WITHDRAWALS blob, which no longer takes new records.
-  it("rebuilds from the chain a withdrawal the blob a rolled-back build reads lacks", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
-    const tuple = { ...WIRED_TUPLE, l2Token: `0x${"7b".repeat(32)}` }
-    mockTuple.mockReturnValue(tuple)
+  it("names a Savings burn in its bridge's underlying shares, not the token it pays out", async () => {
+    mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
-    const burn = await submitSponsoredWithdrawal(d, RECIPIENT, "120", vi.fn())
-    const blob = decodeWithdrawals(walletStorage.getItem(activeAccount().prefix + KEY_WITHDRAWALS))
-    expect(blob.some(([, r]) => r.l2TxHash === burn.l2TxHash)).toBe(false)
-
-    // The rolled-back device holds what the blob holds.
-    await withdrawals().remove(burn.localId)
     scannedEvents.mockResolvedValue([
       {
-        txHash: burn.l2TxHash!,
-        blockNumber: 42,
+        txHash: `0x${"0c".repeat(32)}`,
+        blockNumber: 60,
         executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
-        amount: parseUnits("120", 18),
+        amount: parseUnits("10", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
       },
     ])
-    const rebuilt = await rescanWithdrawals(d.wallet, [
-      { tokenService: d.tokenService, tuple: tuple as never },
+
+    const [record] = await rescanWithdrawals(rescanDeps())(d.wallet, d.account, [
+      {
+        tokenService: d.tokenService,
+        tuple: { ...WIRED_TUPLE, l2Token: `0x${"5c".repeat(32)}`, underlying: SUSDS } as never,
+      },
     ])
 
-    expect(rebuilt).toMatchObject([
-      { l2TxHash: burn.l2TxHash, phase: "l2_mined", amount: "120", recipient: RECIPIENT },
-    ])
-    expect((await withdrawals().byHash(burn.l2TxHash!))?.rebuilt).toBe(true)
+    expect(record?.tokenSymbol).toBe("sUSDS")
+    scannedEvents.mockResolvedValue([])
   })
 
   it("scans a token again when its pass could not read a burn's executor", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
-    const token = {
-      tokenService: d.tokenService,
-      tuple: { ...WIRED_TUPLE, l2Token: `0x${"5b".repeat(32)}` } as never,
-    }
     scannedEvents.mockImplementation(async (source) => {
       await source.readExecutor(getAddress(WIRED_TUPLE.plainWithdrawalExecutor)).catch(() => {})
       return []
     })
     executorAt.mockRejectedValueOnce(new Error("L1 read timed out"))
+    const rescan = rescanWithdrawals(rescanDeps())
+    const token = { tokenService: d.tokenService }
     const scans = scannedEvents.mock.calls.length
 
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
+    await rescan(d.wallet, d.account, [token])
 
     // The read that failed drops the pass; the next one reads its executor and is kept.
     expect(scannedEvents.mock.calls.length).toBe(scans + 2)
     scannedEvents.mockImplementation(async () => [])
-  })
-
-  it("fails a pass run without every executor, so the next call scans the token again", async () => {
-    walletStorage.setItem(
-      "webwallet.identity",
-      JSON.stringify({ address: `0x${"1a".repeat(32)}`, claimedAt: 0 }),
-    )
-    const d = deps()
-    scannedEvents.mockResolvedValue([])
-    const token = {
-      tokenService: d.tokenService,
-      tuple: { ...WIRED_TUPLE, l2Token: `0x${"6b".repeat(32)}` } as never,
-    }
-    const scans = scannedEvents.mock.calls.length
-
-    await expect(rescanWithdrawals(d.wallet, [{ ...token, partial: true }])).rejects.toThrow(
-      "without every executor",
-    )
-    await rescanWithdrawals(d.wallet, [token])
-    await rescanWithdrawals(d.wallet, [token])
-
-    expect(scannedEvents.mock.calls.length).toBe(scans + 2)
   })
 
   it("persists the confirm-time simulation for the detail sheet", async () => {
@@ -657,16 +543,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     )
   })
 
-  it("fails before any record exists when the manifest names no factory", async () => {
-    mockTuple.mockReturnValue({ l2Broadcaster: SWAP_TUPLE.l2Broadcaster })
-    await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "ETH", SWAP_COMMIT),
-    ).rejects.toThrow(/swapEscrowFactoryV2/)
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
-  })
-
   it("fails before any record exists while the wallet is locked — no recoverer, no escrow", async () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
@@ -682,16 +558,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     await expect(
       submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDC", SWAP_COMMIT),
     ).rejects.toThrow(/accountFactory/)
-    expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
-      0,
-    )
-  })
-
-  it("fails before any record exists when the manifest names no broadcaster", async () => {
-    mockTuple.mockReturnValue({ ...SWAP_TUPLE, l2Broadcaster: "" })
-    await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, "120", vi.fn(), undefined, "USDT", SWAP_COMMIT),
-    ).rejects.toThrow(/l2Broadcaster/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )

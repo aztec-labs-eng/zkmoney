@@ -1,6 +1,6 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { UpgradeBatchItem } from "@obsidion/front-core"
 
 declare global {
@@ -8,11 +8,8 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-vi.mock("../../../src/config/env", () => ({
-  getConfig: () => ({ network: "sandbox", nodeUrl: "http://localhost:8080" }),
-}))
-
-const { UpgradeBatchDetailModal } = await import("../../../src/ui/screens/UpgradeBatchDetailModal")
+import { UpgradeBatchDetailModal } from "../../../src/ui/screens/UpgradeBatchDetailModal"
+import { seedBootConfig } from "../../support/seedBootConfig"
 
 const batch: UpgradeBatchItem = {
   run: "run",
@@ -26,6 +23,8 @@ const batch: UpgradeBatchItem = {
 }
 
 describe("upgrade batch details", () => {
+  beforeAll(seedBootConfig)
+
   it("shows the refund's state and the send that carried it, with no tip and no deposit address", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const container = document.createElement("div")

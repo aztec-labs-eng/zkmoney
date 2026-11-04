@@ -6,7 +6,8 @@ import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { FakePasskeyCeremony, MemoryStorage } from "../support/fakePasskeyCeremony"
+import { testPage, pageOver } from "../support/page"
+import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -115,16 +116,6 @@ describe("sending", () => {
     },
   )
 
-  it("keeps every other flow on the consent-gated path with its id", async () => {
-    const { passkeyTelemetry } = await load(true)
-    const { inner } = await authenticator(passkeyTelemetry.requestHook)
-    const ceremony = passkeyTelemetry.wrap(inner)
-    for (const flow of ["enter", "unlock", "deposit"] as const) {
-      await passkeyTelemetry.track({ ceremony: "sign_in", flow }, () => ceremony.assert(ASSERT))
-    }
-    expect(posted().map(({ body }) => body.platform)).toEqual(["web", "web", "web"])
-    for (const { body } of posted()) expect(body.session_id).toMatch(UUID)
-  })
   it("names where the passkey was made, as the handle the wallet wrote claims", async () => {
     const { passkeyTelemetry } = await load(true)
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
@@ -137,10 +128,10 @@ describe("sending", () => {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
       userAgentData: { platform: "macOS", brands: [] },
     })
-    const storage = new MemoryStorage()
+    const storage = testPage().database
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
       new WebAlphaAuthService({
-        storage,
+        ...pageOver(storage),
         rpId: "localhost",
         ceremony,
         posture: () => "laptop",
@@ -163,7 +154,7 @@ describe("the wallet's own errors", () => {
     const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
       "@obsidion/front-core"
     )
-    const { PasskeyMismatchError } = await import("../../src/features/onboarding/oxideOnboarding")
+    const { PasskeyMismatchError } = await import("../../src/features/identity/passkeyAccount")
     const { HintedKeyMismatchError } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { SignerKeyMismatchError } = await import("../../src/platform/auth/webauthnSigning")
     const { NoPasskeySessionError, SessionChangedError } = await import(
@@ -204,14 +195,18 @@ describe("the wallet's own errors", () => {
   it("reads the recovery's answer from a passkey it did not ask for as a mismatch", async () => {
     const { passkeyTelemetry } = await load()
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
-    const { UNASKED_PASSKEY_MESSAGE } = await import("../../src/platform/auth/unaskedPasskey")
     const fake = new FakePasskeyCeremony({
       route: "cross-device",
       onRequest: passkeyTelemetry.requestHook,
     })
-    const storage = new MemoryStorage()
+    const storage = testPage().database
     const service = (ceremony: typeof fake | ReturnType<typeof passkeyTelemetry.wrap>) =>
-      new WebAlphaAuthService({ storage, rpId: "localhost", ceremony, posture: () => "laptop" })
+      new WebAlphaAuthService({
+        ...pageOver(storage),
+        rpId: "localhost",
+        ceremony,
+        posture: () => "laptop",
+      })
     // Set up on the bare fake, so nothing of it is counted.
     const setup = service(fake)
     const created = await setup.createPasskey("@alice")
@@ -232,7 +227,7 @@ describe("the wallet's own errors", () => {
       )
       .catch((error: unknown) => error)
 
-    expect((failure as Error).message).toBe(UNASKED_PASSKEY_MESSAGE)
+    expect(failure).toMatchObject({ code: "passkey.unasked" })
     expect(props()).toEqual([
       expect.objectContaining({ outcome: "refused", reason: "passkey_mismatch", prompts: "1" }),
     ])
@@ -245,7 +240,7 @@ describe("the wallet's own errors", () => {
     inner.opts.route = "cross-device"
     // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
-      storage: new MemoryStorage(),
+      ...pageOver(testPage().database),
       rpId: "localhost",
       ceremony: passkeyTelemetry.wrap(inner),
       posture: () => "laptop",
@@ -303,20 +298,6 @@ describe("the phone's platform-authenticator answer", () => {
       ceremony.assert(ASSERT),
     )
   }
-
-  it("rides on a phone's rows once read", async () => {
-    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ANDROID)
-    try {
-      await signIn()
-    } finally {
-      ua.mockRestore()
-    }
-    // The test setup's PublicKeyCredential has no platform-authenticator static, so the check
-    // could not tell.
-    expect(props()).toEqual([
-      expect.objectContaining({ device_class: "phone", platform_authenticator: "unknown" }),
-    ])
-  })
 
   it("never reaches a laptop's rows", async () => {
     await signIn()

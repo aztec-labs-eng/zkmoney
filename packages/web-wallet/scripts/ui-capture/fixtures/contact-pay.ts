@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/contacts/contactPay"
 import { ContactStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { session } from "../../../src/platform/session"
+import { session } from "../../../src/session/session"
 import { fixtureState, inOperation, operation } from "./control"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "../../../src/features/contacts/contactPay"
@@ -32,7 +32,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
         operationId: id,
         onPrepared: async () => {
           await store.insertPending({
-            id, operationId: id, action: "send", token: { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" },
+            id, operationId: id, networkId: ROLLUP, action: "send", token: { ...TOKEN_INFO, amount: Number(args.amountDisplay), price: 1, logo: "" },
             amountAtomic: parseUnits(args.amountDisplay, 18), timestamp: Date.now(), status: "pending", txHash: "",
             to: entry?.address ?? args.tag, memo: args.note, requestId: args.request?.id,
           })

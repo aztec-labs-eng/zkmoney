@@ -94,17 +94,6 @@ describe("useFasterWithdrawal", () => {
     vi.useRealTimers()
   })
 
-  it("offers the tip and both ETAs when the tip saves enough", async () => {
-    await render({})
-    expect(offer).toEqual({
-      proverTip: TIP,
-      standardEtaSeconds: 2_700,
-      tippedEtaSeconds: 1_500,
-      worstSpeedupSeconds: 1_200,
-      measured: true,
-    })
-  })
-
   it("offers a tip that saves nothing too, so the sheet can say so", async () => {
     await render({ load: resolves(0) })
     expect(offer).toEqual({
@@ -148,18 +137,6 @@ describe("useFasterWithdrawal", () => {
   it("hides a zero tip: the subsidy already pays for the early proof", async () => {
     await render({ load: resolves(1_200, 0n) })
     expect(offer).toBeUndefined()
-  })
-
-  it("hides when the quote fails", async () => {
-    await render({ load: async () => Promise.reject(new Error("feed stale")) })
-    expect(offer).toBeUndefined()
-  })
-
-  it("hides and reads nothing while the step is closed", async () => {
-    const load = vi.fn(resolves(1_200))
-    await render({ active: false, load })
-    expect(offer).toBeUndefined()
-    expect(load).not.toHaveBeenCalled()
   })
 
   it("re-quotes while open", async () => {

@@ -166,14 +166,15 @@ locals {
 
 locals {
   a_alias_records = {
-    ""    = "dbxgvn2ahohf9.cloudfront.net"
-    "www" = "df5s6hcxbm1xr.cloudfront.net"
+    ""    = aws_cloudfront_distribution.apex.domain_name
+    "www" = aws_cloudfront_distribution.apex.domain_name
     "old" = "d1duyizygu40we.cloudfront.net"
   }
 
   # Only distributions with IPv6 enabled get an AAAA
   aaaa_alias_records = {
-    "" = "dbxgvn2ahohf9.cloudfront.net"
+    ""    = aws_cloudfront_distribution.apex.domain_name
+    "www" = aws_cloudfront_distribution.apex.domain_name
   }
 
   # CloudFront's fixed hosted zone ID — same for every distribution

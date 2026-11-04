@@ -25,11 +25,11 @@
  *     identical events downstream.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { NO_FROM, BaseAccount } from "@aztec-labs/aztec.js/account"
+import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { keccak256, parseUnits, toBytes, type Address, type Hex } from "viem"
 import {
   buildSipaDeployAndSweepOperation,
@@ -58,7 +58,7 @@ import {
   padIntentHashes,
   type ClaimFpcRailPolicy,
 } from "../../src/feePaymentMethod/index.js"
-import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import type { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
@@ -416,7 +416,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     async () => {
       // Nothing keeps a nullifier, so a re-publish of an already-published address succeeds (this
       // is what un-wedges a client whose publish landed but whose cache stamp didn't). The cost is
-      // the sender's own subscription use; downstream, syncSipaDeposits dedups events by shared
+      // the sender's own subscription use; downstream, the scan dedups events by shared
       // secret and the deposit store is keyed by address.
       await sendBroadcast(await sponsoredBroadcast())
 

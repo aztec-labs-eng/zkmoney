@@ -6,7 +6,7 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import { TokenService } from "../../src/index.js"
+import type { TokenService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"

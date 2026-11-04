@@ -41,17 +41,17 @@ import {
   ensureZkJwtFixtureForCaller,
   generateZkJwtFixtureForCaller,
 } from "../../utils/jwt/generateZkJwtFixture.js"
-import { BaseAccount } from "@aztec-labs/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { BaseAccount } from "@aztec-labs/aztec.js/account"
+import { type ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src/index.js"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/paylink/PaylinkService.js"
-import { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
-import { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { ContractInstanceWithAddress } from "@aztec-labs/aztec.js/contracts"
+import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { shouldProfile } from "../../utils/bench/testFlags.js"
 
 const profile = shouldProfile()

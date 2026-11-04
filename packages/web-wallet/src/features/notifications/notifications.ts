@@ -4,25 +4,26 @@ import {
   reorgFailedId,
   timeKey,
   type Activity,
-  bootPriority,
   derived,
   memoryStore,
   reorgEvent,
-  type BootReader,
+  type After,
   type ConfirmationOutcome,
+  type Milestones,
   type NotificationEvent,
   type Notifications,
   type NotificationSources,
   type NotificationState,
   type ReadonlyStore,
+  type PendingRegistrationRecord,
   type RecordSet,
   type Sourced,
+  type WalletIdentity,
   type Transaction,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
-import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
-import type { WalletIdentity } from "../identity/walletIdentity"
+import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 import { endedOperations, runningOperations } from "../operations/operations"
@@ -39,11 +40,18 @@ export async function recordReorgOutcome(
   if (event) await notifications.record(event)
 }
 
-/** Whether `reader`'s boot stage was reached, or its bounded wait gave up, since this call. */
-function bootStage(reader: BootReader): ReadonlyStore<boolean> {
-  const reached = memoryStore(false)
-  void bootPriority.whenReady(reader).then(() => reached.set(true))
-  return reached.readonly
+/** The bell's starting point: an entry the replayed history lists before it never toasts. */
+const BELL_AFTER: After = {
+  firstBalance: true,
+  depositsReplayed: true,
+  movesReplayed: true,
+  historyAtHead: true,
+}
+
+function waitsOver(milestones: Pick<Milestones, "after">, after: After): ReadonlyStore<boolean> {
+  const over = memoryStore(false)
+  void milestones.after(after).then((ended) => ended && over.set(true))
+  return over.readonly
 }
 
 /** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
@@ -112,16 +120,18 @@ export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<RecordSet<Transaction>>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
+  milestones: Pick<Milestones, "after">,
+  registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
       feed,
       rows,
-      pendingRegistrations(),
+      registrationRecords,
       identity,
       endedOperations,
       runningOperations,
-      bootStage("notifications"),
+      waitsOver(milestones, BELL_AFTER),
     ] as const,
     (feed, rows, registrations, identity, ended, running, started) => ({
       rows: rows.records,
@@ -130,7 +140,8 @@ export function notificationSources(
       withdrawals: feed.withdrawals,
       upgrades: feed.upgrades,
       processing: feed.processing,
-      registrations: registrations.records,
+      // Newest first: the bell speaks for the account's latest registration.
+      registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       account: identity.value?.address,
       operations: {
         ended: ended.filter(listsEnding),
@@ -142,10 +153,12 @@ export function notificationSources(
       loaded:
         rows.loaded &&
         !rows.failed &&
-        feed.deposits.hydrated &&
+        feed.deposits.loaded &&
+        !feed.deposits.failed &&
         feed.withdrawals.hydrated &&
         feed.upgrades.loaded &&
-        registrations.hydrated &&
+        registrations.loaded &&
+        !registrations.failed &&
         identity.loaded &&
         started,
     }),

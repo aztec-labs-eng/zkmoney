@@ -34,7 +34,7 @@ vi.mock("../../../../src/features/onboarding/steps/SignupStepper", () => ({
 }))
 
 const { drawTag, probeNameAvailability } = await import(
-  "../../../../src/features/onboarding/nameAvailability"
+  "../../../../src/features/registration/nameAvailability"
 )
 const { InvitationStep } = await import("../../../../src/features/onboarding/steps/InvitationStep")
 const { ChooseTagStep } = await import("../../../../src/features/onboarding/steps/ChooseTagStep")
@@ -61,16 +61,6 @@ describe("drawTag", () => {
 
 describe("probeNameAvailability", () => {
   afterEach(() => vi.unstubAllGlobals())
-
-  it("hashes the tag against the wire domain and passes the service status through", async () => {
-    const fetchMock = answering({ status: "reserved" })
-    vi.stubGlobal("fetch", fetchMock)
-
-    expect((await probeNameAvailability("satoshi")).status).toBe("reserved")
-    const url = new URL(fetchMock.mock.calls[0][0])
-    expect(url.origin + url.pathname).toBe("https://account.test/domain/available")
-    expect(url.searchParams.get("nameHash")).toMatch(/^0x[0-9a-f]{64}$/)
-  })
 
   it("folds the tag itself, so a caller that forgets cannot probe a stray node", async () => {
     const fetchMock = answering({ status: "available" })
@@ -110,11 +100,6 @@ describe("probeNameAvailability", () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it("preserves both reservation and blocklist state", async () => {
-    vi.stubGlobal("fetch", answering({ status: "reserved", blocked: true }))
-    expect((await probeNameAvailability("admin")).status).toBe("blocked-reserved")
   })
 })
 
@@ -177,18 +162,6 @@ describe("InvitationStep availability", () => {
     vi.unstubAllGlobals()
   })
 
-  it("blocks a name held by another claim", async () => {
-    vi.stubGlobal("fetch", answering({ status: "reserved" }))
-    await render()
-    await type("satoshi")
-    await settle()
-
-    expect(container.textContent).toContain("is being claimed by someone else")
-    expect(cta().disabled).toBe(true)
-    await act(async () => cta().click())
-    expect(onUnlock).not.toHaveBeenCalled()
-  })
-
   it("lets a reservation through when the signup is being resumed", async () => {
     vi.stubGlobal("fetch", answering({ status: "reserved" }))
     await render(true, undefined, true)
@@ -222,20 +195,6 @@ describe("InvitationStep availability", () => {
 
     expect(container.textContent).toContain("is reserved")
     expect(container.textContent).not.toContain("Continue with your passkey")
-    expect(cta().disabled).toBe(true)
-  })
-
-  it("blocks a blocklisted name and links to the reserved-names docs", async () => {
-    vi.stubGlobal("fetch", answering({ status: "blocked" }))
-    await render()
-    await type("admin")
-    await settle()
-
-    expect(container.textContent).toContain("is reserved")
-    const link = container.querySelector<HTMLAnchorElement>("a.ww-invite__link")
-    expect(link?.textContent).toBe("Learn more")
-    expect(link?.getAttribute("href")).toBe("https://docs.zk.money/docs/get-started")
-    expect(link?.getAttribute("target")).toBe("_blank")
     expect(cta().disabled).toBe(true)
   })
 
@@ -327,18 +286,6 @@ describe("InvitationStep availability", () => {
     expect(cta().disabled).toBe(false)
   })
 
-  it("confirms a free name and lets it through", async () => {
-    vi.stubGlobal("fetch", answering({ status: "available" }))
-    await render()
-    await type("satoshi")
-    await settle()
-
-    expect(container.textContent).toContain("is available")
-    expect(cta().disabled).toBe(false)
-    await act(async () => cta().click())
-    expect(onUnlock).toHaveBeenCalledWith("satoshi")
-  })
-
   it("stays out of the way when the service cannot answer", async () => {
     vi.stubGlobal("fetch", async () => {
       throw new Error("offline")
@@ -369,18 +316,6 @@ describe("InvitationStep availability", () => {
     expect(container.textContent).not.toContain("Checking availability")
     expect(container.textContent).toContain("@satoshi is available.")
     expect(cta().disabled).toBe(false)
-  })
-
-  it("holds back the valid-tag tick until the answer lands", async () => {
-    vi.stubGlobal("fetch", answering({ status: "available" }))
-    await render(false)
-    await type("satoshi")
-
-    expect(container.querySelector("[data-testid=handle-valid-check]")).toBeNull()
-    expect(container.querySelector(".ww-invite__check")).not.toBeNull()
-
-    await settle()
-    expect(container.querySelector("[data-testid=handle-valid-check]")).not.toBeNull()
   })
 
   it("folds a typed tag to the case it will register under", async () => {

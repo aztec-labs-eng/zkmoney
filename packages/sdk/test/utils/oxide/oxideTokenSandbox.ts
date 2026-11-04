@@ -11,7 +11,8 @@ import type { Account, BaseAccount } from "@aztec-labs/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee/testing"
+import type { PXECreationOptions } from "@aztec-labs/pxe/server"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee/testing"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
@@ -115,7 +116,13 @@ export async function tryDeploySandboxTeePortalStack(
   const nodeInfo = await node.getNodeInfo()
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
-  const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  // Anvil mines each tx as it arrives, but viem's foundry chain has no block time, so its
+  // receipt waits would poll every 4s.
+  const publicClient = createPublicClient({
+    chain: foundry,
+    transport: http(httpUrl),
+    pollingInterval: 50,
+  })
   const relayerPrivateKey =
     options.relayerPrivateKey ??
     (sharedStack() ? (process.env.E2E_L1_PRIVATE_KEY as Hex) : generatePrivateKey())
@@ -383,6 +390,8 @@ export type OxideTokenSandbox = {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
+  /** Each account's secret key, in the same order. */
+  secretKeys: Fr[]
   tokenService: TokenService
   withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
@@ -429,6 +438,8 @@ export type OxideTokenSandboxOptions = {
   registration?: RegistrationDeployOpts
   /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
   caps?: PortalCapsOpts
+  /** Forwarded to `setupTest`. */
+  pxeOptions?: PXECreationOptions
 }
 
 /**
@@ -451,7 +462,7 @@ export async function setupOxideTokenSandbox(
     tokenSymbolOnChain = "DAI",
   } = opts
 
-  const setup = await setupTest()
+  const setup = await setupTest(opts.pxeOptions)
   const { wallet, node, contractService, sponsoredFeePaymentMethod, accounts } = setup
   const relayerAccount = accounts[relayerAccountIndex]
   const holderAccount = accounts[holderAccountIndex]
@@ -570,6 +581,7 @@ export async function setupOxideTokenSandbox(
     contractService,
     sponsoredFeePaymentMethod,
     accounts,
+    secretKeys: setup.secretKeys,
     tokenService,
     withdrawal: {
       l1: oxideStack.publicClient,

@@ -177,7 +177,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // id and emits its terminal 400 record. The logger never reads the untrusted request body.
   app.use(createAccountServiceRequestLog(identityHasher))
   app.use(express.json())
-  app.use((req, res, next) => {
+  app.use((_req, res, next) => {
     res.locals.testMode = config.IS_TEST_MODE
     next()
   })

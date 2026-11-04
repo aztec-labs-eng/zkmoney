@@ -2,7 +2,7 @@ name: ci-draft
 
 # Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
 # skipped on an unrelated label toggle records a `skipped` check run over the real result on the
-# same SHA, and `ci / gate` is the required check on `next`. Adding `ci-draft` dispatches the
+# same SHA, and `ci / gate` is the required check on `main`. Adding `ci-draft` dispatches the
 # validation workflows on the PR branch; removing it cancels their active runs.
 #
 # The label is what runs CI on work in progress. Marking a PR ready for review stays a statement

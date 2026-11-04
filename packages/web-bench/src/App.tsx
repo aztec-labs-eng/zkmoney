@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import {
-  BenchContext,
+  type BenchContext,
   createAccount,
   initBench,
   rehydrateAccount,

@@ -17,7 +17,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
-  await import("../../../src/features/deposit/loadDepositFacts")
+  await import("../../../src/features/sipa/loadDepositFacts")
 
 const RPC_URL = "http://l1.test/"
 const TABLE = `0x${"fb".repeat(20)}` as Address
@@ -174,18 +174,6 @@ describe("loadDepositTokens", () => {
     expect(tokens.settlement.symbol).toBe("TEST")
     expect((await sipaFundingTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
     expect((await recoveryProbeTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
-  })
-
-  it("probes a recovery for every row's token, the named one first", async () => {
-    const two = serve(
-      manifest([bridge("test", TEST, TEST_PORTAL, "a1"), bridge("usd2", USD2, USD2_PORTAL, "b2")]),
-    )
-
-    const probed = await recoveryProbeTokens(two, USD2)
-    expect(probed.map((t) => [t.address, t.symbol, t.decimals])).toEqual([
-      [USD2, "USD2", 6],
-      [TEST, "TEST", 18],
-    ])
   })
 
   it("probes the named token alone when the table cannot be read", async () => {

@@ -4,12 +4,16 @@ import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBacken
 import {
   decodeRecord,
   encodeRecord,
+  loadRecords,
   persistentStore,
   timeKey,
   type PersistentStoreSpec,
   type RecordSet,
 } from "../../src/engine/persistentStore"
 import type { ReadonlyStore } from "../../src/engine/store"
+import { WalletError } from "../../src/engine/errors"
+
+const INVARIANT = { code: "invariant" }
 
 type Row = { id: string; at: number; status: string; peers?: string[]; big?: bigint }
 type Index = "time" | "status" | "peer"
@@ -145,6 +149,7 @@ describe("persistentStore", () => {
     await expect(rows.ready).rejects.toThrow()
     await settle()
     expect(rows.view.get()).toEqual({ records: [], loaded: false, failed: true })
+    await expect(loadRecords(rows.view)).rejects.toBeInstanceOf(WalletError)
     await expect(rows.put(row("a", 1))).rejects.toThrow()
   })
 
@@ -208,9 +213,9 @@ describe("persistentStore writes in a caller's transaction", () => {
     const root = openDatabase(memoryBackend())
     const db = root.scoped("ns.")
     const rows = persistentStore(db, spec())
-    await expect(db.write((w) => rows.put(row("x", 1), w))).rejects.toThrow(/before the store/)
+    await expect(db.write((w) => rows.put(row("x", 1), w))).rejects.toMatchObject(INVARIANT)
     await rows.ready
-    await expect(root.write((w) => rows.put(row("x", 1), w))).rejects.toThrow(/another database/)
+    await expect(root.write((w) => rows.put(row("x", 1), w))).rejects.toMatchObject(INVARIANT)
   })
 })
 
@@ -360,7 +365,7 @@ describe("persistentStore queries", () => {
 
   it("refuses an index the spec does not declare, or an empty limit", () => {
     const { rows } = open()
-    expect(() => rows.query("nope" as Index, "x")).toThrow(/no index/)
+    expect(() => rows.query("nope" as Index, "x")).toThrow(WalletError)
     expect(() => rows.query("time", { limit: 0 })).toThrow(/positive/)
   })
 })

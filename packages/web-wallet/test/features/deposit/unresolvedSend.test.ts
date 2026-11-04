@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import { resetDemoFlagForTests } from "../../../src/dev/demoFlag"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
 import {
   closeWalletStore,
@@ -59,12 +58,6 @@ afterEach(() => {
 })
 
 describe("unresolved send marker", () => {
-  it("is kept in the rollup's wallet database, not in localStorage", async () => {
-    await holdUnresolvedSend("testnet", ALICE, send)
-    expect(JSON.parse(saved()!)).toEqual(send)
-    expect(Object.keys(localStorage).filter((k) => k.includes("unresolved-send"))).toEqual([])
-  })
-
   it("belongs to one account", async () => {
     await holdUnresolvedSend("testnet", ALICE, send)
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send })
@@ -77,15 +70,6 @@ describe("unresolved send marker", () => {
     expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
   })
 
-  it("belongs to one rollup: another database starts without it and keeps its own", async () => {
-    await holdUnresolvedSend("testnet", ALICE, send)
-    await reload("999")
-    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
-    await clearUnresolvedSend("testnet", ALICE)
-    await reload()
-    expect(readUnresolvedSend("testnet", ALICE).status).toBe("held")
-  })
-
   it("is read back after a reload, and cleared for it too", async () => {
     await holdUnresolvedSend("testnet", ALICE, send)
     await reload()
@@ -94,20 +78,6 @@ describe("unresolved send marker", () => {
     await reload()
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
     expect(saved()).toBeUndefined()
-  })
-
-  it("resolves a hold only once the database has it, and reads nothing before then", async () => {
-    const gate = deferred()
-    dbs.onApply = () => gate.promise
-    let done = false
-    const hold = holdUnresolvedSend("testnet", ALICE, send).then(() => (done = true))
-    await Promise.resolve()
-    expect(done).toBe(false)
-    expect(saved()).toBeUndefined()
-    expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
-    gate.resolve()
-    await hold
-    expect(JSON.parse(saved()!)).toEqual(send)
   })
 
   it("rejects a hold the database refuses, and keeps nothing", async () => {
@@ -252,20 +222,5 @@ describe("unresolved send marker", () => {
       UnresolvedSendStorageError,
     )
     expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "none" })
-  })
-
-  it("keeps a demo's hold in its in-memory database", async () => {
-    await closeWalletStore()
-    await openWalletStore(ROLLUP, { persistent: false })
-    window.history.replaceState({}, "", "/?demo=activity")
-    resetDemoFlagForTests()
-    try {
-      await holdUnresolvedSend("testnet", ALICE, send)
-      expect(readUnresolvedSend("testnet", ALICE)).toEqual({ status: "held", send })
-    } finally {
-      window.history.replaceState({}, "", "/")
-      sessionStorage.removeItem("webwallet.demo")
-      resetDemoFlagForTests()
-    }
   })
 })

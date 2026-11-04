@@ -3,7 +3,6 @@ import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import {
   reportWithdrawFunnel,
-  withdrawKind,
   withdrawTransitions,
   type ReportedPhases,
 } from "../../../src/features/withdraw/withdrawFunnel"
@@ -47,15 +46,6 @@ describe("withdrawTransitions", () => {
       { event: "withdraw_finalized", props: { l1_wait_ms: 3_600_000, total_ms: 3_660_000 } },
     ])
     expect(withdrawTransitions([done], next).events).toEqual([])
-  })
-
-  it("a done record never seen entering the L1 leg reports both steps at once", () => {
-    const done = record({ phase: "done", endTime: 3_661_000 })
-    const { events } = withdrawTransitions([done], {})
-    expect(events.map((e) => e.event)).toEqual([
-      "withdraw_finalization_ready",
-      "withdraw_finalized",
-    ])
   })
 
   it("a swap record counts as finalized at its release, and not again when the swap lands", () => {
@@ -103,14 +93,6 @@ describe("withdrawTransitions", () => {
       { event: "withdraw_finalization_ready", props: { since_confirm_ms: undefined } },
       { event: "withdraw_finalized", props: { l1_wait_ms: undefined, total_ms: undefined } },
     ])
-  })
-})
-
-describe("withdrawKind", () => {
-  it("names a savings move, a paylink claim, and anything else a withdrawal", () => {
-    expect(withdrawKind(record({ skyMove: {} as WithdrawalRecord["skyMove"] }))).toBe("savings")
-    expect(withdrawKind(record({ source: "paylink" }))).toBe("paylink")
-    expect(withdrawKind(record({}))).toBe("withdraw")
   })
 })
 

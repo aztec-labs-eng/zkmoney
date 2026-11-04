@@ -64,6 +64,10 @@
           "@vercel/build-utils": "14.0.5"
         }
       }
+    },
+    "patchedDependencies": {
+      "@aztec-labs/aztec@6.0.0": "patches/@aztec-labs__aztec@6.0.0.patch",
+      "@aztec-labs/pxe@6.0.0": "patches/@aztec-labs__pxe@6.0.0.patch"
     }
   },
   "devDependencies": {

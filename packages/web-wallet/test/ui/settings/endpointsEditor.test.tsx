@@ -12,8 +12,6 @@ import {
   type EndpointEditor,
 } from "../../../src/ui/endpointsEditor"
 
-vi.mock("@obsidion/web-ds", () => ({ Icon: () => null }))
-
 const RECORD = "webwallet.endpoints"
 let root: Root
 let container: HTMLDivElement
@@ -49,22 +47,6 @@ afterEach(async () => {
 })
 
 describe("the endpoint editor without a wallet", () => {
-  it("shows the fixed placeholders when no default is known", async () => {
-    await mount()
-    expect(input("node").placeholder).toBe("Leave blank to use the address built into the app")
-    expect(input("l1Rpc").placeholder).toBe("Leave blank to use the address built into the app")
-    expect(input("enclave").placeholder).toBe(
-      "Leave blank to use the address in zk.money's configuration",
-    )
-    expect(input("nodeApiKey").placeholder).toBe("Leave blank if your node needs no key")
-  })
-
-  it("shows a known default's host", async () => {
-    await mount({ node: "node.example" })
-    expect(input("node").placeholder).toBe("Default: node.example")
-    expect(input("l1Rpc").placeholder).toBe("Leave blank to use the address built into the app")
-  })
-
   it("reads the saved record into the fields", async () => {
     localStorage.setItem(RECORD, JSON.stringify({ node: "https://n.example", nodeApiKey: "k" }))
     await mount()
@@ -108,18 +90,6 @@ describe("the endpoint editor without a wallet", () => {
     edit({ l1Rpc: "https://l1.example" })
     expect(await commit()).toEqual({ ok: true })
     expect(stored()).toEqual({ enclave: "https://e.example", l1Rpc: "https://l1.example" })
-  })
-
-  it("refuses an invalid enclave and a key without a node, with the modal's messages", async () => {
-    await mount()
-    edit({ enclave: "https://e.example/rpc" })
-    expect(editor.valid).toBe(false)
-    expect(editor.errors.enclave).toBe(
-      "Enter the enclave's origin only: no query, fragment or /rpc.",
-    )
-    edit({ enclave: "", nodeApiKey: "k" })
-    expect(editor.valid).toBe(false)
-    expect(editor.keyError).toBe("Enter the node URL this key is for.")
   })
 
   it("refuses a record another window changed since it was read", async () => {

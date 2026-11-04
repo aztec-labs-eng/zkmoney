@@ -15,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
 import { FeeJuiceContract } from "@aztec-labs/aztec.js/protocol"
 import { SponsoredFPCContractArtifact } from "@aztec-labs/noir-contracts.js/SponsoredFPC"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
@@ -30,6 +30,7 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
 } from "../../src/index.js"
+import { readNetworkId } from "../../src/obsidion/ObsidionWallet.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthProvider.js"
 import { WebAuthnAlphaAuthProvider } from "../../src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.js"
@@ -75,7 +76,7 @@ async function productionWallet(label: string) {
     dataDirectory: `pxe-prod-${label}-${Date.now()}`,
   })
   const pxe = await createPXE(node, pxeConfig, { loggers: {} })
-  const wallet = new ProductionAccountWallet(pxe, node)
+  const wallet = new ProductionAccountWallet(pxe, node, await readNetworkId(node))
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
   await wallet.pxe.registerContract(await getSponsoredFPCInstance())
   const sponsored = await getSponsoredFeePaymentMethod(wallet.pxe)

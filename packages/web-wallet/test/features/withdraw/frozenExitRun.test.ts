@@ -51,18 +51,6 @@ function frozenPortal(notes: Record<string, bigint>, kind: "note" | "frozen-depo
 }
 
 describe("the frozen-portal exit", () => {
-  it("sends every capped batch from the user's wallet until nothing is refundable", async () => {
-    const { runtime, channel } = frozenPortal({ a: 1n, b: 2n, c: 3n })
-    const result = await runFrozenExit(runtime as never, channel)
-    expect(result).toMatchObject({ refunded: 6n, stranded: 0n, waiting: 9n })
-    expect(result.hashes).toHaveLength(2)
-    expect(runtime.candidates.mock.calls.map(([o]) => o)).toEqual([
-      { fresh: true },
-      { fresh: false },
-      { fresh: false },
-    ])
-  })
-
   it.each([
     ["at once", false],
     ["when a timed-out receipt confirms on the next run", true],

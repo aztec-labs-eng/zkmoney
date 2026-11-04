@@ -3,7 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
   selectActivity,
@@ -57,7 +57,7 @@ const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
   ...over,
 })
 
-const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: addr("d1"),
     phase: "claimed",
@@ -66,7 +66,7 @@ const deposit = (over: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     fee: "0",
     startTime: NOW - 3 * HOUR,
     ...over,
-  } as SIPADepositRecord)
+  } as SipaDeposit)
 
 const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
   ({
@@ -92,7 +92,7 @@ function feedOf(
   over: Partial<{
     rows: Transaction[]
     requests: PaymentRequest[]
-    deposits: SIPADepositRecord[]
+    deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
@@ -104,7 +104,7 @@ function feedOf(
   const sources: FeedSources = {
     rows: { records: over.rows ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
-    deposits: { records: over.deposits ?? [], hydrated: true },
+    deposits: { records: over.deposits ?? [], loaded: true, failed: false },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
     upgrades: {
       items: over.upgrades ?? [],
@@ -201,6 +201,13 @@ describe("selectFeed", () => {
     const paid = { ...request({ id: "link", direction: "outgoing", kind: "link", contactTag: "" }) }
     const requests = resolveRequests([{ ...paid, status: "paid" }], { rows: [], deposits: [] })
     expect(kinds(feedOf({ requests }).items)).toEqual(["paidLink:link"])
+  })
+
+  it("names the contact a send to a retired address carries by tag", () => {
+    const feed = feedOf({
+      rows: [tx({ action: "send", to: "0xold", toTag: "ada", txHash: "0xs" })],
+    })
+    expect(feed.items[0]).toMatchObject({ kind: "tx", contact: ada })
   })
 
   it("shows only open requests a contact made, unexpired and never listed codes", () => {
@@ -384,7 +391,10 @@ describe("selectFeed", () => {
     const feed = feedOf({ deposits: [twice] })
     const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
     const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
-    expect(opened.map((r) => `${r?.tokenSymbol} ${r?.amount}`).sort()).toEqual(["DAI 5", "sUSDS 2"])
+    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
+      ["DAI", "5"],
+      ["sUSDS", "2"],
+    ])
 
     const daiId = depositDetailId(rows.find((r) => r.credit)!)
     const later = deposit({
@@ -397,7 +407,7 @@ describe("selectFeed", () => {
       sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
     } as never)
     const reopened = depositDetailItem(feedOf({ deposits: [later] }).bridge, daiId)?.record
-    expect(`${reopened?.tokenSymbol} ${reopened?.amount}`).toBe("DAI 3")
+    expect([reopened?.tokenSymbol, reopened?.amount]).toEqual(["DAI", "3"])
   })
 
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {

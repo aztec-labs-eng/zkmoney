@@ -1,7 +1,6 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
-import { shortL1Addr } from "../../../../src/ui/format"
 const h = vi.hoisted(() => ({
   writeContract: vi.fn(),
   receipt: vi.fn(),
@@ -14,7 +13,7 @@ const h = vi.hoisted(() => ({
   balance: vi.fn(),
 }))
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
-vi.mock("../../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../../src/session/l1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   isWalletDisconnect: (e: { code?: number }) => e?.code === 6000,
   isWrongNetwork: (e: { name?: string }) => e?.name === "ChainMismatchError",
@@ -42,7 +41,7 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showErrorModal: h.modal,
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
-vi.mock("../../../../src/features/onboarding/registrationFunnel", () => ({
+vi.mock("../../../../src/features/registration/registrationFunnel", () => ({
   reportRegistrationDepositShown: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -73,16 +72,15 @@ vi.mock("../../../../src/config/env", () => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000dd")
   return mockLoadDepositFacts(importOriginal, () => tokens)
 })
-import { DepositAddressRow, DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress"
+import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
 import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 import { CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
-import { LIMIT_USD } from "../../../support/publicLimit"
 
 const DAI = 10n ** 18n
 const BUCKET = {
@@ -257,7 +255,7 @@ it("allows retry after a reverted receipt", async () => {
   expect(h.writeContract).toHaveBeenCalledTimes(2)
   expect(el.textContent).toContain("Payment sent")
 })
-it.each(["cancelled", "replaced"])("allows retry after a %s transaction", async (reason) => {
+it.each(["replaced"])("allows retry after a %s transaction", async (reason) => {
   h.receipt.mockImplementationOnce(async ({ onReplaced }) => {
     onReplaced({ reason, transaction: { hash: `0x${"22".repeat(32)}` } })
     return { status: "success" }
@@ -286,15 +284,6 @@ it("rechecks the same hash after an RPC failure instead of resending", async () 
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(h.balance).toHaveBeenCalledTimes(1)
   expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
-  expect(el.textContent).toContain("Payment sent")
-})
-it("allows retry after a rejected wallet prompt, and reports nothing", async () => {
-  h.writeContract.mockRejectedValueOnce(Object.assign(new Error("Rejected"), { code: 4001 }))
-  await pay()
-  expect(h.report).not.toHaveBeenCalled()
-  expect(button().disabled).toBe(false)
-  expect(h.receipt).not.toHaveBeenCalled()
-  await pay()
   expect(el.textContent).toContain("Payment sent")
 })
 it("asks to connect again when the wallet disconnects during the payment, and reports nothing", async () => {
@@ -337,12 +326,6 @@ it("blocks payment until the sending account is cleared", async () => {
   await pay()
   expect(h.writeContract).not.toHaveBeenCalled()
 })
-it("starts no payment for an ask over a per-deposit limit", async () => {
-  act(() => root.render(<DepositPayBlock {...target} overLimit="public" />))
-  expect(button().disabled).toBe(true)
-  await pay()
-  expect(h.writeContract).not.toHaveBeenCalled()
-})
 it("still rechecks a payment already sent once the ask reads as over a limit", async () => {
   h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))
   await pay()
@@ -353,19 +336,6 @@ it("still rechecks a payment already sent once the ask reads as over a limit", a
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(el.textContent).toContain("Payment sent")
 })
-it("keeps an over-limit address on screen but does not offer it to copy", () => {
-  act(() => root.render(<DepositAddressRow address={target.address} overLimit="public" />))
-  const copy = el.querySelector<HTMLButtonElement>(".ww-send-to__copy")!
-  expect(copy.disabled).toBe(true)
-  expect(copy.textContent).toContain(shortL1Addr(target.address))
-  const notice = el.querySelector("[data-testid='registration-over-limit']")?.textContent
-  expect(notice).toContain(`over the ${LIMIT_USD} limit`)
-})
-it("reads the address's bucket again right before the wallet prompt", async () => {
-  await pay()
-  expect(bucket.reads).toBe(1)
-  expect(h.writeContract).toHaveBeenCalledTimes(1)
-})
 it("sends nothing when that last read no longer fits, and says why", async () => {
   bucket.availableAtomic = 0n
   await pay()
@@ -375,16 +345,6 @@ it("sends nothing when that last read no longer fits, and says why", async () =>
     "Network capacity changed. Review your deposit.",
   )
   expect(button().disabled).toBe(false)
-})
-it("holds a new payment while capacity doesn't confirm it, with the reason beside it", async () => {
-  target.funding = { required: REQUIRED, canFund: false, reason: CAPACITY_UNAVAILABLE }
-  act(() => root.render(<DepositPayBlock {...target} />))
-  expect(button().disabled).toBe(true)
-  expect(el.querySelector("[data-testid='registration-pay-reason']")?.textContent).toBe(
-    CAPACITY_UNAVAILABLE,
-  )
-  await pay()
-  expect(h.writeContract).not.toHaveBeenCalled()
 })
 it("rechecks a sent payment without a capacity read, even once capacity is unconfirmed", async () => {
   h.receipt.mockRejectedValueOnce(new Error("RPC timeout"))

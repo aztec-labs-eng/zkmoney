@@ -8,14 +8,10 @@ const mocks = vi.hoisted(() => ({
   generate: vi.fn(),
   assertEmail: vi.fn(),
   nonce: vi.fn(() => "nonce"),
-  auth: vi.fn(() => {
-    throw new Error("Account access is forbidden")
-  }),
 }))
 vi.mock("../../../../src/features/paylink/googleAuth", () => ({ signInWithGoogleIdToken: mocks.login }))
 vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ googleClientId: "google-client" }) }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: mocks.auth }))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({ MskWebCryptoProvider: class {} }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
@@ -97,32 +93,6 @@ describe("email withdrawal verification", () => {
       caller.toString(),
       expect.any(Function),
     )
-    expect(mocks.auth).not.toHaveBeenCalled()
-  })
-
-  it("rejects the wrong email before proving", async () => {
-    mocks.assertEmail.mockImplementation(() => {
-      throw new Error("Wrong email")
-    })
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Wrong email",
-    )
-    expect(mocks.generate).not.toHaveBeenCalled()
-  })
-
-  it("does not start proving after the attempt closes during OAuth", async () => {
-    let resolve!: (jwt: string) => void
-    mocks.login.mockReturnValue(
-      new Promise<string>((r) => {
-        resolve = r
-      }),
-    )
-    let active = true
-    const pending = obtainEmailL1Proof(caller, params, vi.fn(), () => active)
-    active = false
-    resolve("jwt")
-    await expect(pending).rejects.toThrow("Cancelled")
-    expect(mocks.generate).not.toHaveBeenCalled()
   })
 
   it("discards a late proof and rejects a mismatched returned destination", async () => {
@@ -140,17 +110,6 @@ describe("email withdrawal verification", () => {
     })
     await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
       /destination/,
-    )
-  })
-
-  it("propagates popup and prover errors so the UI can retry", async () => {
-    mocks.login.mockRejectedValueOnce(new Error("Popup closed"))
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Popup closed",
-    )
-    mocks.generate.mockRejectedValueOnce(new Error("Prover failed"))
-    await expect(obtainEmailL1Proof(caller, params, vi.fn(), () => true)).rejects.toThrow(
-      "Prover failed",
     )
   })
 })

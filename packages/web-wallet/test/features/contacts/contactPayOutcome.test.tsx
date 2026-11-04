@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 
 const m = vi.hoisted(() => ({
@@ -14,13 +15,9 @@ const m = vi.hoisted(() => ({
 vi.mock("../../../src/features/operations/operations", async () =>
   (await import("../../support/fakeOperations")).fakeOperationsModule(),
 )
-vi.mock("@obsidion/front-core", async () => ({
-  ...(await vi.importActual("@obsidion/front-core/dist/engine/balances.js")),
-  ...(await vi.importActual("@obsidion/front-core/dist/hooks/useStore.js")),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },
-  useAccountContext: () => ({ obsidionAccount: {} }),
-  useAssetContext: () => ({ tokenService: {}, balances: balancesOf({ main: 100n * 10n ** 18n }) }),
-  useAztecContext: () => ({ obsidionWallet: {} }),
   useContractServiceContext: () => ({ contractService: {} }),
   TxInFlightError: class TxInFlightError extends Error {},
   INTERRUPTED_ERRORS: {},
@@ -37,9 +34,6 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: m.report
 vi.mock("../../../src/ui/format", () => ({ parseAmount: Number, floorToCents: () => "100" }))
 vi.mock("../../../src/ui/PayModalChrome", () => ({ PayModalChrome: () => null }))
 vi.mock("../../../src/platform/xmtp/MessagingBanner", () => ({ MessagingBanner: () => null }))
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => ({ handle: "me" }),
-}))
 vi.mock("../../../src/features/contacts/contactsView", () => ({ findContactEntry: () => m.entry }))
 vi.mock("../../../src/features/contacts/unsavedContact", () => ({
   lookUpUnsavedContact: async () => null,
@@ -49,9 +43,11 @@ vi.mock("../../../src/features/contacts/contactPay", () => ({
   recipientUpgraded: m.upgraded,
   RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
-vi.mock("../../../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
+vi.mock("../../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../../src/features/actionGate", () => ({ useActionVerdict: () => "open" }))
-vi.mock("../../../src/features/contacts/ContactDetailScreen", () => ({ ContactDetailScreen: () => null }))
+vi.mock("../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
+  ContactDetailScreen: () => null,
+}))
 vi.mock("../../../src/features/contacts/PayAmountForm", () => ({ PayAmountForm: () => null }))
 vi.mock("../../../src/features/contacts/PayConfirmForm", () => ({
   PayConfirmForm: ({
@@ -67,8 +63,9 @@ vi.mock("../../../src/features/contacts/PayConfirmForm", () => ({
   ),
 }))
 
-import { ContactPayScreen } from "../../../src/features/contacts/ContactPayScreen"
+import { ContactPayScreen } from "../../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
+import { openTestSession } from "../../support/session"
 
 let container: HTMLDivElement
 let root: Root
@@ -96,6 +93,12 @@ beforeEach(async () => {
   m.pay.mockReset()
   m.upgraded.mockResolvedValue(true)
   m.entry = undefined
+  openTestSession({
+    wallet: {},
+    account: {},
+    token: { metadata: { decimals: 18 } },
+    balances: balancesOf({ main: 100n * 10n ** 18n }),
+  })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -105,6 +108,8 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
 })
+
+beforeEach(() => setIdentity({ handle: "me" }))
 
 describe("send outcome tracking", () => {
   it.each([true, false])(

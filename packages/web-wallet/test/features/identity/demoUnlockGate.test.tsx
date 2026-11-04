@@ -17,23 +17,16 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 // Each test re-imports the front-core graph; the first one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000 })
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  // A cold session before the storage probe lands: no account, no error to retry from.
-  useAccountContext: () => ({
-    obsidionAccount: undefined,
-    accountExists: undefined,
-    unlockError: undefined,
-    retryUnlock: vi.fn(),
-  }),
-  useAztecContext: () => ({ obsidionWallet: undefined }),
-}))
-
 let container: HTMLDivElement
 let root: Root
 
 async function render(): Promise<string> {
-  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate")
+  const { UnlockGate } = await import("../../../src/features/identity/UnlockGate/UnlockGate")
+  const { memoryStore } = await import("@obsidion/front-core")
+  const { openTestSession } = await import("../../support/session")
+  // A cold session before the account record loads: no wallet, no account, no error to retry from.
+  const unread = memoryStore({ value: undefined, loaded: false }).readonly
+  openTestSession({ accountRecord: { view: unread } })
   await act(async () => {
     root.render(
       <MemoryRouter>

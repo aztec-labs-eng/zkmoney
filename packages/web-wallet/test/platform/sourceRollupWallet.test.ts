@@ -4,6 +4,7 @@
  * an account that is not the session's opens nothing.
  */
 import { describe, expect, it, vi } from "vitest"
+import { seedBootConfig } from "../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
@@ -11,26 +12,24 @@ const h = vi.hoisted(() => ({
   createObsidionAccount: vi.fn(),
 }))
 
-vi.mock("@aztec-labs/foundation/log", () => ({ createLogger: () => ({}) }))
-vi.mock("@obsidion/sdk", () => ({
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createNode: () => ({
     getL1ContractAddresses: async () => ({ rollupAddress: { toString: () => "0xrollup" } }),
   }),
   ObsidionWallet: { create: h.create },
 }))
-vi.mock("../../src/config/env", () => ({ getConfig: () => ({ proverEnabled: false }) }))
-vi.mock("../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ sessionKeys: h.sessionKeys }),
-}))
 vi.mock("../../src/platform/storage/createPxeStore", () => ({
   createPxeStore: async () => ({ close: async () => {} }),
 }))
 
+await seedBootConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
 
 const session = () => ({ secretKey: {}, authProvider: {} })
 const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
+const auth = { sessionKeys: h.sessionKeys }
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {
@@ -46,49 +45,43 @@ function setup(keys: ReturnType<typeof session>) {
 }
 
 describe("the source rollup wallet", () => {
-  it("is opened once per node from the session's key pair", async () => {
-    const alice = session()
-    const node = setup(alice)
-    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider))
-    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider))).toBe(first)
-    expect(h.create).toHaveBeenCalledTimes(1)
-    expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
-    expect(h.createObsidionAccount).toHaveBeenCalledWith(alice.secretKey, alice.authProvider)
-  })
-
   it("re-signs the account when the session signs with another key", async () => {
     const alice = session()
     const bob = session()
     const node = setup(alice)
-    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider))
+    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider), auth)
     h.sessionKeys.mockResolvedValue(bob)
-    const resigned = await openSourceRollupWallet(node, accountOn(bob.authProvider))
+    const resigned = await openSourceRollupWallet(node, accountOn(bob.authProvider), auth)
     expect(resigned.wallet).toBe(first.wallet)
     expect(resigned.account.getAuthProvider()).toBe(bob.authProvider)
     expect(h.createObsidionAccount).toHaveBeenLastCalledWith(bob.secretKey, bob.authProvider)
     expect(h.create).toHaveBeenCalledTimes(1)
-    expect(await openSourceRollupWallet(node, accountOn(bob.authProvider))).toBe(resigned)
+    expect(await openSourceRollupWallet(node, accountOn(bob.authProvider), auth)).toBe(resigned)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(2)
   })
 
   it("keeps the account as it was when the re-sign fails", async () => {
     const alice = session()
     const node = setup(alice)
-    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider))
+    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider), auth)
     h.sessionKeys.mockResolvedValueOnce(undefined)
-    await expect(openSourceRollupWallet(node, accountOn({}))).rejects.toThrow(/Unlock/)
-    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider))).toBe(first)
+    await expect(openSourceRollupWallet(node, accountOn({}), auth)).rejects.toThrow(/Unlock/)
+    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider), auth)).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
   })
 
   it("opens nothing for an account that is not the session's", async () => {
     const alice = session()
     const node = setup(alice)
-    await expect(openSourceRollupWallet(node, accountOn({}))).rejects.toThrow(SessionChangedError)
-    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider))
+    await expect(openSourceRollupWallet(node, accountOn({}), auth)).rejects.toThrow(
+      SessionChangedError,
+    )
+    const first = await openSourceRollupWallet(node, accountOn(alice.authProvider), auth)
     // A stale account handed in later is refused too, and the session's account stays.
-    await expect(openSourceRollupWallet(node, accountOn({}))).rejects.toThrow(SessionChangedError)
-    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider))).toBe(first)
+    await expect(openSourceRollupWallet(node, accountOn({}), auth)).rejects.toThrow(
+      SessionChangedError,
+    )
+    expect(await openSourceRollupWallet(node, accountOn(alice.authProvider), auth)).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
   })
 })

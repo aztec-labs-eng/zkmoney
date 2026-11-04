@@ -4,8 +4,6 @@ import type { Address } from "viem"
 const readContract = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  getOxideTuple: vi.fn(),
-  requireTupleField: vi.fn(),
   l1PublicClient: () => ({ readContract }),
 }))
 

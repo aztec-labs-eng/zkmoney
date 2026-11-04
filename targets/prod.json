@@ -5,6 +5,8 @@
   "network": "mainnet",
   "ssmPrefix": "/obsidion/prod",
   "l1RpcUrl": "https://ethereum-rpc.publicnode.com",
+  "domain": "zk.money",
+  "zkmoneyApi": true,
   "shared": {
     "l1ChainId": 1,
     "xmtpEnv": "production",
