@@ -555,7 +555,7 @@ describe("a deployment with two bridges", () => {
     ])
   })
 
-  it("publishes a fork's Maker PSM and Uniswap v3 adapters on the multi_step executor", () => {
+  it("publishes a fork's Maker PSM, Uniswap v3 and Curve adapters on the multi_step executor", () => {
     const rows = twoRows()
     rows.features!.multistep = {
       project: "multi_step",
@@ -567,6 +567,7 @@ describe("a deployment with two bridges", () => {
         skyConverterAdapter: A("84"),
         makerPsmAdapter: A("85"),
         uniswapV3Adapter: A("86"),
+        curveAdapter: A("87"),
       },
       variables: {},
     }
@@ -578,6 +579,7 @@ describe("a deployment with two bridges", () => {
       skyConverter: A("84"),
       makerPsm: A("85"),
       uniswapV3: A("86"),
+      curve: A("87"),
     })
   })
 

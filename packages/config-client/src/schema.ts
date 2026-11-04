@@ -55,7 +55,14 @@ const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
 
-const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
+/** A token symbol, or the kebab-case tag of a vault position whose share symbol another vault shares. */
+const assetSymbol = z
+  .string()
+  .max(32)
+  .regex(
+    /^(?:[A-Za-z][A-Za-z0-9]{0,15}|[a-z0-9]+(?:-[a-z0-9]+)*)$/,
+    "asset: a token symbol or a vault tag",
+  )
 
 /**
  * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is

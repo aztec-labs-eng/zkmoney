@@ -2,7 +2,7 @@
  * The sandbox's vault positions, from `vaults.json`. Each entry is a position over the fee token's bridge, as
  * `fea-vault-<tag>-<label>`. Its share is a MockVault the deploy makes (`mock`, the share symbol), a bridge the
  * deployment already has (`bridge`, its row key), or a vault already on L1 (`address`), which the deploy skips on an
- * L1 without it.
+ * L1 without it. An entry's `variables` (such as a Curve conversion's `curvePool`) join its feature's.
  */
 import { existsSync, readFileSync } from "fs"
 import { fileURLToPath } from "url"
@@ -27,6 +27,7 @@ export interface SandboxVault {
   riskText: string
   conversion: PositionConversion
   share: VaultShare
+  variables?: Record<string, string>
 }
 
 /** A vault's share bridge, when the deploy made one, and its position feature. */
@@ -63,7 +64,10 @@ export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
 }
 
 function sandboxVault(entry: unknown, where: string): SandboxVault {
-  const { tag, name, riskText, conversion, share } = (entry ?? {}) as Record<string, unknown>
+  const { tag, name, riskText, conversion, share, variables } = (entry ?? {}) as Record<
+    string,
+    unknown
+  >
   const fail = (what: string): never => {
     throw new Error(`${where}: ${what}`)
   }
@@ -80,8 +84,17 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
     typeof value === "string" &&
     (kind === "mock" || kind === "bridge" || (kind === "address" && isAddress(value)))
   if (!valid) fail("share must be one of { mock: <symbol> }, { bridge: <key> }, { address }")
+  if (variables !== undefined && !isVariables(variables)) {
+    fail("variables must map names other than conversion to strings")
+  }
   return entry as SandboxVault
 }
+
+const isVariables = (value: unknown): value is Record<string, string> =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.entries(value).every(([key, v]) => key !== "conversion" && typeof v === "string")
 
 /**
  * Each vault's position over the `main` bridge. A mock or L1 vault gets a share Portal from `deployPortal`, as
@@ -103,7 +116,7 @@ export async function deployVaultPositions(params: {
       project: "position",
       bridges: { main: params.main.key, position },
       contracts: {},
-      variables: { conversion: vault.conversion },
+      variables: { ...vault.variables, conversion: vault.conversion },
     })
     if ("bridge" in vault.share) {
       if (!params.bridgeKeys.includes(vault.share.bridge)) {
