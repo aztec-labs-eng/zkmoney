@@ -6,7 +6,6 @@ cycle features/backupPasskey -> features/operations
 cycle features/backupPasskey -> features/paylink
 cycle features/backupPasskey -> features/savings  # ZKM-1710
 cycle features/backupPasskey -> features/withdraw
-cycle features/broadcasts -> features/backupPasskey
 cycle features/broadcasts -> features/deposit
 cycle features/contacts -> features/allowance
 cycle features/contacts -> features/limits
@@ -127,8 +126,6 @@ platform platform/xmtp/adapters.ts -> features/contacts/registryResolution.ts
 platform platform/xmtp/xmtpLifecycle.ts -> errors/catalog.copy.ts
 platform platform/xmtp/xmtpLifecycle.ts -> lib/externalState.ts
 rank features/allowance/readAllowanceUsage.ts -> features/broadcasts/slotExecutor.ts
-rank features/broadcasts/rotationBroadcastExecutor.ts -> features/backupPasskey/backupRotationStore.ts
-rank features/broadcasts/slotExecutor.ts -> features/backupPasskey/backupRotationStore.ts
 rank features/contacts/ContactPayScreen/ContactPayScreen.tsx -> features/requests/requestOpened.ts
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/NonContactRequestsScreen.tsx
 rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/nonContactView.ts

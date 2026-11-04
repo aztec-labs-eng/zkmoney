@@ -11,10 +11,6 @@ storage packages/front-core/src/core/services/paylink/PendingPaylinkMigrationSto
 storage packages/front-core/src/core/services/paylink/PendingPaylinkMigrationStore.ts recordStorage  # ZKM-1625
 storage packages/front-core/src/core/services/savings/SavingsMoveStorage.ts adapter  # ZKM-1763
 storage packages/front-core/src/core/services/savings/SavingsMoveStorage.ts recordStorage  # ZKM-1763
-storage packages/front-core/src/core/storages/BackupRotationStore.ts adapter  # ZKM-1763
-storage packages/front-core/src/core/storages/BackupRotationStore.ts recordStorage  # ZKM-1763
-storage packages/front-core/src/core/storages/PreviousAccountWatchStore.ts adapter  # ZKM-1763
-storage packages/front-core/src/core/storages/PreviousAccountWatchStore.ts recordStorage  # ZKM-1763
 storage packages/front-core/src/xmtp/inboxDriver.ts adapter  # ZKM-1763
 storage packages/web-wallet/src/dev/seedDemo.ts walletStorage  # ZKM-1625
 storage packages/web-wallet/src/features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx webStorage  # ZKM-1625
