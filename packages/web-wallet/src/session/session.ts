@@ -55,6 +55,7 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { selectPositionHoldings, type PositionHoldings } from "@obsidion/front-core/positions"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -286,6 +287,21 @@ export function openSession(deps: SessionDeps) {
       milestones.sync,
     ))
   let positions: ReadonlyStore<PositionsRegistry | undefined> | undefined
+  let holdings: ReadonlyStore<PositionHoldings> | undefined
+  const balanceScopeOf = () =>
+    derived([accountRecord?.view ?? NOTHING_STORED], (row) =>
+      row.value ? balanceScope(deps.network, row.value.completeAddress) : null,
+    )
+  const registry = () => {
+    deps.positionCatalog.demand()
+    return (positions ??= createPositions({
+      catalog: derived([deps.positionCatalog], (state) =>
+        state.status === "ready" ? state.value : undefined,
+      ),
+      balances: balancesOf().records,
+      scope: balanceScopeOf(),
+    }))
+  }
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
   const runtime = startRuntime([tracker, ...features.tasks], {
@@ -344,16 +360,14 @@ export function openSession(deps: SessionDeps) {
     },
     /** The positions the wallet shows; undefined until the page's catalog is read. */
     get positions() {
-      deps.positionCatalog.demand()
-      return (positions ??= createPositions({
-        catalog: derived([deps.positionCatalog], (state) =>
-          state.status === "ready" ? state.value : undefined,
-        ),
-        balances: balancesOf().records,
-        scope: derived([accountRecord?.view ?? NOTHING_STORED], (row) =>
-          row.value ? balanceScope(deps.network, row.value.completeAddress) : null,
-        ),
-      }))
+      return registry()
+    },
+    /** What each vault position holds and is worth, and their total. */
+    get positionHoldings(): ReadonlyStore<PositionHoldings> {
+      return (holdings ??= derived(
+        [registry(), balancesOf().records, balanceScopeOf(), features.services.positionFigures],
+        selectPositionHoldings,
+      ))
     },
     get requests() {
       return features.views().requests

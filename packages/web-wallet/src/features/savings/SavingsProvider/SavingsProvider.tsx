@@ -10,7 +10,7 @@ import {
   type After,
 } from "@obsidion/front-core"
 import { getSavingsMoveStore } from "../savingsMoveStore"
-import { savingsShown } from "../savingsGateway"
+import { escrowShown } from "../savingsGateway"
 import { useSession } from "../../../session/session"
 
 /** How often a pending move's deposit is looked for. */
@@ -26,7 +26,7 @@ const LOOKUP_AFTER: After = { firstBalance: true }
  */
 export function WebSavingsProvider({ children }: { children: ReactNode }) {
   const { milestones, withdrawals, balances, savings, positions } = useSession()
-  const shown = useStore(positions, savingsShown)
+  const shown = useStore(positions, escrowShown)
   const ready = useAfter(milestones, LOOKUP_AFTER)
   const built = useResource(savings)
   const source = ready && built ? built : null

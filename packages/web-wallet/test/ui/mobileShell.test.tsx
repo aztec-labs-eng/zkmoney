@@ -28,7 +28,7 @@ vi.mock("../../src/features/actionGate", () => ({
   },
 }))
 // Savings reads the booted profile, which this suite never boots.
-vi.mock("../../src/features/savings/savingsGateway", () => ({
+vi.mock("../../src/features/savings/savingsView", () => ({
   savingsShown: () => state.savings,
 }))
 vi.mock("../../src/features/operations/operations", async () =>

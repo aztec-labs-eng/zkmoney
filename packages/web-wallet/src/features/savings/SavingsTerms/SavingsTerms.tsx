@@ -1,3 +1,7 @@
+import { fmt } from "../../../lib/fmt"
+import copy from "./SavingsTerms.copy"
+import styles from "./SavingsTerms.module.css"
+
 /** Where Savings' terms live: ours, then Sky's, whose vault holds the funds. */
 export const SAVINGS_TERMS = {
   zkMoney: "https://docs.zk.money/terms",
@@ -11,25 +15,39 @@ const link = (href: string, text: string) => (
   </a>
 )
 
-/** The acceptance a move into Savings needs before it can be confirmed: the terms, and one box. */
+/**
+ * The acceptance a move into Savings needs before it can be confirmed: the terms, and one box. A
+ * vault position names its own risks, from its profile entry.
+ */
 export function SavingsTermsAccept({
   accepted,
   onChange,
+  riskText,
 }: {
   accepted: boolean
   onChange: (accepted: boolean) => void
+  riskText?: string
 }) {
   return (
-    <div className="ww-savings__terms">
+    <div className={styles.terms}>
       <p className="ww-sheet__note">
-        Savings is governed by zk.money's {link(SAVINGS_TERMS.zkMoney, "Terms of Use")} and Sky's{" "}
-        {link(SAVINGS_TERMS.sky, "Terms of Use")} and {link(SAVINGS_TERMS.skyRisks, "User Risks")}.
-        By using it, you acknowledge and agree that you have read and understood these terms and the
-        risks involved.
+        {copy.governedBy}
+        {link(SAVINGS_TERMS.zkMoney, copy.termsOfUse)}
+        {riskText === undefined ? (
+          <>
+            {copy.skys}
+            {link(SAVINGS_TERMS.sky, copy.termsOfUse)}
+            {copy.and}
+            {link(SAVINGS_TERMS.skyRisks, copy.userRisks)}
+            {copy.acknowledge}
+          </>
+        ) : (
+          fmt(copy.vaultRisk, { riskText })
+        )}
       </p>
-      <label className="ww-deposit-warning__again ww-savings__terms-accept">
+      <label className={`ww-deposit-warning__again ${styles.accept}`}>
         <input type="checkbox" checked={accepted} onChange={(e) => onChange(e.target.checked)} />
-        Confirm you have read and accept the terms
+        {copy.accept}
       </label>
     </div>
   )

@@ -4448,23 +4448,6 @@
 .ww-deposit-disclaimer .ww-deposit-warning__again {
   color: #fff;
 }
-/* A move into Savings: the terms, then the box that accepts them, above Confirm. */
-.ww-savings__terms {
-  display: grid;
-  gap: 10px;
-  padding-top: 4px;
-}
-.ww-savings__terms a {
-  color: var(--text-primary);
-  text-decoration: underline;
-}
-.ww-savings__terms-accept {
-  align-items: flex-start;
-  color: var(--text-primary);
-}
-.ww-savings__terms-accept input {
-  margin-top: 1px;
-}
 @media (max-width: 640px) {
   .ww-deposit-warning.ww-deposit-sheet {
     padding: 32px 24px;
@@ -7602,74 +7585,10 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-account-switcher__total b {
   color: var(--text-primary);
 }
-.ww-savings__card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px;
-  box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: var(--surface-faint);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.ww-savings__card h3 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-/* The calculator as a card of its own under the token card: a row, pressable as one. */
-.ww-shell .ww-savings__calc {
-  width: 100%;
-  padding: 20px 24px;
-  background: var(--surface-faint);
-  text-align: left;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.ww-savings__glyph--calc {
-  background: var(--surface-strong);
-  color: var(--text-primary);
-}
 /* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
 .ww-shell .ww-savings-move-row .zkm-activity-row__name {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.ww-savings__glyph {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(238, 208, 78, 0.14);
-  color: var(--accent-gold);
-  font-size: 18px;
-  font-weight: 600;
-}
-.ww-savings__token {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-}
-.ww-savings__token > span:nth-child(2) {
-  flex: 1;
-  display: grid;
-  gap: 2px;
-}
-.ww-savings__token b {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.ww-savings__token small {
-  color: var(--text-secondary);
-  font-size: 13px;
 }
 
 /* The calculator sheet. */

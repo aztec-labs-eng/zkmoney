@@ -11,6 +11,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  positionsLookup,
   resource,
   reorg,
   savingsLookup,
@@ -24,6 +25,11 @@ import {
   type Resource,
   type SipaProcessingState,
 } from "@obsidion/front-core"
+import {
+  positionsServiceTasks,
+  type PositionFigures,
+  type PositionMoves,
+} from "@obsidion/front-core/positions"
 import {
   createWalletSyncSource,
   type ObsidionAccount,
@@ -77,6 +83,8 @@ import type { RailPending } from "../features/registration/sponsoredRailReadines
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
 import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
+import { positionMovesOf, positionsResource } from "../features/savings/positionsSession"
+import { l2TokenService } from "../features/token/l2TokenService"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
@@ -102,7 +110,7 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 ).readonly
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(core: SessionCore) {
+function views(core: SessionCore, positionMoves: PositionMoves) {
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(activity)
@@ -116,7 +124,7 @@ function views(core: SessionCore) {
     })),
     legacyUnlisted,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
+  const base = feedBase(requests, withdrawals, sipaDeposits, processing, positionMoves.list)
   const rows = bellRows(activity, notifications, reads.open)
   const sources = notificationSources(
     base,
@@ -148,10 +156,12 @@ export function sessionTasks(
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
   const stops: Array<() => void> = []
+  const positionMoves = positionMovesOf(db)
+  const positionFigures = memoryStore<PositionFigures>({})
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(core)
+    built = views(core, positionMoves)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
     if (signIn) {
       // The payer of each paid request becomes a full contact.
@@ -219,6 +229,21 @@ export function sessionTasks(
           refreshBalance: () => scan.refreshBalance(),
         }),
     )
+    const positions = positionsResource(
+      {
+        db,
+        withdrawals,
+        catalog: deps.positionCatalog,
+        wallet,
+        account,
+        token,
+        contractService,
+        figures: positionFigures,
+        refreshBalance: () => scan.refreshBalance(),
+        wakeTracker: () => void wake(core.withdrawalTracker),
+      },
+      positionMoves,
+    )
     const rescan = rescanWithdrawals({
       store: withdrawals,
       deployment: () => getOxideTuple(getConfig()),
@@ -229,6 +254,14 @@ export function sessionTasks(
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
       savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
+      positionsLookup({
+        wallet,
+        account,
+        catalog: deps.positionCatalog,
+        reader: l2TokenService,
+        scan,
+      }),
+      ...positionsServiceTasks(positions),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
         savingsToken: savingsRescanToken,
@@ -241,7 +274,7 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
     ]
-    return { scan, savings, tasks }
+    return { scan, savings, positions, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -469,11 +502,18 @@ export function sessionTasks(
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** Null for a visitor; its value is null where the deployment has no vault position. */
+      positionsService: work?.positions ?? null,
+      /** The account's vault moves. */
+      positionMoves,
+      /** Each vault position's share price and rate; the positions' figures task writes it. */
+      positionFigures: positionFigures.readonly,
     },
     close() {
       for (const stop of stops) stop()
       work?.scan.dispose()
       work?.savings.close()
+      work?.positions.close()
       sipaKeys?.close()
       registrationReads.close()
       pricing.sweepFee.close()

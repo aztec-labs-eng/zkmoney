@@ -13,7 +13,6 @@ import {
   savingsEarningsPending,
   selectHome,
   selectHomeMain,
-  useSavings,
   useStore,
   useResource,
 } from "@obsidion/front-core"
@@ -40,7 +39,9 @@ import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
-import { SavingsCards } from "../../../features/savings/SavingsCards"
+import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
+import { PositionLines } from "../../../features/savings/PositionLines/PositionLines"
+import { savingsFeed, useSavingsView } from "../../../features/savings/savingsView"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -111,7 +112,7 @@ function QuickActions() {
   const guard = useActionGuard()
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
-  const savings = useSavings()
+  const savings = useSavingsView()
   const apy = savings.position?.apy
   const slides = [
     ...(savings.available
@@ -279,7 +280,7 @@ function Home() {
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
   const [hideBal, setHideBal] = useHideBalances()
-  const savings = useSavings()
+  const savings = useSavingsView()
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
@@ -297,12 +298,15 @@ function Home() {
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
-  const { items: savingsItems, hydrated: savingsHydrated, ledger: savingsLedger } = feed.savings
+  const engine = savings.holdings !== undefined
+  const savingsList = savingsFeed(feed, engine)
+  // Position moves carry no cost basis: the earned figure is the escrow's alone.
+  const savingsLedger = engine ? undefined : feed.savings.ledger
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({
-    moves: savingsItems,
+    moves: feed.savings.items,
     items: feed.items,
-    sharePrice: savings.position?.sharePrice,
+    sharePrice: engine ? undefined : savings.position?.sharePrice,
     network: networkId,
   })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
@@ -555,13 +559,16 @@ function Home() {
             )}
           </div>
         )}
+        {onSavings && !hideBal && savings.lines.length > 0 && (
+          <PositionLines lines={savings.lines} />
+        )}
       </div>
       <UpgradeBanner />
       <RotationApprovalLine />
       <PreviousAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
-        savingsHydrated && savingsItems.length === 0 ? (
+        savingsList.hydrated && savingsList.items.length === 0 ? (
           <div className={styles.homeCta}>
             <SavingsArt />
             <PrimaryGradientButton
@@ -571,8 +578,8 @@ function Home() {
           </div>
         ) : (
           <HomeTransactions
-            items={savingsItems}
-            hydrated={savingsHydrated}
+            items={savingsList.items}
+            hydrated={savingsList.hydrated}
             row={(item) => <SavingsActivityRow item={item} />}
             onViewAll={() => navigate("/activity?account=savings")}
           />
@@ -626,7 +633,12 @@ function Home() {
         ) : onSavings ? (
           <div className={styles.savingsMain}>
             {card}
-            <SavingsCards onCalculator={() => setSheet("calculator")} />
+            <SavingsCards
+              onCalculator={() => setSheet("calculator")}
+              {...(savings.holdings
+                ? { vaults: savings.holdings.positions.filter((p) => !p.exitOnly) }
+                : {})}
+            />
           </div>
         ) : (
           card

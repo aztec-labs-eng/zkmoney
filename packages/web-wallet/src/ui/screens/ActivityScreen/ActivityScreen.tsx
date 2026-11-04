@@ -16,6 +16,7 @@ import {
   type ActivityPages,
 } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
+import { onEngine, savingsFeed } from "../../../features/savings/savingsView"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
@@ -83,7 +84,7 @@ export function ActivityScreen() {
 
 function Activity({ pages }: { pages: ActivityPages }) {
   const { feed } = useActivityHost()
-  const { activity } = useSession()
+  const { activity, positions } = useSession()
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -91,10 +92,11 @@ function Activity({ pages }: { pages: ActivityPages }) {
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const hydrated = savings ? feed.savings.hydrated : feed.hydrated
-  const total = savings ? feed.savings.items.length : items.length
+  const savingsList = savingsFeed(feed, useStore(positions, onEngine))
+  const hydrated = savings ? savingsList.hydrated : feed.hydrated
+  const total = savings ? savingsList.items.length : items.length
   const list: [string, ReactNode[]][] = savings
-    ? groupByDay(selectActivity(feed.savings.items, filter)).map(([label, items]) => [
+    ? groupByDay(selectActivity(savingsList.items, filter)).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
