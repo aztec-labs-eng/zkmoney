@@ -31,8 +31,17 @@ Claims on the page are restricted to what the product docs in `packages/desktop-
 
 ## Hosting
 
-Static output, deployable the same way as `packages/desktop-download-web` (prebuilt Vercel deploy from a workflow, with the apex and a staging host attached). `vercel.json` pins the build and the immutable cache headers. No deploy workflow exists yet; adding one is a `.github/**` change under CODEOWNERS review.
+The apex distribution serves `dist/` from an S3 bucket (`iac/apex`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. Unknown paths 404.
+
+Deploy with the `Deploy Marketing Web` workflow (`.github/workflows/deploy-marketing-web.yml`), which builds and runs `.github/scripts/marketing-web-publish.sh <target>`. By hand:
+
+```shell
+pnpm --filter @obsidion/marketing-web build
+AWS_PROFILE=zkmoney-staging .github/scripts/marketing-web-publish.sh staging
+```
+
+Hashed `assets/` are cached for a year; everything else, `index.html` included, revalidates on every load.
 
 ## Analytics
 
-`src/metrics.ts` sends identifier-free pings (page view with its traffic source, call-to-action clicks, film opens) through the wallet's `/svc/usage` proxy to PostHog, and carries the visit's source onto wallet links. Events, values and the dashboard: [Marketing site](../../docs/analytics/dashboards.md#9-marketing-site). A new `data-cta` value must also join the API's `cta` enum (`packages/backend/zkmoney-api/src/routes/events.ts`), which `test/metrics.test.ts` mirrors.
+`src/metrics.ts` sends identifier-free pings (page view with its traffic source, call-to-action clicks, film opens) through the wallet's `/svc/usage` proxy to PostHog, and carries the visit's source onto wallet links. The API forwards only the events and values on its allowlist (`packages/backend/zkmoney-api/src/routes/events.ts`), so a new event or `data-cta` value must join it too; `test/metrics.test.ts` mirrors the `cta` enum.
