@@ -893,7 +893,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         return built
       })
       dispatch({ type: "keys", created: account.getAddress().toString(), recovered: s().recovered })
-      return collectOnboardingKeys(account)
+      return collectOnboardingKeys(own, account)
     })
   }
 

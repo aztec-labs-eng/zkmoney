@@ -60,7 +60,7 @@ import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 import {
   loadDepositTokens,
   settlementOf,
@@ -311,6 +311,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 }
 
 export interface SelfSweepOptions {
+  own: Pick<Session, "sipaDeposits" | "sipaProcessingObserver">
   wagmi: Config
   /** Required in bridge mode: the address the deposit fee is paid to. */
   destination?: Address
@@ -330,7 +331,7 @@ export async function sweepChannel(params: {
   record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
-  opts: SelfSweepOptions
+  opts: Omit<SelfSweepOptions, "own">
 }): Promise<L1ExitChannel> {
   const { config, record, opts } = params
   if (!isDesktopL1SubmitActive()) {
@@ -451,9 +452,9 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
       Promise.resolve(
         sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
       ),
-    store: session().sipaDeposits,
+    store: opts.own.sipaDeposits,
     checkCapacity: (live) =>
-      session().sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+      opts.own.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
       Promise.resolve(undefined),
   })
 }

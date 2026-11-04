@@ -104,7 +104,7 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
-import { session as openedStores, signedInAccount } from "../../session/session"
+import { session as openedStores, signedInAccount, type Session } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
@@ -170,8 +170,8 @@ export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
 }
 
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
-async function sessionRootKey(wallet: ObsidionWallet) {
-  const keys = await unlockedSessionKeys(wallet)
+async function sessionRootKey(own: Pick<Session, "auth">, wallet: ObsidionWallet) {
+  const keys = await unlockedSessionKeys(own, wallet)
   if (!keys) throw new Error("wallet locked")
   return { keys, rootPubkeyHex: keys.pubkeyHex.slice(2) }
 }
@@ -189,7 +189,7 @@ export async function buildBackupAddDeps(input: {
   rotations: BackupRotations
 }): Promise<BackupAddDeps> {
   const { auth, identity } = openedStores()
-  const { keys } = await sessionRootKey(input.wallet)
+  const { keys } = await sessionRootKey({ auth }, input.wallet)
   const userName = backupUserName(identity.get().value?.handle, input.owner)
   return {
     owner: input.owner,
@@ -270,7 +270,7 @@ export async function buildBackupFlowDeps(input: {
   const { auth, device } = own
   const { credentialId } = device.get()
   if (!credentialId) throw new Error("wallet locked")
-  const session = await sessionRootKey(wallet)
+  const session = await sessionRootKey(own, wallet)
   const { keys, rootPubkeyHex } = session
   const envTuple = await getFeeTokenBridgeTuple(config)
   const [tuple, env] = await Promise.all([
@@ -281,6 +281,7 @@ export async function buildBackupFlowDeps(input: {
   const l2Token = requireTupleField(envTuple, "l2Token")
   const store = input.rotations
   const contractService = ContractService.getInstance()
+  const sponsorDeps = { own, wallet, account: keys.account, contractService }
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
     getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, userOpOfIntent(rotation.intent))
@@ -607,10 +608,12 @@ export async function buildBackupFlowDeps(input: {
       publishRotationAddress({ ...(await depositInput(record)), owner, rotation }),
     strandedDeposit: async (record) => {
       const { sipaAddress } = await seedRotationDeposit(await depositInput(record))
-      return readStrandedToken(sipaAddress, tuple.token, wallet.networkId).catch((err: unknown) => {
-        if (err instanceof EmptyDepositError) throw err
-        throw new DepositReadError(errorMessage(err))
-      })
+      return readStrandedToken(own, sipaAddress, tuple.token, wallet.networkId).catch(
+        (err: unknown) => {
+          if (err instanceof EmptyDepositError) throw err
+          throw new DepositReadError(errorMessage(err))
+        },
+      )
     },
     republish: async (record) => {
       await republishRotationAddress(owner, record, async () =>
@@ -625,7 +628,7 @@ export async function buildBackupFlowDeps(input: {
       const tokenService = await sponsoredTokenService(wallet, keys.account, l2Token)
       const [token, sponsor, deployment] = await Promise.all([
         tokenService.fetchTokenInformation(),
-        claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
+        claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
         currentDeployment(envTuple),
       ])
       const { result } = await runOperation(
@@ -738,7 +741,7 @@ export async function buildBackupFlowDeps(input: {
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
             sponsoredTokenService(wallet, acting, token),
-            claimSponsorContext({ wallet, account: acting, contractService }, RAIL_REGISTERED),
+            claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
             userAccount: acting,

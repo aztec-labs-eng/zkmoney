@@ -734,7 +734,12 @@ describe("settling and moving", () => {
       },
     )
     expect(h.sponsor).toHaveBeenCalledWith(
-      { wallet: pxe.wallet, account: pxe.previousAccount, contractService: { contracts: true } },
+      {
+        own: expect.objectContaining({ auth: h.auth }),
+        wallet: pxe.wallet,
+        account: pxe.previousAccount,
+        contractService: { contracts: true },
+      },
       "registered",
     )
     expect(h.tokenService.setTeeSigner).toHaveBeenCalled()

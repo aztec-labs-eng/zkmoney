@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../../ui/detailRows"
 import { processingCopy } from "../processingCopy"
-import { session } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositProcessingNotice.copy"
 import styles from "./DepositProcessingNotice.module.css"
@@ -26,13 +26,14 @@ export function DepositProcessingNotice({
   help?: (detail: ReactNode) => ReactNode
 }) {
   const [checking, setChecking] = useState(false)
+  const own = useSession()
   if (state.reason.kind === "processing" && !state.blocker) return null
 
   const notice = processingCopy(state, symbol)
   const checkAgain = async () => {
     setChecking(true)
     try {
-      await session().sipaProcessingObserver?.retry(sipaAddress)
+      await own.sipaProcessingObserver?.retry(sipaAddress)
     } finally {
       setChecking(false)
     }

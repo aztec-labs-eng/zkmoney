@@ -5,7 +5,7 @@ import { getConfig } from "../config/env"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { activeNamespace, session, type Session } from "./session"
+import { activeNamespace, type Session, type SessionCore } from "./session"
 
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session, "database" | "device">
@@ -75,8 +75,11 @@ export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
  * committed. The pair is the session's, so the account
  * must be too: one built for a session since replaced is refused as `SessionChangedError`.
  */
-export async function collectOnboardingKeys(account: ObsidionAccount): Promise<OnboardingKeys> {
-  const keys = await session().auth.sessionKeys()
+export async function collectOnboardingKeys(
+  own: { auth: Pick<SessionCore["auth"], "sessionKeys"> },
+  account: ObsidionAccount,
+): Promise<OnboardingKeys> {
+  const keys = await own.auth.sessionKeys()
   if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
   if (account.getAuthProvider() !== keys.authProvider) throw new SessionChangedError()
   const { secretKey, authProvider } = keys

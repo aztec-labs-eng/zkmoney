@@ -3,10 +3,10 @@ import { fixtureState } from "./control"
 export * from "../../../src/features/broadcasts/slotExecutor"
 
 // Captures read no chain and publish nothing: every address reads as landed.
-export const slotExecutor: typeof actual.slotExecutor = (wallet, rotations) =>
+export const slotExecutor: typeof actual.slotExecutor = (wallet, own) =>
   fixtureState()
     ? { landed: async () => true, send: async () => "0x" }
-    : actual.slotExecutor(wallet, rotations)
+    : actual.slotExecutor(wallet, own)
 
 export const broadcastTxHashes: typeof actual.broadcastTxHashes = (...args) =>
   fixtureState() ? Promise.resolve(new Set<string>()) : actual.broadcastTxHashes(...args)

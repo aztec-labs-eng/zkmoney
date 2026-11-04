@@ -170,8 +170,8 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const enabled = useShortLinksEnabled(contractService)
   const deps = useMemo((): ClaimSponsorDeps | undefined => {
     if (!obsidionWallet || !obsidionAccount || !contractService || !enabled) return undefined
-    return { wallet: obsidionWallet, account: obsidionAccount, contractService }
-  }, [obsidionWallet, obsidionAccount, contractService, enabled])
+    return { own, wallet: obsidionWallet, account: obsidionAccount, contractService }
+  }, [own, obsidionWallet, obsidionAccount, contractService, enabled])
 
   const bytes = useMemo(() => (code ? codePayload(code) : undefined), [code])
   let link: ShortLink | undefined

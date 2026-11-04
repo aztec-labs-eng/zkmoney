@@ -7,14 +7,15 @@ import type { PendingRegistrationRecord, SipaDeposits } from "@obsidion/front-co
 
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { session } from "../../session/session"
+import type { Session } from "../../session/session"
 import type { OnboardingKeys } from "../../session/account"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(
+  own: Pick<Session, "auth">,
   wallet: ObsidionWallet,
 ): Promise<OnboardingKeys | undefined> {
-  const keys = await session().auth.sessionKeys()
+  const keys = await own.auth.sessionKeys()
   if (!keys) return undefined
   const { secretKey, authProvider } = keys
   const [x, y] = await authProvider.getPubkeys()

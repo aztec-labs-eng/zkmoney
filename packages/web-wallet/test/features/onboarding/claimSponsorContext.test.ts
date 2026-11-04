@@ -68,7 +68,7 @@ import {
   RAIL_REGISTRATION_BROADCAST,
   RAIL_REGISTERED,
 } from "../../../src/features/registration/rails"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, handOffAccount } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 
@@ -163,7 +163,8 @@ async function manifestDeps(fpc: string, account: string) {
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
   await seedDeviceKeys({ storageId: "a1" })
-  await openTestSession().nameClaims.put({
+  const own = openTestSession()
+  await own.nameClaims.put({
     address: account,
     handle: "taga",
     signature: "0xsig",
@@ -175,6 +176,7 @@ async function manifestDeps(fpc: string, account: string) {
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
   registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
   return {
+    own,
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
@@ -198,6 +200,23 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     expect(registrationGateWitness).not.toHaveBeenCalled()
   })
 
+  it("mints it from the NameClaim of the session a sign-in hands the flow", async () => {
+    const deps = (await manifestDeps(
+      "0x00000000000000000000000000000000000000000000000000000000000001fe",
+      "0xacc12",
+    )) as Record<string, unknown>
+    closeSession()
+    await seedDeviceKeys({ storageId: null })
+    const visitor = openTestSession()
+    await seedDeviceKeys({ storageId: "a1" })
+    const own = handOffAccount(visitor, deps.account as never)
+
+    const sponsor = await claimSponsorContext({ ...deps, own } as never, RAIL_REGISTRATION_BROADCAST)
+
+    expect(own.namespace.id).toBe("a1")
+    expect(sponsor.subscribe).toEqual({ gate: { kind: "nameClaim", ...NAME_CLAIM } })
+  })
+
   it("builds the registration witness for the acting account, not the session's", async () => {
     const deps = (await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
@@ -209,7 +228,7 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
       RAIL_REGISTERED,
     )
     expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
+    expect(collectOnboardingKeys).toHaveBeenCalledWith(deps.own, acting)
   })
 })
 

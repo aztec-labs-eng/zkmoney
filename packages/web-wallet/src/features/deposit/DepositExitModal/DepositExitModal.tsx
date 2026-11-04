@@ -240,6 +240,7 @@ export function DepositExitModal({
     const elapsed = lapTimer()
     let request: WalletPromptToken | undefined
     const opts = {
+      own,
       wagmi: l1.wagmi,
       destination: bridgeMode ? (destination as Address) : undefined,
       from: l1.account ?? undefined,

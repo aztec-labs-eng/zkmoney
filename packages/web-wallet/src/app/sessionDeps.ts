@@ -106,9 +106,9 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const pageBroadcasts: BroadcastDeps = {
-  executors: (wallet, rotations) => ({
-    rotation: rotationExecutor(wallet, getConfig(), rotations),
-    slot: slotExecutor(wallet, rotations),
+  executors: (wallet, own) => ({
+    rotation: rotationExecutor(wallet, getConfig(), own),
+    slot: slotExecutor(wallet, own),
   }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
@@ -200,7 +200,7 @@ export function openPage(
     visible: documentVisible,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi),
+    pastUser: createPastUser(tabStash, wagmi, auth),
     claims: createClaims(),
     rollup: rollupMigrationStores(),
     teeSignerSource: {

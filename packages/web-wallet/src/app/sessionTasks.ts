@@ -380,6 +380,7 @@ export function sessionTasks(
     database: deps.database,
     device: deps.device,
     identity: core.identity,
+    auth: core.auth,
     signup: page.signup,
   }
   const registrationReads = resource(
@@ -398,7 +399,7 @@ export function sessionTasks(
     },
     save: (identity) => saveIdentity(deps, identity),
   })
-  const seeding = { ...registrationBroadcasts, auth: deps.auth, config: getConfig }
+  const seeding = { ...registrationBroadcasts, config: getConfig }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
@@ -421,7 +422,7 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet, core.backupRotations),
+      ...broadcasting.executors(wallet, core),
       registration: registrationExecutor(
         wallet,
         getConfig(),
@@ -447,7 +448,7 @@ export function sessionTasks(
       ? [
           registrationRederive({ wallet }, seeding),
           registrationHeal({ wallet }, seeding),
-          sponsoredRail({ wallet, account, contractService }, railPending),
+          sponsoredRail({ wallet, account, contractService }, railPending, core),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),

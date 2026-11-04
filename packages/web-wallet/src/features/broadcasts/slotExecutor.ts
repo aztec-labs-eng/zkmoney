@@ -32,7 +32,6 @@ import {
   readyValue,
   sipaDeployArgCandidates,
   WalletError,
-  type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type SipaDeposit,
@@ -41,7 +40,7 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { session } from "../../session/session"
+import { session, type ExecutorSession } from "../../session/session"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
@@ -243,7 +242,7 @@ async function broadcastSipa(
 /** What the broadcasts task runs for the account's own deposit addresses. */
 export function slotExecutor(
   wallet: ObsidionWallet,
-  rotations: BackupRotations | null,
+  own: ExecutorSession,
 ): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
     landed: (job) => broadcastLanded(wallet, job.address, job.republishSince),
@@ -255,13 +254,14 @@ export function slotExecutor(
       if (keys?.status !== "ready")
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
       // The broadcast pays with the note a backup passkey's balance move spends.
-      if (await balanceMovingNow(rotations, keys.value.recipient.toString()))
+      if (await balanceMovingNow(own.backupRotations, keys.value.recipient.toString()))
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "balanceMove")
       const tuple = await getOxideTuple(getConfig())
+      const contractService = ContractService.getInstance()
       let sponsor: ClaimSponsorContext
       try {
         sponsor = await claimSponsorContext(
-          { wallet, account: keys.value.account, contractService: ContractService.getInstance() },
+          { own, wallet, account: keys.value.account, contractService },
           RAIL_REGISTERED,
         )
       } catch (err) {

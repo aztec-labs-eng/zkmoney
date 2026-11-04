@@ -42,7 +42,7 @@ import {
   useDepositTokens,
   type DepositTokenOption,
 } from "../../sipa/loadDepositFacts"
-import { session } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"
 import type { DepositAddress } from "../../sipa/depositTarget"
 import type { DepositTarget } from "../../sipa/depositTarget"
@@ -187,6 +187,7 @@ export function DepositFromWalletModal({
   useEffect(() => setShortfall(undefined), [balance])
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
   const prompt = useWalletPrompt()
+  const own = useSession()
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
   // Back to the confirm step; the transfer the wallet still holds is handled when it answers.
   const cancelPrompt = () => {
@@ -291,7 +292,7 @@ export function DepositFromWalletModal({
     const { store, required } = capacity
     try {
       request = prompt.begin()
-      await session().fundDeposit({
+      await own.fundDeposit({
         target: deposit,
         amountDisplay: charged!,
         from: l1.account ?? undefined,

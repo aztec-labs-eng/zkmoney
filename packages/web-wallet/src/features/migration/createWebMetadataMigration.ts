@@ -53,10 +53,10 @@ export const webMetadataMigrationKey = (
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
 /** `accountRecordStale` with this session's key and the pinned deployment. */
-export async function webAccountRecordStale(account: ObsidionAccount): Promise<boolean> {
+export async function webAccountRecordStale(own: Pick<Session, "auth">, account: ObsidionAccount) {
   const config = getConfig()
   const [keys, current, metadataCurrent] = await Promise.all([
-    collectOnboardingKeys(account),
+    collectOnboardingKeys(own, account),
     getOxideTuple(config),
     getFeeTokenBridgeTuple(config),
   ])
@@ -95,7 +95,7 @@ export async function createWebMetadataMigration(params: {
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
-  const keys = await collectOnboardingKeys(params.account)
+  const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore

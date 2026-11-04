@@ -56,9 +56,10 @@ import {
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
-import { session } from "../../session/session"
+import type { SessionCore } from "../../session/session"
 
 export interface SponsorLegDeps {
+  own: ClaimSponsorDeps["own"]
   wallet: ObsidionWallet
   account: ObsidionAccount
   config: WebWalletConfig
@@ -74,6 +75,7 @@ export interface ClaimSponsorRailDeps {
 }
 
 export interface ClaimSponsorDeps extends ClaimSponsorRailDeps {
+  own: Pick<SessionCore, "auth" | "nameClaims" | "identity">
   account: ObsidionAccount
   /**
    * The accounts a batch on the registered instance `sponsor` names: the payer, whose note it
@@ -222,12 +224,13 @@ export async function claimSponsorContext(
 /** The leg deps of one account on one registered instance. */
 const legFor =
   (
-    deps: ClaimSponsorRailDeps,
+    deps: ClaimSponsorDeps,
     config: WebWalletConfig,
     sponsor: ClaimSponsorContext,
     rail: ClaimFpcRailPolicy,
   ) =>
   (account: ObsidionAccount): SponsorLegDeps => ({
+    own: deps.own,
     wallet: deps.wallet,
     account,
     config,
@@ -355,7 +358,7 @@ export async function subscribeContext(
 
 /** The leg for an account read as holding no note. */
 async function subscribeLeg(deps: SponsorLegDeps): Promise<ClaimSubscribeContext | undefined> {
-  const keys = await collectOnboardingKeys(deps.account)
+  const keys = await collectOnboardingKeys(deps.own, deps.account)
   const gate = await gateWitness(deps, keys)
   if (!gate) return undefined
   return { gate }
@@ -375,7 +378,7 @@ async function gateWitness(
   if (deps.rail.gate === "none") return undefined
 
   const address = deps.account.getAddress().toString()
-  const { nameClaims, identity } = session()
+  const { nameClaims, identity } = deps.own
   const tag = identity.get().value?.handle ?? ""
   const record =
     (await nameClaims.get(address)) ??
@@ -480,7 +483,7 @@ async function registrationSponsor(
     if (holder) return withPayer(ctx.sponsor, holder, acting)
   }
 
-  const keys = await collectOnboardingKeys(acting)
+  const keys = await collectOnboardingKeys(deps.own, acting)
   const identity = await verifiedIdentityFor(deps, keys, ctx.config)
   const pinned = ctx.tuple ? ctx.sponsor.fpcAddress.toString() : undefined
   const targets = registrationTargets(ctx.sponsor, identity).filter(

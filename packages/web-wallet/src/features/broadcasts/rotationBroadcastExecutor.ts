@@ -48,7 +48,7 @@ import { claimSponsorContext, noteSubscribed } from "../registration/claimSponso
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
-import { session } from "../../session/session"
+import { session, type ExecutorSession } from "../../session/session"
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -94,15 +94,15 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
   }
 }
 
-/** `rotations` is the session's; a visitor's session owes no rotation broadcast, and sends none. */
+/** A visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
-  rotations: BackupRotations | null,
+  own: ExecutorSession,
 ): BroadcastExecutor<BroadcastJobOf<"rotation">> {
   const store = () => {
-    if (!rotations) throw new WalletError("wallet.notReady", "no account session")
-    return rotations
+    if (!own.backupRotations) throw new WalletError("wallet.notReady", "no account session")
+    return own.backupRotations
   }
   const bookkeeping = () => ({ store: store(), now: Date.now })
   return {
@@ -116,13 +116,14 @@ export function rotationExecutor(
       // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
-      const keys = await unlockedSessionKeys(wallet)
+      const keys = await unlockedSessionKeys(own, wallet)
       if (!keys) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
       const contractService = ContractService.getInstance()
+      const sponsorDeps = { own, wallet, account: keys.account, contractService }
       const tuple = await getFeeTokenBridgeTuple(config)
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
-        claimSponsorContext({ wallet, account: keys.account, contractService }, RAIL_REGISTERED),
+        claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
         getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),

@@ -377,7 +377,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     let outcome: Awaited<ReturnType<typeof claimTag>>
     try {
       if (!ours()) return
-      const keys = await io.collectKeys(result.account)
+      const keys = await io.collectKeys(result.own, result.account)
       if (!ours()) return
       const wallet = valueOf(result.own.wallet)
       if (!wallet) throw new WalletError("wallet.notReady")

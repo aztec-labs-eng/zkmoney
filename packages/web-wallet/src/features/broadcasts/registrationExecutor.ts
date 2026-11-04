@@ -19,6 +19,7 @@ import {
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
+import type { SessionCore } from "../../session/session"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
@@ -40,7 +41,7 @@ export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
-export interface RegistrationBroadcastStores extends DetectionStores {
+export interface RegistrationBroadcastStores extends DetectionStores, Pick<SessionCore, "auth"> {
   registrationPayloads: RegistrationPayloads
   accountRecord: Pick<AccountRecord, "get"> | null
 }
@@ -115,7 +116,7 @@ export async function registrationBroadcastPayload(
     throw new WalletError("deposit.addressRetired", "registration ended")
   if (record.replaced?.broadcastSpent)
     throw new WalletError("deposit.addressRetired", "registration broadcast spent")
-  const keys = await unlockedSessionKeys(wallet)
+  const keys = await unlockedSessionKeys(own, wallet)
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
   if (!keys || !owned) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
@@ -156,7 +157,7 @@ export function registrationExecutor(
         contractService: await readyValue(contractService),
         config,
         handle: record.tag,
-        nameClaims: own.nameClaims,
+        own,
       })
       const txHash = await broadcast(payload, attempt)
       own.registrationPayloads.delete(job.address)

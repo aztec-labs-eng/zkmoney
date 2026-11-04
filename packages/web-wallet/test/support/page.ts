@@ -66,13 +66,14 @@ export const testWagmi = createConfig({
 
 /** A visible page over the test's wallet database, with `auth` in place of its own service. */
 export function testPage(auth?: unknown): Page {
+  const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   return {
     ...testCore(),
-    auth: (auth as WebAlphaAuthService) ?? testAuth(),
+    auth: pageAuth,
     visible: memoryStore(true).readonly,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth),
     claims: createClaims(),
     rollup: rollupMigrationStores(),
     // A suite's page reaches no fleet signer and builds no contract service.

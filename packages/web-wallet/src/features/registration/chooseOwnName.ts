@@ -34,7 +34,7 @@ export type ChosenNameClaim = (
 
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
-  own: RegistrationReads & Pick<Session, "database" | "device" | "identity">,
+  own: RegistrationReads & Pick<Session, "database" | "device" | "identity" | "auth">,
   tag: string,
   account: ObsidionAccount,
   claim: ClaimOver,
@@ -55,7 +55,7 @@ export async function chooseOwnName(
   if (registrationTagConfirmed(own, open.record, burns)) {
     throw new WalletError("registration.nameConfirmed")
   }
-  const keys = await collectOnboardingKeys(account)
+  const keys = await collectOnboardingKeys(own, account)
   await claim(tag, keys, open.record)
   await saveIdentity(own, { ...identity, handle: tag, pending: true })
   console.info("[passkey] renaming the passkey to", tag)

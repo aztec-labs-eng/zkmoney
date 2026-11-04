@@ -307,14 +307,15 @@ export class PreviousAccountWatcher {
 
   /** The previous account of the session's record, with its watch opened on first sight. */
   private async find(life: Life): Promise<Found> {
-    const keys = await unlockedSessionKeys(life.wallet)
+    const own = current()
+    const keys = await unlockedSessionKeys(own, life.wallet)
     if (!keys) {
       this.clear(life)
       return {}
     }
     const signer = keys.authProvider
     const session = keys.account.getAddress()
-    const record = await current().auth.accountRecord(session.toString())
+    const record = await own.auth.accountRecord(session.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
       this.clear(life)
@@ -595,7 +596,8 @@ async function moveDeps(
   signal: AbortSignal,
 ): Promise<(token: string) => Promise<PreviousMoveDeps>> {
   const { wallet } = previous
-  const session = await unlockedSessionKeys(wallet)
+  const own = current()
+  const session = await unlockedSessionKeys(own, wallet)
   if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
   if (session.authProvider !== previous.signer) throw new SessionChangedError()
   const destination = session.account.getAddress()
@@ -603,7 +605,7 @@ async function moveDeps(
   const contractService = ContractService.getInstance()
   let named: Promise<boolean> | undefined
   const destinationOk = async () => {
-    const record = await current().auth.accountRecord(destination.toString())
+    const record = await own.auth.accountRecord(destination.toString())
     if (!record?.passkeySet) return false
     const derived = await wallet.deriveAccountAddress(session.secretKey, record.passkeySet)
     if (!derived.equals(destination) || destination.equals(previous.address)) return false
@@ -626,7 +628,7 @@ async function moveDeps(
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(wallet, account, token),
-        claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTERED),
+        claimSponsorContext({ own, wallet, account, contractService }, RAIL_REGISTERED),
       ])
       if (signal.aborted) throw new Error("the move was stopped")
       await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {

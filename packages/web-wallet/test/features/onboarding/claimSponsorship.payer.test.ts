@@ -60,7 +60,8 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
     subscribed.includes(user.toString()),
   )
   await seedDeviceKeys({ storageId: "a1" })
-  const { nameClaims } = openTestSession()
+  const own = openTestSession()
+  const { nameClaims } = own
   for (const { getAddress } of [accounts.payer, accounts.acting] as never as {
     getAddress: () => { toString(): string }
   }[])
@@ -74,6 +75,7 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
   collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
   buildClaimSubscribeWitness.mockResolvedValue({ nameHash: new Uint8Array(32) })
   return {
+    own,
     wallet: { pxe: {}, node: {} },
     account: accounts.acting,
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
@@ -104,10 +106,11 @@ describe("the payer of a sponsored batch", () => {
   it("is the acting account subscribing itself when neither holds a note", async () => {
     const payer = account("0xpayer3")
     const acting = account("0xacting3")
-    const sponsor = await claimSponsorContext(await setup([], { payer, acting }), RAIL_REGISTERED)
+    const deps = await setup([], { payer, acting })
+    const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     expect(sponsor.payer).toBeUndefined()
     expect(sponsor.subscribe).toBeDefined()
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
+    expect(collectOnboardingKeys).toHaveBeenCalledWith((deps as { own: unknown }).own, acting)
   })
 
   it("comes from the installed resolver when the deps name none", async () => {
