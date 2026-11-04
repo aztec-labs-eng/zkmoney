@@ -255,7 +255,8 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
-read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+read by the views as bigint through `useAssetContext().balances`; `transfers`, every transfer the
+chain shows that this device did not start; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
 owes, which change only
@@ -372,9 +373,9 @@ never the reverse.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
-- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
-  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
-  over records, node-tested.
+- `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
+  and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
+  pure selector over records, node-tested.
 
 **Belongs in `sdk`:**
 

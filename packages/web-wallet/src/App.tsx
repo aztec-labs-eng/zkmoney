@@ -4,9 +4,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   BalanceStorage,
   ContactStorage,
-  IssuedConnectStorage,
   ObsidionCoreProvider,
-  PendingConnectBackStorage,
   PredicateScreeningService,
   ScreeningProvider,
   TokenStorage,
@@ -66,7 +64,6 @@ import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdraw
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
-import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { contactsWriteLock } from "./platform/storage/contactsLock"
@@ -136,11 +133,6 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; every later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (Share @tag); screens reuse via get(). Shares the
-  // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
-  IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
-  // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
-  PendingConnectBackStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
@@ -241,7 +233,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      {!isDemoMode() && <PaylinkClaimMount />}
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}
       <WebSavingsProvider>

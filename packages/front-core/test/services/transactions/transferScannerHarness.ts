@@ -7,7 +7,7 @@ import {
   type TransferEventSource,
   type TransferScanPass,
 } from "../../../src/core/services/transactions/TransferEventScanner"
-import { seededActivity } from "../../utils/activityFixture"
+import { seededActivity } from "../../utils/transferFixture"
 
 export const ME = "0x" + "aa".repeat(32)
 export const ALICE = "0x" + "bb".repeat(32)
@@ -27,7 +27,7 @@ export function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
   }
 }
 
-/** A scanner over a seeded activity store and a scripted event source. */
+/** A scanner over a seeded transfer store and a scripted event source. */
 export function harness(opts: {
   contactTag?: string
   events?: ScannedTransferEvent[]
@@ -46,7 +46,7 @@ export function harness(opts: {
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
 }) {
-  const activity = seededActivity(
+  const transfers = seededActivity(
     (opts.otherRowHashes ?? []).map((txHash) => ({
       action: PaylinkActionEnum.CLAIM,
       emailPaymentAction: PaylinkActionEnum.CLAIM,
@@ -55,11 +55,11 @@ export function harness(opts: {
       status: "success",
     })) as Transaction[],
   )
-  const { backend } = activity
+  const { backend } = transfers
   const adds: Transaction[] = []
   const payouts: Transaction[] = []
-  const record = activity.record.bind(activity)
-  vi.spyOn(activity, "record").mockImplementation(async (row, recordOpts, w) => {
+  const record = transfers.record.bind(transfers)
+  vi.spyOn(transfers, "record").mockImplementation(async (row, recordOpts, w) => {
     if (opts.addThrows?.()) throw STORE_WRITE_FAILED
     ;(recordOpts?.replaces === TokenActionEnum.RECEIVE ? payouts : adds).push(row)
     return record(row, recordOpts, w)
@@ -79,8 +79,8 @@ export function harness(opts: {
     Number(backend.entries.get(`@obsidion/transfer-scan/cursor/v1/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
     source,
-    db: activity.db,
-    transactionStore: activity,
+    db: transfers.db,
+    transactionStore: transfers,
     tags: {
       resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
     },
@@ -98,5 +98,5 @@ export function harness(opts: {
     o: TransferScanPass = {},
     c: typeof ctx & { endpointScope?: string; ownAccount?: string } = ctx,
   ) => scanner.pass(c, { full: true, ...o })
-  return { scanner, ctx, pass, adds, payouts, activity, registered, listIncoming, cursor, backend }
+  return { scanner, ctx, pass, adds, payouts, transfers, registered, listIncoming, cursor, backend }
 }

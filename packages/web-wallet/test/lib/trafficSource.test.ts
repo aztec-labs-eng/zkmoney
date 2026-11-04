@@ -1,7 +1,14 @@
-import { expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ONBOARDING_EVENT_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import { ATTRIBUTED_EVENTS } from "../../src/lib/analytics"
-import { CHANNELS, TRAFFIC_SOURCES } from "../../src/lib/trafficSource"
+import {
+  CHANNELS,
+  TRAFFIC_SOURCES,
+  attribution,
+  captureLandingSource,
+  landingAttribution,
+  withLandingSource,
+} from "../../src/lib/trafficSource"
 
 // The API drops a prop value it does not list, so a new channel or source must land there too.
 it("every attributed event's channel and source survive the API's projection", () => {
@@ -15,4 +22,36 @@ it("every attributed event's channel and source survive the API's projection", (
       expect(kept, `${event}.${key}`).toEqual(expect.arrayContaining([...values]))
     }
   }
+})
+
+const X_IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone/10.80"
+
+describe("a visit handed out of an app's browser", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, "", "/")
+  })
+
+  it("reads X's browser without a referrer as an X post", () => {
+    expect(attribution("https://zk.money/", "", true).source).toBe("x-post")
+    expect(attribution("https://zk.money/", "").source).toBe("direct")
+    expect(attribution("https://zk.money/?utm_source=x-ads", "", true).source).toBe("x-ads")
+    expect(attribution("https://zk.money/", "https://t.co/abc").source).toBe("x-post")
+  })
+
+  it("carries the source in the address the phone's browser opens", () => {
+    vi.stubGlobal("navigator", { userAgent: X_IPHONE })
+    window.history.replaceState({ idx: 3 }, "", "/onboarding?invite=abc")
+    captureLandingSource(0)
+    expect(landingAttribution().source).toBe("x-post")
+    expect(window.location.search).toBe("?invite=abc&utm_source=x-post")
+    expect(window.history.state).toEqual({ idx: 3 })
+    expect(withLandingSource("https://zk.money/p?id=1#k")).toBe(
+      "https://zk.money/p?id=1&utm_source=x-post#k",
+    )
+    expect(withLandingSource("https://zk.money/?utm_source=email")).toBe(
+      "https://zk.money/?utm_source=email",
+    )
+  })
 })

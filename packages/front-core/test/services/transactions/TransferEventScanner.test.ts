@@ -47,7 +47,7 @@ describe("TransferEventScanner", () => {
   it("upgrades a payout filed as a plain receive before its lane was read", async () => {
     const lane = { flavor: "direct" as const, secret: {} as never, fallbackKeyHash: {} as never }
     const h = harness({ events: [event({ paylinkPayout: lane })] })
-    await h.activity.record(
+    await h.transfers.record(
       scannedRow({
         txHash: event().txHash,
         from: ALICE,

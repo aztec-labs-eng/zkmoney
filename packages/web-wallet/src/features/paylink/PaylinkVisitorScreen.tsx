@@ -5,6 +5,7 @@ import {
   canSelfFinalizeWithdrawal,
   withdrawalAmounts,
   type WithdrawalRecord,
+  useStore,
   useResource,
 } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -88,6 +89,7 @@ export function PaylinkVisitorScreen({
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
   const obsidionWallet = useResource(useSession().wallet)
+  const device = useStore(useSession().device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
@@ -117,7 +119,7 @@ export function PaylinkVisitorScreen({
   // read that failed decides neither, so the choice retries it instead.
   const { offer: offered, failed: offerFailed, retry: retryOffer } = useGoldenTicketOffer()
   // A ticket this browser already saw refused as spent is no ticket.
-  const offer = offered && ticketKnownSpent(link.fragment) ? null : offered
+  const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
   useEffect(() => {
     stashClaimLink(link.fragment)

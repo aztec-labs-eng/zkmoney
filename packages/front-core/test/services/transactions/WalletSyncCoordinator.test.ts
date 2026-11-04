@@ -8,7 +8,7 @@ import { WalletSyncCoordinator } from "../../../src/core/services/transactions/W
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../../../src/core/services/transactions/TransferEventScanner"
 import { BalanceStorage } from "../../../src/core/storages/BalanceStorage"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
-import { seededActivity } from "../../utils/activityFixture"
+import { seededActivity } from "../../utils/transferFixture"
 import type { RecordSet } from "../../../src/engine/persistentStore"
 import type { Transaction } from "../../../src/types/transactions"
 import { startRuntime } from "../../../src/engine/runtime"
@@ -87,11 +87,11 @@ function harness(
     ),
   }
   const milestones = { mark: vi.fn() }
-  const activity = seededActivity()
+  const transfers = seededActivity()
   const coordinator = new WalletSyncCoordinator({
     source,
-    db: activity.db,
-    transactionStore: activity,
+    db: transfers.db,
+    transactionStore: transfers,
     tags,
     contacts: { findByL2Address: async () => null },
     token: { address: "0xtok", symbol: "DAI", decimals: 18 },

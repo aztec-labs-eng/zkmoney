@@ -66,7 +66,7 @@ async function readTip(node: AztecNode, clock: Clock): Promise<void> {
   }
 }
 
-function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => void {
+export function subscribeToChainSeconds(node: AztecNode, notify: Subscriber): () => void {
   const clock: Clock = clocks.get(node) ?? {
     subscribers: new Set(),
     timer: null,

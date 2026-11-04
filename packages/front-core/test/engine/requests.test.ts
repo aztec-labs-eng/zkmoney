@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import { REQUEST_STORAGE_KEY } from "../../src/core/storages/storage-constants"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -557,8 +557,8 @@ describe("watchPayerApprovals", () => {
 
   it("approves only from a saved payment: a receive whose save failed names no one until saved", async () => {
     const backend = memoryBackend()
-    const activity = createActivity({ db: openDatabase(backend) })
-    const paying = activity.query("request", {})
+    const transfers = createTransfers({ db: openDatabase(backend) })
+    const paying = transfers.query("request", {})
     const payments = derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] }))
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
     await requests.add(request())
@@ -576,8 +576,8 @@ describe("watchPayerApprovals", () => {
       timestamp,
       networkId: "net",
     }
-    const scan = () => activity.record(scannedRow(payment))
-    await activity.ready
+    const scan = () => transfers.record(scannedRow(payment))
+    await transfers.ready
     backend.failing.commits = true
     await expect(scan()).rejects.toMatchObject({ code: "unknown" })
     expect(approve).not.toHaveBeenCalled()

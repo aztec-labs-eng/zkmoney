@@ -82,6 +82,8 @@ export interface PersistentStoreSpec<R, I extends string = never> {
    * rebuild. `from` is the saved version, undefined before the store first opened.
    */
   migrate?(from: number | undefined, w: Write): Promise<void>
+  /** Another store's open that writes this one's records: this open waits for it, and fails with it. */
+  after?: Promise<unknown>
   /** Each record's values per index. Values and ids hold no `/`. */
   indexes?: Record<I, (record: R) => readonly string[]>
   load: Load<I>
@@ -180,6 +182,7 @@ export function persistentStore<R, I extends string = never>(
   }
 
   const open = async () => {
+    await spec.after
     const [saved, pending] = await db.getMany([versionKey, buildKey])
     let build = pending === undefined ? undefined : (JSON.parse(pending) as Build)
     if (build?.to !== spec.version) build = undefined

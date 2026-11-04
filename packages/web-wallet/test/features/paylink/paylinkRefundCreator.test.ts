@@ -79,7 +79,7 @@ beforeEach(async () => {
   await switchSession(
     activeNamespace(testCore().device),
     pageSessionDeps(testPage()),
-  ).activity.importHistoricRows([link])
+  ).transfers.importHistoricRows([link])
 })
 afterEach(closeSession)
 
@@ -89,6 +89,6 @@ describe("recoverSponsoredLink", () => {
       "Only the account that made this link can take it back",
     )
     expect(refund).not.toHaveBeenCalled()
-    expect(await session().activity.all()).toHaveLength(1)
+    expect(await session().transfers.all()).toHaveLength(1)
   })
 })

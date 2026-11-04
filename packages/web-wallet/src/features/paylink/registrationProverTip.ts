@@ -58,7 +58,8 @@ export function useRegistrationSpeed({
   /** The source executor's withdrawal fee. */
   withdrawalFee?: bigint
   initialSpeed?: WithdrawalSpeed
-  onCommit: (tip: bigint, speed: WithdrawalSpeed) => Promise<void> | void
+  /** `withdrawalFee`: the fee the split was priced with, saved with the tip. */
+  onCommit: (tip: bigint, speed: WithdrawalSpeed, withdrawalFee?: bigint) => Promise<void> | void
   commitKey?: string
   load?: LoadFasterWithdrawal
 }): RegistrationSpeed {
@@ -82,14 +83,14 @@ export function useRegistrationSpeed({
   const saving = useRef(Promise.resolve())
   const commit = (tip: bigint, speed: WithdrawalSpeed) => {
     committed.current = tip
-    saving.current = Promise.resolve(onCommit(tip, speed))
+    saving.current = Promise.resolve(onCommit(tip, speed, withdrawalFee))
     void bestEffort("unknown", saving.current)
   }
   useEffect(() => {
     if (!active || tip === undefined) return
     commit(tip, choice.speed)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- commits each decision once per target
-  }, [active, tip, choice.speed, commitKey])
+  }, [active, tip, choice.speed, commitKey, withdrawalFee])
   const settle = () => {
     if (!active || tip !== undefined) return
     choice.setSpeed("standard")

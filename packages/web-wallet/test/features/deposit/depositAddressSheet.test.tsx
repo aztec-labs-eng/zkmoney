@@ -17,6 +17,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Hex } from "viem"
 import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
+import { testOperations } from "../../support/operations"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -179,8 +180,7 @@ describe("DepositScreen with the address sheet", () => {
   })
 
   it("colors the coin's ring like the bell: gold while this page runs an operation, green otherwise", async () => {
-    const { getOperationStore } = await import("../../../src/features/operations/operations")
-    const store = getOperationStore()
+    const store = testOperations()
     let land: (next: { address: string; name: string }) => void = () => {}
     depositAddress.mockReturnValueOnce(new Promise((resolve) => (land = resolve)))
     await render()
@@ -193,7 +193,6 @@ describe("DepositScreen with the address sheet", () => {
         operationId: "op-derive",
         flow: "deposit",
         summary: "Deposit address",
-        scope: null,
       })
     })
     expect(ring().classList.contains("is-tab-bound")).toBe(true)
