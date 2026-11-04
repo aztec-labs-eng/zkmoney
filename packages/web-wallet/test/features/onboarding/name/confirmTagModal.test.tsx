@@ -250,7 +250,6 @@ describe("the start role", () => {
       rowKeys: { credentialId: ROW.credentialId, choices },
     })
     expect(byTestId("sign-in-account")?.getAttribute("aria-pressed")).toBe("true")
-    expect(byTestId("sign-in-account")?.className).toContain("ww-account-row--selected")
     // The cards sit in Login's place, under the field, not inside the account list.
     expect(byTestId("sign-in-login")).toBeNull()
     expect(

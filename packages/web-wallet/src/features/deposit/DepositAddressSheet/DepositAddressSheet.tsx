@@ -19,6 +19,7 @@ import { L1AddressText } from "../../../ui/L1AddressText"
 import ethBadge from "../../../assets/deposit/eth-fill.svg"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositAddressSheet.copy"
+import styles from "./DepositAddressSheet.module.css"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -29,9 +30,9 @@ export type DepositSpottedProblem = "limit" | "capacity"
 /** The coin with its Ethereum badge, on the coin rows and the sheet header. */
 export function CoinIcon({ token, size = 44 }: { token: DepositTokenOption; size?: number }) {
   return (
-    <span className="ww-deposit-sheet__coin" style={{ width: size, height: size }}>
+    <span className={styles.coin} style={{ width: size, height: size }}>
       <img src={token.icon} alt="" width={size} height={size} />
-      <span className="ww-deposit-sheet__coin-badge">
+      <span className={styles.coinBadge}>
         <img src={ethBadge} alt="" width={10} height={10} />
       </span>
     </span>
@@ -53,7 +54,7 @@ export function LimitsRow({
   testId?: string
 }) {
   return (
-    <div className="ww-deposit-sheet__row">
+    <div className={styles.row}>
       <span>
         {label}
         {info}
@@ -200,7 +201,7 @@ export function DepositAddressSheet({
         {children}
       </button>
     ) : (
-      <span className="ww-deposit-sheet__hint">{copy.waitingForAddress}</span>
+      <span className={styles.hint}>{copy.waitingForAddress}</span>
     )
   /**
    * The address card; while waiting it also carries the live status, one card for one address. A
@@ -210,7 +211,7 @@ export function DepositAddressSheet({
    */
   const card = (live?: ReactNode) =>
     phone ? (
-      <div className="ww-sheet__facts ww-deposit-sheet__rows">
+      <div className={`ww-sheet__facts ${styles.rows}`}>
         <DepositFact label={copy.network}>
           <b>{chainName}</b>
         </DepositFact>
@@ -228,18 +229,18 @@ export function DepositAddressSheet({
         {live}
       </div>
     ) : (
-      <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
-        <span className="ww-deposit-sheet__pill">
+      <div className={`${styles.card}${live ? ` ${styles.cardLive}` : ""}`}>
+        <span className={styles.pill} data-testid="deposit-network-pill">
           <span>{copy.network}</span>
           <b>{chainName}</b>
         </span>
         {phase === "creating" ? (
-          <div className="ww-deposit-sheet__qr ww-deposit-sheet__qr--pulse" aria-hidden="true" />
+          <div className={`${styles.qr} ww-deposit-sheet__qr--pulse`} aria-hidden="true" />
         ) : (
           showQr && (
-            <div className="ww-deposit-sheet__qr-wrap">
+            <div className={styles.qrWrap}>
               <div
-                className={`ww-deposit-sheet__qr${
+                className={`${styles.qr}${
                   phase === "waiting" ? " ww-deposit-sheet__qr--pulse" : ""
                 }`}
                 aria-label={copy.qr}
@@ -247,8 +248,8 @@ export function DepositAddressSheet({
                 <StyledQr value={paymentUri} icon={token.icon} />
               </div>
               {copiedNow && (
-                <span className="ww-deposit-sheet__chip">
-                  <span className="ww-deposit-sheet__chip-check">
+                <span className={styles.chip} data-testid="deposit-copied-chip">
+                  <span className={styles.chipCheck}>
                     <Icon name="check" size={10} color="#fff" strokeWidth={3} />
                   </span>
                   {copy.chip}
@@ -277,9 +278,10 @@ export function DepositAddressSheet({
       </div>
       <div className="ww-deposit-sheet__head">
         {phase === "waiting" || phase === "creating" ? (
-          <span className="ww-deposit-sheet__coin-spin" aria-busy="true">
+          <span className={styles.coinSpin} aria-busy="true" data-testid="deposit-coin-spin">
             <span
-              className={`ww-deposit-sheet__coin-ring ${tabBound ? "is-tab-bound" : "is-safe"}`}
+              className={`${styles.coinRing} ${tabBound ? "is-tab-bound" : "is-safe"}`}
+              data-testid="deposit-coin-ring"
             />
             <CoinIcon token={token} />
           </span>
@@ -291,20 +293,17 @@ export function DepositAddressSheet({
         <GradientText size={24} weight={700}>
           {title}
         </GradientText>
-        <p className={phase === "creating" || phase === "ready" ? "" : "ww-deposit-sheet__sub--sm"}>
-          {subtitle}
-        </p>
+        <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>{subtitle}</p>
         {phase !== "spotted" && ask}
       </div>
 
       {phase === "spotted" ? (
         <>
           <div
-            className={`ww-deposit-sheet__status ${
-              problem === "limit"
-                ? "ww-deposit-sheet__status--held"
-                : "ww-deposit-sheet__status--spotted"
+            className={`${styles.status} ${
+              problem === "limit" ? styles.statusHeld : styles.statusSpotted
             }`}
+            data-testid="deposit-spotted"
           >
             <span className="ww-deposit-sheet__dot" />
             <span className="ww-deposit-sheet__status-text">
@@ -334,9 +333,7 @@ export function DepositAddressSheet({
           </div>
           {/* Funds wait at the address until its broadcast lands. */}
           {publishing && !problem && address && <BroadcastStatusRow address={address} />}
-          <p className="ww-deposit-sheet__note">
-            {problem === "limit" ? copy.note.limit : copy.note.close}
-          </p>
+          <p className={styles.note}>{problem === "limit" ? copy.note.limit : copy.note.close}</p>
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
@@ -385,7 +382,7 @@ export function DepositAddressSheet({
               {onPayWithWallet && (
                 <button
                   type="button"
-                  className="zkm-btn-reset ww-deposit-sheet__wallet"
+                  className={`zkm-btn-reset ${styles.wallet}`}
                   disabled={!canCopy}
                   onClick={onPayWithWallet}
                   data-testid="deposit-pay-with-wallet"
@@ -398,7 +395,7 @@ export function DepositAddressSheet({
             <>
               <button
                 type="button"
-                className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost ww-deposit-sheet__ghost--wide"
+                className={`zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost ${styles.ghostWide}`}
                 onClick={onCopy}
               >
                 {copied ? copy.copiedCta : copy.copyAgain}
@@ -406,10 +403,10 @@ export function DepositAddressSheet({
             </>
           )}
           {phase !== "waiting" && limits && (
-            <div className="ww-deposit-sheet__limits" data-testid="address-limits">
+            <div className={styles.limits} data-testid="address-limits">
               <button
                 type="button"
-                className="zkm-btn-reset ww-deposit-sheet__limits-head"
+                className={`zkm-btn-reset ${styles.limitsHead}`}
                 aria-expanded={limitsOpen}
                 onClick={() => setLimitsOpen((o) => !o)}
               >
@@ -419,7 +416,7 @@ export function DepositAddressSheet({
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>
-              {limitsOpen && <div className="ww-deposit-sheet__limits-body">{limits}</div>}
+              {limitsOpen && <div className={styles.limitsBody}>{limits}</div>}
             </div>
           )}
         </>

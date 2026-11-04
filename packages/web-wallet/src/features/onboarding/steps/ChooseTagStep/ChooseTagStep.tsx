@@ -18,6 +18,7 @@ import {
 } from "../GoldenTicketHead"
 import { SignupStepper } from "../SignupStepper"
 import copy from "./ChooseTagStep.copy"
+import styles from "./ChooseTagStep.module.css"
 import {
   TagAvailabilityNotes,
   type InviteNotice,
@@ -91,11 +92,11 @@ export function ChooseTagStep({
   }
   return (
     <OnboardingCard
-      className="ww-modal--create ww-signup-step ww-ticket-step"
+      className={`ww-modal--create ww-signup-step ww-ticket-step ${styles.step}`}
       onClose={busy ? undefined : onClose}
     >
       <form
-        className="ww-ticket-step__layout"
+        className={styles.layout}
         inert={covered}
         onSubmit={(e) => {
           e.preventDefault()
@@ -134,7 +135,7 @@ export function ChooseTagStep({
             notice={notice}
             onLogIn={onLogIn}
           />
-          {split && <div className="ww-ticket-rows">{split}</div>}
+          {split && <div className={styles.rows}>{split}</div>}
           {warning}
           <div className="ww-sheet__actions">
             <PrimaryGradientButton

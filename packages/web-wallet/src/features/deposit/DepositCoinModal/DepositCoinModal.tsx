@@ -11,6 +11,7 @@ import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositCoinModal.copy"
+import styles from "./DepositCoinModal.module.css"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
@@ -57,7 +58,7 @@ export function DepositCoinModal({
         <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
-        <span className="ww-deposit-coin__icon">
+        <span className={styles.icon}>
           <Icon name="arrow-down" size={32} color="#fff" />
         </span>
         <GradientText size={24} weight={700}>
@@ -67,13 +68,13 @@ export function DepositCoinModal({
       {status ??
         (token && (
           <>
-            <div className="ww-deposit-coin__fields">
-              <div className="ww-deposit-coin__field" ref={anchorRef}>
+            <div className={styles.fields}>
+              <div className={styles.field} ref={anchorRef}>
                 <span id={labelId}>{copy.whichCoin}</span>
                 <button
                   ref={triggerRef}
                   type="button"
-                  className="zkm-btn-reset ww-deposit-coin__select"
+                  className={`zkm-btn-reset ${styles.select}`}
                   data-testid="deposit-coin-select"
                   aria-haspopup="listbox"
                   aria-expanded={open}
@@ -91,7 +92,7 @@ export function DepositCoinModal({
                 {open && (
                   <div
                     id={listboxId}
-                    className="ww-deposit__picker ww-deposit-coin__list"
+                    className={`ww-deposit__picker ${styles.list}`}
                     role="listbox"
                     aria-labelledby={labelId}
                   >
@@ -119,7 +120,7 @@ export function DepositCoinModal({
                   </div>
                 )}
               </div>
-              <div className="ww-deposit-coin__rows">{rows}</div>
+              <div className={styles.rows}>{rows}</div>
             </div>
             <PrimaryGradientButton
               title={copy.continue}

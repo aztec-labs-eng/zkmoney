@@ -31,6 +31,7 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import copy from "./RegistrationSheet.copy"
+import styles from "./RegistrationSheet.module.css"
 
 /** The caller's check of the registration, run from the pill under the address. */
 export interface RegistrationCheck {
@@ -120,10 +121,10 @@ export function RegistrationSheet({
 }: RegistrationSheetProps) {
   return (
     <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose} onBack={onBack}>
-      <div className="ww-reg-sheet__card">
+      <div className={`ww-reg-sheet__card ${styles.card}`}>
         {title && (
-          <div className="ww-reg-sheet__head">
-            <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
+          <div className={styles.head}>
+            <span className={`ww-invite-modal-badge ${styles.badgeBrand}`}>
               <Icon name="wallet" size={32} color="#fff" />
             </span>
             <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
@@ -132,7 +133,7 @@ export function RegistrationSheet({
               <span>{copy.domain}</span>
             </span>
             {reservedUntil !== undefined && (
-              <span className="ww-reserved-until">
+              <span className={styles.reservedUntil}>
                 {fmt(copy.reservedUntil, {
                   date: formatDateLabel(reservedUntil),
                   time: formatTimeLabel(reservedUntil),
@@ -209,7 +210,7 @@ function RegistrationSheetPayment({
   if (funded || covered) {
     return (
       <>
-        <div className="ww-deposit-panel ww-deposit-panel--funded">
+        <div className={`${styles.panel} ${styles.funded}`}>
           <Icon name="check-circle" size={20} color="var(--accent-green)" />
           <span>{seen ? fmt(copy.receivedAmount, { amount: got(seen) }) : copy.received}</span>
         </div>
@@ -236,7 +237,7 @@ function RegistrationSheetPayment({
   // A swapped token's arrival sets the opening balance at the market rate.
   const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
   const warning = swapped && (
-    <p className="ww-reg-sheet__warn">
+    <p className={styles.warn} data-testid="registration-swap-warning">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
       <span>{fmt(copy.openingBalance, { symbol: tokenSymbol })}</span>
     </p>
@@ -276,27 +277,27 @@ function RegistrationSheetPayment({
             fmt(copy.summary.claim, { amount: due(total) })
           )}
           {/* What and where, with logos, right under the ask: readers looked for it here. */}
-          <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
-            <span className="ww-reg-sheet__fund-row">
-              <span className="ww-reg-sheet__fund-logos">
+          <span className={styles.fund} data-testid="registration-sheet-funding">
+            <span className={styles.fundRow}>
+              <span className={styles.fundLogos}>
                 {fundingTokens?.offered.map((t) => (
                   <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
                 ))}
               </span>
               {fundingAssetsLabel(fundingTokens)}
             </span>
-            <span className="ww-reg-sheet__fund-row">
+            <span className={styles.fundRow}>
               {fmtNodes(copy.network, {
                 logo: <img src={ethIcon} alt="" width={20} height={20} />,
                 chain: chainLabel,
               })}
             </span>
-            <span className="ww-reg-sheet__fund-note">{copy.otherTokens}</span>
+            <span className={styles.fundNote}>{copy.otherTokens}</span>
           </span>
         </span>
       </p>
 
-      <div className="ww-reg-sheet__details">
+      <div className={styles.details}>
         {address && (
           <>
             <DepositAddressRow
@@ -331,7 +332,7 @@ function RegistrationSheetPayment({
             />
           </>
         )}
-        <div className="ww-reg-sheet__amounts">
+        <div className={styles.amounts}>
           <DepositTermsRows
             {...terms}
             networkLabel={chainLabel}
@@ -390,8 +391,8 @@ function PaylinkSettlementBlock({
         <Icon name="coins" size={20} color="#fff" />
         <span>{copy.paylink}</span>
       </p>
-      <div className="ww-reg-sheet__details">
-        <div className="ww-reg-sheet__amounts">
+      <div className={styles.details}>
+        <div className={styles.amounts}>
           <PaylinkSignupRows
             quote={quote}
             tokenSymbol={tokenSymbol}

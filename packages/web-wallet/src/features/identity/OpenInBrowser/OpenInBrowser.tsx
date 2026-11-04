@@ -11,6 +11,7 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
 import words from "./OpenInBrowser.copy"
+import styles from "./OpenInBrowser.module.css"
 import { hasConnectStash } from "../../contacts/connectReceive"
 import { peekClaimStash } from "../../paylink/claimStash"
 import { useSession } from "../../../session/session"
@@ -89,7 +90,7 @@ export function OpenInBrowser({
   }
   const copyLabel = copied ? COPY.copied : COPY.copyLink
   const status = (
-    <p className="ww-escape__status" aria-live="polite">
+    <p className={styles.status} aria-live="polite">
       {copied ? COPY.copiedStatus : copyFailed ? COPY.copyFailed : ""}
     </p>
   )
@@ -106,40 +107,40 @@ export function OpenInBrowser({
   return (
     <>
       {way.kind !== "none" && (
-        <div className="ww-escape" data-testid="open-in-browser" data-escape={way.kind}>
+        <div className={styles.escape} data-testid="open-in-browser" data-escape={way.kind}>
           {way.kind === "link" && linkDropped ? (
             <>
-              <p className="ww-escape__hint">{COPY.xMenuAlone}</p>
-              <p className="ww-escape__hint">{COPY.xCopy}</p>
-              <p className="ww-escape__url">{way.url}</p>
+              <p className={styles.hint}>{COPY.xMenuAlone}</p>
+              <p className={styles.hint}>{COPY.xCopy}</p>
+              <p className={styles.url}>{way.url}</p>
               {copyPill(way.url)}
               {status}
             </>
           ) : way.kind === "link" ? (
             <>
               <a
-                className="zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ww-escape__open"
+                className={`zkm-pressable zkm-primary-btn zkm-primary-btn--gradient ${styles.open}`}
                 data-testid="open-in-browser-link"
                 href={way.href}
                 onClick={() => counted && inAppCardTapped(counted, "open_link")}
               >
                 <span className="zkm-primary-btn__label">{COPY.open}</span>
               </a>
-              <p className="ww-escape__hint">{COPY.hint}</p>
-              <p className="ww-escape__url">{way.url}</p>
+              <p className={styles.hint}>{COPY.hint}</p>
+              <p className={styles.url}>{way.url}</p>
               {copyPill(way.url)}
               {status}
             </>
           ) : (
             <>
               {way.kind === "hint" && (
-                <p className="ww-escape__hint">{linkDropped ? COPY.xMenuAlone : COPY.hintAlone}</p>
+                <p className={styles.hint}>{linkDropped ? COPY.xMenuAlone : COPY.hintAlone}</p>
               )}
-              <p className="ww-escape__hint">{way.kind === "hint" ? REOPEN_AFTER_HINT : REOPEN}</p>
+              <p className={styles.hint}>{way.kind === "hint" ? REOPEN_AFTER_HINT : REOPEN}</p>
             </>
           )}
           {mode === "leave-or-update" && (
-            <p className="ww-escape__hint">
+            <p className={styles.hint}>
               {UPDATE.maybeBefore}
               <a
                 className="ww-invite__link"

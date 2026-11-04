@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import copy from "./InvitationStep.copy"
+import styles from "./InvitationStep.module.css"
 import {
   nameIsUnavailable,
   useNameAvailability,
@@ -158,9 +159,9 @@ export function InvitationStep({
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
       <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
-      <form className="ww-invite__inputrow" onSubmit={submit}>
+      <form className={styles.inputRow} onSubmit={submit}>
         <input
-          className="ww-invite__input"
+          className={styles.input}
           aria-label={copy.tagLabel}
           placeholder={copy.tagLabel}
           value={typed}
@@ -169,12 +170,12 @@ export function InvitationStep({
           disabled={busy}
         />
         {checking ? (
-          <span className="ww-invite__check">
+          <span className={styles.check}>
             <Spinner size={18} />
           </span>
         ) : (
           submittable && (
-            <span className="ww-invite__check" data-testid="handle-valid-check">
+            <span className={styles.check} data-testid="handle-valid-check">
               <Icon name="check-circle" size={18} color="var(--accent-green)" />
             </span>
           )

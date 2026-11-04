@@ -69,6 +69,7 @@ import { LimitsInfoButton, WalletAboutLimitsSheet } from "../../limits/AboutLimi
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositFromWalletModal.copy"
+import styles from "./DepositFromWalletModal.module.css"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = copy.stages
 
@@ -494,7 +495,7 @@ export function DepositFromWalletModal({
               <div className="ww-fund__addr">{l1.account ? shortL1Addr(l1.account) : ""}</div>
             </div>
             <div className="ww-fund__fields">
-              <div className="ww-fund__label-row">
+              <div className={styles.labelRow}>
                 <span className="ww-fund__label">
                   {payee ? receiveLabel : copy.amountToReceive}
                 </span>

@@ -9,6 +9,7 @@ import { processingCopy } from "../processingCopy"
 import { session } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositProcessingNotice.copy"
+import styles from "./DepositProcessingNotice.module.css"
 
 export function DepositProcessingNotice({
   sipaAddress,
@@ -42,8 +43,8 @@ export function DepositProcessingNotice({
     </p>
   ))
   return (
-    <div className="ww-pending-reason" role="status" data-testid="deposit-pending-reason">
-      <span className="ww-pending-reason__head">
+    <div className={styles.notice} role="status" data-testid="deposit-pending-reason">
+      <span className={styles.head}>
         <b>{notice.headline}</b>
         {help && <span data-testid="deposit-pending-reason-help">{help(detail)}</span>}
       </span>

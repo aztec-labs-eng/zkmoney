@@ -9,6 +9,7 @@ import { TagAvailabilityNotes } from "../../registration/TagAvailabilityNotes/Ta
 import { useSession } from "../../../session/session"
 import { errorMessage } from "../../../errors/catalog"
 import copy from "./OwnTagSheet.copy"
+import styles from "./OwnTagSheet.module.css"
 
 /** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */
 export function OwnTagSheet(props: {
@@ -39,7 +40,7 @@ export function OwnTagSheet(props: {
   return (
     <Modal
       variant="bare"
-      className="ww-deposit-warning ww-deposit-sheet ww-pick-tag"
+      className={`ww-deposit-warning ww-deposit-sheet ${styles.sheet}`}
       label={copy.label}
       onClose={busy ? undefined : props.onClose}
     >
@@ -50,7 +51,7 @@ export function OwnTagSheet(props: {
           onClick={busy ? undefined : props.onClose}
         />
       </div>
-      <span className="ww-pick-tag__icon">
+      <span className={styles.icon}>
         <Icon name="user-search" size={32} color="#fff" />
       </span>
       <GradientText size={24} weight={700}>
@@ -76,7 +77,7 @@ export function OwnTagSheet(props: {
           />
           {available && <Icon name="check-circle" size={16} color="var(--accent-green)" />}
           <span>{copy.domain}</span>
-          <b className="ww-pick-tag__price" data-free={props.free || undefined}>
+          <b className={styles.price} data-free={props.free || undefined}>
             {props.free ? copy.free : PAY_PRICE}
           </b>
         </span>

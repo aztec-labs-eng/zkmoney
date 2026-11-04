@@ -8,6 +8,7 @@ import { OnboardingCard } from "../../OnboardingCard"
 import { tagError } from "../../../registration/tagError"
 import { fmt, fmtNodes } from "../../../../lib/fmt"
 import copy from "./ConfirmTagModal.copy"
+import styles from "./ConfirmTagModal.module.css"
 
 /** What a typed tag came to, shown under the field: a row it duplicates, or what the L1 read said. */
 export type ByTagNotice =
@@ -81,7 +82,7 @@ function RowKeysAction({
   if (rowKeys.reading) {
     return (
       <p
-        className="ww-invite__checking ww-key-choice__status"
+        className={`ww-invite__checking ${styles.keyStatus}`}
         role="status"
         data-testid="sign-in-account-keys-reading"
       >
@@ -138,8 +139,8 @@ function AccountRow({
     <li>
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-account-row${
-          picked ? " ww-account-row--selected" : ""
+        className={`zkm-btn-reset zkm-pressable ${styles.row}${
+          picked ? ` ${styles.selected}` : ""
         }`}
         data-testid="sign-in-account"
         aria-label={fmt(backupNote ? copy.signInAsBackup : copy.signInAs, {
@@ -149,21 +150,21 @@ function AccountRow({
         disabled={disabled}
         onClick={() => onPick(candidate)}
       >
-        <span className="ww-account-row__tag">
+        <span className={styles.tag}>
           {fmt(copy.tag, { tag: candidate.usertag })}
-          <span className="ww-account-row__domain">{copy.domain}</span>
+          <span className={styles.domain}>{copy.domain}</span>
           {backupNote && (
-            <span className="ww-account-row__note" data-testid="sign-in-account-backup">
+            <span className={styles.note} data-testid="sign-in-account-backup">
               {copy.backupPasskey}
             </span>
           )}
         </span>
         {picked ? (
-          <span className="ww-account-row__check" aria-hidden="true">
+          <span className={styles.check} aria-hidden="true">
             <Icon name="check" size={12} color="#fff" strokeWidth={3} />
           </span>
         ) : (
-          <span className="ww-account-row__go" aria-hidden="true">
+          <span className={styles.go} aria-hidden="true">
             ›
           </span>
         )}
@@ -243,7 +244,7 @@ function SignInAction({
         />
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-invite-pill ww-sign-in__alt"
+          className={`zkm-btn-reset zkm-pressable ww-invite-pill ${styles.alt}`}
           data-testid="sign-in-login"
           disabled={!canSubmit}
           onClick={submit}
@@ -372,11 +373,7 @@ export function ConfirmTagModal({
         {start && start.candidates.length > 0 && (
           <div className="ww-invite-field">
             <span className="ww-invite-field__label">{copy.accounts}</span>
-            <ul
-              className="ww-account-list"
-              data-testid="sign-in-accounts"
-              aria-label={copy.accounts}
-            >
+            <ul className={styles.list} data-testid="sign-in-accounts" aria-label={copy.accounts}>
               {start.candidates.map((candidate) => {
                 const keyed = start.keyed.has(candidate.credentialId)
                 return (
