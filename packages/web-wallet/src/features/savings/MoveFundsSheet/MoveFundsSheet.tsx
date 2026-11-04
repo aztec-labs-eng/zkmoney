@@ -118,7 +118,7 @@ export function MoveFundsSheet({
   const [direction, setDirection] = useState(initialDirection)
   const [picked, setPicked] = useState<string>()
   const mover = useSavingsMover(direction, picked)
-  const { position, quote, move, targets, selected } = mover
+  const { position, quote, quoteOnTop, move, targets, selected } = mover
   const savingsCap = useTxAmountCap(mover.deployment)
   const wallet = useStore(useSession().balances.view)
   const [amount, setAmount] = useState(initialAmount)
@@ -203,6 +203,7 @@ export function MoveFundsSheet({
     setQuoting(true)
     const priceMove = async () => {
       if (!feeOnTop) return quote(direction, burnAtomic)
+      if (quoteOnTop) return quoteOnTop(burnAtomic)
       // Burn the shortfall on top until the net lands at the typed figure; fees can move between quotes.
       let gross = burnAtomic
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -241,7 +242,7 @@ export function MoveFundsSheet({
       stale = true
       clearTimeout(timer)
     }
-  }, [key, direction, burnAtomic, overspent, feeOnTop, quote])
+  }, [key, direction, burnAtomic, overspent, feeOnTop, quote, quoteOnTop])
 
   const current = priced?.key === key ? priced : null
   const quoted = current?.quote

@@ -47,6 +47,8 @@ export interface SavingsMover {
   /** The bridge a move out of the picked position burns on, for its amount cap. */
   deployment: () => Promise<Pick<OxideEnvTuple, "portal"> | undefined>
   quote(direction: SavingsDirection, amount: bigint): Promise<MoveQuote>
+  /** A move in that lands `amount` in Savings, its tips on top; absent where the sheet must search. */
+  quoteOnTop?(amount: bigint): Promise<MoveQuote>
   move(
     direction: SavingsDirection,
     amount: bigint,
@@ -86,10 +88,10 @@ export function useSavingsMover(
   const holding = holdings.positions.find((p) => p.featureId === selected)
   const figure = holding?.figure
   const engineQuote = useCallback(
-    async (direction: SavingsDirection, amount: bigint): Promise<MoveQuote> => {
+    async (direction: SavingsDirection, amount: bigint, tipsOnTop = false): Promise<MoveQuote> => {
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
       try {
-        const quote = await service.quote(selected, direction, amount)
+        const quote = await service.quote(selected, direction, amount, { tipsOnTop })
         return { ...positionQuoteFigures(quote, figure, DEFAULT_DECIMALS), withdrawalFee: 0n }
       } catch (err) {
         if (err instanceof VaultTipExceedsAmountError) throw new SavingsFeeError(err.tips)
@@ -98,6 +100,7 @@ export function useSavingsMover(
     },
     [service, selected, figure],
   )
+  const quoteOnTop = useCallback((amount: bigint) => engineQuote("in", amount, true), [engineQuote])
   if (!engine) {
     return {
       targets: [],
@@ -127,6 +130,7 @@ export function useSavingsMover(
         : null,
     deployment,
     quote: engineQuote,
+    quoteOnTop,
     async move(direction, amount, onStage) {
       if (!service || !selected) throw new WalletError("wallet.notReady")
       // The route is built and the burn signed inside one call: nothing is left to cancel.

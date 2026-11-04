@@ -111,8 +111,8 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
         main,
       }
     },
-    quote: async (featureId, direction, amount) =>
-      routes.quote(await route(featureId), direction, amount),
+    quote: async (featureId, direction, amount, options) =>
+      routes.quote(await route(featureId), direction, amount, options),
     async add(featureId, assets) {
       if (readyPosition(listed, featureId).exitOnly) {
         throw new WalletError("position.exitOnly", featureId)
