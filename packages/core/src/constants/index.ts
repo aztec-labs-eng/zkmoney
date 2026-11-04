@@ -528,6 +528,15 @@ export const L1_SWEEP_RECHECK_DEPTH = 32
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
 
 /**
+ * The pot's hashes: "POTC" its config (the instance's immutables hash), "POTR" its rows, "POTI" a
+ * link row's invitee, "POTP" a proposal. `pot/lib` in `@obsidion/contracts` uses the same values.
+ */
+export const DOM_SEP__POT_CONFIG = 0x504f5443
+export const DOM_SEP__POT_ROWS = 0x504f5452
+export const DOM_SEP__POT_INVITE = 0x504f5449
+export const DOM_SEP__POT_PROPOSAL = 0x504f5450
+
+/**
  * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip and the prover tip.
  * The SIPA sweeps only above the fee, so this is the slice that actually bridges back to the
  * recipient.

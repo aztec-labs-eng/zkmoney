@@ -44,3 +44,4 @@ export * from "./migration/FrozenRefundMigrationRuntime.js"
 export * from "./migration/sourceGenerationRuntime.js"
 
 export { chunkedContractEvents } from "./helpers/l1Logs.js"
+export * from "./pot/potHashing.js"
