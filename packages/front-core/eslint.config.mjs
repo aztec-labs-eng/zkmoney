@@ -16,6 +16,8 @@ export default migrated({
     "src/oxide/sipaScan.ts",
     "src/oxide/sipaRows.ts",
     "src/oxide/registrationRefunds.ts",
+    "src/oxide/oxideRegistration.ts",
+    "src/oxide/oxideRegistrationDeps.ts",
   ],
   react: [
     "src/hooks/useStore.ts",

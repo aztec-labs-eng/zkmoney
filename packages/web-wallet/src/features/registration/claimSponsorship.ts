@@ -12,6 +12,7 @@
  * local cache is missing; a registration gate takes the NamePortal's L1->L2 message, found by
  * scanning the Inbox (`registrationRail.ts`).
  */
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import {
   createOxideL1Reader,
@@ -195,7 +196,8 @@ export async function claimSponsorContext(
   const { sponsor, rail } = await claimSponsorRail(deps, railName, opts)
   const config = getConfig()
   if (opts.tuple && rail.gate !== "registration") {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `the ${railName} rail of deployment ${opts.tuple.version} gates on ${rail.gate}, and this ` +
         "wallet can only satisfy that gate on the current deployment",
     )
@@ -281,17 +283,18 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   const key = subscriptionKey(deps.account, deps.fpcAddress, deps.rail.railId)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached
-  const check = hasClaimFpcSubscription(
-    deps.wallet,
-    deps.fpcAddress,
-    deps.fpcArtifact,
-    deps.account.getAddress(),
-    deps.rail.railId,
-  )
-    .then((has) => !has)
-    // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
-    // subscribe is needed and let the tx be the judge.
-    .catch(() => true)
+  // A failed read must not downgrade to `sponsor` against an FPC that would reject it: assume a
+  // subscribe is needed and let the tx be the judge.
+  const check = bestEffort(
+    "unknown",
+    hasClaimFpcSubscription(
+      deps.wallet,
+      deps.fpcAddress,
+      deps.fpcArtifact,
+      deps.account.getAddress(),
+      deps.rail.railId,
+    ),
+  ).then((has) => has !== true)
   subscriptionChecks.set(key, check)
   // Only "subscribed" is worth holding on to. A pending subscribe is transient, so drop that answer
   // and re-read next time rather than pinning the wallet to it.
@@ -484,7 +487,8 @@ async function registrationSponsor(
     (generation) => !pinned || sameFpc(generation.fpcAddress, pinned),
   )
   if (pinned && targets.length === 0) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `the ClaimFPC at ${pinned} belongs to no generation that holds this account's name, so it ` +
         "cannot sponsor this batch",
     )
