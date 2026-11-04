@@ -15,6 +15,7 @@ The wallet identifies these devices by a Mac user agent with `navigator.maxTouch
 ## What it relies on
 
 - `Barretenberg.new` and `Barretenberg.initSingleton` read `memory.maximum` and `srsSize` from `BackendOptions`.
+- The page's async bb.js instance keeps the options of its first start (`Barretenberg.initSingleton`). Oxide's refund proofs start it with no options (`yarn-project/refund-proof/src/index.ts` in `aztec-labs-eng/oxide`), so the refund runtime of a same-major source starts the page's prover first (`startProver` in `packages/sdk/src/services/migration/FrozenRefundMigrationRuntime.ts`).
 - The upstream fix resolves the settings on the thread that creates the bb.js backend. In a Web Worker, bb.js gives these devices the desktop settings, also after the fix.
 - `BarretenbergSync` in bb.js 6.0.0 ignores both options, because its Wasm backend takes only `wasmPath`. On these devices, each synchronous instance keeps the 4 GiB maximum until the bb.js pin moves to a version that passes `memory` to the synchronous backend. The upstream `merge-train/barretenberg` branch, which ZKM-1779 targets, passes it (`barretenberg/ts/bb.js/src/backends/browser/index.ts`, `createSyncBackend`).
 
