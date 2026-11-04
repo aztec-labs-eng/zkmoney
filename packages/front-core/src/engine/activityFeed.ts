@@ -409,24 +409,21 @@ function txItems(
 type DepositView = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
 
 /**
- * The deposit row a paid request link stands for: the payment that paid it, else its address's
- * first claimed payment, else the address's own row. An L2 receive pays a link without any payment
- * to its address, so such a link stands for none.
+ * The deposit row a paid request link stands for: the payment `resolveRequests` counted for it, by
+ * its sweep, or the address's own row when that payment has no sweep hash.
  */
 function paidLinkDeposit(
-  request: PaymentRequest,
+  { paidByDeposit: paid }: PaymentRequest,
   views: readonly DepositView[],
-  receive: TokenTransaction | undefined,
 ): DepositView | undefined {
-  const address = request.sipaAddress && lower(request.sipaAddress)
-  if (!address || receive) return undefined
-  const at = views.filter((view) => lower(view.record.sipaAddress) === address)
-  const hash = request.fulfillmentTxHash && lower(request.fulfillmentTxHash)
-  const paid = hash
-    ? at.find(({ record }) => !!record.sweepTxHash && lower(record.sweepTxHash) === hash)
-    : undefined
-  const first = at.find(({ record }) => record.phase === "claimed" && isFirstSipaPayment(record))
-  return paid ?? first ?? at.find((view) => !view.payment)
+  if (!paid) return undefined
+  const address = lower(paid.sipaAddress)
+  const hash = paid.sweepTxHash && lower(paid.sweepTxHash)
+  return views.find(
+    ({ record, payment }) =>
+      lower(record.sipaAddress) === address &&
+      (hash ? !!record.sweepTxHash && lower(record.sweepTxHash) === hash : !payment),
+  )
 }
 
 /**
@@ -792,8 +789,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const groups = withdrawalGroupsOf(withdrawals)
   const upgradeRuns = upgradeRunsOf(bridge)
   const views = bridge.filter((item): item is DepositView => item.kind === "bridge.sipaDeposit")
-  const paidBy = (request: PaymentRequest) =>
-    paidLinkDeposit(request, views, fulfillingReceive(request, rows))
+  const paidBy = (request: PaymentRequest) => paidLinkDeposit(request, views)
   const hide = {
     // Request-link SIPAs show as the request.
     linked: requestLinkedDeposits(sources.requests, paidBy),
