@@ -409,3 +409,15 @@ describe("the chunk's expiry", () => {
     expect((await stored(run))?.expiresAtMs).toBe(START + 1_000)
   })
 })
+
+describe("a saved chunk that does not read", () => {
+  it("stops a move rather than reading no chunk in flight", async () => {
+    const backend = memoryBackend()
+    await seed(harness({}, backend))
+    const [key] = [...backend.entries.keys()].filter((k) => k.startsWith("acct/previousAccount/"))
+    backend.entries.set(key, JSON.stringify({ id: "previous", address: ONE_KEY, move: {} }))
+    const { deps, controller } = harness({ shape: notes(1n * DAI) }, backend)
+    await expect(movePreviousBalance(deps, controller.signal)).rejects.toBeInstanceOf(WalletError)
+    expect(deps.send).not.toHaveBeenCalled()
+  })
+})
