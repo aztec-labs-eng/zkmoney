@@ -1,6 +1,8 @@
 "use strict"
 
 const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const path = require("node:path")
 const test = require("node:test")
 
 const { buildChromeArguments } = require("../src/chrome")
@@ -34,9 +36,22 @@ test("with Tor on, everything but the wallet origin and loopback goes through To
   assert.equal(
     flag(args, "--host-resolver-rules"),
     "--host-resolver-rules=MAP wallet.zk.money:443 127.0.0.1:4443,MAP * ~NOTFOUND," +
-      "EXCLUDE 127.0.0.1,EXCLUDE localhost",
+      "EXCLUDE 127.0.0.1,EXCLUDE ::1,EXCLUDE localhost",
+  )
+  assert.deepEqual(
+    args.filter((value) => value.startsWith("--disable-features=")),
+    ["--disable-features=DnsOverHttps,MediaRouter"],
   )
   assert.ok(args.includes("--app=https://wallet.zk.money/"))
+})
+
+test("main.js passes the Tor port to every Chrome launch", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8")
+  const launches = source.split("buildChromeArguments({").slice(1)
+  assert.equal(launches.length, 2)
+  for (const launch of launches) {
+    assert.match(launch.slice(0, launch.indexOf("})")), /\btorSocksPort,/)
+  }
 })
 
 test("with Tor on in localhost mode, loopback stays on the implicit bypass", () => {
@@ -45,7 +60,7 @@ test("with Tor on in localhost mode, loopback stays on the implicit bypass", () 
   assert.equal(flag(args, "--proxy-bypass-list"), undefined)
   assert.equal(
     flag(args, "--host-resolver-rules"),
-    "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1,EXCLUDE localhost",
+    "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1,EXCLUDE ::1,EXCLUDE localhost",
   )
   assert.ok(args.includes("--app=https://localhost:4443/"))
 })
