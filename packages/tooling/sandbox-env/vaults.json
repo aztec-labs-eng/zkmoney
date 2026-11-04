@@ -27,6 +27,15 @@
     }
   },
   {
+    "tag": "steakhouse-usdc",
+    "name": "Steakhouse USDC",
+    "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Steakhouse's market choices.",
+    "conversion": "Psm",
+    "share": {
+      "address": "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"
+    }
+  },
+  {
     "tag": "steakhouse-prime-usdc",
     "name": "Steakhouse Prime USDC",
     "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Steakhouse's market choices.",
