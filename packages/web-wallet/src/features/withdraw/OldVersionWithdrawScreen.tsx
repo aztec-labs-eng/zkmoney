@@ -9,6 +9,7 @@ import { formatUnits, isAddress, type Address, type Hex } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
+import daiIcon from "../../assets/deposit/dai.svg"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -131,6 +132,7 @@ export function OldVersionWithdrawScreen() {
   const home = () => navigate("/")
   const networkReady = useNetworkReady()
   const funds = scanned?.funds
+  const savingsSymbol = scanned?.savingsSymbol ?? "sUSDS"
 
   useEffect(() => {
     let live = true
@@ -358,7 +360,13 @@ export function OldVersionWithdrawScreen() {
         savings: usd(quote && shareUsd(quote.moving.savings)),
         fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
         receive:
-          zkFee === undefined ? "…" : usdAtomicFloor(zkAmount > zkFee ? zkAmount - zkFee : 0n),
+          zkFee === undefined || !quote
+            ? "…"
+            : received(
+                net(quote.moving.main, quote.tips.main),
+                net(quote.moving.savings, quote.tips.savings),
+                savingsSymbol,
+              ),
       }}
       failed={unread || feeFailed}
       disabled={zkFee === undefined || moving === 0n}
@@ -373,13 +381,9 @@ export function OldVersionWithdrawScreen() {
   const missing =
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n
-  // Savings pays out its own token, so both tokens are named only when both pay out.
-  const receive = !savingsFunds?.refundable
-    ? usd(funds?.main.refundable)
-    : [
-        ...(funds?.main.refundable ? [`${usdAtomicFloor(funds.main.refundable)} in DAI`] : []),
-        `${shares(savingsFunds.refundable)} ${scanned?.savingsSymbol ?? "sUSDS"}`,
-      ].join(" + ")
+  const receive = funds
+    ? received(funds.main.refundable, savingsFunds?.refundable ?? 0n, savingsSymbol)
+    : "…"
   const notes = [
     ...(missing
       ? [
@@ -471,3 +475,16 @@ export function OldVersionWithdrawScreen() {
 
 /** sUSDS share count, to two decimals. */
 const shares = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS)).toFixed(2)
+
+const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
+
+function received(dai: bigint, savings: bigint, symbol: string) {
+  const savingsShares = `${shares(savings)} ${symbol}`
+  if (savings && !dai) return savingsShares
+  return (
+    <span className="ww-cutover__token">
+      <img src={daiIcon} alt="DAI" width={16} height={16} />
+      {savings ? `${usdAtomicFloor(dai)} in DAI + ${savingsShares}` : usdAtomicFloor(dai)}
+    </span>
+  )
+}

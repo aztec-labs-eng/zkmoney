@@ -436,6 +436,11 @@ button.ww-cutover__account {
   font-weight: 400;
   color: var(--cutover-muted);
 }
+.ww-cutover__token {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /* Pills */
 .ww-cutover__pills {

@@ -307,7 +307,7 @@ export function BalanceCard({
 
 export interface DetailRow {
   label: string
-  value: string
+  value: ReactNode
   /** A second line under the value. */
   note?: string
 }
