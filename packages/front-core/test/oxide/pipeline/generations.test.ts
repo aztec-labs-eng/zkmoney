@@ -87,6 +87,20 @@ describe("earlier SIPA sets", () => {
     })
   })
 
+  it("reads every event's earlier-set addresses in the pass's own requests", async () => {
+    const w = await pipelineWorld()
+    w.l1.contract(OLD_FACTORY, "factory")
+    for (const n of [1, 2, 3]) await w.announced(n)
+
+    await w.scan(scan)
+    w.l1.head += 1n
+    w.l1.calls.length = 0
+    await w.scan(scan)
+
+    expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
+    expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
+  })
+
   it("stops reading the earlier-set address once the event's own address shows funds", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)

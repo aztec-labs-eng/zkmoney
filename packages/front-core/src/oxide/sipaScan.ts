@@ -65,6 +65,7 @@ import {
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordIntentOf,
+  sipaRecordRoute,
 } from "./sipaRoute"
 import {
   sipaDefaultRow,
@@ -342,7 +343,8 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   // per run — and none at all if no SIPA reaches the probe. A failed read is dropped from the map, so
   // one transient RPC error leaves only its own event unpriced.
   const fees = new Map<string, Promise<bigint>>()
-  const feeFor = (intent: SipaIntent, row: SipaRow, table = tuple.forwardingTable) => {
+  const feeFor = (intent: SipaIntent, row: SipaRow, record?: SipaDeposit | null) => {
+    const table = (record && sipaRecordRoute(record)?.forwardingTable) ?? tuple.forwardingTable
     const key = `${intent}:${row.portal.toLowerCase()}:${table?.toLowerCase()}`
     const cached = fees.get(key)
     if (cached) return cached
@@ -950,8 +952,8 @@ type DueScan = Awaited<ReturnType<typeof finishEvent>>[number]
 interface SyncRunContext {
   head: bigint
   now: number
-  /** A sweep's fee on `row`, from `table` (the pinned one by default). */
-  feeFor: (intent: SipaIntent, row: SipaRow, table?: string) => Promise<bigint>
+  /** A sweep's fee on `row`, from the table `record`'s origin names, else the pinned one. */
+  feeFor: (intent: SipaIntent, row: SipaRow, record?: SipaDeposit | null) => Promise<bigint>
   registrationImplementation: () => Promise<EthAddress>
   /** Every user-op implementation the factory has blessed, the current one first. */
   userOpImplementations: () => Promise<EthAddress[]>
@@ -1455,10 +1457,6 @@ async function finishEvent(
   ]
 }
 
-/** The table a recorded SIPA's sweeps pay on, when its origin names one. */
-const recordTable = (record: SipaDeposit | null | undefined): string | undefined =>
-  record?.origin?.protocol === "account" ? record.origin.forwardingTable : undefined
-
 /** The rest of a due SIPA's sync, once the batched reads land. */
 async function scanOne(due: DueScan): Promise<void> {
   const { deps, result, run, sipaAddress, fallback, record, phase } = due
@@ -1488,9 +1486,7 @@ async function scanOne(due: DueScan): Promise<void> {
     const stored = deps.store.get(sipaAddress) ?? record
     // A direct deposit has no sweep, so it pays no sweep fee.
     if (stored?.direct) return "0"
-    const [read] = await Promise.allSettled([
-      run.feeFor(sipaRecordIntent(intent), row, recordTable(stored)),
-    ])
+    const [read] = await Promise.allSettled([run.feeFor(sipaRecordIntent(intent), row, stored)])
     if (read.status !== "fulfilled") {
       run.incomplete()
       return undefined
@@ -1563,7 +1559,7 @@ async function scanOne(due: DueScan): Promise<void> {
       ? await Promise.allSettled(
           rows.map(async (row) => {
             const [fee, cap] = await Promise.all([
-              run.feeFor(factoryIntent, row, recordTable(deps.store.get(sipaAddress) ?? record)),
+              run.feeFor(factoryIntent, row, deps.store.get(sipaAddress) ?? record),
               run.txAmountCap(row),
             ])
             return { row, fee, cap }
