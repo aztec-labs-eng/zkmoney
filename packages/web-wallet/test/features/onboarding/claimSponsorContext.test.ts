@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
   vi.hoisted(() => ({
@@ -182,8 +182,6 @@ async function manifestDeps(fpc: string, account: string) {
 }
 
 describe("the rail a flow declares decides what its subscribe leg carries", () => {
-  afterEach(() => vi.useRealTimers())
-
   it("mints a NameClaim witness on the broadcast rail, and nothing else", async () => {
     const sponsor = await claimSponsorContext(
       await manifestDeps(
@@ -214,18 +212,15 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
   })
 
-  it("fails on the sponsored rail when the subscription read keeps failing, before the identity check", async () => {
-    vi.useFakeTimers()
+  it("fails on the sponsored rail when the subscription read fails, before the identity check", async () => {
     const deps = await manifestDeps(
       "0x00000000000000000000000000000000000000000000000000000000000001fc",
       "0xacc10",
     )
     hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
-    const failed = expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toThrow(
-      /could not confirm it is sponsored/,
-    )
-    await vi.runAllTimersAsync()
-    await failed
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
     expect(collectOnboardingKeys).not.toHaveBeenCalled()
     expect(registrationGateWitness).not.toHaveBeenCalled()
   })

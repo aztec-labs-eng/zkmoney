@@ -10,6 +10,9 @@ export default {
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
+  "sponsorship.unconfirmed":
+    "This transaction was not sent: zk.money could not confirm it is sponsored. Please try again " +
+    "in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
   "onboarding.signupUnsaved":

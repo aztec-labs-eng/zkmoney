@@ -40,6 +40,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -290,34 +291,23 @@ async function needsSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
   return check
 }
 
-const SUBSCRIPTION_READ_RETRY_MS = [1_000, 3_000]
-
 /**
- * `has_subscription`, retried, then thrown. Neither answer is safe to guess: "unsubscribed"
- * subscribes again, and after a rotation that subscribe's identity check fails because the L1
- * record names the two-key account; "subscribed" rides a note the FPC may not hold.
+ * `has_subscription` for one account. A failed read throws, because neither answer is safe to
+ * guess: "unsubscribed" subscribes again, which replays the rail's one-per-identity nullifier and,
+ * after a rotation, fails the identity check because the L1 record names the two-key account;
+ * "subscribed" rides a note the FPC may not hold.
  */
 async function readSubscription(deps: SubscriptionReadDeps): Promise<boolean> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await hasClaimFpcSubscription(
-        deps.wallet,
-        deps.fpcAddress,
-        deps.fpcArtifact,
-        deps.account.getAddress(),
-        deps.rail.railId,
-      )
-    } catch (cause) {
-      const wait = SUBSCRIPTION_READ_RETRY_MS[attempt]
-      if (wait === undefined) {
-        throw new Error(
-          "This transaction was not sent: zk.money could not confirm it is sponsored. Please try " +
-            "again in a moment.",
-          { cause },
-        )
-      }
-      await new Promise((resolve) => setTimeout(resolve, wait))
-    }
+  try {
+    return await hasClaimFpcSubscription(
+      deps.wallet,
+      deps.fpcAddress,
+      deps.fpcArtifact,
+      deps.account.getAddress(),
+      deps.rail.railId,
+    )
+  } catch (cause) {
+    throw new WalletError("sponsorship.unconfirmed", undefined, { cause })
   }
 }
 

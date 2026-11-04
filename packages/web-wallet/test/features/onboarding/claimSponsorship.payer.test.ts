@@ -109,8 +109,6 @@ describe("the payer of a sponsored batch", () => {
     expect(sponsor.payer).toBeUndefined()
     expect(sponsor.subscribe).toBeDefined()
     expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
-    // An answered "unsubscribed" is taken at once, not retried.
-    expect(askedFor()).toEqual(["0xpayer3", "0xacting3"])
   })
 
   it("comes from the installed resolver when the deps name none", async () => {
@@ -133,56 +131,34 @@ describe("the payer of a sponsored batch", () => {
  * the two-key account.
  */
 describe("a failed subscription read", () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => closeSession())
 
-  it("is read again, and the payer's note it then finds pays", async () => {
-    vi.useFakeTimers()
-    const payer = account("0xpayer6")
-    const acting = account("0xacting6")
-    const deps = setup(["0xpayer6"], { payer, acting })
-    hasClaimFpcSubscription.mockRejectedValueOnce(new Error("node timeout"))
-    const pending = claimSponsorContext(deps, RAIL_REGISTERED)
-    await vi.runAllTimersAsync()
-    const sponsor = await pending
-    expect(sponsor.payer?.toString()).toBe("0xpayer6")
-    expect(sponsor.subscribe).toBeUndefined()
-    expect(askedFor()).toEqual(["0xpayer6", "0xpayer6"])
-  })
-
-  it("that keeps failing fails the batch instead of subscribing, and is read again next time", async () => {
-    vi.useFakeTimers()
+  it("fails the batch instead of subscribing, and is read again next time", async () => {
     const payer = account("0xpayer7")
     const acting = account("0xacting7")
-    const deps = setup(["0xpayer7"], { payer, acting })
-    hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
-    const failed = expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toThrow(
-      /could not confirm it is sponsored/,
-    )
-    await vi.runAllTimersAsync()
-    await failed
-    expect(askedFor()).toEqual(["0xpayer7", "0xpayer7", "0xpayer7"])
+    const deps = await setup(["0xpayer7"], { payer, acting })
+    hasClaimFpcSubscription.mockRejectedValueOnce(new Error("node timeout"))
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
     expect(collectOnboardingKeys).not.toHaveBeenCalled()
-
-    hasClaimFpcSubscription.mockResolvedValue(true)
     expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer7")
   })
 
   it("keeps a subscribe noted while it was being read", async () => {
-    vi.useFakeTimers()
     const payer = account("0xpayer8")
     const acting = account("0xacting8")
-    const deps = setup([], { payer, acting })
-    hasClaimFpcSubscription.mockRejectedValue(new Error("node timeout"))
-    const failed = expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toThrow(
-      /could not confirm it is sponsored/,
-    )
-    await vi.advanceTimersByTimeAsync(0)
-    const { fpcAddress } = await loadClaimFpcPolicy.mock.results[0].value
-    noteSubscribed(payer, fpcAddress, RAIL.railId)
-    await vi.runAllTimersAsync()
-    await failed
+    const deps = await setup([], { payer, acting })
+    hasClaimFpcSubscription.mockImplementationOnce(async (_wallet, fpcAddress) => {
+      await Promise.resolve() // the read is in flight
+      noteSubscribed(payer, fpcAddress, RAIL.railId)
+      throw new Error("node timeout")
+    })
+    await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
+      code: "sponsorship.unconfirmed",
+    })
 
-    hasClaimFpcSubscription.mockClear().mockResolvedValue(false)
+    hasClaimFpcSubscription.mockClear()
     expect((await claimSponsorContext(deps, RAIL_REGISTERED)).payer?.toString()).toBe("0xpayer8")
     expect(askedFor()).toEqual([])
   })

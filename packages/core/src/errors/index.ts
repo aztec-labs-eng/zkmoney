@@ -14,6 +14,7 @@ export type ErrorCode =
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
+  | "sponsorship.unconfirmed"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
