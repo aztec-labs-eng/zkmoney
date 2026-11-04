@@ -64,7 +64,6 @@ import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdraw
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { CutoverLogoutMount } from "./features/cutover/account"
-import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount/PaylinkClaimMount"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
@@ -235,7 +234,6 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
-      {!isDemoMode() && <PaylinkClaimMount />}
       <PreviousAccountWatchMount />
       {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
       {!isDemoMode() && <BackupRotationMount />}

@@ -13,7 +13,9 @@ import {
   type BackupLinkHold,
   type ChunkFit,
   type PaylinkTransaction,
+  type RecordSet,
   type SavingsMoveRecord,
+  type Transaction,
   type WithdrawalRecord,
   useResource,
 } from "@obsidion/front-core"
@@ -34,7 +36,6 @@ import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { rescanPaylinks, usePaylinksRescanned } from "../paylink/paylinkRescanState"
 import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
@@ -118,27 +119,35 @@ export async function readChainReads(
 }
 
 /**
- * The open paylinks `account` made that the add takes back, and what holds it instead, kept current
- * with the stored rows. Undefined until this page's rescan has rebuilt every link the account made;
- * `unreadable` while the latest pass failed or deferred a link.
+ * The open paylinks `account` made that the add takes back in `rows`, and what holds it instead.
+ * Undefined until a rescan has rebuilt every link the account made; `unreadable` while the latest
+ * pass failed or deferred a link, or the rows failed.
  */
+export function selectBackupLinks(
+  rescanned: boolean | undefined,
+  rows: RecordSet<Transaction>,
+  opts: { account?: string; network?: string; token?: string; nowSec: number },
+): { open: PaylinkTransaction[]; hold?: BackupLinkHold } | "unreadable" | undefined {
+  if (rescanned === false || rows.failed) return "unreadable"
+  const { account, network, token, nowSec } = opts
+  if (!rescanned || !rows.loaded || !account || !token) return undefined
+  return backupLinks(rows.records, { account, network, token, nowSec })
+}
+
 function useBackupLinks(
   account: string | undefined,
   token: string | undefined,
 ): { open: PaylinkTransaction[]; hold?: BackupLinkHold } | "unreadable" | undefined {
-  const rescanned = usePaylinksRescanned(account)
+  const rescanned = useStore(useSession().paylinkSweep.rescanned)
   const network = useResource(useSession().wallet)?.networkId
   // The links still in escrow, once loaded: a link not yet read is not "none".
   const rows = useStore(useSession().reads.open)
   // Ticks, so an expiry or a closing cancel window changes the hold while the sheet stays open.
   const nowSec = Math.floor(useStore(wallClock) / 1000)
-  const links = useMemo(
-    () =>
-      account && token ? backupLinks(rows.records, { account, network, token, nowSec }) : undefined,
-    [rows.records, account, network, token, nowSec],
+  return useMemo(
+    () => selectBackupLinks(rescanned, rows, { account, network, token, nowSec }),
+    [rescanned, rows, account, network, token, nowSec],
   )
-  if (rescanned === false || rows.failed) return "unreadable"
-  return rescanned && rows.loaded ? links : undefined
 }
 
 /** Whether a withdrawal of this wallet's is still on its way. */
@@ -217,11 +226,12 @@ export function useBackupEntryFacts(
     }
   }, [active, wallet, contractService, synced, run])
   const retryMoves = savingsMoves.retry
+  const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
-    rescanPaylinks()
+    sweep.recheck()
     retryMoves()
-  }, [retryMoves])
+  }, [sweep, retryMoves])
   if (typeof chain === "string") return { facts: chain, refresh }
   if (links === "unreadable" || replayed === false || savingsMoves.failed)
     return { facts: "unreadable", refresh }

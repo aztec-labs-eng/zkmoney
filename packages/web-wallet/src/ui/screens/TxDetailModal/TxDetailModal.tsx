@@ -4,20 +4,20 @@
  * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
  * the browser has no share sheet).
  *
- * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses.
- * It starts from the stored row (front-core's paylinkStatusFor); opening rechecks the chain through
- * the shared claim reconciler, whose flip updates the feed row and this sheet together.
+ * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses,
+ * read from the stored row (front-core's paylinkStatusFor). Opening the sheet wakes the session's
+ * claim sweep, whose flip updates the feed row and this sheet together.
  *
  * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel link"
  * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
- * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
- * inert while that refresh is in flight. What the sheet offers is front-core's `paylinkRowView`, as
+ * The gate reads the stored status, so a link the sweep shows claimed offers neither, and stays
+ * inert while a woken sweep is in flight. What the sheet offers is front-core's `paylinkRowView`, as
  * on the feed row: an unsettled create or a refund in flight offers no recovery.
  */
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  globalEventEmitter,
+  bestEffort,
   isRefundInFlight,
   onRefundInFlightChanged,
   paylinkRowView,
@@ -25,6 +25,7 @@ import {
   truncateMiddle,
   type PaylinkRowStatusLabel,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -35,24 +36,25 @@ import {
   avatarColors,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { PayModalChrome } from "../PayModalChrome"
-import { usePhoneLayout } from "../usePhoneLayout"
-import { Modal } from "../Modal"
-import { usdFigure } from "../format"
-import { useL2TxUrl } from "../useL2TxUrl"
-import { useBalanceMovingPause } from "../../features/backupPasskey/balanceMovingPause"
+import { PayModalChrome } from "../../PayModalChrome"
+import { usePhoneLayout } from "../../usePhoneLayout"
+import { Modal } from "../../Modal"
+import { usdFigure } from "../../format"
+import { useL2TxUrl } from "../../useL2TxUrl"
+import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { creatorLinkAction, isOtherRollupLink, type CreatorLinkAction } from "@obsidion/front-core"
-import { paylinkRowShareUrl } from "../../features/shortLinks"
-import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
-import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { recheckPaylinkClaim } from "../../features/notifications/PaylinkClaimMount/PaylinkClaimMount"
-import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
-import { useTabLine } from "../../features/operations/operations"
-import { HashRow } from "../detailRows"
-import { useCopy } from "../hooks"
-import { linkFragmentOf, type ActivityRowView } from "./activityView"
-import { StatusWithReason } from "./DepositStatusValue"
-import { useSession } from "../../session/session"
+import { paylinkRowShareUrl } from "../../../features/shortLinks"
+import { LinkRecoverModal } from "../../../features/paylink/LinkRecoverModal"
+import { usePolledChainSeconds } from "../../../features/paylink/chainTime"
+import { usePaylinkDeps } from "../../../features/paylink/usePaylinkDeps"
+import { useTabLine } from "../../../features/operations/operations"
+import { HashRow } from "../../detailRows"
+import { useCopy } from "../../hooks"
+import { linkFragmentOf, type ActivityRowView } from "../activityView"
+import { StatusWithReason } from "../DepositStatusValue"
+import { useSession } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./TxDetailModal.copy"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
@@ -72,9 +74,10 @@ const PAYLINK_BADGE_STYLE: Record<PaylinkRowStatusLabel, StatusBadgeStyle> = {
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
 
 function expiryLabel(untilSec: number | undefined, nowSec: number): string {
-  if (untilSec == null) return "--"
+  if (untilSec == null) return copy.expiry.none
   const days = Math.ceil((untilSec - nowSec) / 86400)
-  return days <= 0 ? "Expired" : `${days} ${days === 1 ? "day" : "days"} remaining`
+  if (days <= 0) return copy.expiry.expired
+  return fmt(days === 1 ? copy.expiry.day : copy.expiry.days, { days: String(days) })
 }
 
 export function TxDetailModal({
@@ -90,18 +93,19 @@ export function TxDetailModal({
   notice?: string
   onClose: () => void
 }) {
-  const { copied, copy } = useCopy()
+  const { copied, copy: copyText } = useCopy()
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const deps = usePaylinkDeps()
-  const networkId = useResource(useSession().wallet)?.networkId
+  const session = useSession()
+  const networkId = useResource(session.wallet)?.networkId
+  const checking = useStore(session.paylinkSweep.checking)
   const linkTabLine = useTabLine(row.paylinkRow?.operationId)
   const pauseForMove = useBalanceMovingPause()
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
-  const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
-  const [checking, setChecking] = useState(false)
+  const linkStatus = row.paylinkStatus
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(deps?.wallet.node)
@@ -117,29 +121,12 @@ export function TxDetailModal({
     createdMs: number
   } | null>(null)
 
-  // A status the row itself now carries (refunded, claimed) wins over the one it opened with.
-  useEffect(() => setLinkStatus(row.paylinkStatus), [row.paylinkStatus])
-
-  useEffect(() => {
-    const { txHash } = row
-    if (!txHash || !row.paylinkStatus) return
-    let cancelled = false
-    const onClaimed = (d: { txHash: string }) => d.txHash === txHash && setLinkStatus("claimed")
-    globalEventEmitter.onPaylinkClaimed(onClaimed)
-    setChecking(true)
-    void recheckPaylinkClaim(txHash).finally(() => !cancelled && setChecking(false))
-    return () => {
-      cancelled = true
-      globalEventEmitter.offPaylinkClaimed(onClaimed)
-    }
-  }, [row.txHash, row.paylinkStatus])
-
   const l2TxUrl = useL2TxUrl(row.networkId)
   const explorerUrl = row.txHash && l2TxUrl ? l2TxUrl(row.txHash) : null
   // A refund has no row of its own, so the link's own row is where its transaction is readable.
   const refundUrl = row.refundTxHash && l2TxUrl ? l2TxUrl(row.refundTxHash) : null
-  // The feed row's view, re-derived off the refreshed link status and the polled chain tip, so the
-  // two can never read differently.
+  // The feed row's view, re-derived off the link status and the polled chain tip, so the two can
+  // never read differently.
   const linkView = row.paylinkRow
     ? paylinkRowView(row.paylinkRow, {
         linkStatus,
@@ -157,7 +144,7 @@ export function TxDetailModal({
         nowSec: chainNow ?? Math.floor(Date.now() / 1000),
       })
     : undefined
-  const statusLabel = linkView?.statusLabel ?? "Completed"
+  const statusLabel = linkView?.statusLabel ?? copy.badge.completed
   const paylinkBadgeStyle: StatusBadgeStyle = linkView?.statusLabel
     ? PAYLINK_BADGE_STYLE[linkView.statusLabel]
     : "awaitingClaim"
@@ -180,14 +167,14 @@ export function TxDetailModal({
 
   const outgoing = row.amount.trim().startsWith("-")
   const pending = row.status === "pending"
-  const type = outgoing ? "Send" : "Receive"
+  const type = outgoing ? copy.type.send : copy.type.receive
   // Only a settled transfer reads as done ("Sent" / "Received"); a pending or failed one keeps the action's name.
   const title = row.paylink
     ? row.counterparty
     : row.status === "success"
     ? outgoing
-      ? "Sent"
-      : "Received"
+      ? copy.title.sent
+      : copy.title.received
     : type
   const avatarName = row.contact?.name ?? row.counterparty
   // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
@@ -203,12 +190,12 @@ export function TxDetailModal({
         }
       : undefined
   const subtitle = row.contact?.tag
-    ? `${row.contact.tag.replace(/^@/, "")}.zk.money`
+    ? fmt(copy.subtitle, { tag: row.contact.tag.replace(/^@/, "") })
     : row.counterparty
 
   const isLink = !!(row.paylink && fragment && linkStatus)
   // An unsettled create is not a send yet.
-  const linkTitle = row.status === "success" ? "Send via paylink" : "Paylink"
+  const linkTitle = row.status === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled
   const nowSec = chainNow ?? Math.floor(Date.now() / 1000)
   const amountFace = row.amount.replace(/^[+-]/, "")
   const note = noteProp ?? row.note
@@ -219,17 +206,17 @@ export function TxDetailModal({
         <Icon name="share-box" size={14} color="currentColor" />
       </a>
     ) : (
-      "--"
+      copy.noValue
     )
 
   const badge = linkStatus ? (
     <StatusBadge label={statusLabel} badgeStyle={paylinkBadgeStyle} />
   ) : pending ? (
-    <StatusBadge label="Pending" badgeStyle="pending" />
+    <StatusBadge label={copy.badge.pending} badgeStyle="pending" />
   ) : row.status === "failed" ? (
-    <StatusBadge label={row.statusLabel ?? "Failed"} badgeStyle="failed" />
+    <StatusBadge label={row.statusLabel ?? copy.badge.failed} badgeStyle="failed" />
   ) : (
-    <StatusBadge label="Completed" badgeStyle="paid" />
+    <StatusBadge label={copy.badge.completed} badgeStyle="paid" />
   )
   const status = <StatusWithReason status={badge} reason={row.error} />
 
@@ -237,7 +224,7 @@ export function TxDetailModal({
     <Modal
       variant="bare"
       className="ww-txd"
-      label={`${isLink ? linkTitle : title} ${amountFace}`}
+      label={fmt(copy.label, { title: isLink ? linkTitle : title, amount: amountFace })}
       onClose={onClose}
     >
       <PayModalChrome
@@ -274,50 +261,56 @@ export function TxDetailModal({
       {/* Leaving loses the link's deposit while it proves here; once sent it is the chain's. */}
       {isLink && linkTabLine === "keep" && (
         <div className="ww-txd__notice ww-txd__notice--live" role="status">
-          <span>
-            Your link is ready to share. Keep this tab open until it's finished creation. You can
-            close this modal now, we'll notify you.
-          </span>
+          <span>{copy.linkKeepOpen}</span>
         </div>
       )}
       {isLink && linkTabLine === "safe" && (
         <p className="ww-txd__notice ww-txd__notice--safe" role="status">
-          Sent. You can close this tab. The link can be claimed once the network confirms it.
+          {copy.linkSafe}
         </p>
       )}
 
       {isLink ? (
         <div className="ww-txd__card">
-          {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
+          {note && <ConfirmationSheetDetailRow label={copy.row.note} value={note} />}
           {row.paylinkRow?.to && (
-            <ConfirmationSheetDetailRow label="Validation" value={row.paylinkRow.to} />
+            <ConfirmationSheetDetailRow label={copy.row.validation} value={row.paylinkRow.to} />
           )}
-          <ConfirmationSheetDetailRow label="Date created" value={pending ? "--" : row.timestamp} />
-          <ConfirmationSheetDetailRow label="Tx hash" value={hashLink} />
+          <ConfirmationSheetDetailRow
+            label={copy.row.dateCreated}
+            value={pending ? copy.noValue : row.timestamp}
+          />
+          <ConfirmationSheetDetailRow label={copy.row.txHash} value={hashLink} />
           {row.refundTxHash && (
-            <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+            <HashRow label={copy.row.refund} hash={row.refundTxHash} url={refundUrl ?? undefined} />
           )}
           <hr className="ww-divider" />
-          <ConfirmationSheetDetailRow label="Amount" value={amountFace} />
-          <ConfirmationSheetDetailRow label="Status" value={status} />
+          <ConfirmationSheetDetailRow label={copy.row.amount} value={amountFace} />
+          <ConfirmationSheetDetailRow label={copy.row.status} value={status} />
           {row.status !== "failed" && (
             <ConfirmationSheetDetailRow
-              label="Link expiry"
+              label={copy.row.linkExpiry}
               value={expiryLabel(row.paylinkRow?.untilClaimable, nowSec)}
             />
           )}
         </div>
       ) : (
         <div className="ww-txd__card">
-          <ConfirmationSheetDetailRow label="Amount" value={row.amount.replace(/^[+-]/, "")} />
-          {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
-          <ConfirmationSheetDetailRow label="Date" value={pending ? "--" : row.timestamp} />
-          <ConfirmationSheetDetailRow label="Tx hash" value={hashLink} />
+          <ConfirmationSheetDetailRow
+            label={copy.row.amount}
+            value={row.amount.replace(/^[+-]/, "")}
+          />
+          {note && <ConfirmationSheetDetailRow label={copy.row.note} value={note} />}
+          <ConfirmationSheetDetailRow
+            label={copy.row.date}
+            value={pending ? copy.noValue : row.timestamp}
+          />
+          <ConfirmationSheetDetailRow label={copy.row.txHash} value={hashLink} />
           {row.refundTxHash && (
-            <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+            <HashRow label={copy.row.refund} hash={row.refundTxHash} url={refundUrl ?? undefined} />
           )}
           <hr className="ww-divider" />
-          <ConfirmationSheetDetailRow label="Status" value={status} />
+          <ConfirmationSheetDetailRow label={copy.row.status} value={status} />
         </div>
       )}
 
@@ -327,24 +320,26 @@ export function TxDetailModal({
             <div className="ww-txd__actions">
               {canShare && phone && (
                 <PrimaryGradientButton
-                  title="Share"
+                  title={copy.share}
                   buttonStyle="dark"
                   leadingIcon="share"
                   onClick={() => {
-                    void navigator
-                      .share({
-                        text: `I sent you ${amountFace} on zk.money`,
+                    // A dismissed share sheet rejects too.
+                    void bestEffort(
+                      "unknown",
+                      navigator.share({
+                        text: fmt(copy.shareText, { amount: amountFace }),
                         url: paylinkRowShareUrl(row.paylink!),
-                      })
-                      .catch(() => {})
+                      }),
+                    )
                   }}
                 />
               )}
               <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy paylink"}
+                title={copied ? copy.copied : copy.copyPaylink}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copy(paylinkRowShareUrl(row.paylink!)).then(
+                  void copyText(paylinkRowShareUrl(row.paylink!)).then(
                     (copiedLink) => copiedLink && onClose(),
                   )
                 }
@@ -353,7 +348,7 @@ export function TxDetailModal({
           )}
           {recovery && fragment && row.paylinkRow && (
             <PrimaryGradientButton
-              title={recovery === "reclaim" ? "Reclaim funds" : "Cancel link"}
+              title={recovery === "reclaim" ? copy.reclaim : copy.cancelLink}
               buttonStyle="danger"
               isDisabled={checking}
               onClick={() =>
@@ -378,7 +373,7 @@ export function TxDetailModal({
         !pending &&
         openContact && (
           <button type="button" className="zkm-btn-reset ww-txd__all" onClick={openContact}>
-            See all transactions
+            {copy.seeAll}
           </button>
         )
       )}

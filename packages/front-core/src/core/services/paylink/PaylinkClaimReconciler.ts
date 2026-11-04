@@ -2,7 +2,6 @@ import type { PaylinkTransaction, Transaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"
 import type { Activity } from "../../../engine/activity"
 import { loadRecords } from "../../../engine/persistentStore"
-import { globalEventEmitter } from "../GlobalEventEmitter"
 import { isRefundInFlight } from "./refundInFlight"
 import { refundParamsFromRow } from "./refundParamsFromRow"
 import type { PaylinkService } from "@obsidion/sdk"
@@ -19,9 +18,8 @@ import { logger } from "../../../utils/logger"
  * flight; completed refunds are excluded for free because the refund flow scrubs
  * the row's `paylink` (and a candidate must carry a decodable `paylink`).
  *
- * `isClaimed` is written monotonically and the `paylinkClaimed` event fires only
- * on the genuine unclaimed -> claimed transition (the transition applies
- * exactly once). The one reverse path is `demotePaylinkClaim` (reorg),
+ * `isClaimed` is written monotonically, through the transition, which applies the
+ * unclaimed -> claimed flip exactly once. The one reverse path is `demotePaylinkClaim` (reorg),
  * which bumps the row's `reorgEpoch` so an in-flight sweep cannot re-flip it.
  * `reconcile()` drives it via a reverse leg over claimed rows: an UNSPENT read
  * on a previously-claimed row is unambiguous — every spend path (claim, refund,
@@ -38,8 +36,6 @@ export interface PaylinkClaimReconcilerDeps {
   /** Injected on-chain spend check (one batched read per call). */
   checkSpent: CheckSpent
   storage: ReconcilerStorage
-  /** Active account at the time of the sweep; used to drop writes after a switch. */
-  getActiveAccount?: () => string | undefined
 }
 
 function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
@@ -84,7 +80,7 @@ function isClaimedRecheckCandidate(row: PaylinkTransaction, networkId: string): 
 
 /**
  * Marks migrated a created link whose escrow an upgrade refunded on L1; a claimed or refunded link
- * stays as it is. Emits NO `paylinkClaimed`. True exactly once, on the genuine transition.
+ * stays as it is. True exactly once, on the genuine transition.
  */
 export async function markPaylinkMigrated(
   txHash: string,
@@ -117,23 +113,23 @@ export async function demotePaylinkClaim(
 export class PaylinkClaimReconciler {
   private readonly checkSpent: CheckSpent
   private readonly storage: ReconcilerStorage
-  private readonly getActiveAccount?: () => string | undefined
 
   constructor(deps: PaylinkClaimReconcilerDeps) {
     this.checkSpent = deps.checkSpent
     this.storage = deps.storage
-    this.getActiveAccount = deps.getActiveAccount
   }
 
   /** Sweep all creator PAY rows — forward (claim detection) plus the reverse
-   * reorg recheck over `networkId`'s claimed rows. Never throws. */
-  public async reconcile(networkId: string): Promise<void> {
+   * reorg recheck over `networkId`'s claimed rows. Never throws. Once `signal` aborts it writes
+   * nothing more, so a pass the page left cannot land after a newer one. */
+  public async reconcile(networkId: string, signal?: AbortSignal): Promise<void> {
     try {
       const rows = (await loadRecords(this.storage.query("link", {}))).filter(isPaylinkRow)
-      await this.settleSubmittedRefunds(rows)
+      await this.settleSubmittedRefunds(rows, signal)
       await this.reconcileCandidates(
         rows.filter(isCandidate),
         rows.filter((row) => isClaimedRecheckCandidate(row, networkId)),
+        signal,
       )
     } catch (error) {
       logger.warn("[PaylinkClaimReconciler] reconcile failed:", error)
@@ -145,10 +141,14 @@ export class PaylinkClaimReconciler {
    * other. This carries that outcome back, so a refund whose tab closed mid-flight still reads as
    * refunded — or as refundable again if it was dropped.
    */
-  private async settleSubmittedRefunds(rows: PaylinkTransaction[]): Promise<void> {
+  private async settleSubmittedRefunds(
+    rows: PaylinkTransaction[],
+    signal?: AbortSignal,
+  ): Promise<void> {
     for (const row of rows) {
       if (!row.refundTxHash || row.isRefunded || row.isMigrated) continue
       const refund = await this.storage.byHash(row.refundTxHash)
+      if (signal?.aborted) return
       if (!refund || refund.id === row.id || refund.status === "pending") continue
       const refundTxHash = row.refundTxHash
       await this.storage.apply(
@@ -160,23 +160,12 @@ export class PaylinkClaimReconciler {
     }
   }
 
-  /** Recheck a single row by `txHash` (the detail-open / tap path). Never throws. */
-  public async reconcileTxHash(txHash: string): Promise<void> {
-    try {
-      const row = await this.storage.byHash(txHash)
-      if (row && isPaylinkRow(row) && row.txHash === txHash && isCandidate(row))
-        await this.reconcileCandidates([row])
-    } catch (error) {
-      logger.warn("[PaylinkClaimReconciler] reconcileTxHash failed:", txHash, error)
-    }
-  }
-
   private async reconcileCandidates(
     candidates: PaylinkTransaction[],
-    claimedRows: PaylinkTransaction[] = [],
+    claimedRows: PaylinkTransaction[],
+    signal?: AbortSignal,
   ): Promise<void> {
     if (candidates.length === 0 && claimedRows.length === 0) return
-    const accountAtStart = this.getActiveAccount?.()
     // Epoch snapshot BEFORE the async spent check: a reorg demote landing
     // mid-sweep makes this sweep's observation stale for that row.
     const allRows = [...candidates, ...claimedRows]
@@ -192,22 +181,19 @@ export class PaylinkClaimReconciler {
     }
 
     for (const row of candidates) {
+      if (signal?.aborted) return
       if (spent.get(row.txHash) !== true) continue
-      // Account-switch guard: an in-flight sweep must not write to a row after
-      // the active account changed out from under it.
-      if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
       try {
         // The transition re-checks the live row, so a refund that started
         // between the read and this write (the claim-vs-refund race) aborts the
         // flip. It applies only on the genuine unclaimed -> claimed transition.
-        const flipped = await this.storage.apply(row.id, {
+        await this.storage.apply(row.id, {
           type: "claimed",
           at: Date.now(),
           epoch: epochAtRead.get(row.txHash),
           refundInFlight: isRefundInFlight(row.payToEmailSecret ?? ""),
           by: "chain",
         })
-        if (flipped) globalEventEmitter.emitPaylinkClaimed({ txHash: row.txHash })
       } catch (error) {
         logger.warn("[PaylinkClaimReconciler] row flip failed:", row.txHash, error)
       }
@@ -216,8 +202,8 @@ export class PaylinkClaimReconciler {
     // Reverse leg: only an explicit UNSPENT read demotes — a missing entry
     // means the check didn't cover the row (per-row failure upstream).
     for (const row of claimedRows) {
+      if (signal?.aborted) return
       if (spent.get(row.txHash) !== false) continue
-      if (accountAtStart !== undefined && this.getActiveAccount?.() !== accountAtStart) return
       try {
         await demotePaylinkClaim(row.txHash, this.storage, epochAtRead.get(row.txHash))
       } catch (error) {

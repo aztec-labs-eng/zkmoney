@@ -100,7 +100,6 @@ folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1
 folder features/deposit/recovery/StrandedRecoveryModal.tsx no-folder  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-css  # ZKM-1714
 folder features/identity/OpenInBrowser.tsx no-folder  # ZKM-1714
-folder features/notifications/PaylinkClaimMount/PaylinkClaimMount.tsx no-copy  # ZKM-1670
 folder features/onboarding/ActivationHome/ActivationHome.tsx no-css
 folder features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.tsx no-css
 folder features/onboarding/OwnTagSheet.tsx no-css  # ZKM-1714
