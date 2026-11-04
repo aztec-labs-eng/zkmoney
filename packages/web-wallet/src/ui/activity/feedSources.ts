@@ -10,6 +10,7 @@ import {
   PENDING,
   legacyRecords,
   legacyStore,
+  newestMovesFirst,
   operationRows,
   syncCatchUp,
   type Transfers,
@@ -23,6 +24,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Requests,
+  type SavingsMoves,
   type SipaDeposits,
   type SipaProcessingState,
   type Sourced,
@@ -30,7 +32,6 @@ import {
   type TransferOperation,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -55,10 +56,8 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
 }
 
 // A record source mirrors its list for the page's life, so each is built once per page.
-let moves: ReadonlyStore<FeedSources["moves"]> | undefined
 let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
 
-const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
@@ -115,6 +114,7 @@ export function feedBase(
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   paylinks: Pick<Paylinks, "view">,
   operations: Pick<Operations, "view">,
+  savingsMoves: Pick<SavingsMoves, "view">,
 ): ReadonlyStore<FeedBase> {
   return derived(
     [
@@ -125,7 +125,7 @@ export function feedBase(
       sipaDeposits.view,
       withdrawals.list,
       upgradesStore(),
-      savingsMoves(),
+      savingsMoves.view,
       oldVersionWithdrawalRecords(),
       processing,
       syncCatchUp.status,
@@ -152,7 +152,8 @@ export function feedBase(
       deposits,
       withdrawals,
       upgrades: upgrades.value,
-      moves,
+      // A failed read counts as read: the feed shows what it has.
+      moves: { records: newestMovesFirst(moves.records), hydrated: moves.loaded || moves.failed },
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       catchingUp: catching,

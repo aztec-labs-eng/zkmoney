@@ -15,6 +15,7 @@ import { SourceBusyError } from "../../migration/migrationErrors"
 import { isFlowCancelled, runOperation } from "../../operations/operations"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
 import { useL1Wallet } from "../../../session/l1Wallet"
+import { useSession } from "../../../session/session"
 import copy from "./FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "./frozenDepositRefund"
 import type { StrandedFrozenDeposit } from "./sipaRecovery"
@@ -31,6 +32,7 @@ export function FrozenDepositRefundModal({
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  const { savingsMoves } = useSession()
   const [typed, setTyped] = useState("")
   const [paid, setPaid] = useState<{ amount: bigint; to: Address }>()
   const typedValid = isAddress(typed.trim())
@@ -110,7 +112,7 @@ export function FrozenDepositRefundModal({
                   onStage,
                 })
               : await injectedWalletChannel(config, { wagmi, from, onStage })
-            const result = await refundFrozenDeposit(frozen, to, channel, nextRequest)
+            const result = await refundFrozenDeposit(savingsMoves, frozen, to, channel, nextRequest)
             setPaid({ amount: result.refunded, to })
             return result.hashes
           },

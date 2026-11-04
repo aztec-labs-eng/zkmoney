@@ -22,6 +22,7 @@ import {
   skyEscrowTarget,
   swapEscrowTarget,
   type SavingsMoveRecord,
+  type SavingsMoves,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -35,10 +36,8 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { ownSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
 import { session } from "../../session/session"
-
 
 export interface SwapExitOptions {
   wagmi: Config
@@ -184,6 +183,7 @@ export async function runSkyEscrowMove(
  * passkey, and mark the move recovered.
  */
 export async function recoverSkyEscrowMove(
+  moves: Pick<SavingsMoves, "update">,
   move: SavingsMoveRecord,
   burn: WithdrawalRecord,
   opts: SwapExitOptions,
@@ -216,11 +216,10 @@ export async function recoverSkyEscrowMove(
     },
     to,
   )
-  const moves = getSavingsMoveStore()
-  await moves.put({
-    ...(moves.get(move.withdrawalLocalId) ?? move),
+  await moves.update(move.withdrawalLocalId, (current) => ({
+    ...(current ?? move),
     recovered: { to, txHashes: [hash] },
-  })
+  }))
   return hash
 }
 

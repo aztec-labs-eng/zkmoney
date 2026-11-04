@@ -38,10 +38,6 @@ vi.mock("../../src/features/registration/openRegistration", async (importOrigina
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  useCachedRecords: () => ({ records: [] }),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   Icon: () => null,

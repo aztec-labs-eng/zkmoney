@@ -7,13 +7,16 @@ import type {
   SavingsPosition,
   SavingsQuote,
 } from "../core/services/savings/types"
-import { useCachedRecords, type CachedRecordSource } from "./useCachedRecords"
+import { newestMovesFirst } from "../engine/savingsMoves"
+import type { RecordSet } from "../engine/persistentStore"
+import { memoryStore } from "../engine/store"
+import { useStore } from "./useStore"
 
-const NO_MOVES: CachedRecordSource<SavingsMoveRecord> = {
-  load: async () => {},
-  list: () => [],
-  onListChanged: () => () => {},
-}
+const NO_MOVES = memoryStore<RecordSet<SavingsMoveRecord>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 
 export interface SavingsState {
   /** False where the profile lists no savings asset. */
@@ -36,7 +39,7 @@ export interface SavingsState {
 export function useSavings(): SavingsState {
   const source = useSavingsSource()
   const { position, hydrated, refresh } = useSavingsPosition()
-  const { records: moves } = useCachedRecords(source?.moves ?? NO_MOVES)
+  const moves = useStore(source?.moves.view ?? NO_MOVES, (set) => newestMovesFirst(set.records))
   const quote = useCallback<SavingsState["quote"]>(
     (direction, amount) => {
       if (!source) throw new Error("Savings is not available")

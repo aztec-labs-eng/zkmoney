@@ -127,7 +127,15 @@ function views(core: SessionCore) {
     ),
     legacyUnlisted,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)
+  const base = feedBase(
+    requests,
+    withdrawals,
+    sipaDeposits,
+    processing,
+    paylinks,
+    core.operations,
+    core.savingsMoves,
+  )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
@@ -236,6 +244,7 @@ export function sessionTasks(
           network: deps.network,
           contractService,
           refreshBalance: () => scan.refreshBalance(),
+          moves: core.savingsMoves,
         }),
     )
     const paylinks = paylinkSweep(
@@ -268,7 +277,7 @@ export function sessionTasks(
         wallet,
         records: oldVersionWithdrawalRecords(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
+          settleOldVersionWithdrawal(core.savingsMoves, id, (hash) => broadcastState(wallet, hash)),
       }),
       ...historicImports(wallet, { storageId: signIn.storageId, contacts }, deps),
       paylinks.task,
