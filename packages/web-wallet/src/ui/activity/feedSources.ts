@@ -14,6 +14,7 @@ import {
   legacyStore,
   syncCatchUp,
   type Activity,
+  type BackupRotationRecord,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
@@ -27,7 +28,7 @@ import {
   type Transaction,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { backupRotationRecords } from "../../features/backupPasskey/backupRotationStore"
+import { getBackupRotationStore } from "../../features/backupPasskey/backupRotationStore"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
@@ -49,6 +50,15 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
       subscribe: (listener) => upgrades.onChanged(listener),
     },
     NO_UPGRADES,
+  )
+}
+
+/** This device's backup passkey attempts. A failed read leaves them unloaded, never empty. */
+function rotationsStore(): ReadonlyStore<Sourced<readonly BackupRotationRecord[]>> {
+  const rotations = getBackupRotationStore()
+  return legacyStore(
+    { read: () => rotations.list(), subscribe: (listener) => rotations.onChanged(listener) },
+    [],
   )
 }
 
@@ -113,7 +123,7 @@ export function feedBase(
       oldVersionWithdrawalRecords(),
       processing,
       refunds,
-      backupRotationRecords(),
+      rotationsStore(),
       syncCatchUp.status,
       wallClock,
     ] as const,
@@ -140,9 +150,8 @@ export function feedBase(
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,
-      // Loading or unreadable is not empty: a funding whose attempt is unread reads as pending, and
-      // the Passkeys sheet, which owns the record, shows the read's retry.
-      rotations: typeof rotations === "string" ? "unread" : rotations,
+      // A funding whose attempt is unread reads as pending; the Passkeys sheet shows the retry.
+      rotations: rotations.loaded ? rotations.value : "unread",
       catchingUp: catching,
       now,
     }),

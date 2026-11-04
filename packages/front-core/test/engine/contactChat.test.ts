@@ -67,6 +67,7 @@ function feedAt(
       oldVersionWithdrawals: [],
       processing: new Map(),
       refunding: new Set(),
+      rotations: [],
       catchingUp: false,
       now,
     } satisfies FeedSources,

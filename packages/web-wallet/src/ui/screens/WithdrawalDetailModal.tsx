@@ -37,6 +37,7 @@ import {
 import { l2TxUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import copy from "./WithdrawalDetailModal.copy"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Modal } from "../Modal"
@@ -95,10 +96,20 @@ export function withdrawalHeroAmount(
   return `-${usdFigure(cost?.costDisplay ?? record.amount)}`
 }
 
-/** A backup passkey funding's title, for its row and sheet: added only once the add ran. */
-export function backupFundingTitle(recovery: FundingRecovery | undefined, added?: true): string {
-  if (recovery && recovery.state !== "unread") return recoveryCopy.activity.notAdded
-  return added ? rowCopy.counterparty.backupPasskeyAdded : rowCopy.counterparty.backupPasskeyFunding
+/**
+ * A backup passkey add's title, for its funding's or its deposit's row and sheet: added only once
+ * the add ran, not added once it stopped.
+ */
+export function backupFundingTitle(item: {
+  recovery?: FundingRecovery
+  stopped?: true
+  added?: true
+}): string {
+  if (item.stopped || (item.recovery && item.recovery.state !== "unread"))
+    return recoveryCopy.activity.notAdded
+  return item.added
+    ? rowCopy.counterparty.backupPasskeyAdded
+    : rowCopy.counterparty.backupPasskeyFunding
 }
 
 export function WithdrawalDetailModal({
@@ -183,7 +194,7 @@ export function WithdrawalDetailModal({
         registration
           ? "Registration details"
           : backup
-          ? backupFundingTitle(recovery, added)
+          ? backupFundingTitle({ recovery, added })
           : record.source === "paylink"
           ? "Paylink withdrawal details"
           : "Withdrawal details"
@@ -256,7 +267,7 @@ export function WithdrawalDetailModal({
             {withdrawalNetworkLabel(record.swapOutput)}
           </b>
         </DepositFact>
-        <DepositFact label={cost ? costCopy.sent : "Sent"}>
+        <DepositFact label={cost ? costCopy.sent : copy.sent}>
           <b>{estimate ? tokenAmount(estimate.outDisplay) : usdFigure(amounts.grossDisplay)}</b>
         </DepositFact>
         {cost && (

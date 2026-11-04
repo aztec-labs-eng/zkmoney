@@ -200,7 +200,7 @@ function TxRow({ item }: { item: Of<"tx"> }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, intent, exit, registrationTag, delayed, recovery, added, cost } = item
+  const { record, intent, exit, registrationTag, delayed, recovery, cost } = item
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
@@ -212,7 +212,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
         migration
           ? copy.counterparty.upgrade
           : backup
-          ? backupFundingTitle(recovery, added)
+          ? backupFundingTitle(item)
           : registrationTag
           ? fmt(copy.counterparty.tag, { tag: registrationTag })
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -326,11 +326,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           : intent === "migration"
           ? copy.counterparty.upgrade
           : intent === "backup"
-          ? item.stopped
-            ? recoveryCopy.activity.notAdded
-            : item.added
-            ? copy.counterparty.backupPasskeyAdded
-            : copy.counterparty.backupPasskeyFunding
+          ? backupFundingTitle(item)
           : copy.counterparty.deposit
       }
       counterpartyBadge={

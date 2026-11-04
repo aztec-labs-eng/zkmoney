@@ -640,7 +640,7 @@ export async function buildBackupFlowDeps(input: {
               rawAmount: amount.toString(),
               relayerTip: WITHDRAW_RELAYER_TIP.toString(),
               // What the add's cost is checked against: the release is the gross less these.
-              ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
+              withdrawalFee: withdrawalFee.toString(),
               tokenSymbol: token.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",

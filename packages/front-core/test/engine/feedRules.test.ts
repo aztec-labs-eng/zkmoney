@@ -9,6 +9,7 @@ import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
   backupAddCost,
   backupAdded,
+  backupFundingQuote,
   canSelfSweep,
   depositDetailOffer,
   depositExitOffer,
@@ -397,8 +398,6 @@ describe("backupAddCost", () => {
     expect(backupAddCost(funding, { ...credit, phase: "pendingClaim", sweeps: [] })).toBeUndefined()
     const more = [{ ...sweep, netAmount: cents(90n) }]
     expect(backupAddCost(funding, { ...credit, sweeps: more })).toBeUndefined()
-    const twice = [sweep, { inboxIndex: "2", sweepTxHash: "0x02" as Hex, netAmount: "1" }]
-    expect(backupAddCost(funding, { ...credit, sweeps: twice })).toBeUndefined()
     expect(backupAddCost({ ...funding, intent: "registration" }, credit)).toBeUndefined()
     expect(backupAddCost(funding, { ...credit, intent: undefined })).toBeUndefined()
   })
@@ -417,6 +416,28 @@ describe("backupAddCost", () => {
   // A retry pays the same address, so a failed burn would otherwise take the add's price.
   it("prices nothing for a burn that did not land", () => {
     expect(backupAddCost({ ...funding, phase: "failed" }, credit)).toBeUndefined()
+  })
+})
+
+describe("backupFundingQuote", () => {
+  const cents = (n: bigint) => n * 10n ** 16n
+  // 1.30 sent, 1.10 reaches the deposit address, 0.60 comes back to the new account.
+  const plan = {
+    fundingAmount: cents(130n).toString(),
+    deposited: cents(110n).toString(),
+    credited: cents(60n).toString(),
+  }
+
+  it("splits the fees between the withdrawal and the account change", () => {
+    expect(backupFundingQuote(plan)).toEqual({
+      sent: cents(130n),
+      fees: { withdrawal: cents(20n), accountChange: cents(50n) },
+      credited: cents(60n),
+    })
+  })
+
+  it("gives one fee for a plan saved without what reaches the deposit address", () => {
+    expect(backupFundingQuote({ ...plan, deposited: undefined }).fees).toBe(cents(70n))
   })
 })
 

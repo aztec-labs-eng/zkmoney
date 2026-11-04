@@ -59,8 +59,6 @@ const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string
 const fakeAuth = () => h.auth
 vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
   getBackupRotationStore: () => fakes.store,
-  // The session the re-root opens builds the activity feed, which reads these.
-  backupRotationRecords: () => ({ get: () => [], subscribe: () => () => {} }),
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),

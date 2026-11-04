@@ -116,7 +116,7 @@ export interface FeedSources {
   /** Paylink secrets whose refund this page runs. */
   refunding: ReadonlySet<string>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
-  rotations?: readonly BackupRotationRecord[] | "unread"
+  rotations: readonly BackupRotationRecord[] | "unread"
   catchingUp: boolean
   now: number
 }
@@ -551,8 +551,7 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const rotations = sources.rotations ?? []
-  const recovery = fundingRecovery(record, rotations, recipient)
+  const recovery = fundingRecovery(record, sources.rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
@@ -569,7 +568,7 @@ function withdrawalItem(
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
-    ...(backupAdded(record, rotations, recipient) ? { added: true as const } : {}),
+    ...(backupAdded(record, sources.rotations, recipient) ? { added: true as const } : {}),
     cost: backupAddCost(record, recipient),
   }
 }

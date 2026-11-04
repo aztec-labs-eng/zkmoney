@@ -28,6 +28,7 @@ import type { PendingRegistrationRecord } from "./registrationRecord"
 import { recoveryState, type RecoveryState } from "../core/rotation/backupRotationFlow"
 import type {
   BackupRotationPhase,
+  BackupRotationPlan,
   BackupRotationRecord,
 } from "../core/storages/BackupRotationStore"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
@@ -428,8 +429,8 @@ export function backupAddCost(
   if (!deposit || !isAccountMoveSipa(deposit)) return undefined
   // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
   // record's own.
-  const [sweep, ...more] = deposit.sweeps ?? []
-  if (!sweep || more.length > 0 || sweep.fee == null) return undefined
+  const sweep = deposit.sweeps?.[0]
+  if (!sweep || sweep.fee == null) return undefined
   const released = withdrawalAmounts(record)
   const fee = BigInt(sweep.fee)
   const returned = BigInt(sweep.netAmount)
@@ -442,6 +443,28 @@ export function backupAddCost(
     accountChangeFeeDisplay: display(fee),
     returnedDisplay: display(returned),
     costDisplay: display(sent - returned),
+  }
+}
+
+/** The Fund step's figures, priced from the plan before anything is sent; base units. */
+export interface BackupFundingQuote {
+  sent: bigint
+  /** One figure for a plan saved without what reaches the deposit address. */
+  fees: bigint | { withdrawal: bigint; accountChange: bigint }
+  credited: bigint
+}
+
+export function backupFundingQuote(
+  plan: Pick<BackupRotationPlan, "fundingAmount" | "deposited" | "credited">,
+): BackupFundingQuote {
+  const sent = BigInt(plan.fundingAmount)
+  const credited = BigInt(plan.credited)
+  if (plan.deposited === undefined) return { sent, fees: sent - credited, credited }
+  const deposited = BigInt(plan.deposited)
+  return {
+    sent,
+    fees: { withdrawal: sent - deposited, accountChange: deposited - credited },
+    credited,
   }
 }
 

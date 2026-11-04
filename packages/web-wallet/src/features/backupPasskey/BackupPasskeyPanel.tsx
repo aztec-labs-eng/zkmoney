@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import {
-  Icon,
-  IconCircle,
-  PrimaryGradientButton,
-  Spinner,
-  STATUS_STYLE,
-  StatusBadge,
-} from "@obsidion/web-ds"
+import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  backupFundingQuote,
   cancelRotation,
   cancellable,
   fundingLanding,
@@ -158,7 +152,7 @@ function Steps({
   )
 }
 
-export function FundScreen({
+function FundScreen({
   record,
   busy,
   onFund,
@@ -170,9 +164,7 @@ export function FundScreen({
   onCancel: () => void
 }) {
   const plan = record.plan!
-  const amount = BigInt(plan.fundingAmount)
-  const credited = BigInt(plan.credited)
-  const deposited = plan.deposited === undefined ? undefined : BigInt(plan.deposited)
+  const { sent, fees, credited } = backupFundingQuote(plan)
   // Dollars, as the funding's Activity row and the balance show them.
   const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
@@ -182,19 +174,19 @@ export function FundScreen({
           <b>{shortAddr(plan.address)}</b>
         </DepositFact>
         <DepositFact label={costCopy.sent}>
-          <b>{usd(amount)}</b>
+          <b>{usd(sent)}</b>
         </DepositFact>
-        {deposited === undefined ? (
+        {typeof fees === "bigint" ? (
           <DepositFact label={costCopy.fees}>
-            <b>-{usd(amount - credited)}</b>
+            <b>-{usd(fees)}</b>
           </DepositFact>
         ) : (
           <>
             <DepositFact label={costCopy.withdrawalFee}>
-              <b>-{usd(amount - deposited)}</b>
+              <b>-{usd(fees.withdrawal)}</b>
             </DepositFact>
             <DepositFact label={costCopy.accountChangeFee}>
-              <b>-{usd(deposited - credited)}</b>
+              <b>-{usd(fees.accountChange)}</b>
             </DepositFact>
           </>
         )}
@@ -205,7 +197,7 @@ export function FundScreen({
           <b>{fundCopy.takesValue}</b>
         </DepositFact>
         <hr className="ww-divider" />
-        <DepositFact label={costCopy.returned}>
+        <DepositFact label={fundCopy.receive}>
           <b>{usd(credited)}</b>
         </DepositFact>
       </div>
@@ -266,6 +258,8 @@ function CardAction({
   )
 }
 
+const RECOVERY_BADGE = { held: "failed", sent: "pending", recovered: "cancelled" } as const
+
 /**
  * An attempt whose funding has to go back, shown in place of the steps: none of the five steps is
  * true of an attempt that will not add its backup. Once sent there is no main button, so it does not
@@ -311,11 +305,7 @@ function RecoveryCard({
             {extra ? recoveryCopy.extraSubtitle : recoveryCopy.started(whenLabel(record.createdAt))}
           </span>
         </div>
-        {/* The funding's Activity row wears the same badge, so it takes the row's style. */}
-        <StatusBadge
-          label={recoveryCopy.badge[state]}
-          badgeStyle={STATUS_STYLE[recoveryCopy.badge[state]]}
-        />
+        <StatusBadge label={recoveryCopy.badge[state]} badgeStyle={RECOVERY_BADGE[state]} />
       </div>
       <p className="ww-backup__recovery-line">{line}</p>
       <div className="ww-backup__recovery-facts">

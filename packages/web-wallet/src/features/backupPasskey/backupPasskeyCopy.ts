@@ -149,12 +149,15 @@ export const linkWaitsCopy = {
     "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
 }
 
-/** The add's figures, worded alike on the Fund step and the funding's Activity sheet. */
+/** The add's figures, on the Fund step and the funding's Activity sheet. */
 export const costCopy = {
+  // Proposed.
   sent: "Sent to set up your new account",
   fees: "Fees",
   withdrawalFee: "Withdrawal fee",
+  // Proposed.
   accountChangeFee: "Account change fee",
+  // Proposed: the sheet's, once the leftover is back.
   returned: "Returned to your balance",
 }
 
@@ -167,6 +170,7 @@ export const savingsWaitsCopy = {
 
 export const fundCopy = {
   destination: "Your new account",
+  receive: "You'll receive",
   approvals: "Approvals",
   approvalsValue: (now: number, moves: number, refunds = 0) =>
     refunds > 0
@@ -239,17 +243,19 @@ export const recoveryCopy = {
   done: "Done",
   /** The funding's Activity sheet, which sends the user to the card. */
   activity: {
+    // Proposed: the sheet's lines for each state.
     line: {
       held: "This backup was not added. Its funding is safe at the deposit address until you recover it.",
       sent: "Recovery sent. Ethereum finalizes it within about 20 minutes.",
       recovered: "This backup was not added. Your funds were sent back to Ethereum.",
-      // Proposed.
       unread: "Whether this backup was added is not known yet. Passkeys shows where it stands.",
     },
     // Proposed: titles a stopped add's row and sheet.
     notAdded: "Backup passkey not added",
+    // Proposed.
     sentBack: "Sent back",
     recoveryTx: "Recovery tx",
+    // Proposed.
     openPasskeys: "Open Passkeys",
   },
 }
