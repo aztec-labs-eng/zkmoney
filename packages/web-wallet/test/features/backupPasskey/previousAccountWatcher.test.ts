@@ -25,23 +25,7 @@ import {
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
 
 const h = vi.hoisted(() => {
-  class MemoryStorage {
-    map = new Map<string, string>()
-    async getItem(key: string) {
-      return this.map.get(key) ?? null
-    }
-    async setItem(key: string, value: string) {
-      this.map.set(key, value)
-    }
-    async removeItem(key: string) {
-      this.map.delete(key)
-    }
-    async clear() {
-      this.map.clear()
-    }
-  }
   return {
-    storage: new MemoryStorage(),
     now: 0,
     auth: {} as Record<string, unknown>,
     providerFor: vi.fn(),
@@ -68,10 +52,6 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
-  webStorage: h.storage,
-}))
 vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../../../src/features/registration/registrationResume")
@@ -254,7 +234,6 @@ const idle = async () => {
 beforeEach(() => {
   h.now = T0
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
-  h.storage.map.clear()
   resetPreviousAccountWatcherForTests()
   saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
   offSaved = saved.address.subscribe(() => {})

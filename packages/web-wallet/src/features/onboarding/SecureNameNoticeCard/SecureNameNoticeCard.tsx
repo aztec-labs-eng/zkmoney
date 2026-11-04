@@ -28,6 +28,7 @@ import { getConfig } from "../../../config/env"
 import { usePolledChainSeconds } from "../../paylink/chainTime"
 import { claimWaitSeconds, useClaimCountdown } from "../../paylink/claimWindow"
 import { peekClaimStash } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import {
   claimLinkId,
   claimRefused,
@@ -159,7 +160,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const refunded = useRegistrationRefunded(record)
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
-  const stashed = peekClaimStash()
+  const stashed = peekClaimStash(tabStash)
   const stashedLink = stashed === null ? null : linkOf(stashed)
   const claims = useStore(own.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)

@@ -150,7 +150,7 @@ export function useCeremonyGate(
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
   dismiss: () => void
 } {
-  const { auth } = useSession()
+  const { auth, device } = useSession()
   const [state, setState] = useState<GateState>(IDLE)
   const pending = useRef<Attempt | undefined>(undefined)
   const attempt = useRef<AbortController | undefined>(undefined)
@@ -208,7 +208,8 @@ export function useCeremonyGate(
         }
         if (params.unheld && !openOn) {
           const { choice, supported } = params.unheld
-          const fresh = signUpSheetOptions({ ...probed, preferred: choice })
+          const refusals = device.get().localRefusals
+          const fresh = signUpSheetOptions({ ...probed, preferred: choice, refusals })
           const now = fresh.options.find((o) => o.id === choice)
           if (now && sameList(now.supported, supported)) {
             pending.current = undefined
@@ -218,7 +219,7 @@ export function useCeremonyGate(
           }
           // The pick no longer means what the user saw: the sheet again, never another device in
           // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
-          openOn = now ? signUpSheetOptions(probed).selected : fresh.selected
+          openOn = now ? signUpSheetOptions({ ...probed, refusals }).selected : fresh.selected
         }
       }
       const choice = await new Promise<SignUpChoice | undefined>((resolve, reject) => {
@@ -242,7 +243,7 @@ export function useCeremonyGate(
       if (!mounted.current) throw new GateCancelledError()
       return { ...probed, choice }
     },
-    [auth],
+    [auth, device],
   )
 
   const gate = useCallback<CeremonyGate>(

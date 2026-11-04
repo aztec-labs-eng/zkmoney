@@ -1,5 +1,6 @@
 import type { Database } from "./database"
-import { persistentStore } from "./persistentStore"
+import { WalletError } from "./errors"
+import { decodeRecord, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
 
 const ID = "previous"
@@ -21,6 +22,28 @@ interface Saved {
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+const isMove = (v: unknown): v is PreviousAccountMove => {
+  const move = v as Partial<PreviousAccountMove> | null
+  return (
+    typeof move?.destination === "string" &&
+    typeof move.txHash === "string" &&
+    Number.isFinite(move.expiresAtMs) &&
+    typeof move.amount === "bigint"
+  )
+}
+
+/** A saved record, or a throw that fails every read: a damaged chunk never reads as none in flight. */
+function savedOf(raw: string): Saved {
+  const value = decodeRecord(raw) as Partial<Saved> | null
+  if (
+    value?.id === ID &&
+    typeof value.address === "string" &&
+    (value.move === undefined || isMove(value.move))
+  )
+    return value as Saved
+  throw new WalletError("unknown", "the saved previous account is damaged")
+}
 
 /**
  * A rotated wallet's previous account as the last search found it, saved so the feed and the bell
@@ -44,6 +67,7 @@ export function createSavedPreviousAccount(db: Database): SavedPreviousAccount {
     prefix: "acct/previousAccount",
     version: 1,
     id: (saved) => saved.id,
+    decode: savedOf,
     load: "all",
   })
   return {

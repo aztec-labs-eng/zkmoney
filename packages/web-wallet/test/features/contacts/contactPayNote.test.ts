@@ -27,18 +27,18 @@ const h = vi.hoisted(() => ({
   },
 }))
 
+/** The book the send writes through. */
+const contacts = {
+  addEntry: h.addEntry,
+  addOrMergeContact: h.addOrMergeContact,
+  approveAutoAdded: h.approveAutoAdded,
+  removeEntry: h.removeEntry,
+} as never
+
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   RequestBroadcaster: class {
     announce = h.announce
-  },
-  ContactStorage: {
-    get: () => ({
-      addEntry: h.addEntry,
-      addOrMergeContact: h.addOrMergeContact,
-      approveAutoAdded: h.approveAutoAdded,
-      removeEntry: h.removeEntry,
-    }),
   },
   resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
   trackSubmission: () => ({
@@ -130,6 +130,7 @@ describe("recipient upgrade check", () => {
             account: { makeSpendMetadataResolver: async () => () => {} } as never,
             wallet: { networkId: "0xnet" } as never,
             contractService: {} as never,
+            contacts,
           },
           tag: "stale",
           senderTag: "bob",
@@ -174,6 +175,7 @@ describe("contact pay note", () => {
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
+          contacts,
         },
         tag: "alice",
         senderTag: "bob",
@@ -211,6 +213,7 @@ describe("contact pay note", () => {
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
+          contacts,
         },
         tag: "alice",
         senderTag: "bob",
@@ -248,6 +251,7 @@ describe("contact pay note", () => {
           account: { makeSpendMetadataResolver: async () => () => {} } as never,
           wallet: { networkId: "0xnet" } as never,
           contractService: {} as never,
+          contacts,
         },
         tag: "alice",
         senderTag: "bob",
@@ -274,6 +278,7 @@ it("makes a payee the wallet added a contact once the send lands", async () => {
         account: { makeSpendMetadataResolver: async () => () => {} } as never,
         wallet: { networkId: "0xnet" } as never,
         contractService: {} as never,
+        contacts,
       },
       tag: "alice",
       senderTag: "bob",
@@ -293,6 +298,7 @@ describe("approving an unsaved requester", () => {
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
+      contacts,
     },
     tag: "alice",
     senderTag: "bob",
@@ -356,6 +362,7 @@ describe("the row a failed send added", () => {
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
+      contacts,
     },
     tag: "alice",
     senderTag: "bob",
@@ -417,6 +424,7 @@ describe("contact send cancellation and failure identity", () => {
       account: { makeSpendMetadataResolver: async () => () => {} } as never,
       wallet: { networkId: "0xnet" } as never,
       contractService: {} as never,
+      contacts,
     },
     tag: "alice",
     senderTag: "bob",

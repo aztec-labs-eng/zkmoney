@@ -1,21 +1,18 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
 import type { OnNetwork } from "../types/networkStamp"
-import { TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
 import { normalizeTag } from "../utils/normalizeTag"
 import type { Database, Write } from "./database"
 import {
   decodeRecord,
-  encodeRecord,
   loadRecords,
   persistentStore,
   timeKey,
   type IndexRange,
   type RecordSet,
 } from "./persistentStore"
-import { WalletError } from "./errors"
 import { keepOwned, transferTransition, type TransferEvent } from "./transferTransition"
-import { legacyRow, legacyRows } from "./transferLegacy"
+import { ACTIVITY, legacyRow, legacyRows, migrateTransfers } from "../storageMigrations/transfers"
 import { legacyLinkRows, moveLinksOut } from "./paylinks"
 import type { PaylinkRecord } from "./paylinkTransition"
 import { operationIndex, operationRows } from "./operations"
@@ -104,9 +101,6 @@ export interface Transfers {
 const lower = (value: string) => value.toLowerCase()
 
 const PREFIX = "acct/transfers"
-/** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
-const ACTIVITY = "acct/activity"
-const ACTIVITY_VERSION = "acct/meta/activity"
 const LINKS = "acct/paylinks"
 const OPERATIONS = "acct/operations"
 
@@ -157,80 +151,13 @@ export function storedTransfers(db: {
   return [...saved, ...own, ...legacyRows((k) => db.get(k))]
 }
 
-/**
- * Moves the rows an `activity` store kept to this store's keys, and drops its index entries and
- * version, in `w`. Returns the version they were migrated to and their ids; none when it never
- * opened.
- */
-async function moveActivity(
-  db: Database,
-  w: Write,
-): Promise<{ from: number | undefined; ids: string[] }> {
-  const [saved, build] = await w.getMany([ACTIVITY_VERSION, `${ACTIVITY_VERSION}.build`])
-  // An index build in progress ran its migration already, to the version it builds.
-  const at = build === undefined ? saved : String((JSON.parse(build) as { to: number }).to)
-  if (at === undefined) return { from: undefined, ids: [] }
-  const rows = await db.range(`${ACTIVITY}/`)
-  for (const [key, raw] of rows) {
-    w.put(`${PREFIX}${key.slice(ACTIVITY.length)}`, raw)
-    w.remove(key)
-  }
-  for (const [key] of await db.range(`${ACTIVITY}.i/`)) w.remove(key)
-  w.remove(ACTIVITY_VERSION)
-  w.remove(`${ACTIVITY_VERSION}.build`)
-  return { from: Number(at), ids: rows.map(([key]) => key.slice(ACTIVITY.length + 1)) }
-}
-
-/**
- * Takes over an `activity` store's rows, or imports the legacy blob's on the first open, rows saved
- * under the store winning, and moves every created link out to `paylinks`. The blob is never
- * edited. An own row an older build left pending with no hash was never sent, and fails as
- * interrupted: nothing sends it now.
- */
-async function migrate(db: Database, saved: number | undefined, w: Write): Promise<void> {
-  if (saved !== undefined) throw new WalletError("invariant", `transfers: unknown version ${saved}`)
-  const moved = await moveActivity(db, w)
-  const { from } = moved
-  if (from !== undefined && from !== 1 && from !== 2 && from !== 3 && from !== 4)
-    throw new WalletError("invariant", `activity: unknown version ${from}`)
-  const ids = new Set(moved.ids)
-  for (const [key] of await db.range(`${PREFIX}/`)) ids.add(key.slice(PREFIX.length + 1))
-  if (from === undefined) {
-    const [own, account] = await w.getMany([TRANSACTIONS_STORAGE_KEY, ACCOUNT_STORAGE_KEY])
-    const legacy = new Map<string, string | undefined>([
-      [TRANSACTIONS_STORAGE_KEY, own],
-      [ACCOUNT_STORAGE_KEY, account],
-    ])
-    const rows = new Map<string, Transaction>()
-    legacyRows((key) => legacy.get(key)).forEach((row, i) => {
-      const converted = legacyRow(row, i)
-      rows.set(converted.id, converted)
-    })
-    const fresh = [...rows.keys()]
-    const saved = await w.getMany(fresh.map((id) => `${PREFIX}/${id}`))
-    fresh.forEach((id, i) => {
-      if (saved[i] !== undefined) return
-      w.put(`${PREFIX}/${id}`, encodeRecord(rows.get(id)))
-      ids.add(id)
-    })
-  }
-  await moveLinksOut(w, [...ids])
-  const keys = [...ids].map((id) => `${PREFIX}/${id}`)
-  const rows = await w.getMany(keys)
-  rows.forEach((raw, i) => {
-    const row = raw === undefined ? undefined : (decodeRecord(raw) as Transaction)
-    const next = row?.operationId && !row.txHash && transferTransition(row, { type: "interrupted" })
-    if (next) w.put(keys[i], encodeRecord(next))
-  })
-}
-
 export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
   const store = persistentStore<Transaction, TransferIndex>(db, {
     prefix: PREFIX,
     version: 5,
     id: (row) => row.id,
-    migrate: (from, w) => migrate(db, from, w),
+    migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,
     load: { index: "time", window: RECENT_ROWS, reverse: true },
   })

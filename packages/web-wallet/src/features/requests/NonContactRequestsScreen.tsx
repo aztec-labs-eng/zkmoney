@@ -13,7 +13,7 @@ import { useBack } from "../../ui/hooks"
 import { requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "../contacts/requestActions"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
-import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice"
+import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"
 import {
   NON_CONTACT_REQUESTS_PATH,
   requestMeta,

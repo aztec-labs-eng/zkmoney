@@ -20,7 +20,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { InvitationStep } = await import("../../../src/features/onboarding/steps/InvitationStep")
+const { InvitationStep } = await import(
+  "../../../src/features/onboarding/steps/InvitationStep/InvitationStep"
+)
 
 /** Landing layout of the invitation step — the surface a paylink visitor signs up from. */
 describe("InvitationStep landing layout", () => {

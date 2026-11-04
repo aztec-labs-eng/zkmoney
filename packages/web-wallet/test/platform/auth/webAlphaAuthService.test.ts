@@ -34,7 +34,6 @@ import {
 } from "@obsidion/passkey-web"
 import { backupReminderApplies } from "../../../src/features/backupPasskey/backupReminder"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
-import { localRefusalCount, noteLocalRefusal } from "../../../src/platform/auth/localRefusals"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -47,7 +46,7 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage, pageOver, testCore } from "../../support/page"
+import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
 
 const deviceDb = testPage().database
 
@@ -1183,8 +1182,7 @@ describe("WebAlphaAuthService.createPasskey", () => {
           },
           credentials: { create },
         })
-      // The count is kept about the browser, and this suite's environment has no localStorage.
-      beforeEach(() => void stubLocalStorage())
+      const refusals = () => testCore().device.get().localRefusals
       afterEach(() => vi.unstubAllGlobals())
 
       it("counts an answer from a manager the row does not admit, before the refusal reaches the caller", async () => {
@@ -1193,35 +1191,33 @@ describe("WebAlphaAuthService.createPasskey", () => {
         await expect(
           service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
-        expect(localRefusalCount()).toBe(1)
+        await vi.waitFor(() => expect(refusals()).toBe(1))
       })
 
       it("clears the count when the driver accepts the passkey", async () => {
         browser("Google Chrome", async () => null)
-        noteLocalRefusal()
-        noteLocalRefusal()
-        noteLocalRefusal()
+        await seedDeviceKeys({ localRefusals: "3" })
         await held().service.createPasskey("@alice", undefined, { route: "this-device" })
-        expect(localRefusalCount()).toBe(0)
+        await vi.waitFor(() => expect(refusals()).toBe(0))
       })
 
       it("leaves the count alone for a missing key, for the phone route, and with no extension", async () => {
         browser("Google Chrome", async () => null)
-        noteLocalRefusal()
+        await seedDeviceKeys({ localRefusals: "1" })
         const silent = held({ prfAtCreate: false, prfAtAssert: false })
         await expect(
           silent.service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "NoPrfError", manager: "gpm" })
         const byPhone = held({ route: "cross-device" })
         await byPhone.service.createPasskey("@alice", undefined, { route: "phone" })
-        expect(localRefusalCount()).toBe(1)
+        expect(refusals()).toBe(1)
 
         browser("Google Chrome", Object.create)
         const hello = held({ aaguid: WINDOWS_HELLO_AAGUID })
         await expect(
           hello.service.createPasskey("@alice", undefined, { route: "this-device" }),
         ).rejects.toMatchObject({ name: "UnsupportedProviderError" })
-        expect(localRefusalCount()).toBe(1)
+        expect(refusals()).toBe(1)
       })
     })
 

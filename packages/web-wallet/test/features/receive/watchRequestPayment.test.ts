@@ -10,7 +10,7 @@ import {
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { watchRequestPayment } from "../../../src/features/receive/useReceiveCode"
-import type { ReceiveCode } from "../../../src/features/receive/receiveCode"
+import type { ReceiveCode } from "@obsidion/front-core"
 
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)

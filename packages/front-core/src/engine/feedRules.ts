@@ -2,7 +2,7 @@
  * The rules the activity feed and its detail sheets read off one record, with every clock passed
  * in. They name an action, never its words.
  */
-import { formatUnits, type Address } from "viem"
+import { formatUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
@@ -25,6 +25,7 @@ import {
   type SIPADepositPhase,
   type SipaDeposit,
 } from "./sipaDeposits"
+import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
@@ -81,13 +82,13 @@ export function isWaitingAtPrevious(
 export type BridgeActivityItem =
   /**
    * `processing` is set while the deposit waits for a sweep and the observer explains why.
-   * `credit` is set on a deposit split out of its address's record: another token it credited.
+   * `payment` is set on a past payment split out of its address's record: its sweep's inbox index.
    */
   | {
       kind: "bridge.sipaDeposit"
       record: SipaDeposit
       processing?: SipaProcessingState
-      credit?: Address
+      payment?: string
     }
   | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
 
@@ -369,69 +370,67 @@ export function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
+type DepositBridgeItem = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
+
+/** The inbox index of the payment a deposit row shows, once its sweep is seen. */
+export const depositRowPayment = (item: { record: SipaDeposit; payment?: string }) =>
+  item.payment ?? sipaPaymentIndex(item.record)
+
 /**
- * The bridge row a notification asks to open. Its target lowercases the SIPA address; records keep
- * it checksummed. A reorg notice carries only the tx hash: the burn's or the claim's.
+ * The bridge row a notification asks to open: a deposit by its detail id, a withdrawal by its id. A
+ * reorg notice carries only the tx hash: the burn's or the claim's.
  */
 export function findBridgeItem(
   items: readonly ActivityItem[],
   target: { openWithdrawalId?: string; openDepositAddress?: string; openTxHash?: string },
 ): BridgeActivityItem | undefined {
-  const { openWithdrawalId } = target
-  const deposit = target.openDepositAddress?.toLowerCase()
+  const { openWithdrawalId, openDepositAddress } = target
+  if (openDepositAddress) return depositDetailItem(items, openDepositAddress)
   const txHash = target.openTxHash?.toLowerCase()
-  if (!openWithdrawalId && !deposit && !txHash) return undefined
+  if (!openWithdrawalId && !txHash) return undefined
   return items.find(
     (item): item is BridgeActivityItem =>
-      (item.kind === "bridge.withdrawal" &&
-        (item.record.localId === openWithdrawalId ||
-          (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
-      (item.kind === "bridge.sipaDeposit" &&
-        !item.credit &&
-        item.record.sipaAddress.toLowerCase() === deposit),
+      item.kind === "bridge.withdrawal" &&
+      (item.record.localId === openWithdrawalId ||
+        (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash)),
   )
 }
 
-type DepositBridgeItem = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
-
-/** The token a deposit row shows: the one it splits out, else the record's own. */
-const depositRowToken = (item: { record: SipaDeposit; credit?: string }) =>
-  (item.credit ?? item.record.rowToken ?? item.record.tokenAddress)?.toLowerCase()
-
-/** A deposit row's detail id: its address, and the token the row shows. */
-export function depositDetailId(item: { record: SipaDeposit; credit?: string }): string {
-  const token = depositRowToken(item)
-  return token ? `${item.record.sipaAddress}:${token}` : item.record.sipaAddress
+/** A deposit row's detail id: its address, and the payment the row shows once its sweep is seen. */
+export function depositDetailId(item: { record: SipaDeposit; payment?: string }): string {
+  const payment = depositRowPayment(item)
+  return payment ? `${item.record.sipaAddress}:${payment}` : item.record.sipaAddress
 }
 
 /**
- * The row a deposit detail shows: `address:token` picks that token's row, whether it is split out
- * or the address's own by now; an address alone, or a token it no longer shows, picks the address's
- * own row.
+ * The row a deposit detail shows: `address:index` picks that payment's row, whether it is split out
+ * or the address's own by now; an address alone, or a payment it no longer shows, picks the
+ * address's own row.
  */
 export function depositDetailItem(
   items: readonly ActivityItem[],
   id: string,
 ): DepositBridgeItem | undefined {
-  const [address, token] = id.toLowerCase().split(":")
+  const [address, payment] = id.toLowerCase().split(":")
   const rows = items.filter(
     (item): item is DepositBridgeItem =>
       item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === address,
   )
   return (
-    (token ? rows.find((item) => depositRowToken(item) === token) : undefined) ??
-    rows.find((item) => !item.credit)
+    (payment ? rows.find((item) => depositRowPayment(item) === payment) : undefined) ??
+    rows.find((item) => !item.payment)
   )
 }
 
 /**
  * The detail a routed bridge row opens: a Savings move's burn its Savings detail, a leg of a fresh
- * withdrawal its group, a deposit its address.
+ * withdrawal its group, a deposit its address, and a past payment at it that payment.
  */
 export function bridgeDetailTarget(
   hit: BridgeActivityItem,
 ): { kind: "savings" | "withdrawal"; id: string } | { kind: "deposit"; address: string } {
-  if (hit.kind === "bridge.sipaDeposit") return { kind: "deposit", address: hit.record.sipaAddress }
+  if (hit.kind === "bridge.sipaDeposit")
+    return { kind: "deposit", address: hit.payment ? depositDetailId(hit) : hit.record.sipaAddress }
   if (hit.record.skyMove) return { kind: "savings", id: hit.record.localId }
   return { kind: "withdrawal", id: hit.record.groupId ?? hit.record.localId }
 }

@@ -64,7 +64,7 @@ function harness() {
         contacts: { findByL2Address: async () => null },
         token: token.metadata,
         balance: {
-          store: { updateBalance: async () => true },
+          store: { write: async () => true },
           scope: "net:me",
           tokenAddress: TOKEN.address,
         },

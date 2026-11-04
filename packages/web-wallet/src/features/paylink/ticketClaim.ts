@@ -5,6 +5,7 @@ import {
   task,
   TxInFlightError,
   within,
+  type BackupRotations,
   type OperationRecord,
   type Operations,
   type RegistrationStore,
@@ -26,6 +27,7 @@ import { latestChainSeconds } from "./chainTime"
 import { claimWaitSeconds, withExpiry } from "./claimWindow"
 import type { Claims, ClaimsState } from "./claims"
 import { peekClaimStash } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
 import { linkClaimed, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -118,14 +120,18 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in Exclude<keyof SponsoredPaylinkDeps, "rollupAddress">]: Resource<SponsoredPaylinkDeps[K]>
+  [K in Exclude<
+    keyof SponsoredPaylinkDeps,
+    "rollupAddress" | "contacts" | "owedClaims" | "burnDurations"
+  >]: Resource<SponsoredPaylinkDeps[K]>
 }
 
 /** What the task calls out to, bound late for the suites that mock these modules. */
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
-  open: async (address: string) => (await claimVerdictNow(address)) === "open",
+  open: async (address: string, rotations: BackupRotations | null) =>
+    (await claimVerdictNow(address, rotations)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -166,7 +172,8 @@ export function ticketClaim(
     withdrawals: Withdrawals
     registrations: Pick<RegistrationStore, "view">
     operations: Pick<Operations, "view">
-  },
+    backupRotations: BackupRotations | null
+  } & Pick<SponsoredPaylinkDeps, "owedClaims" | "burnDurations">,
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
@@ -177,7 +184,7 @@ export function ticketClaim(
     whenHidden: TICKET_CLAIM_MS,
     backoff: { baseMs: TICKET_CLAIM_MS, maxMs: 60_000 },
     async run({ signal, wallet, account, tokenService, teeSigner, contractService }) {
-      const fragment = peekClaimStash()
+      const fragment = peekClaimStash(tabStash)
       if (!fragment) return
       const linkId = claimLinkId(fragment)
       const ended = () => {
@@ -206,11 +213,21 @@ export function ticketClaim(
             within(io.chainSeconds(wallet.node), "chain time", { signal }),
           )
         : undefined
-      const open = ready && (await within(io.open(address), "claim verdict", { signal }))
+      const open =
+        ready && (await within(io.open(address, own.backupRotations), "claim verdict", { signal }))
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
       const rollupAddress = wallet.networkId
-      const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }
+      const deps = {
+        wallet,
+        account,
+        tokenService,
+        teeSigner,
+        contractService,
+        rollupAddress,
+        owedClaims: own.owedClaims,
+        burnDurations: own.burnDurations,
+      }
       // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
       // review it opens reads it too.
       if (await within(io.claimed(deps, fragment), "link claimed", { signal })) {

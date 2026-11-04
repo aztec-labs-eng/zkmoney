@@ -8,13 +8,27 @@
 import {
   WalletError,
   accountResource,
+  type Loaded,
+  type OldVersionWithdrawal,
+  type UpgradeActivity,
   createAccountRecord,
+  createBackupRotations,
+  createBalanceStore,
+  createContacts,
+  createSavingsMoves,
+  createReceiveCodes,
+  createXmtpCursors,
+  createXmtpInbox,
+  createOwedClaims,
+  createWithdrawFunnel,
+  createBurnDurations,
   createIdentity,
   type AccountRecord,
   createTransfers,
   createOperations,
   createPaylinks,
   createBalances,
+  createTokenRows,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -32,12 +46,11 @@ import {
   useStore,
   withdrawalTracker,
   type AccountResource,
+  type BackupRotations,
   type Balances,
-  type BalanceSource,
-  type BalanceStorage,
   type CatchUp,
-  type ContactStorage,
   type Database,
+  type PersistentStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -53,7 +66,6 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type TokenStorage,
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -64,6 +76,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  Token,
   TokenService,
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -105,11 +118,13 @@ export interface PreviousAccountParts {
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
-  balances: BalanceStorage
-  tokens: TokenStorage
-  contacts: ContactStorage
   auth(wallet: ObsidionWallet): AlphaAuthService
-  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  /** Seeds the wallet token's row in `rows`. */
+  createToken(
+    wallet: ObsidionWallet,
+    account: ObsidionAccount,
+    rows: PersistentStore<Token>,
+  ): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
@@ -161,6 +176,11 @@ export interface SessionDeps {
   registrationCommitted?(changes: readonly RegistrationChange[]): void
   /** An account's session only. */
   signIn?: SignInDeps
+  /** The rollup migration's page-wide stores (ZKM-1625): upgrade runs and old-version withdrawals. */
+  rollup: {
+    upgrades: UpgradeActivity
+    oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
+  }
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
   features(core: SessionCore): SessionFeatures
   /** Builds the deps of the next session this page opens. */
@@ -186,18 +206,21 @@ export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  executors(wallet: ObsidionWallet): Omit<BroadcastExecutors, "registration">
+  /** `rotations` is the session's; a visitor has none. */
+  executors(
+    wallet: ObsidionWallet,
+    rotations: BackupRotations | null,
+  ): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
 
-const NO_BALANCES: BalanceSource = {
-  load: async () => {},
-  list: () => [],
-  onListChanged: () => () => {},
-}
+const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
-const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
 /**
  * What a session builds before its features: its stores, resources and milestones. `detect` wakes
@@ -207,6 +230,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
+  // First, so their opens queue before the other stores' migrations: the balance is read first.
+  const balanceStore = signIn ? createBalanceStore({ db }) : null
+  const tokenRows = signIn ? createTokenRows({ db }) : null
   const withdrawals = createWithdrawals({ db })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -250,6 +276,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
+  const contacts = signIn ? createContacts({ db }) : null
+  const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const savingsMoves = createSavingsMoves({ db })
+  const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
+  const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -261,8 +293,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
         })
       : null
   const token: Resource<TokenService> | null =
-    signIn && account
-      ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
+    signIn && account && tokenRows
+      ? tokenResource({
+          wallet,
+          account,
+          contractService,
+          teeSigner,
+          create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
+        })
       : null
   return {
     deps,
@@ -289,6 +327,18 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
     accountRecord,
+    contacts,
+    backupRotations,
+    savingsMoves,
+    receiveCodes,
+    xmtpCursors,
+    xmtpInbox,
+    owedClaims: createOwedClaims({ db }),
+    withdrawFunnel: createWithdrawFunnel({ db }),
+    burnDurations: createBurnDurations({ db }),
+    rollup: deps.rollup,
+    balanceStore,
+    tokenRows,
     account,
     token,
     withdrawalTracker: withdrawalTracker({
@@ -305,7 +355,7 @@ export type SessionCore = ReturnType<typeof openCore>
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
-  const { namespace, wallet, contractService, signIn } = deps
+  const { namespace, wallet, contractService } = deps
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -371,6 +421,28 @@ export function openSession(deps: SessionDeps) {
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
     accountRecord,
+    /** The account's contact book; a visitor has none. */
+    contacts: core.contacts,
+    /** The account's pending backup passkey rotations; a visitor has none. */
+    backupRotations: core.backupRotations,
+    /** The account's Savings moves; a visitor's stays empty. */
+    savingsMoves: core.savingsMoves,
+    /** The account's Receive codes; a visitor has none. */
+    receiveCodes: core.receiveCodes,
+    /** The account's inbox cursors; a visitor has none. */
+    xmtpCursors: core.xmtpCursors,
+    /** The account's XMTP inboxes on this device; a visitor has none. */
+    xmtpInbox: core.xmtpInbox,
+    /** Link claims' `claimed` events still to send. */
+    owedClaims: core.owedClaims,
+    /** The withdraw funnel phases already reported. */
+    withdrawFunnel: core.withdrawFunnel,
+    /** How long this device's recent burns took to mine. */
+    burnDurations: core.burnDurations,
+    /** The account's last balance reads; a visitor has none. */
+    balanceStore: core.balanceStore,
+    /** The account's token rows; a visitor has none. */
+    tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -379,11 +451,11 @@ export function openSession(deps: SessionDeps) {
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
-        signIn?.balances ?? NO_BALANCES,
+        core.balanceStore?.view ?? NO_RECORDS,
         {
           network: deps.network,
           account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: signIn?.tokens.rows ?? NO_ROWS,
+          tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token
             ? derived([token], (s) =>
                 s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,

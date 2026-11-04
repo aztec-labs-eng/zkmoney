@@ -3,7 +3,6 @@
  * record still in flight, and one entry per record's ending. A registration's deposit and its
  * funding burn are the registration's story; an upgrade's deposits are its run's.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   hiddenBehindOwnWithdrawal,
   isDepositToPrevious,
@@ -21,7 +20,7 @@ import {
 } from "../core/services/bridge/withdrawalGroups"
 import { upgradeBatchArrived } from "../core/migration/upgradeActivity"
 import { chainUpgradeBatches } from "../core/migration/chainUpgradeBatches"
-import { sipaCredits } from "../core/services/deposits/sipaCredits"
+import { sipaCredits, sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import { upgradeRunsOf, type UpgradeRun } from "../core/migration/upgradeRuns"
 import {
   sipaReasonShown,
@@ -33,7 +32,6 @@ import {
   isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SipaDeposit,
-  type SIPASweep,
 } from "./sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { Loaded } from "./recordSource"
@@ -114,8 +112,9 @@ const FAILED = { icon: "exclamationmark.triangle.fill", severity: "error" } as c
 
 /**
  * The records as the bridge feed lists them: a deposit funded by its own burn is the burn's, each
- * other token an address credited is a deposit of its own, and an upgrade's direct deposits no run
- * of this device covers are that upgrade's batches once its runs are read.
+ * payment to an address is a deposit of its own, so an earlier claim keeps its ending when the
+ * address is paid again, and an upgrade's direct deposits no run of this device covers are that
+ * upgrade's batches once its runs are read.
  */
 function activityItems(sources: BridgeSources, now: number): ActivityItem[] {
   const withdrawals = sources.withdrawals.records
@@ -127,8 +126,8 @@ function activityItems(sources: BridgeSources, now: number): ActivityItem[] {
     ...sources.deposits.records
       .filter((record) => !hiddenBehindOwnWithdrawal(record, withdrawals, now))
       .flatMap((stored) =>
-        sipaCredits(stored).map(({ record, token }): ActivityItem => {
-          if (token) return { kind: "bridge.sipaDeposit", record, credit: token }
+        sipaCredits(stored).map(({ record, payment }): ActivityItem => {
+          if (payment) return { kind: "bridge.sipaDeposit", record, payment }
           const processing = sources.processing.get(record.sipaAddress.toLowerCase())
           return processing
             ? { kind: "bridge.sipaDeposit", record, processing }
@@ -200,51 +199,9 @@ export function bridgeLiveId(item: BridgeActivityItem): string {
 }
 
 /**
- * One claim of a re-used address, from its sweep ledger. A sweep credits its row's token, the
- * wallet token where it names none, never ETH; the record's own token may name a later funding.
+ * A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per payment,
+ * so a later payment recovered unswept does not take its claimed predecessor's id.
  */
-function claimOf(record: SipaDeposit, sweep: SIPASweep): BridgeActivityItem {
-  return {
-    kind: "bridge.sipaDeposit",
-    record: {
-      ...record,
-      phase: "claimed",
-      tokenAddress: sweep.tokenAddress,
-      tokenSymbol: sweep.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
-      tokenDecimals: sweep.tokenDecimals,
-      rowToken: undefined,
-      inboxIndex: sweep.inboxIndex,
-      sweepTxHash: sweep.sweepTxHash,
-      netAmount: sweep.netAmount,
-      fee: undefined,
-      registrationFee: undefined,
-      fundingTokenSymbol: sweep.fundingTokenSymbol,
-      endTime: sweep.settledAt ?? record.startTime,
-    },
-  }
-}
-
-const tokenKey = (token: string | undefined) => token?.toLowerCase() ?? ""
-
-/**
- * Every ending a record reports: a deposit address paid more than once ends once per claim, so an
- * earlier claim keeps its entry when the address is paid again. Another token's claims are that
- * token's own deposit's.
- */
-function endings(item: BridgeActivityItem): BridgeActivityItem[] {
-  if (item.kind !== "bridge.sipaDeposit") return [item]
-  const { record } = item
-  const own = tokenKey(record.rowToken ?? record.tokenAddress)
-  const current = record.phase === "claimed" ? record.inboxIndex : undefined
-  const earlier = (record.sweeps ?? []).filter(
-    (sweep) =>
-      sweep.inboxIndex !== current &&
-      (!sweep.tokenAddress || !own || tokenKey(sweep.tokenAddress) === own),
-  )
-  return [...earlier.map((sweep) => claimOf(record, sweep)), item]
-}
-
-/** A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per claim. */
 function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   if (item.kind === "bridge.withdrawal") {
     const { record } = item
@@ -253,7 +210,7 @@ function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   }
   const { record } = item
   return `bridge:sipaDeposit:${record.sipaAddress.toLowerCase()}:${
-    record.inboxIndex ?? ""
+    sipaPaymentIndex(record) ?? ""
   }:${outcome}`
 }
 
@@ -268,7 +225,9 @@ function targetOf(item: BridgeActivityItem): BridgeTarget {
     : {
         type: "bridge.txDetail",
         bridgeKind: "deposit",
-        sourceId: item.record.sipaAddress.toLowerCase(),
+        sourceId: `${item.record.sipaAddress.toLowerCase()}${
+          item.payment ? `:${item.payment}` : ""
+        }`,
       }
 }
 
@@ -368,7 +327,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       ...(run.inferred ? {} : { seenWith: live }),
     })
   }
-  for (const item of bridge.flatMap(endings)) {
+  for (const item of bridge) {
     const outcome = terminalPhase(item)
     const endTime = item.record.endTime
     if (!outcome || endTime == null) continue

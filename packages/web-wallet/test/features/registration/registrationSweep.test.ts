@@ -1,5 +1,6 @@
 // The manual registration sweep over its injected deployment, L1 reads, claim and channel.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Config } from "wagmi"
 import { toFunctionSelector, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -164,7 +165,7 @@ const deps = (): RegistrationSweepDeps => ({
   registrations: own.registrations,
   sipaDeposits: own.sipaDeposits,
 })
-const sweep = () => runRegistrationSweep(deps(), record, { keys })
+const sweep = () => runRegistrationSweep(deps(), record, { wagmi: WAGMI, keys })
 const hold = (token: Address, amount: bigint) => held.set(token.toLowerCase(), amount)
 /** What the address showed the rail, as the seeder wrote it. */
 const seedRail = (patch: {
@@ -228,6 +229,8 @@ beforeEach(async () => {
   wait.mockResolvedValue(true)
 })
 afterEach(closeSession)
+
+const WAGMI = {} as Config
 
 describe("runRegistrationSweep", () => {
   it("sweeps a funded address and stamps the record and the rail with the sweep", async () => {

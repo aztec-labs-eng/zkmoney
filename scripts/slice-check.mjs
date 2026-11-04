@@ -1,17 +1,29 @@
 #!/usr/bin/env node
 // Checks the lines a refactor slice adds against the preamble rules that lint does not cover
 // (docs/proposals/web-wallet-refactor-preamble.md). Usage:
-//   node scripts/slice-check.mjs [base] [--write-layout-baseline]
+//   node scripts/slice-check.mjs [base] [--write-layout-baseline] [--write-store-baseline]
 // A line ending in `// slice-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The base must be an ancestor of HEAD: a stale or missing base would count its own commits as added.
 // The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD.
+// list; `--write-layout-baseline` rewrites the baseline from HEAD. The storage check does the
+// same for legacy stores and banned browser storage, but `--write-store-baseline` only prunes.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { classUsersOf, hasOwnStyles } from "./slice-check-styles.mjs"
+import {
+  directUses,
+  isWalletSource,
+  lacksRemovalCondition,
+  readTree,
+  storeChannels,
+} from "./storeMap.mjs"
 
-const writeBaseline = process.argv.includes("--write-layout-baseline")
+// Paths are the repository's, wherever the caller runs.
+process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
+
+const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
+const writeStoreBaseline = process.argv.includes("--write-store-baseline")
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? "origin/main"
 const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
 
@@ -184,21 +196,7 @@ const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name,
 const srcFiles = [...headFiles].filter(
   (f) => f.startsWith(`${SRC}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts"),
 )
-const contents = (() => {
-  const out = execFileSync("git", ["cat-file", "--batch"], {
-    input: srcFiles.map((f) => `HEAD:${f}`).join("\n") + "\n",
-    maxBuffer: 1 << 28,
-  })
-  const texts = new Map()
-  let at = 0
-  for (const f of srcFiles) {
-    const eol = out.indexOf(10, at)
-    const size = Number(out.subarray(at, eol).toString().split(" ")[2])
-    texts.set(f, out.subarray(eol + 1, eol + 1 + size).toString("utf8"))
-    at = eol + 1 + size + 1
-  }
-  return texts
-})()
+const contents = readTree("HEAD", (f) => srcFiles.includes(f))
 const areaOf = (file) => {
   const parts = path.posix.relative(SRC, file).split("/")
   if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
@@ -310,28 +308,51 @@ for (const file of linted) {
     layout.add(`folder ${where} no-css`)
 }
 
-// A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps.
-const owners = new Map(
-  readFileSync(LAYOUT_BASELINE, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((row) => row.split("  # ")),
-)
-const baseline = writeBaseline ? layout : new Set(owners.keys())
-if (writeBaseline)
-  writeFileSync(
-    LAYOUT_BASELINE,
-    [...layout]
-      .sort()
-      .map((entry) => (owners.get(entry) ? `${entry}  # ${owners.get(entry)}` : entry))
-      .join("\n") + "\n",
+// A baseline line is an entry, then optionally `  # <owning issue>`, which a rewrite keeps. Returns
+// the entries the baseline does not list. With `prune`, a rewrite only drops the lines whose entry
+// no longer occurs, so a new entry stays a hit until someone lists it with its owner.
+function unlisted(file, entries, write, flag, prune = false) {
+  const owners = new Map(
+    readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((row) => row.split("  # ")),
   )
+  const listed = new Set(owners.keys())
+  const kept = new Set([...listed].filter((entry) => entries.has(entry)))
+  const baseline = !write ? listed : prune ? kept : entries
+  if (write)
+    writeFileSync(
+      file,
+      [...baseline]
+        .sort()
+        .map((entry) => (owners.get(entry) ? `${entry}  # ${owners.get(entry)}` : entry))
+        .join("\n") + "\n",
+    )
+  const gone = [...baseline].filter((entry) => !entries.has(entry)).length
+  if (gone > 0)
+    console.log(`slice-check: ${gone} entries in ${file} no longer occur; prune them with ${flag}`)
+  return [...entries].sort().filter((entry) => !baseline.has(entry))
+}
+
 for (const name of unranked) hits.push(`${SRC}/features/${name} layout-unranked not in ${PREAMBLE}`)
-for (const entry of [...layout].sort())
-  if (!baseline.has(entry)) hits.push(`${SRC} layout-${entry}`)
-const gone = [...baseline].filter((entry) => !layout.has(entry)).length
-if (gone > 0)
-  console.log(`slice-check: ${gone} layout baseline entries no longer occur; prune them with --write-layout-baseline`)
+const layoutFlag = "--write-layout-baseline"
+for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag))
+  hits.push(`${SRC} layout-${entry}`)
+
+// Storage (preamble "Lint and format"): each legacy store channel (storeMap.mjs) and each direct
+// use of browser storage outside platform storage, storage migrations and dev/ is an entry, which
+// fails unless the store baseline lists it. A storage migration states its removal condition.
+const STORE_BASELINE = "scripts/store-map-baseline.txt"
+const storage = new Set()
+for (const [file, text] of readTree("HEAD", isWalletSource)) {
+  for (const channel of [...storeChannels(file, text), ...directUses(file, text)])
+    storage.add(`storage ${file} ${channel}`)
+  if (lacksRemovalCondition(file, text)) hits.push(`${file} storage-migration-without-remove-when`)
+}
+const storeFlag = "--write-store-baseline"
+for (const entry of unlisted(STORE_BASELINE, storage, writeStoreBaseline, storeFlag, true))
+  hits.push(entry)
 
 for (const hit of hits) console.log(hit)
 console.log(hits.length === 0 ? "slice-check: no hits" : `slice-check: ${hits.length} hit(s)`)

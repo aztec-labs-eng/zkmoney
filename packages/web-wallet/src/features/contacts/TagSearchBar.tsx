@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { normalizeTag, useContactsDirectory } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { useContactDirectory } from "../../session/contacts"
 import {
   ContactRow,
   GradientSpinner,
@@ -37,12 +38,12 @@ export function TagSearchBar({
   const location = useLocation()
   const input = useRef<HTMLInputElement>(null)
   const consumed = useRef<string | undefined>(undefined)
-  const { contacts, refresh } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
   const resultId = useId()
   const root = useRef<HTMLDivElement>(null)
-  const inline = useInlineContactSearch(contacts, query, refresh)
+  const inline = useInlineContactSearch(contacts, query)
 
   const dismiss = () => {
     inline.cancel()

@@ -73,12 +73,12 @@ const resolve = (
 const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 
 /** The store over `backend`, once its requests have loaded. */
-async function open(backend: MemoryBackend = memoryBackend(), legacyUnlisted?: () => string[]) {
+async function open(backend: MemoryBackend = memoryBackend()) {
   const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
     db: openDatabase(backend),
     payments: payments.readonly,
-    legacyUnlisted,
+    legacy: openDatabase(backend),
   })
   await requests.ready
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -113,10 +113,12 @@ describe("requests store", () => {
     for (const id of ["0xCODE", "other"]) {
       backend.entries.set(`acct/requests/${id}`, JSON.stringify(request({ id })))
     }
-    const { requests } = await open(backend, () => ["0xcode"])
+    backend.entries.set("webwallet.receiveCode.unlisted", JSON.stringify(["0xCODE"]))
+    const { requests } = await open(backend)
     expect((await requests.get("0xCODE"))?.unlisted).toBe(true)
     expect((await requests.get("other"))?.unlisted).toBeUndefined()
-    const again = (await open(backend, () => ["other"])).requests
+    backend.entries.set("webwallet.receiveCode.unlisted", JSON.stringify(["other"]))
+    const again = (await open(backend)).requests
     expect((await again.get("other"))?.unlisted).toBeUndefined()
   })
 

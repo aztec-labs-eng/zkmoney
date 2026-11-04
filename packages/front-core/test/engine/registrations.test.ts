@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
 import { ACCOUNT_STORAGE_KEY } from "../../src/core/storages/constants"
-import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/engine/registrationRecord"
+import { PENDING_REGISTRATION_STORAGE_KEY } from "../../src/storageMigrations/registrations"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { loadRecords } from "../../src/engine/persistentStore"
@@ -12,11 +12,8 @@ import {
   registrationSpentLink,
   type PendingRegistrationRecord,
 } from "../../src/engine/registrations"
-import {
-  createSipaDeposits,
-  KEY_SIPA_DEPOSITS,
-  type SipaDeposit,
-} from "../../src/engine/sipaDeposits"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
 
 const NS = "obsidion.ns."
 const ACCOUNT = "0x00000000000000000000000000000000000000C3"

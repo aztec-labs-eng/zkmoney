@@ -152,6 +152,16 @@ describe("whether an action may start", () => {
       expect(actionVerdict(action, adding)).toBe("open")
   })
 
+  it("checks a new link and a Savings move while the rotations are not read, never opening them", () => {
+    const unread = { ...ready, rerootPending: undefined }
+    for (const action of ["link", "savings"] as const) {
+      expect(actionVerdict(action, unread)).toBe("checking")
+      expect(actionVerdict(action, { ...unread, demo: true })).toBe("open")
+    }
+    for (const action of ACTIONS.filter((a) => a !== "link" && a !== "savings"))
+      expect(actionVerdict(action, unread)).toBe("open")
+  })
+
   it("pauses only the actions that spend through the sponsor while a balance moves", () => {
     const moving = { ...ready, moving: true }
     for (const action of ["send", "withdraw", "link", "savings", "claim"] as const) {

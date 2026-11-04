@@ -1,6 +1,6 @@
 import type { Address } from "viem"
 import type { SavingsMove } from "../../../oxide/savingsMoves"
-import type { SavingsMoveStorage } from "./SavingsMoveStorage"
+import type { SavingsMoves } from "../../../engine/savingsMoves"
 
 export type SavingsDirection = "in" | "out"
 
@@ -67,7 +67,7 @@ export interface SavingsMoveRecord extends SavingsMove {
 export interface SavingsSource {
   /** L1 asset whose shares the vault prices. */
   assetAddress?: string
-  moves: SavingsMoveStorage
+  moves: SavingsMoves
   /** Where the wallet's sync writes the shares held: Main's balance store, under the Savings token. */
   balance: { scope: string; tokenAddress: string }
   readPrice(): Promise<SavingsPrice>

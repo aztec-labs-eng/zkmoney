@@ -265,23 +265,6 @@ variable "web_wallet_basic_auth_required" {
   nullable    = false
 }
 
-variable "web_wallet_android_apps" {
-  description = "Android apps that may use the tier's wallet passkeys. Non-empty, the zone apex (the passkey RP ID) is published on the wallet distribution and serves their /.well-known/assetlinks.json. Not for prod, whose apex is the site and whose RP is auth.zk.money."
-  type = list(object({
-    package_name             = string
-    sha256_cert_fingerprints = list(string)
-  }))
-  default  = []
-  nullable = false
-}
-
-variable "web_wallet_apex_links" {
-  description = "Publish the zone apex on the wallet distribution as the short-link host (zone/p#..., zone/r#...). Not for prod, whose apex has its own distribution (iac/accounts/prod/apex-links.tf)."
-  type        = bool
-  default     = false
-  nullable    = false
-}
-
 variable "web_wallet_waf_count_mode" {
   description = "Count the wallet ACL's managed and rate rules instead of blocking."
   type        = bool

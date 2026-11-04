@@ -2,12 +2,9 @@ import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
-  BalanceStorage,
-  ContactStorage,
   ObsidionCoreProvider,
   PredicateScreeningService,
   ScreeningProvider,
-  TokenStorage,
   passThroughScreener,
   setNodeApiKey,
   useContractServiceContext,
@@ -24,7 +21,8 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
-import { getConfig, type WebBootConfig } from "./config/env"
+import { getConfig } from "./config/env"
+import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -56,6 +54,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/Con
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
@@ -66,8 +65,6 @@ import { MigrationDetectionMount } from "./features/migration/MigrationDetection
 import { CutoverLogoutMount } from "./features/cutover/account"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
-import { contactsWriteLock } from "./platform/storage/contactsLock"
-import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
@@ -86,7 +83,7 @@ import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import { RainbowKitModalLayer } from "./features/deposit/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
 import "./features/deposit/rainbowkit.css"
-import { rainbowkitTheme, wagmiConfig } from "./session/wagmi"
+import { rainbowkitTheme } from "./session/wagmi"
 
 const queryClient = new QueryClient()
 
@@ -125,21 +122,14 @@ export interface ActiveTabBoot {
  */
 function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
   const config = getConfig()
-  const storageAdapter = webStorage
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   setNodeApiKey(config.nodeApiKey)
-  BalanceStorage.get(storageAdapter)
-  TokenStorage.get(storageAdapter)
-  // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
-  // storage-event invalidation seam; every later get() reuses this instance.
-  ContactStorage.get(storageAdapter, contactsWriteLock)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
   setPerfLogFlag(proveTxPerfLogsEnabled)
   return {
     config,
-    storageAdapter,
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
@@ -225,7 +215,7 @@ function WalletGate() {
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
   // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
-  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
+  if (!claimPending && location.pathname !== "/connect" && hasConnectStash(tabStash)) {
     return <Navigate to="/connect" replace />
   }
   return (
@@ -323,7 +313,7 @@ function AppRouter({ children }: { children: ReactNode }) {
   )
 }
 
-export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   setActiveTabSince(activeTab.activeSince)
   const { contractService, device } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device))
@@ -331,7 +321,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
   useState(stashInboundConnect)
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
-    <WagmiProvider config={wagmiConfig()} reconnectOnMount={false}>
+    <WagmiProvider config={boot.page.wagmi} reconnectOnMount={false}>
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <RainbowKitModalLayer>

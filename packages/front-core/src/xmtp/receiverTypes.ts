@@ -18,7 +18,7 @@ export interface ITagForwardResolver {
 }
 
 /**
- * Contact-display lookup by L2 address. Implementations typically wrap `ContactStorage`. Returns
+ * Contact-display lookup by L2 address. Implementations wrap the contact book. Returns
  * `null` when no contact is known for the sender; if `registerL2` is supplied, a verified
  * first-time sender is best-effort auto-added for display attribution.
  */

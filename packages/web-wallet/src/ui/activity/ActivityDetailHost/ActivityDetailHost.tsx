@@ -23,7 +23,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
   useStore,
@@ -50,6 +49,7 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
@@ -120,8 +120,9 @@ export type DetailTarget =
   | { kind: "withdrawal"; id: string }
   | { kind: "upgradeBatch"; id: string }
   | { kind: "upgradeRun"; id: string }
-  /** `address:token` picks that token's row, an address alone the address's own. */
+  /** `address:index` picks that payment's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
+  /** The payment that bought the tag, keyed as a deposit is. */
   | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
@@ -228,7 +229,7 @@ export function ActivityDetailHost({
   const pauseForMove = useBalanceMovingPause()
   const tokenService = useResource(useSession().token)
   const obsidionWallet = useResource(useSession().wallet)
-  const { contacts } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsSource = useSavingsSource()
