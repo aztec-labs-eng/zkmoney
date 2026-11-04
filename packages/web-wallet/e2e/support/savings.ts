@@ -51,7 +51,10 @@ export async function sendMove(
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
+  // An error modal leaves the sheet open but inert, which reads as hidden.
   await expect(sheet).toBeHidden({ timeout: 300_000 })
+  const error = page.getByRole("alertdialog")
+  if (await error.isVisible()) throw new Error(`the move failed: ${await error.innerText()}`)
   return picked
 }
 

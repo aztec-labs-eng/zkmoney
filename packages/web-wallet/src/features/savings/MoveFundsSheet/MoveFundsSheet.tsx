@@ -223,15 +223,17 @@ export function MoveFundsSheet({
           (result) => {
             if (!stale) setPriced({ key, quote: result })
           },
-          (err: unknown) =>
-            !stale &&
+          (err: unknown) => {
+            if (stale) return
+            if (!(err instanceof SavingsFeeError)) console.warn("[savings] quote failed:", err)
             setPriced({
               key,
               error:
                 err instanceof SavingsFeeError
                   ? fmt(copy.feeNotCovered, { fee: usdAtomic(err.fee) })
                   : FEE_UNAVAILABLE_COPY,
-            }),
+            })
+          },
         )
         .finally(() => !stale && setQuoting(false))
     }, QUOTE_DEBOUNCE_MS)
