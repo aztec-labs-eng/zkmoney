@@ -198,3 +198,19 @@ export async function depositIntoWallet(page: Page, tokens: bigint): Promise<str
   )
   return sipa
 }
+
+/** Sends Settings' Recover a Deposit form for `sipa` and `token`. */
+export async function recoverFromSettings(
+  page: Page,
+  sipa: string,
+  token: string,
+  opts?: { previousVersion: true },
+) {
+  await navigateTo(page, "Settings")
+  await page.getByText("Recover a Deposit", { exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Recover a deposit token" })
+  await form.getByLabel("Deposit address").fill(sipa)
+  await form.getByLabel("Token address").fill(token)
+  if (opts?.previousVersion) await form.getByRole("switch").click()
+  await form.getByRole("button", { name: "Continue" }).click()
+}

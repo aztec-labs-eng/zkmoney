@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -52,6 +53,7 @@ import {
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
+  type TxHashCallback,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -77,8 +79,7 @@ import {
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
-  PendingRegistrationStore,
-  recordRegistrationBroadcastSent,
+  currentRegistration,
   goldenTicketCoverage,
   withRefundInFlight,
   allowanceCovers,
@@ -87,19 +88,17 @@ import {
 } from "@obsidion/front-core"
 import {
   committedProverTip,
-  loadRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
   registrationOffer,
   signedSchedule,
-} from "../onboarding/registrationTerms"
+} from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -117,11 +116,11 @@ import {
   claimSponsorContext,
   claimSponsorRail,
   noteSubscribed,
-} from "../onboarding/claimSponsorship"
+} from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../onboarding/rails"
+import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -139,13 +138,13 @@ import {
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import { txAmountCap } from "../token/oxideToken"
-import { freshPayloads, registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
+import { registrationBroadcastPayload } from "../broadcasts/registrationExecutor"
 import {
   cacheFreshClaim,
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
-} from "../onboarding/webRegistrationBroadcast"
-import { getPendingStore } from "../onboarding/webRegistration"
+} from "../registration/webRegistrationBroadcast"
+import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -695,8 +694,8 @@ async function createSponsoredLinkFlow(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a paylink")
+  const masterSecret = await session().auth.getSecretKey()
+  if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
   // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
   // period the creator is promised. Proving/inclusion delay still shortens it, but that is
@@ -1060,7 +1059,8 @@ export async function registrationSlice(
   nowMs: number = Date.now(),
 ): Promise<RegistrationSlice | undefined> {
   if (!required) return undefined
-  const record = PendingRegistrationStore.get(webStorage).current(
+  const record = currentRegistration(
+    loadedRegistrations(session().registrations),
     deps.account.getAddress().toString(),
   )
   if (!record || record.phase !== "awaiting_deposit" || record.fundedAt !== undefined) {
@@ -1069,7 +1069,7 @@ export async function registrationSlice(
       "this account has no registration waiting for the link's deposit",
     )
   }
-  const terms = loadRegistrationTerms(record.account, record.tag)
+  const terms = record.terms ?? null
   const offer = registrationOffer(terms)
   if (offer.funding !== "paylink") {
     throw new RegistrationFundingError(
@@ -1148,7 +1148,8 @@ async function registrationPublish(
 ) {
   const config = getConfig()
   const address = record.sipaAddress.toLowerCase()
-  const { sipaDeposits: store, holdBroadcast } = session()
+  const own = session()
+  const { sipaDeposits: store, holdBroadcast, nameClaims, registrationPayloads } = own
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
   try {
@@ -1161,8 +1162,8 @@ async function registrationPublish(
     )
   }
   const landed = async (): Promise<void> => {
-    freshPayloads.delete(address)
-    await recordRegistrationBroadcastSent(getPendingStore(), record.account, address)
+    registrationPayloads.delete(address)
+    await session().registrations.broadcastSent(address)
     if (job()) await store.apply(address, { type: "broadcastLanded" })
   }
   if (job()?.state === "landed") {
@@ -1171,7 +1172,7 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record)
+    built = await registrationBroadcastPayload(deps.wallet, config, record, own)
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
@@ -1186,6 +1187,7 @@ async function registrationPublish(
     contractService: deps.contractService,
     config,
     handle: record.tag,
+    nameClaims,
   }
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
@@ -1561,6 +1563,8 @@ export function recoverSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  /** Runs at the submit boundary before the rows learn the hash; a throw aborts the send. */
+  onTxHash?: TxHashCallback,
 ): Promise<string> {
   return runOperation(
     {
@@ -1571,10 +1575,28 @@ export function recoverSponsoredLink(
     // The link reads as refunding from here: its row learns the refund's hash only at submit.
     (op) =>
       withRefundInFlight(decodePaylinkInline(fragment).secret.toString(), () =>
-        recoverSponsoredLinkFlow(op, deps, fragment, onStage),
+        recoverSponsoredLinkFlow(op, deps, fragment, onStage, onTxHash),
       ),
     (txHash) => txHash,
   )
+}
+
+/**
+ * Whether the creator can take the link back now, only once it expires, or not at all because its
+ * escrow is spent: `spending` until an L1 checkpoint holds the spend, since a reorg can reopen the
+ * link. Read from the chain, as `recoverSponsoredLink` decides the same.
+ */
+export async function linkRefundable(
+  deps: ViewLinkDeps,
+  row: PaylinkTransaction | null,
+  fragment: string,
+): Promise<"now" | "later" | "spending" | "spent"> {
+  const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
+  if (spentAt !== undefined)
+    return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
+  const now = await latestChainSeconds(deps.wallet.node)
+  if (row?.untilClaimable != null && now > row.untilClaimable) return "now"
+  return row?.refundableUntil != null && canCancelAt(row.refundableUntil, now) ? "now" : "later"
 }
 
 /**
@@ -1605,6 +1627,7 @@ async function recoverSponsoredLinkFlow(
   liveDeps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
+  onTxHash?: TxHashCallback,
 ): Promise<string> {
   onStage?.("building")
   const params = decodePaylinkInline(fragment)
@@ -1648,8 +1671,10 @@ async function recoverSponsoredLinkFlow(
       operationId,
       // The creator row learns of the refund before submit too: after a reload the claim
       // reconciler would otherwise read the spent note as a recipient's claim.
-      onTxHash: (hash) =>
-        saveRefundSubmitted(operationId, secret, flavor, account, hash, refundKind),
+      onTxHash: async (hash, tx) => {
+        await onTxHash?.(hash, tx)
+        await saveRefundSubmitted(operationId, secret, flavor, account, hash, refundKind)
+      },
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })

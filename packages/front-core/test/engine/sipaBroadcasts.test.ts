@@ -114,7 +114,13 @@ const slowRecords = (): DatabaseBackend => ({
 })
 
 /** One page: its store, operation store, prover and task over the shared database. */
-function page(opts: { busy?: () => boolean; backend?: DatabaseBackend } = {}) {
+function page(
+  opts: {
+    busy?: () => boolean
+    backend?: DatabaseBackend
+    after?: (after: { firstBalance?: boolean }) => Promise<boolean>
+  } = {},
+) {
   OperationStore.reset()
   const operations = OperationStore.get(operationsStorage)
   const store = open(opts.backend)
@@ -134,7 +140,7 @@ function page(opts: { busy?: () => boolean; backend?: DatabaseBackend } = {}) {
   })
   const runtime = startRuntime([broadcasts.task], {
     db: openDatabase(memoryBackend()),
-    milestones: { after: async () => true, reached: () => true },
+    milestones: { after: opts.after ?? (async () => true), reached: () => true },
     visible: memoryStore(true).readonly,
   })
   runtimes.push(runtime)
@@ -315,6 +321,22 @@ describe("sipaBroadcasts", () => {
     await p.drain()
     expect(p.prover.sent).toEqual([address(2), address(1)])
     expect(p.job(1)?.operationId).toBeUndefined()
+  })
+
+  it("proves nothing before the first balance", async () => {
+    let reach!: (reached: boolean) => void
+    const firstBalance = new Promise<boolean>((resolve) => (reach = resolve))
+    const p = page({
+      after: (after) => (after.firstBalance ? firstBalance : Promise.resolve(true)),
+    })
+    await p.owe(1)
+    await p.store.ready
+    void p.runtime.wake(p.broadcasts.task)
+    await settle()
+    expect(p.prover.sent).toEqual([])
+    reach(true)
+    await p.drain()
+    expect(p.prover.sent).toEqual([address(1)])
   })
 
   it("drops a job whose owner has nothing left to publish, and reports nothing for it", async () => {

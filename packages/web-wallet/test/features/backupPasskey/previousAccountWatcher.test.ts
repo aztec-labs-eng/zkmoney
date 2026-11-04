@@ -1,7 +1,7 @@
 /**
  * The page's watcher of a rotated wallet's previous one-key account: what it finds and registers
  * per session, when its claims passes and balance reads run, how it keeps the watch, and how it
- * settles and runs the move with one signature per chunk.
+ * settles and runs the move with one signature per chunk, Savings shares after the fee token.
  */
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
@@ -51,9 +51,15 @@ const h = vi.hoisted(() => {
     /** The session pipeline's pass over another account. */
     passFor: vi.fn(),
     balance: 0n,
+    /** Savings shares at the previous account. */
+    savingsBalance: 0n,
+    /** What a backup add moves; unreadable while `tokensUnread`. */
+    tokens: [] as string[],
+    tokensUnread: false,
     txStatus: "pending" as string,
     signGate: undefined as Promise<void> | undefined,
     tokenService: {} as Record<string, ReturnType<typeof vi.fn>>,
+    savingsService: {} as Record<string, ReturnType<typeof vi.fn>>,
     sponsor: vi.fn(),
     identity: vi.fn(),
     shape: vi.fn(),
@@ -70,9 +76,9 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => h.auth }))
-vi.mock("../../../src/platform/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/platform/session")>()
+const fakeAuth = () => h.auth
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/session/session")>()
   const { fixed } = await import("@obsidion/front-core")
   return {
     ...actual,
@@ -100,8 +106,8 @@ vi.mock("../../../src/platform/storage/WebStorageAdapter", async (importOriginal
   ...(await importOriginal<typeof import("../../../src/platform/storage/WebStorageAdapter")>()),
   webStorage: h.storage,
 }))
-vi.mock("../../../src/features/onboarding/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/registrationResume")>()),
+vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/registrationResume")>()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -121,21 +127,27 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async () => ({ token: true }),
+  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
+}))
+vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
+  backupMoveTokens: async () => {
+    if (h.tokensUnread) throw new Error("Savings unreadable")
+    return h.tokens
+  },
+  moveCap: async (token: string) => (token === SAVINGS_TOKEN ? 2n * ONE : 10n ** 19n),
 }))
 vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
 vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
-  currentTxAmountCap: async () => 10n ** 19n,
   teeSignerOfToken: async () => ({ signer: true }),
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/claimSponsorship")>()),
+vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
   claimSponsorContext: h.sponsor,
 }))
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: h.refuel }))
-vi.mock("../../../src/features/onboarding/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/onboarding/oxideGenerations")>()),
+vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
   loadOxideGenerations: async () => ({
     rollupVersion: "7",
     admissibleRollupVersions: new Set(["6", "7"]),
@@ -169,6 +181,8 @@ const HASH = `0x${"0a".repeat(32)}`
 const DAY = 24 * 60 * 60 * 1000
 const T0 = 1_800_000_000_000
 const FEE_TOKEN = "0x00000000000000000000000000000000000000d1"
+const FEE_L2 = `0x${"01".repeat(32)}`
+const SAVINGS_TOKEN = `0x${"5a".repeat(32)}`
 const ONE = 10n ** 18n
 const DUST = 10n ** 16n
 
@@ -296,8 +310,11 @@ beforeEach(() => {
   h.feeTuple = {
     portal: "0x00000000000000000000000000000000000000a0",
     token: FEE_TOKEN,
-    l2Token: `0x${"01".repeat(32)}`,
+    l2Token: FEE_L2,
   }
+  h.tokens = [FEE_L2]
+  h.tokensUnread = false
+  h.savingsBalance = 0n
   h.pinnedTuple = { ...h.feeTuple }
   h.rows = []
   h.noSession = false
@@ -317,7 +334,7 @@ beforeEach(() => {
     .mockImplementation((p: { pubkeyHex: string }) => keyProvider(p.pubkeyHex))
   h.unlocked = undefined
   h.passFor.mockReset().mockResolvedValue({ completed: true })
-  openTestSession({ sipaPipeline: { passFor: h.passFor } })
+  openTestSession({ auth: fakeAuth(), sipaPipeline: { passFor: h.passFor } })
   h.tokenService = {
     getBalance: vi.fn(async () => h.balance),
     fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
@@ -337,14 +354,34 @@ beforeEach(() => {
       },
     ),
   }
-  h.l2TokenService.mockReset().mockImplementation(async () => h.tokenService)
+  h.savingsService = {
+    getBalance: vi.fn(async () => h.savingsBalance),
+    fetchTokenInformation: vi.fn(async () => ({ decimals: 18 })),
+    setTeeSigner: vi.fn(),
+    sendTokenSponsored: vi.fn(
+      async (
+        _to: unknown,
+        amount: string,
+        _sponsor: unknown,
+        opts: { onTxHash: TxHashCallback },
+      ) => {
+        await opts.onTxHash(`0x${"0b".repeat(32)}`, { expiresAtMs: Date.now() + 60_000 })
+        h.savingsBalance -= BigInt(amount)
+        h.txStatus = TxStatus.FINALIZED
+      },
+    ),
+  }
+  h.l2TokenService
+    .mockReset()
+    .mockImplementation(async (_wallet: unknown, _account: unknown, token: string) =>
+      token === SAVINGS_TOKEN ? h.savingsService : h.tokenService,
+    )
   h.sponsor.mockReset().mockResolvedValue({ fpcAddress: "fpc", fpcArtifact: { artifact: true } })
   h.identity.mockReset().mockResolvedValue({ kind: "verified", identity: {} })
-  h.shape.mockReset().mockImplementation(async () => ({
-    notes: h.balance > 0n ? [h.balance] : [],
-    depositTotal: 0n,
-    balance: h.balance,
-  }))
+  h.shape.mockReset().mockImplementation(async (_wallet: unknown, oxide: { token: string }) => {
+    const balance = oxide.token === SAVINGS_TOKEN ? h.savingsBalance : h.balance
+    return { notes: balance > 0n ? [balance] : [], depositTotal: 0n, balance }
+  })
   h.refuel.mockReset()
   vi.spyOn(ContractService, "getInstance").mockReturnValue({ contracts: true } as never)
 })
@@ -459,7 +496,7 @@ describe("finding and registering the previous account", () => {
     await vi.waitFor(() => expect(watcher.getSnapshot().address).toBe(PREVIOUS_KEY))
 
     const bridgeWarnings = warn.mock.calls.filter(([line]) =>
-      String(line).includes("only the fee token is watched"),
+      String(line).includes("only the fee token and Savings shares are watched"),
     )
     expect(bridgeWarnings).toHaveLength(1)
   })
@@ -511,6 +548,36 @@ describe("the previous account's passes", () => {
     )
     expect(h.tokenService.getBalance).toHaveBeenCalledTimes(1)
     expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS)
+  })
+
+  it("reads Savings shares beside the fee token, and holds the watch open for them", async () => {
+    await seed({ watchUntilMs: T0 - 1 })
+    h.tokens = [FEE_L2, SAVINGS_TOKEN]
+    h.savingsBalance = 2n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+
+    await vi.waitFor(() =>
+      expect(watcher.getSnapshot()).toMatchObject({ amount: 0n, savings: true, open: true }),
+    )
+    expect((await watchOf())?.watchUntilMs).toBeGreaterThan(T0)
+  })
+
+  it("keeps the watch open past its window while the moved tokens can't be listed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await seed({ watchUntilMs: T0 - 1 })
+    h.tokensUnread = true
+    h.balance = 0n
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+
+    await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(0n))
+    await idle()
+    expect(await watchOf()).toEqual({ address: PREVIOUS_KEY, watchUntilMs: T0 - 1 })
   })
 
   it("keeps the watch open past its window while a pass falls short", async () => {
@@ -697,6 +764,30 @@ describe("settling and moving", () => {
         amount: 0n,
         lastResult: { kind: "done" },
       }),
+    )
+  })
+
+  it("moves the fee token, then Savings shares under their own cap, reading the L1 record once", async () => {
+    h.tokens = [FEE_L2, SAVINGS_TOKEN]
+    h.balance = 5n * ONE
+    h.savingsBalance = 3n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+    watcher.start(pxe.wallet)
+    await vi.waitFor(() => expect(watcher.getSnapshot().savings).toBe(true))
+
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const sent = (service: Record<string, ReturnType<typeof vi.fn>>) =>
+      service.sendTokenSponsored!.mock.calls.map(([, amount]) => amount)
+    expect(sent(h.tokenService)).toEqual([(5n * ONE).toString()])
+    expect(sent(h.savingsService)).toEqual([(2n * ONE).toString(), ONE.toString()])
+    expect(h.tokenService.sendTokenSponsored!.mock.invocationCallOrder[0]).toBeLessThan(
+      h.savingsService.sendTokenSponsored!.mock.invocationCallOrder[0]!,
+    )
+    expect(h.identity).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() =>
+      expect(watcher.getSnapshot()).toMatchObject({ amount: 0n, savings: false, moving: false }),
     )
   })
 

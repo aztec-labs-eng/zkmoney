@@ -11,12 +11,12 @@ import {
   type ContactRow,
   type Requests,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
-import { session, useSession } from "../../platform/session"
-import { useDepositWatch } from "../onboarding/useDepositWatch"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { session, useSession } from "../../session/session"
+import { useDepositWatch } from "../sipa/useDepositWatch"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
@@ -116,7 +116,7 @@ export function watchRequestPayment(
  * transfers; a payment moves the code to the next ready address.
  */
 export function useReceiveCode(enabled: boolean) {
-  const identity = loadWalletIdentity()
+  const identity = useStore(useSession().identity).value
   const tag = identity?.handle
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
