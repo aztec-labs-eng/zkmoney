@@ -387,7 +387,7 @@ button.ww-cutover__account {
   padding: 6px 12px;
   border-radius: var(--radius-full);
   border: 1px solid rgba(255, 255, 255, 0.3);
-  background: var(--gradient-brand);
+  background: var(--gradient-brand) border-box;
   color: #fff;
   font-size: 12px;
   font-weight: 600;
@@ -724,7 +724,7 @@ button.ww-cutover__account {
   height: 28px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.4);
-  background: var(--gradient-brand);
+  background: var(--gradient-brand) border-box;
   color: #fff;
   font-size: 13px;
   font-weight: 700;
