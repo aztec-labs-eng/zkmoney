@@ -40,7 +40,6 @@ vi.mock("../../src/features/registration/openRegistration", async (importOrigina
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  nameL1ContactsByEns: () => () => {},
   useCachedRecords: () => ({ records: [] }),
 }))
 vi.mock("@obsidion/web-ds", () => ({

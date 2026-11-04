@@ -119,7 +119,9 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in Exclude<keyof SponsoredPaylinkDeps, "rollupAddress">]: Resource<SponsoredPaylinkDeps[K]>
+  [K in Exclude<keyof SponsoredPaylinkDeps, "rollupAddress" | "contacts">]: Resource<
+    SponsoredPaylinkDeps[K]
+  >
 }
 
 /** What the task calls out to, bound late for the suites that mock these modules. */

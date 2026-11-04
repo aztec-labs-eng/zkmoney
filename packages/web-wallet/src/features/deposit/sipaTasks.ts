@@ -25,6 +25,8 @@ import {
   within,
   memoryStore,
   type CatchUp,
+  type Contacts,
+  type UpsertDepositL1WalletContactParams,
   type Database,
   type Milestones,
   type ReadonlyStore,
@@ -132,6 +134,8 @@ export interface SipaPipelineDeps {
   /** A registration holds funds in signup's custody. */
   custody: ReadonlyStore<boolean>
   stamps: FundingStamps
+  /** Where each deposit's funding wallet is saved. */
+  contacts: Pick<Contacts, "upsertL1WalletContact">
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
   /** Owes the landed broadcast of `sipa` again from L2 block `sinceBlock`; false when none landed. */
@@ -206,7 +210,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       networkId: wallet.networkId,
       registrationScheduleFor: (sipa: string) =>
         registrationScheduleForSipa(deps.registrations, sipa),
-      onFundingWalletDetected: upsertDepositL1WalletContact,
+      onFundingWalletDetected: (funder: UpsertDepositL1WalletContactParams) =>
+        upsertDepositL1WalletContact(deps.contacts, funder),
       onSweptAddressFunded: async (sipa: Address) => {
         if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
           console.warn(`[sipa] ${sipa} has no landed broadcast to repeat; stuck exits remain`)

@@ -1,7 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
+import { createContacts } from "@obsidion/front-core/dist/engine/contacts.js"
 import { createTransfers } from "@obsidion/front-core/dist/engine/transfers.js"
 import { RequestBroadcaster } from "@obsidion/front-core/dist/xmtp/RequestBroadcaster.js"
 import { loadOrCreateIdentity } from "../identity.ts"
@@ -34,7 +34,7 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const recipient = await resolveRecipient({
     recipient: opts.recipient,
-    contacts: ContactStorage.get(storage),
+    contacts: createContacts({ db: storage.db }),
     storage,
     resolveTag: makeResolveTag(opts.config),
   })

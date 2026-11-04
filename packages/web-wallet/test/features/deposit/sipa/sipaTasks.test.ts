@@ -54,6 +54,7 @@ function start() {
     catchUp,
     custody: custody.readonly,
     stamps: createFundingStamps(store),
+    contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
     republish: async () => false,
   })

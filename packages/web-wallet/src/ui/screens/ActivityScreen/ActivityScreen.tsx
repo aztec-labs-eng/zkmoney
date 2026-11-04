@@ -19,7 +19,7 @@ import { useSession } from "../../../session/session"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
-import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,

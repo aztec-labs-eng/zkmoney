@@ -27,6 +27,7 @@ import {
   linkIdOf,
   loadRecords,
   paylinkIdentity,
+  type Contacts,
   type PaylinkRecord,
   type Write,
 } from "@obsidion/front-core"
@@ -186,6 +187,8 @@ export interface SponsoredPaylinkDeps {
   teeSigner: RegisteredTeeSigner
   /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
   rollupAddress: string
+  /** Where a claim to Ethereum saves its recipient; a visitor has no book. */
+  contacts?: Pick<Contacts, "upsertL1WalletContact">
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -1574,7 +1577,8 @@ async function claimLinkToL1Flow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     await markLinkClaimed(session(), params, deps.account.getAddress().toString())
-    void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
+    if (deps.contacts)
+      void upsertSavedL1WalletContact(deps.contacts, { address: recipient, name: recipientAlias })
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
   }

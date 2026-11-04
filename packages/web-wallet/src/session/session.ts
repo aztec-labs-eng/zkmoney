@@ -9,6 +9,7 @@ import {
   WalletError,
   accountResource,
   createAccountRecord,
+  createContacts,
   createIdentity,
   type AccountRecord,
   createTransfers,
@@ -35,7 +36,6 @@ import {
   type BalanceSource,
   type BalanceStorage,
   type CatchUp,
-  type ContactStorage,
   type Database,
   type PendingRegistrationRecord,
   type RegistrationChange,
@@ -88,7 +88,6 @@ export interface SignInDeps {
   storageId: string
   balances: BalanceStorage
   tokens: TokenStorage
-  contacts: ContactStorage
   auth(wallet: ObsidionWallet): AlphaAuthService
   createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
@@ -220,6 +219,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   let observer: SipaProcessingObserver | undefined
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
+  const contacts = signIn ? createContacts({ db }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -258,6 +258,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     milestones: createMilestones({ catchUp: deps.catchUp }),
     teeSigner,
     accountRecord,
+    contacts,
     account,
     token,
     withdrawalTracker: withdrawalTracker({
@@ -338,6 +339,8 @@ export function openSession(deps: SessionDeps) {
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
     accountRecord,
+    /** The account's contact book; a visitor has none. */
+    contacts: core.contacts,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */

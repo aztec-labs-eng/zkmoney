@@ -13,7 +13,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   BalanceStorage,
-  ContactStorage,
+  WalletError,
   TokenStorage,
   fundingOf,
   readIdentity,
@@ -29,7 +29,6 @@ import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
@@ -172,13 +171,9 @@ async function seedContactsAndRequests(
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const adapter = new WebStorageAdapter()
-  // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
-  // rather than one that silently lost the cross-tab mutex.
-  const contacts = ContactStorage.get(adapter, contactsWriteLock)
-  await contacts.initialize()
+  const { contacts, requests } = session()
+  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 

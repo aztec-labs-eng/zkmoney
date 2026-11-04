@@ -3,7 +3,6 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
   BalanceStorage,
-  ContactStorage,
   ObsidionCoreProvider,
   PredicateScreeningService,
   ScreeningProvider,
@@ -69,7 +68,6 @@ import { CutoverLogoutMount } from "./features/cutover/account"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
-import { contactsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
@@ -133,9 +131,6 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
   setNodeApiKey(config.nodeApiKey)
   BalanceStorage.get(storageAdapter)
   TokenStorage.get(storageAdapter)
-  // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
-  // storage-event invalidation seam; every later get() reuses this instance.
-  ContactStorage.get(storageAdapter, contactsWriteLock)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()
