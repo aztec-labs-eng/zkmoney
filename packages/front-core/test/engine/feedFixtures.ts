@@ -1,15 +1,20 @@
-/** The records and the feed builder the activity feed's tests share. */
+/** The feed's sources and records, as the feed tests build them. */
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
-import type { OperationRecord } from "../../src/engine/operationTransition"
-import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
-import { selectFeed, type FeedContext, type FeedSources } from "../../src/engine/activityFeed"
+import {
+  selectFeed,
+  type FeedContext,
+  type FeedItem,
+  type FeedSources,
+} from "../../src/engine/activityFeed"
 import type { PaymentRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
+import type { OperationRecord } from "../../src/engine/operationTransition"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 
 export const NOW = 1_800_000_000_000
 export const HOUR = 3_600_000
@@ -132,3 +137,5 @@ export function feedOf(
     ...ctx,
   })
 }
+
+export const kinds = (items: readonly FeedItem[]) => items.map((i) => `${i.kind}:${i.id}`)
