@@ -16,7 +16,7 @@ import {
   type WatchObservation,
 } from "../../../src/core/rotation/previousAccount"
 import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
-import type { PreviousAccountWatch } from "../../../src/core/storages/PreviousAccountWatchStore"
+import type { PreviousAccountWatch } from "../../../src/engine/previousAccountWatches"
 import type { PaylinkTransaction } from "../../../src/types/transactions"
 
 const A = "a1".repeat(64)

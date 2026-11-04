@@ -2,11 +2,12 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot } from "@obsidion/core/types"
 import type { PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
-import { RecordStorage } from "../services/bridge/RecordStorage.js"
-import type { SipaOrigin } from "../../engine/sipaDeposits"
-import { BACKUP_ROTATION_STORAGE_KEY } from "./storage-constants.js"
-import type { IStorageAdapter } from "./adapter.js"
+import { PASSKEY_ENVELOPE_BYTES } from "../oxide/passkeyEnvelope.js"
+import { migrateBackupRotations } from "../storageMigrations/backupRotations"
+import type { Database } from "./database"
+import { WalletError } from "./errors"
+import type { SipaOrigin } from "./sipaDeposits"
+import { strictRecords, type StrictRecords } from "./strictRecords"
 
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
@@ -683,10 +684,12 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
  * the same function.
  */
 export function stripSettled(record: BackupRotationRecord): BackupRotationRecord {
+  /* eslint-disable @typescript-eslint/no-unused-vars -- the fields a settled record drops */
   const { envelopeHex: _envelope, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const rotation: BackupRotationStored = { ...rest, add: addRest }
   if ((record.fundings.some(fundingLanding) || record.unswept) && sharedSecretSalt) {
     rotation.sharedSecretSalt = sharedSecretSalt
@@ -694,84 +697,63 @@ export function stripSettled(record: BackupRotationRecord): BackupRotationRecord
   return { ...record, backup, rotation }
 }
 
-/** The saved records could not be read; nothing is added or changed over them until a read lands. */
-export class BackupRotationUnreadableError extends Error {
-  constructor() {
-    super("backup rotation: saved records unreadable")
-    this.name = "BackupRotationUnreadableError"
-  }
+/**
+ * Whether a backup passkey add on this device has yet to switch the account at `address` onto its
+ * two-key account. A record not yet signed names no account, so it counts for any.
+ */
+export function rerootPending(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): boolean {
+  if (!address) return false
+  const key = address.toLowerCase()
+  return records.some(
+    (record) =>
+      rerootAhead(record) &&
+      (!record.rotation || record.rotation.builtOver.l2Address.toLowerCase() === key),
+  )
 }
 
-/** A pending rotation per account, kept until it is done or cancelled. Writes are strict: a caller
- *  acts on a record only once it is saved. Reads fail closed: storage that cannot be read never
- *  passes for empty, so no add starts over a record it cannot see. */
-export class BackupRotationStore {
-  private readonly store: RecordStorage<BackupRotationRecord>
+/**
+ * Whether a rotation on this device moves the balance of the account at `address`, the one-key
+ * account it leaves or the two-key one it lands on.
+ */
+export function balanceMoving(
+  records: readonly BackupRotationRecord[],
+  address: string | undefined,
+): boolean {
+  if (!address) return false
+  const key = address.toLowerCase()
+  return records.some(
+    (record) =>
+      movesBalance(record) &&
+      (record.plan?.address.toLowerCase() === key ||
+        record.rotation?.builtOver.l2Address.toLowerCase() === key),
+  )
+}
 
-  constructor(storage: IStorageAdapter) {
-    this.store = new RecordStorage<BackupRotationRecord>({
-      storage,
-      storageKey: BACKUP_ROTATION_STORAGE_KEY,
-      keyOf: (record) => record.owner.toLowerCase(),
-      label: "BackupRotationStore",
-      strict: true,
-      retryLoadOnReadError: true,
-      // A saved value of the wrong shape leaves the whole store unreadable rather than crashing a reader.
-      normalize: (record, key) => {
-        if (!isRecord(record, key)) throw new Error("not a rotation record")
-        return record
-      },
-    })
-  }
+/** The account's pending rotations, one per L1 owner, kept until each is done or cancelled. */
+export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
+  put(record: BackupRotationRecord): Promise<void>
+  remove(owner: string): Promise<void>
+}
 
-  private async ready(): Promise<void> {
-    await this.store.load()
-    if (!this.store.isLoaded()) throw new BackupRotationUnreadableError()
-  }
+/** A stored record every reader can act on, or a throw that fails the read. */
+export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
+  if (!isRecord(value, key)) throw new WalletError("unknown", `backup rotation ${key} is damaged`)
+  return value
+}
 
-  async get(owner: string): Promise<BackupRotationRecord | null> {
-    await this.ready()
-    return this.store.getByKey(owner.toLowerCase())
-  }
-
-  async list(): Promise<BackupRotationRecord[]> {
-    await this.ready()
-    return this.store.list()
-  }
-
-  async put(record: BackupRotationRecord): Promise<void> {
-    await this.ready()
-    await this.store.setRecord(record.owner.toLowerCase(), record)
-  }
-
-  /**
-   * Read-modify-write under the owner's key in one step, so a change decided over a stale copy is
-   * never written. `change` returns null to leave the record as it is. Resolves to what the store
-   * holds afterwards.
-   */
-  async update(
-    owner: string,
-    change: (current: BackupRotationRecord | null) => BackupRotationRecord | null,
-  ): Promise<BackupRotationRecord | null> {
-    await this.ready()
-    return this.store.updateRecord(owner.toLowerCase(), change)
-  }
-
-  async remove(owner: string): Promise<void> {
-    await this.ready()
-    await this.store.removeByKey(owner.toLowerCase())
-  }
-
-  /** Drops the owner's record only while it still passes `when`, read at the moment of removal. */
-  async removeIf(
-    owner: string,
-    when: (current: BackupRotationRecord) => boolean,
-  ): Promise<boolean> {
-    await this.ready()
-    return this.store.removeByKeyIf(owner.toLowerCase(), when)
-  }
-
-  onChanged(listener: (records: BackupRotationRecord[]) => void): () => void {
-    return this.store.onListChanged(listener)
+export function createBackupRotations({ db }: { db: Database }): BackupRotations {
+  const records = strictRecords(db, {
+    prefix: "acct/backupRotations",
+    field: "owner",
+    check: rotationRecordOf,
+    migrate: (from, w, store) => migrateBackupRotations(from, w, store, rotationRecordOf),
+  })
+  return {
+    ...records,
+    put: async (record) => void (await records.update(record.owner, () => record)),
+    remove: async (owner) => void (await records.removeIf(owner, () => true)),
   }
 }

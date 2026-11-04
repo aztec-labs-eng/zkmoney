@@ -1,7 +1,6 @@
 /** Which account a backup passkey add still has to switch: the one its signed change was built over. */
 import { describe, expect, it } from "vitest"
-import type { BackupRotationRecord } from "@obsidion/front-core"
-import { rerootPending } from "../../../src/features/backupPasskey/backupRotationStore"
+import { rerootPending, type BackupRotationRecord } from "../../src/engine/backupRotations"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`
@@ -22,9 +21,7 @@ describe("rerootPending", () => {
     expect(rerootPending([record({ phase: "created" })], ONE_KEY)).toBe(true)
   })
 
-  it("holds nothing before the records are read, or while they cannot be", () => {
-    expect(rerootPending("loading", ONE_KEY)).toBe(false)
-    expect(rerootPending("unreadable", ONE_KEY)).toBe(false)
+  it("holds nothing without an account", () => {
     expect(rerootPending([record({ phase: "created" })], undefined)).toBe(false)
   })
 })

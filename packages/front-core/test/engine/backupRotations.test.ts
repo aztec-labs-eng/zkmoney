@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest"
 import {
   BACKUP_ROTATION_ATTENTIONS,
   BACKUP_ROTATION_PHASES,
-  BACKUP_ROTATION_STORAGE_KEY,
-  BackupRotationStore,
-  BackupRotationUnreadableError,
   RotationStrippedError,
+  WalletError,
+  createBackupRotations,
+  loadRecords,
+  memoryBackend,
+  openDatabase,
   fundingLocalId,
   moveDeclined,
   moveProgress,
@@ -20,9 +22,8 @@ import {
   type BackupRotationPhase,
   type BackupRotationRecord,
   type BackupRotationStored,
-  type IStorageAdapter,
+  type BackupRotations,
 } from "../../src/index.js"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -102,53 +103,110 @@ const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord 
   ...over,
 })
 
+const NS = "obsidion.acct."
+const LEGACY = `${NS}obsidion_backup_rotation`
 const blob = (key: string, value: unknown) => JSON.stringify({ [key]: value })
 
-class FailingStorage extends InMemoryStorageAdapter {
-  override async setItem(): Promise<void> {
-    throw new Error("disk full")
+/** The account's rotations over `entries`: a reopen over the same entries is a reload. */
+function rotationsOver(entries = new Map<string, string>()) {
+  const backend = memoryBackend(entries)
+  return {
+    entries,
+    backend,
+    store: createBackupRotations({ db: openDatabase(backend).scoped(NS) }),
   }
 }
 
-class FlakyStorage extends InMemoryStorageAdapter {
-  unreadable = false
-  refuseWrites = false
-  override async getItem(key: string): Promise<string | null> {
-    if (this.unreadable) throw new Error("locked")
-    return super.getItem(key)
-  }
-  override async setItem(key: string, value: string): Promise<void> {
-    if (this.refuseWrites) throw new Error("disk full")
-    return super.setItem(key, value)
-  }
+/** The record keys saved in the new layout. */
+const savedKeys = (entries: Map<string, string>) =>
+  [...entries.keys()].filter((key) => key.startsWith(`${NS}acct/backupRotations/`))
+
+/** A value that fails the record check, one per field the check reads. */
+function damaged(): unknown[] {
+  const saved = record()
+  const signed = record({ phase: "signed" })
+  return [
+    null,
+    { owner: 5 },
+    { ...saved, phase: "typo" },
+    { ...saved, phase: "attention" },
+    { ...saved, fundings: undefined },
+    { ...saved, fundings: [{ ...funding(), outcome: "lost" }] },
+    { ...saved, fundings: [{ ...funding(), session: undefined }] },
+    { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] },
+    { ...signed, plan: undefined },
+    { ...signed, rotation: undefined },
+    { ...signed, rotation: stored({ signature: undefined }) },
+    { ...signed, rotation: stored({ sharedSecretSalt: undefined }) },
+    { ...signed, rotation: stored({ sharedSecretSalt: `0x${"ff".repeat(32)}` }) },
+    { ...signed, rotation: stored({ add: { ...stored().add, envelope: undefined } }) },
+    { ...signed, rotation: stored({ sipa: "0x20" }) },
+    { ...signed, rotation: stored({ nonce: "seven" }) },
+    { ...signed, rotation: stored({ intent: { ...stored().intent, callData: "0xabc" } }) },
+    { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } },
+    { ...saved, plan: { ...saved.plan, deposited: "oops" } },
+    { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
+    { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
+    { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
+    {
+      ...saved,
+      move: { runs: [{ plannedAt: 1, m: 1, depositBound: false, declined: false, chunks: [] }] },
+    },
+    {
+      ...saved,
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: 1,
+            depositBound: false,
+            chunks: [{ token: "t", amount: "1", state: "sent" }],
+          },
+        ],
+      },
+    },
+    { ...saved, refunds: { links: [{ link: "row-1", state: "sent" }] } },
+    { ...saved, refunds: { links: [{ state: "planned" }] } },
+    { ...saved, refunds: { declined: false, links: [] } },
+    { ...saved, plan: { ...saved.plan, refunds: "2" } },
+    { ...saved, backup: { ...saved.backup, prfSlot: "third" } },
+    { ...saved, backup: { ...saved.backup, envelopeHex: undefined } },
+    { ...signed, backup: { ...saved.backup, envelopeHex: "zz" } },
+    { ...saved, backup: { ...saved.backup, envelopeHex: "01".repeat(61) } },
+  ]
 }
 
-describe("BackupRotationStore", () => {
+/** Every read and write of a store that failed closed rejects; its view is failed, never empty. */
+async function expectClosed(store: BackupRotations) {
+  await expect(loadRecords(store.view)).rejects.toBeInstanceOf(WalletError)
+  expect(store.view.get().failed).toBe(true)
+  await expect(store.get(OWNER)).rejects.toBeDefined()
+  await expect(store.put(record())).rejects.toBeDefined()
+  await expect(store.update(OWNER, () => record())).rejects.toBeDefined()
+  await expect(store.removeIf(OWNER, () => true)).rejects.toBeDefined()
+}
+
+describe("createBackupRotations", () => {
   it("keeps one record per owner, whatever the owner's case", async () => {
-    const storage: IStorageAdapter = new InMemoryStorageAdapter()
-    const store = new BackupRotationStore(storage)
+    const { store } = rotationsOver()
     await store.put(record())
     await store.put(record({ phase: "signed", owner: OWNER.toLowerCase() }))
     expect((await store.get(OWNER.toUpperCase().replace("0X", "0x")))?.phase).toBe("signed")
-    expect(await store.list()).toHaveLength(1)
+    expect(await loadRecords(store.view)).toHaveLength(1)
     await store.remove(OWNER)
     expect(await store.get(OWNER)).toBeNull()
   })
 
   it("reads a saved record back after a reload", async () => {
-    const storage = new InMemoryStorageAdapter()
-    await new BackupRotationStore(storage).put(record({ phase: "published" }))
-    const reloaded = new BackupRotationStore(storage)
-    expect((await reloaded.get(OWNER))?.phase).toBe("published")
-    expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toContain("published")
+    const { entries, store } = rotationsOver()
+    await store.put(record({ phase: "published" }))
+    expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("published")
   })
 
   it("reads a plan with no deposited amount", async () => {
-    const storage = new InMemoryStorageAdapter()
-    await new BackupRotationStore(storage).put(
-      record({ plan: { ...record().plan!, deposited: undefined } }),
-    )
-    const plan = (await new BackupRotationStore(storage).get(OWNER))?.plan
+    const { entries, store } = rotationsOver()
+    await store.put(record({ plan: { ...record().plan!, deposited: undefined } }))
+    const plan = (await rotationsOver(entries).store.get(OWNER))?.plan
     expect(plan?.fundingAmount).toBe("2000")
     expect(plan?.deposited).toBeUndefined()
   })
@@ -226,147 +284,60 @@ describe("BackupRotationStore", () => {
             }))
           : [full(phase)]
       for (const r of saved) {
-        const storage = new InMemoryStorageAdapter()
-        await new BackupRotationStore(storage).put(r)
-        expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(r)
+        const { entries, store } = rotationsOver()
+        await store.put(r)
+        expect(await rotationsOver(entries).store.get(OWNER)).toEqual(r)
       }
     }
   })
 
   it("reads an empty store as absent", async () => {
-    expect(await new BackupRotationStore(new InMemoryStorageAdapter()).get(OWNER)).toBeNull()
+    expect(await rotationsOver().store.get(OWNER)).toBeNull()
   })
 
-  it("rejects a write storage refuses, so nothing acts on an unsaved record", async () => {
-    const store = new BackupRotationStore(new FailingStorage())
-    await expect(store.put(record())).rejects.toThrow("disk full")
+  it("rejects a write the database refuses, so nothing acts on an unsaved record", async () => {
+    const { backend, store } = rotationsOver()
+    await store.ready
+    backend.failing.commits = true
+    await expect(store.put(record())).rejects.toBeInstanceOf(WalletError)
+    backend.failing.commits = false
     expect(await store.get(OWNER)).toBeNull()
   })
 
-  it("fails closed while storage cannot be read, and serves the saved record once it can", async () => {
-    const storage = new FlakyStorage()
-    await new BackupRotationStore(storage).put(record({ phase: "published" }))
-    storage.unreadable = true
-    const store = new BackupRotationStore(storage)
-    await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
-    await expect(store.list()).rejects.toThrow(BackupRotationUnreadableError)
-    await expect(store.put(record())).rejects.toThrow(BackupRotationUnreadableError)
-    storage.unreadable = false
-    expect((await store.get(OWNER))?.phase).toBe("published")
+  it("keeps a record whose removal the database refused, so a retry still removes it", async () => {
+    const { backend, store } = rotationsOver()
+    await store.put(record())
+    backend.failing.commits = true
+    await expect(store.remove(OWNER)).rejects.toBeInstanceOf(WalletError)
+    backend.failing.commits = false
+    expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
+    await store.remove(OWNER)
+    expect(await store.get(OWNER)).toBeNull()
   })
 
-  it("fails closed over saved records that do not parse, and keeps them", async () => {
-    const storage = new InMemoryStorageAdapter()
-    const truncated = '{"0x11": {"owner": "0x11", "attemptId": "a'
-    await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, truncated)
-    const store = new BackupRotationStore(storage)
-    await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
-    await expect(store.put(record())).rejects.toThrow(BackupRotationUnreadableError)
-    expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(truncated)
-  })
-
-  it("fails closed over saved text that is empty or holds a value of the wrong shape", async () => {
-    const key = OWNER.toLowerCase()
-    const saved = record()
-    const signed = record({ phase: "signed" })
-    for (const text of [
-      "",
-      "[]",
-      blob(key, null),
-      blob(key, { owner: 5 }),
-      blob("0x99", saved),
-      blob(key, { ...saved, phase: "typo" }),
-      blob(key, { ...saved, phase: "attention" }),
-      blob(key, { ...saved, fundings: undefined }),
-      blob(key, { ...saved, fundings: [{ ...funding(), outcome: "lost" }] }),
-      blob(key, { ...saved, fundings: [{ ...funding(), session: undefined }] }),
-      blob(key, { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] }),
-      blob(key, { ...signed, plan: undefined }),
-      blob(key, { ...signed, rotation: undefined }),
-      blob(key, { ...signed, rotation: stored({ signature: undefined }) }),
-      blob(key, { ...signed, rotation: stored({ sharedSecretSalt: undefined }) }),
-      blob(key, { ...signed, rotation: stored({ sharedSecretSalt: `0x${"ff".repeat(32)}` }) }),
-      blob(key, { ...signed, rotation: stored({ add: { ...stored().add, envelope: undefined } }) }),
-      blob(key, { ...signed, rotation: stored({ sipa: "0x20" }) }),
-      blob(key, { ...signed, rotation: stored({ nonce: "seven" }) }),
-      blob(key, {
-        ...signed,
-        rotation: stored({ intent: { ...stored().intent, callData: "0xabc" } }),
-      }),
-      blob(key, { ...saved, plan: { ...saved.plan, fundingAmount: "oops" } }),
-      blob(key, { ...saved, plan: { ...saved.plan, deposited: "oops" } }),
-      blob(key, { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } }),
-      blob(key, { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } }),
-      blob(key, { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } }),
-      blob(key, {
-        ...saved,
-        move: { runs: [{ plannedAt: 1, m: 1, depositBound: false, declined: false, chunks: [] }] },
-      }),
-      blob(key, {
-        ...saved,
-        move: {
-          runs: [
-            {
-              plannedAt: 1,
-              m: 1,
-              depositBound: false,
-              chunks: [{ token: "t", amount: "1", state: "sent" }],
-            },
-          ],
-        },
-      }),
-      blob(key, { ...saved, refunds: { links: [{ link: "row-1", state: "sent" }] } }),
-      blob(key, { ...saved, refunds: { links: [{ state: "planned" }] } }),
-      blob(key, { ...saved, refunds: { declined: false, links: [] } }),
-      blob(key, { ...saved, plan: { ...saved.plan, refunds: "2" } }),
-      blob(key, { ...saved, backup: { ...saved.backup, prfSlot: "third" } }),
-      blob(key, { ...saved, backup: { ...saved.backup, envelopeHex: undefined } }),
-      blob(key, { ...signed, backup: { ...saved.backup, envelopeHex: "zz" } }),
-      blob(key, { ...saved, backup: { ...saved.backup, envelopeHex: "01".repeat(61) } }),
-    ]) {
-      const storage = new InMemoryStorageAdapter()
-      await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, text)
-      const store = new BackupRotationStore(storage)
-      await expect(store.list()).rejects.toThrow(BackupRotationUnreadableError)
-      expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).toBe(text)
+  it("fails closed over a saved record that does not read, never as no rotation", async () => {
+    for (const value of damaged()) {
+      const { entries, store } = rotationsOver()
+      await store.put(record())
+      const key = `${NS}acct/backupRotations/${OWNER.toLowerCase()}`
+      entries.set(key, JSON.stringify(value))
+      await expectClosed(rotationsOver(entries).store)
+      expect(entries.get(key)).toBe(JSON.stringify(value))
     }
   })
 
-  it("reads a finished record back without its envelope, signature and salt", async () => {
-    const key = OWNER.toLowerCase()
-    const storage = new InMemoryStorageAdapter()
-    const finished = stripSettled(
-      record({ phase: "done", fundings: [funding({ outcome: "swept" })] }),
-    )
-    await storage.setItem(BACKUP_ROTATION_STORAGE_KEY, blob(key, finished))
-    expect(await new BackupRotationStore(storage).get(OWNER)).toEqual(finished)
-  })
-
-  it("keeps nothing from a load it rejected, so a repaired blob is read whole", async () => {
-    const key = OWNER.toLowerCase()
-    const storage = new InMemoryStorageAdapter()
-    await storage.setItem(
-      BACKUP_ROTATION_STORAGE_KEY,
-      JSON.stringify({ [key]: record({ phase: "signed" }), "0x22": null }),
-    )
-    const store = new BackupRotationStore(storage)
-    await expect(store.get(OWNER)).rejects.toThrow(BackupRotationUnreadableError)
-    const repaired = record({ phase: "published", fundings: [funding()] })
-    await storage.setItem(
-      BACKUP_ROTATION_STORAGE_KEY,
-      JSON.stringify({
-        [key]: repaired,
-        "0x22": record({ owner: "0x22", plan: undefined, rotation: undefined }),
-      }),
-    )
-    expect(await store.get(OWNER)).toEqual(repaired)
-    expect((await store.list()).length).toBe(2)
-    const text = (await storage.getItem(BACKUP_ROTATION_STORAGE_KEY))!
-    expect(JSON.parse(text)[key].phase).toBe("published")
+  it("fails closed over a record saved under another owner's key", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record())
+    const key = `${NS}acct/backupRotations/${OWNER.toLowerCase()}`
+    entries.set(key, JSON.stringify(record({ owner: addr(0x77) })))
+    const reopened = rotationsOver(entries).store
+    await expectClosed(reopened)
+    await expect(reopened.get(addr(0x77))).rejects.toBeDefined()
   })
 
   it("drops a record only while it still passes the check", async () => {
-    const store = new BackupRotationStore(new InMemoryStorageAdapter())
+    const { store } = rotationsOver()
     await store.put(record())
     expect(await store.removeIf(OWNER, (current) => current.phase === "signed")).toBe(false)
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
@@ -375,21 +346,8 @@ describe("BackupRotationStore", () => {
     expect(await store.removeIf(OWNER, () => true)).toBe(false)
   })
 
-  it("keeps a record whose removal storage refused, so a retry still removes it", async () => {
-    const storage = new FlakyStorage()
-    const store = new BackupRotationStore(storage)
-    await store.put(record())
-    storage.refuseWrites = true
-    await expect(store.remove(OWNER)).rejects.toThrow("disk full")
-    expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
-    storage.refuseWrites = false
-    await store.remove(OWNER)
-    expect(await store.get(OWNER)).toBeNull()
-    expect(await storage.getItem(BACKUP_ROTATION_STORAGE_KEY)).not.toContain("attempt-1")
-  })
-
   it("changes a record over what it holds, in one step", async () => {
-    const store = new BackupRotationStore(new InMemoryStorageAdapter())
+    const { store } = rotationsOver()
     await store.put(record())
     const next = await store.update(OWNER.toLowerCase(), (current) =>
       current ? { ...current, phase: "signed" } : null,
@@ -397,16 +355,95 @@ describe("BackupRotationStore", () => {
     expect(next?.phase).toBe("signed")
     expect((await store.get(OWNER))?.phase).toBe("signed")
     expect(await store.update(`0x${"99".repeat(20)}`, (current) => current)).toBeNull()
+    const kept = await store.update(OWNER, () => null)
+    expect(kept?.phase).toBe("signed")
   })
 
-  it("tells listeners when the list changes", async () => {
-    const store = new BackupRotationStore(new InMemoryStorageAdapter())
-    await store.list()
+  it("refuses to save a record the next load could not read", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record())
+    const bad = { ...record({ phase: "signed" }), createdAt: 1n } as unknown as BackupRotationRecord
+    await expect(store.put(bad)).rejects.toBeInstanceOf(WalletError)
+    await expect(store.update(OWNER, () => bad)).rejects.toBeInstanceOf(WalletError)
+    expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")
+  })
+
+  it("writes nothing when the change throws", async () => {
+    const { store } = rotationsOver()
+    const aborted = new AbortController()
+    aborted.abort()
+    await expect(
+      store.update(OWNER, () => {
+        aborted.signal.throwIfAborted()
+        return record()
+      }),
+    ).rejects.toBeDefined()
+    expect(await store.get(OWNER)).toBeNull()
+  })
+
+  it("shows each committed change in its view", async () => {
+    const { store } = rotationsOver()
+    await loadRecords(store.view)
     const seen: number[] = []
-    store.onChanged((records) => seen.push(records.length))
+    store.view.subscribe(() => seen.push(store.view.get().records.length))
     await store.put(record())
     await store.remove(OWNER)
     expect(seen).toEqual([1, 0])
+  })
+})
+
+describe("the backup rotation storage migration", () => {
+  it("carries nothing without a blob", async () => {
+    const { entries, store } = rotationsOver()
+    expect(await loadRecords(store.view)).toEqual([])
+    expect(savedKeys(entries)).toEqual([])
+  })
+
+  it("carries every record, its sealed envelopes byte for byte, and keeps the blob", async () => {
+    const signed = record({ phase: "signed" })
+    const other = record({ owner: addr(0x22), plan: undefined, rotation: undefined })
+    const text = JSON.stringify({ [OWNER.toLowerCase()]: signed, [addr(0x22)]: other })
+    const { entries, store } = rotationsOver(new Map([[LEGACY, text]]))
+    const carried = await loadRecords(store.view)
+    expect(carried).toHaveLength(2)
+    const saved = await store.get(OWNER)
+    expect(saved).toEqual(signed)
+    expect(saved?.backup.envelopeHex).toBe(signed.backup.envelopeHex)
+    expect(saved?.rotation?.add.envelope).toBe(signed.rotation?.add.envelope)
+    const raw = entries.get(`${NS}acct/backupRotations/${OWNER.toLowerCase()}`)!
+    expect(raw).toContain(`"envelopeHex":"${signed.backup.envelopeHex!}"`)
+    expect(raw).toContain(`"envelope":"${signed.rotation!.add.envelope!}"`)
+    expect(entries.get(LEGACY)).toBe(text)
+  })
+
+  it("carries a finished record without its envelope, signature and salt", async () => {
+    const finished = stripSettled(
+      record({ phase: "done", fundings: [funding({ outcome: "swept" })] }),
+    )
+    const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), finished)]]))
+    expect(await store.get(OWNER)).toEqual(finished)
+  })
+
+  it.each([
+    ["does not parse", '{"0x11": {"owner": "0x11", "attemptId": "a'],
+    ["is empty", ""],
+    ["is a list", "[]"],
+  ])("fails the open, writing nothing and keeping the bytes, when the blob %s", async (_, text) => {
+    const { entries, store } = rotationsOver(new Map([[LEGACY, text]]))
+    await expect(store.ready).rejects.toBeDefined()
+    await expectClosed(store)
+    expect([...entries]).toEqual([[LEGACY, text]])
+  })
+
+  it("fails the open, writing nothing, over one record that does not read", async () => {
+    const key = OWNER.toLowerCase()
+    for (const value of [...damaged(), record({ owner: addr(0x99) })]) {
+      const text = JSON.stringify({ [addr(0x22)]: record({ owner: addr(0x22) }), [key]: value })
+      const { entries, store } = rotationsOver(new Map([[LEGACY, text]]))
+      await expect(store.ready).rejects.toBeDefined()
+      await expectClosed(store)
+      expect([...entries]).toEqual([[LEGACY, text]])
+    }
   })
 })
 
