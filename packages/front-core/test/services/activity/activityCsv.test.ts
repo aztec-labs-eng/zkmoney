@@ -347,6 +347,13 @@ describe("deposits across rows", () => {
     ])
   })
 
+  it("reports a sweep that names no token in the wallet token, whatever the address took since", () => {
+    const sweptBeforeRows = sweep("7", undefined, "19")
+    const paidInEth = { phase: "recoverable", tokenSymbol: "ETH", tokenDecimals: 18 } as const
+    const row = only({ items: [deposit({ ...paidInEth, sweeps: [sweptBeforeRows] })] })
+    expect(row?.received).toEqual({ amount: "19", currency: "DAI" })
+  })
+
   it("reports a past payment split out of its address's record once, among the record's sweeps", () => {
     const split: ActivityItem = {
       kind: "bridge.sipaDeposit",

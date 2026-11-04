@@ -447,13 +447,19 @@ function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityC
 /**
  * The sweeps a deposit is reported from: every ledger entry, whatever the address's current phase,
  * since a re-used address is mid-sweep again while its earlier credits stand. A record claimed
- * before the ledger existed has its latest, with no gross, once it is settled.
+ * before the ledger existed has its latest, in its own token with no gross, once it is settled.
  */
 function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
   if (record.sweeps?.length) return record.sweeps
   if (!DEPOSIT_SETTLED[record.phase]) return []
   return [
-    { inboxIndex: record.inboxIndex, sweepTxHash: record.sweepTxHash, netAmount: record.netAmount },
+    {
+      inboxIndex: record.inboxIndex,
+      sweepTxHash: record.sweepTxHash,
+      netAmount: record.netAmount,
+      tokenSymbol: record.tokenSymbol,
+      tokenDecimals: record.tokenDecimals,
+    },
   ]
 }
 
@@ -471,9 +477,9 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     ? { address: record.fundingFromAddress, network: "Ethereum" }
     : undefined
   return settledSweeps(record).map((sweep, i) => {
-    // A sweep is credited in its row's token; one recorded before rows carries the record's.
-    const currency = sweep.tokenSymbol || record.tokenSymbol || ctx.walletToken.symbol
-    const decimals = sweep.tokenDecimals ?? record.tokenDecimals ?? ctx.walletToken.decimals
+    // As in `creditOf`: a sweep that names no token credited the wallet token.
+    const currency = sweep.tokenSymbol || ctx.walletToken.symbol
+    const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
     const sentCurrency = sweep.fundingTokenSymbol ?? currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
