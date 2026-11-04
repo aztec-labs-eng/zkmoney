@@ -53,8 +53,10 @@ import {
   userFlowActive,
 } from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
-import { getOldVersionWithdrawalStore } from "../features/withdraw/oldVersionWithdrawals"
-import { upgradeActivity } from "../features/migration/upgradeLock"
+import {
+  rollupMigrationStores,
+  type RollupMigrationStores,
+} from "../features/migration/rollupMigrationStores"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -158,6 +160,8 @@ export interface Page {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  /** Every session of the page reads these. */
+  rollup: RollupMigrationStores
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -198,6 +202,7 @@ export function openPage(
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, wagmi),
     claims: createClaims(),
+    rollup: rollupMigrationStores(),
     teeSignerSource: {
       get label() {
         return oxideSigner().label
@@ -265,10 +270,7 @@ export const pageSessionDeps =
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: (core) => sessionTasks(core, page),
       page: pageSessionDeps(page),
-      rollup: {
-        upgrades: upgradeActivity(),
-        oldVersionWithdrawals: getOldVersionWithdrawalStore(),
-      },
+      rollup: page.rollup,
       ...(namespace.id
         ? {
             sipaProcessingObserver,

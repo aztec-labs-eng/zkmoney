@@ -8,8 +8,8 @@
 import {
   WalletError,
   accountResource,
-  legacyRecords,
-  type OldVersionWithdrawalStorage,
+  type Loaded,
+  type OldVersionWithdrawal,
   type UpgradeActivity,
   createAccountRecord,
   createBackupRotations,
@@ -148,7 +148,10 @@ export interface SessionDeps {
   /** An account's session only. */
   signIn?: SignInDeps
   /** The rollup migration's page-wide stores (ZKM-1625): upgrade runs and old-version withdrawals. */
-  rollup: { upgrades: UpgradeActivity; oldVersionWithdrawals: OldVersionWithdrawalStorage }
+  rollup: {
+    upgrades: UpgradeActivity
+    oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
+  }
   /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
   features(core: SessionCore): SessionFeatures
   /** Builds the deps of the next session this page opens. */
@@ -305,8 +308,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
-    upgrades: deps.rollup.upgrades,
-    oldVersionWithdrawals: legacyRecords(deps.rollup.oldVersionWithdrawals),
+    rollup: deps.rollup,
     balanceStore,
     tokenRows,
     account,

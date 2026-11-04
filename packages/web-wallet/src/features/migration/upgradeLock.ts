@@ -24,9 +24,6 @@ const pinned = () => getConfig().oxideProfile.portal.toLowerCase()
 // v2: a read settled before registration commitments were scanned is read again.
 const sourceReadKey = (account: string, source: string) =>
   `webwallet.retiredSourceRead.v2/${pinned()}/${source.toLowerCase()}/${account.toLowerCase()}`
-/** The upgrade runs this browser saved; each session gets them from its deps. */
-export const upgradeActivity = () => UpgradeActivity.get(webStorage)
-
 const changes = createExternalState(0)
 const changed = () => changes.set(changes.get() + 1)
 // Accounts whose saved runs were read this page, so the lock can be trusted.
@@ -104,7 +101,7 @@ export function releaseUpgradeLock(account: string): Promise<void> {
 /** A run of the account's on this deployment that has not reached `done`, read from its saved runs. */
 async function unfinishedRun(account: string): Promise<boolean> {
   const prefix = `metadata-migration/${pinned()}/`
-  for (const run of await upgradeActivity().runs()) {
+  for (const run of await UpgradeActivity.get(webStorage).runs()) {
     const key = run.toLowerCase()
     if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
     const raw = await webStorage.getItem(run)
