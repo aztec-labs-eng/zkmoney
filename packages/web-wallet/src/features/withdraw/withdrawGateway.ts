@@ -26,7 +26,6 @@ import {
   predictAccountAddress,
   type ObsidionAccount,
   type ObsidionWallet,
-  type ScannedWithdrawEvent,
   type SwapEscrowArgs,
   type SwapEscrowOutput,
   type SwapOnWithdrawPlan,
@@ -55,6 +54,7 @@ import {
   type Resource,
   type Task,
   type WithdrawalDeployment,
+  type WithdrawalRescanDeps,
   type AddressScreener,
   type FieldLike,
   type TrackerRails,
@@ -150,7 +150,7 @@ export interface RescanToken {
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
-export interface RescanDeps {
+export interface RescanDeps extends Pick<WithdrawalRescanDeps, "keep"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
   deployment(): Promise<OxideEnvTuple>
@@ -158,8 +158,6 @@ export interface RescanDeps {
   l1Symbol(token: Address): Promise<string>
   /** Runs the tracker over the records a rescan rebuilt. */
   wake(): void
-  /** The burns to rebuild; every one when absent. */
-  keep?: (event: ScannedWithdrawEvent) => boolean
 }
 
 /**

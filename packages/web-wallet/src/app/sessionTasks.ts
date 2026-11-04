@@ -312,10 +312,8 @@ export function sessionTasks(
             })
             return complete
           },
-          burns: async ({ wallet, token }, address) => {
-            const burns = previousRescan(wallet, address, [{ tokenService: token }])
-            return (await bestEffort("scan.incomplete", burns)) !== undefined
-          },
+          burns: ({ wallet, token }, address) =>
+            previousRescan(wallet, address, [{ tokenService: token }]),
         }),
       )
     }

@@ -9,6 +9,7 @@ import type {
 } from "@obsidion/sdk"
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { createCatchUp } from "../../src/engine/catchUp"
+import { WalletError } from "../../src/engine/errors"
 import { createMilestones } from "../../src/engine/milestones"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
@@ -206,7 +207,7 @@ describe("previousAccountScan task", () => {
         },
         burns: async (_ready, address) => {
           steps.push(`burns:${address}`)
-          return complete.burns
+          if (!complete.burns) throw new WalletError("scan.incomplete")
         },
       }),
     )
@@ -287,17 +288,17 @@ describe("previousAccountScan task", () => {
     expect(steps).toEqual(["burns:0xprev", "links:0xprev", "transfers:0xprev"])
   })
 
-  it.each(["links", "burns"] as const)(
-    "files the transfers whatever the %s read, and retries a short one after a minute",
+  it.each(["burns", "links"] as const)(
+    "ends the pass at a short %s read, before the transfers, and runs it again after a minute",
     async (short) => {
       const { passes, steps, complete } = start(() => "0xprev")
       await flush()
       complete[short] = false
       await vi.advanceTimersByTimeAsync(PREVIOUS_ACCOUNT_SCAN_MS)
-      expect(passes).toHaveLength(2)
+      expect(passes).toHaveLength(1)
       complete[short] = true
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(passes).toHaveLength(3)
+      expect(passes).toHaveLength(2)
       expect(steps.filter((s) => s.startsWith(short))).toHaveLength(3)
     },
   )
