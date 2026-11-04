@@ -14,11 +14,9 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { PXECreationOptions } from "@aztec-labs/pxe/server"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee/testing"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { getInitialTestAccountsData } from "@aztec-labs/accounts/testing"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
-import { OxidePortalContract } from "@oxide/l1-contracts"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -44,7 +42,6 @@ import {
   OxideTokenContract,
   TokenService,
   predictOxideTokenInstanceWithArtifact,
-  readOxideTokenImmutables,
 } from "../../../src/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
@@ -228,22 +225,7 @@ export function shareSandboxTokenImmutables(
   })
 }
 
-/** Hands every token service the immutables of the shared stack's tokens, read from their L1 portals. */
-export function shareStackTokenImmutables(
-  client: PublicClient,
-  ...tuples: { l2Token: string; portal: string }[]
-): void {
-  const portals = new Map(
-    tuples.map((t) => [AztecAddress.fromStringUnsafe(t.l2Token).toString(), t.portal as Address]),
-  )
-  TokenService.setImmutablesSource(async (address) => {
-    const portal = portals.get(address.toString())
-    if (!portal) throw new Error(`The sandbox manifest names no token ${address}`)
-    return readOxideTokenImmutables(
-      new OxidePortalContract(client as unknown as ViemClient, portal),
-    )
-  })
-}
+export { shareStackTokenImmutables } from "../../../src/sandbox/tokenImmutables.js"
 
 /**
  * A {@link PublishL2Token} that publishes through `tokenService` from `deployer`; `published` reads

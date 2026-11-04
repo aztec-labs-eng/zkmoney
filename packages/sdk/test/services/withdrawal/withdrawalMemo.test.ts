@@ -166,6 +166,16 @@ describe("withdrawalMemo", () => {
     expect(decode([...skyBytes(), ...entry(0x01, [0])])).toEqual({})
   })
 
+  it("round-trips a vault move's nonce, and never beside an escrow route", () => {
+    const vaultMove = { nonce: `0x${"3e".repeat(32)}` as Hex }
+    const bytes = [...encodeWithdrawalMemo({ vaultMove })]
+    expect(bytes).toEqual([1, ...entry(0x0b, hex(vaultMove.nonce))])
+    expect(decode(bytes)).toEqual({ vaultMove })
+    expect(decode([1, ...entry(0x0b, [1])])).toEqual({})
+    expect(decode([...skyBytes(), ...entry(0x0b, hex(vaultMove.nonce))])).toEqual({ sky: SKY })
+    expect(() => encodeWithdrawalMemo({ sky: SKY, vaultMove })).toThrow(/one vault move/)
+  })
+
   it("refuses to encode a malformed value or two escrows", () => {
     expect(() => encodeWithdrawalMemo({ swap: { ...SWAP, recipient: "0x12" as Address } })).toThrow(
       /recipient/,
@@ -183,7 +193,9 @@ describe("withdrawalMemo", () => {
     expect(() =>
       encodeWithdrawalMemo({ sky: { ...SKY, recipientCommitment: "0x2c" as Hex } }),
     ).toThrow(/recipientCommitment/)
-    expect(() => encodeWithdrawalMemo({ swap: SWAP, sky: SKY })).toThrow(/one escrow/)
+    expect(() => encodeWithdrawalMemo({ swap: SWAP, sky: SKY })).toThrow(
+      /one escrow or one vault move/,
+    )
   })
 })
 
