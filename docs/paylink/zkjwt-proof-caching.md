@@ -81,7 +81,7 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 
 ## 4. Reuse validation
 
-`find(sealer, caller, commitment)` opens each saved proof. It removes a proof that is unreadable, has an older `hashVersion` or public-input layout, or whose `iat` or save time is over one week old. It returns the proof whose `callerAddress` and `commitment` match. The wallet does not pre-check the registry; the on-chain `OidcKeyRegistry` checks the JWK, audience and freshness.
+`find(sealer, caller, commitment)` opens each saved proof. It removes a proof that has an older `hashVersion` or public-input layout, or whose `iat` or save time is over one week old. It returns the proof whose `callerAddress` and `commitment` match. A proof the account's key cannot open fails the lookup and stays saved, so the claim fails before Google sign-in: a locked or wrong key must not erase the proofs. The wallet does not pre-check the registry; the on-chain `OidcKeyRegistry` checks the JWK, audience and freshness.
 
 ## 5. The claim flow
 
