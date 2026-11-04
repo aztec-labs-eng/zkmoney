@@ -107,6 +107,19 @@ describe("createZkJwtProofs", () => {
     expect(await proofs.find(KEY, "0xcaller", "0xc10", NOW)).toBeDefined()
   })
 
+  it("keeps ten proofs when two saves overlap", async () => {
+    const backend = memoryBackend()
+    const proofs = open(backend)
+    for (let i = 0; i < 10; i++)
+      await proofs.save(KEY, proof({ commitment: `0xc${i}`, cachedAt: NOW - (10 - i) * 1000 }))
+
+    await Promise.all([
+      proofs.save(KEY, proof({ commitment: "0xa" })),
+      proofs.save(KEY, proof({ commitment: "0xb" })),
+    ])
+    expect(records(backend)).toHaveLength(10)
+  })
+
   it("rejects a save that fails to commit and keeps nothing", async () => {
     const backend = memoryBackend()
     const proofs = open(backend)

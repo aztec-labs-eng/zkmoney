@@ -104,8 +104,8 @@ export function createZkJwtProofs({ db }: { db: Database }): ZkJwtProofs {
       await store.ready
       const sealed = await sealer.encrypt(JSON.stringify(proof))
       const record = { id: crypto.randomUUID(), cachedAt: proof.metadata.cachedAt, sealed }
-      const older = [...(await loadRecords(store.view))].sort((a, b) => b.cachedAt - a.cachedAt)
       await db.write(async (w) => {
+        const older = [...(await loadRecords(store.view))].sort((a, b) => b.cachedAt - a.cachedAt)
         await store.put(record, w)
         for (const stale of older.slice(MAX_PROOFS - 1)) await store.remove(stale.id, w)
       })
