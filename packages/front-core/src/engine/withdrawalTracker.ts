@@ -85,6 +85,39 @@ const liveSubmissions = new Set<string>()
  * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
  * record riding another's tx takes no `own`: that tx's write sends its operation.
  */
+/** Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. */
+async function stampRecord(
+  store: Withdrawals,
+  localId: string,
+  operationId: string | undefined,
+  operations: Pick<Operations, "apply"> | undefined,
+  txHash: string,
+  w?: Write,
+): Promise<void> {
+  if (!(await store.get(localId, w)))
+    throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
+  await store.apply(
+    localId,
+    { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
+    w,
+  )
+  if (!operations) return
+  if (!operationId || !(await operations.apply(operationId, { type: "sent", txHash }, w)))
+    throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
+}
+
+/** Saves a burn's hash on its withdrawal and on the operation the record names, in one write. */
+export function stampWithdrawal(
+  own: { db: Database; withdrawals: Withdrawals; operations: Pick<Operations, "apply"> },
+  localId: string,
+  txHash: string,
+): Promise<void> {
+  return own.db.write(async (w) => {
+    const operationId = (await own.withdrawals.get(localId, w))?.operationId
+    await stampRecord(own.withdrawals, localId, operationId, own.operations, txHash, w)
+  })
+}
+
 export function trackWithdrawalSubmission(
   store: Withdrawals,
   localId: string,
@@ -93,17 +126,8 @@ export function trackWithdrawalSubmission(
 ) {
   liveSubmissions.add(localId)
   const submission = trackSubmission(operationId)
-  const stampIn = async (txHash: string, w?: Write): Promise<void> => {
-    if (!(await store.get(localId, w)))
-      throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
-    await store.apply(
-      localId,
-      { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
-      w,
-    )
-    if (own && !(await own.operations.apply(operationId, { type: "sent", txHash }, w)))
-      throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
-  }
+  const stampIn = (txHash: string, w?: Write): Promise<void> =>
+    stampRecord(store, localId, operationId, own?.operations, txHash, w)
   return {
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
