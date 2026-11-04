@@ -9,30 +9,30 @@ import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
 import { warnFailure } from "./BackupPasskeyPanel"
 import { buildBackupFlowDeps } from "./backupPasskeyRuntime"
-import { getBackupRotationStore } from "./backupRotationStore"
 import { getRotationDriver, ownsRotation } from "./rotationDrive"
 
 const AFTER: After = { firstBalance: true }
 export function BackupRotationMount(): null {
   const obsidionWallet = useResource(useSession().wallet)
   const booted = usePxeBoot().bootStatus === "ready"
-  const { milestones, identity } = useSession()
+  const { milestones, identity, backupRotations } = useSession()
   const ready = useAfter(milestones, AFTER)
   useEffect(() => {
-    if (!booted || !ready || !obsidionWallet) return
+    if (!booted || !ready || !obsidionWallet || !backupRotations) return
     const driver = getRotationDriver()
     driver.start({
-      store: getBackupRotationStore(),
+      store: backupRotations,
       deps: (owner) =>
         buildBackupFlowDeps({
           wallet: obsidionWallet,
           owner: owner as Address,
           switchAccount: handOffAccount,
+          rotations: backupRotations,
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
     })
     return () => driver.stop()
-  }, [booted, ready, obsidionWallet, identity])
+  }, [booted, ready, obsidionWallet, identity, backupRotations])
   return null
 }

@@ -224,6 +224,7 @@ async function harness(
         withdrawals: withdrawals as Withdrawals,
         registrations: own.registrations,
         operations: own.operations,
+        backupRotations: null,
       },
       {
         chainSeconds: async () => OPEN_AT,

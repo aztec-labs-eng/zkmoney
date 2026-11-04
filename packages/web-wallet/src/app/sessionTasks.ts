@@ -281,6 +281,7 @@ export function sessionTasks(
           withdrawals,
           registrations: core.registrations,
           operations: core.operations,
+          backupRotations: core.backupRotations,
         },
       ),
     ]
@@ -394,7 +395,7 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet),
+      ...broadcasting.executors(wallet, core.backupRotations),
       registration: registrationExecutor(
         wallet,
         getConfig(),

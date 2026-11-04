@@ -102,9 +102,9 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const pageBroadcasts: BroadcastDeps = {
-  executors: (wallet) => ({
-    rotation: rotationExecutor(wallet, getConfig()),
-    slot: slotExecutor(wallet),
+  executors: (wallet, rotations) => ({
+    rotation: rotationExecutor(wallet, getConfig(), rotations),
+    slot: slotExecutor(wallet, rotations),
   }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.

@@ -5,6 +5,7 @@ import {
   task,
   TxInFlightError,
   within,
+  type BackupRotations,
   type OperationRecord,
   type Operations,
   type RegistrationStore,
@@ -128,7 +129,8 @@ export type TicketClaimNeeds = {
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
-  open: async (address: string) => (await claimVerdictNow(address)) === "open",
+  open: async (address: string, rotations: BackupRotations | null) =>
+    (await claimVerdictNow(address, rotations)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -169,6 +171,7 @@ export function ticketClaim(
     withdrawals: Withdrawals
     registrations: Pick<RegistrationStore, "view">
     operations: Pick<Operations, "view">
+    backupRotations: BackupRotations | null
   },
   io = TICKET_CLAIM_IO,
 ): Task {
@@ -209,7 +212,8 @@ export function ticketClaim(
             within(io.chainSeconds(wallet.node), "chain time", { signal }),
           )
         : undefined
-      const open = ready && (await within(io.open(address), "claim verdict", { signal }))
+      const open =
+        ready && (await within(io.open(address, own.backupRotations), "claim verdict", { signal }))
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
       const rollupAddress = wallet.networkId

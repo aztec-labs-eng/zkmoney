@@ -3,13 +3,14 @@ import { isDust, useStore, type BackupRotationRecord } from "@obsidion/front-cor
 import { createExternalState } from "../../lib/externalState"
 import { usdAtomicFloor } from "../../ui/format"
 import { PasskeysModal } from "../../ui/PasskeysModal"
+import { reloadPage } from "../../platform/storage/walletStorage"
 import { useSession } from "../../session/session"
 import {
   previousAccountActions,
   previousAccountCopy,
   type PreviousAccountView,
 } from "./backupPasskeyCopy"
-import { useBackupRotations, type BackupRotations } from "./backupRotationStore"
+import { useBackupRotations, type SavedRotations } from "./backupRotations"
 import {
   getPreviousAccountWatcher,
   type PreviousAccountState,
@@ -39,15 +40,17 @@ const finished = (record: BackupRotationRecord) =>
 
 function viewOf(
   state: PreviousAccountState,
-  rotations: BackupRotations,
+  rotations: SavedRotations,
   { refusals, cap }: { refusals: number; cap?: bigint },
 ): PreviousAccountView | undefined {
+  if (state.unreadable) return "unreadable"
   if (state.moving) return "moving"
   const { amount, dust, address } = state
   if (!state.open || !address || amount === undefined || dust === undefined) return undefined
   if (isDust(amount, dust) && !state.savings) return undefined
   if (!state.signs) return "backupSession"
-  if (typeof rotations === "string") return "unchecked"
+  if (rotations === "unreadable") return "unreadable"
+  if (rotations === "loading") return "unchecked"
   const owns = (record: BackupRotationRecord) =>
     record.rotation?.builtOver.l2Address.toLowerCase() === address.toLowerCase()
   // Two movers would ask for two prompts: an unfinished rotation keeps moving this balance itself.
@@ -104,7 +107,13 @@ export function PreviousAccountLine() {
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__link"
-              onClick={copy.action === "resume" ? () => setSheet(true) : move}
+              onClick={
+                copy.action === "resume"
+                  ? () => setSheet(true)
+                  : copy.action === "reload"
+                  ? () => void reloadPage()
+                  : move
+              }
             >
               {previousAccountActions[copy.action]}
             </button>

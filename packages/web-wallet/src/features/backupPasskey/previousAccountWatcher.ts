@@ -17,7 +17,6 @@ import {
   movePreviousBalance,
   observeWatch,
   openWatch,
-  PreviousAccountWatchStore,
   previousRootKey,
   recordHoldsMoney,
   refundOnItsWay,
@@ -28,6 +27,7 @@ import {
   watchCheckDue,
   type MovedTokenRow,
   type PreviousAccountWatch,
+  type PreviousAccountWatches,
   type PreviousMoveDeps,
   type PreviousMoveResult,
   type After,
@@ -46,7 +46,6 @@ import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { openedSession, session as current } from "../../session/session"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -79,14 +78,14 @@ export interface PreviousAccountState {
   open: boolean
   /** A chunk is stored or a move runs. */
   moving: boolean
+  /** The saved watches do not read: nothing is watched or moved until a reload reads them. */
+  unreadable?: true
   lastResult?: PreviousMoveOutcome
 }
 
 const NONE: PreviousAccountState = { signs: false, open: false, moving: false }
 
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-const watches = () => PreviousAccountWatchStore.get(webStorage)
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -142,9 +141,10 @@ interface Found {
   previous?: Previous
 }
 
-/** One start of the watcher on a wallet. */
+/** One start of the watcher on a wallet, over the session's watches. */
 interface Life {
   wallet: ObsidionWallet
+  watches: PreviousAccountWatches
   found: Promise<Found>
 }
 
@@ -173,11 +173,11 @@ export class PreviousAccountWatcher {
 
   readonly getSnapshot = (): PreviousAccountState => this.state
 
-  /** Watches for `wallet`'s session; a start on the wallet already watched does nothing. */
-  start(wallet: ObsidionWallet): void {
-    if (this.life?.wallet === wallet) return
+  /** Watches for `wallet`'s session; a start on the wallet and watches already watched does nothing. */
+  start(wallet: ObsidionWallet, watches: PreviousAccountWatches): void {
+    if (this.life?.wallet === wallet && this.life.watches === watches) return
     this.stop()
-    this.begin(wallet)
+    this.begin(wallet, watches)
   }
 
   /** Stops watching. A running move stops before its next prompt and stays held until it settles. */
@@ -197,7 +197,7 @@ export class PreviousAccountWatcher {
       found = await pending
     } catch (err) {
       console.warn("[previousAccount] could not find the previous account", err)
-      if (life === this.life && life.found === pending) {
+      if (life === this.life && life.found === pending && !this.unreadable(life)) {
         this.clear(life)
         this.seek(life)
       }
@@ -210,7 +210,15 @@ export class PreviousAccountWatcher {
       if (found.previous) await this.check(life, found.previous)
     } catch (err) {
       console.warn("[previousAccount] check failed", err)
+      if (life === this.life) this.unreadable(life)
     }
+  }
+
+  /** Publishes, and answers, that `life`'s watches do not read; a search over them is not retried. */
+  private unreadable(life: Life): boolean {
+    if (!life.watches.view.get().failed) return false
+    if (!this.state.unreadable) this.set({ ...NONE, unreadable: true })
+    return true
   }
 
   /** Reads the previous account's balance again while its watch is open. */
@@ -220,7 +228,7 @@ export class PreviousAccountWatcher {
     try {
       const { previous } = await life.found
       if (!previous || life !== this.life) return
-      const watch = await watches().get(previous.address.toString())
+      const watch = await life.watches.get(previous.address.toString())
       if (!watch || watch.closed) return
       await this.observe(life, previous, await this.registered(previous), false)
     } catch (err) {
@@ -264,8 +272,8 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  private begin(wallet: ObsidionWallet): void {
-    const life: Life = { wallet, found: Promise.resolve({}) }
+  private begin(wallet: ObsidionWallet, watches: PreviousAccountWatches): void {
+    const life: Life = { wallet, watches, found: Promise.resolve({}) }
     this.life = life
     this.seek(life)
     const milestones = openedSession.get()?.milestones
@@ -289,7 +297,7 @@ export class PreviousAccountWatcher {
     if (life !== this.life) return
     this.stale = this.running
     this.abortRun?.abort()
-    this.begin(life.wallet)
+    this.begin(life.wallet, life.watches)
   }
 
   /** Clears the line while `life` is the watcher's: its search failed or found no account. */
@@ -331,7 +339,7 @@ export class PreviousAccountWatcher {
       row: { portal: fee.portal, token: bridgeUnderlying(fee) },
     }
     const key = address.toString()
-    const watch = await watches().update(key, (current) =>
+    const watch = await life.watches.update(key, (current) =>
       current ? null : openWatch(key, Date.now()),
     )
     if (life === this.life) {
@@ -343,7 +351,7 @@ export class PreviousAccountWatcher {
   }
 
   private async check(life: Life, previous: Previous): Promise<void> {
-    const watch = await watches().get(previous.address.toString())
+    const watch = await life.watches.get(previous.address.toString())
     if (life !== this.life || !watch) return
     this.publishWatch(watch)
     await Promise.all([
@@ -356,7 +364,7 @@ export class PreviousAccountWatcher {
   private async settle(life: Life, previous: Previous): Promise<void> {
     if (this.running || this.settling) return
     const settling = settleStoredChunk({
-      store: watches(),
+      store: life.watches,
       address: previous.address.toString(),
       outcome: outcomeOf(previous.wallet),
     })
@@ -511,7 +519,7 @@ export class PreviousAccountWatcher {
       inFlight: !!this.running,
     }
     const now = Date.now()
-    const watch = await watches().update(address, (current) => {
+    const watch = await life.watches.update(address, (current) => {
       const next = observeWatch(current ?? openWatch(address, now), observation, now)
       return next === current ? null : next
     })
@@ -536,7 +544,7 @@ export class PreviousAccountWatcher {
     if (!previous) throw new Error("no previous account to move from")
     if (!previous.signs) throw new Error("the first passkey must be signed in to move the balance")
     const registered = await this.registered(previous)
-    const depsOf = await moveDeps(previous, registered, cap, signal)
+    const depsOf = await moveDeps(life.watches, previous, registered, cap, signal)
     // One token at a time: a chunk stored for one is settled by its hash before the next is cut.
     for (const token of await backupMoveTokens()) {
       const result = await movePreviousBalance(await depsOf(token), signal)
@@ -549,8 +557,9 @@ export class PreviousAccountWatcher {
   private async afterMove(outcome: PreviousMoveOutcome, stale: boolean): Promise<void> {
     let stored = false
     try {
-      const previous = this.life && (await this.life.found).previous
-      stored = !!(previous && (await watches().get(previous.address.toString())))?.move
+      const life = this.life
+      const previous = life && (await life.found).previous
+      stored = !!(previous && (await life.watches.get(previous.address.toString())))?.move
     } catch (err) {
       console.warn("[previousAccount] watch unread after the move", err)
     }
@@ -579,6 +588,7 @@ export class PreviousAccountWatcher {
  * source, and be the account the L1 user record names. The L1 record is read once per run.
  */
 async function moveDeps(
+  watches: PreviousAccountWatches,
   previous: Previous,
   { account, dustOf }: Registered,
   cap: bigint | undefined,
@@ -601,7 +611,7 @@ async function moveDeps(
     return named
   }
   return async (token) => ({
-    store: watches(),
+    store: watches,
     address: source,
     source,
     destination: destination.toString(),

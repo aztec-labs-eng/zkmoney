@@ -142,21 +142,22 @@ vi.mock("../../../src/features/backupPasskey/backupPasskeyFacts", () => ({
   useBackupEntryFacts: () => ({ facts: h.facts, refresh: h.factsRefresh }),
 }))
 
-import { BACKUP_ROTATION_STORAGE_KEY, credentialIdToMetadata } from "@obsidion/front-core"
+import {
+  credentialIdToMetadata,
+  loadRecords,
+  memoryBackend,
+  type BackupRotations,
+  type MemoryBackend,
+} from "@obsidion/front-core"
 import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import {
   backupReminderDismissed,
   backupSeenOnChain,
 } from "../../../src/features/backupPasskey/backupReminder"
 import {
-  getBackupRotationStore,
-  resetBackupRotationStoreForTests,
-} from "../../../src/features/backupPasskey/backupRotationStore"
-import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import {
   OWNER,
   createdRecord,
@@ -164,6 +165,7 @@ import {
   makeFlowDeps,
   sent,
   signedRecord,
+  testRotations,
 } from "../../support/backupAdd"
 import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -262,10 +264,14 @@ function listKeys(count: number) {
   })
 }
 
+let backend: MemoryBackend
+let rotations: BackupRotations
+
 beforeEach(async () => {
-  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet })
+  backend = memoryBackend()
+  rotations = testRotations(backend)
+  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
   localStorage.clear()
-  resetBackupRotationStoreForTests()
   page.extension = "none"
   page.kept = undefined
   page.posture = "laptop"
@@ -287,10 +293,10 @@ beforeEach(async () => {
   })
   listKeys(1)
   h.deps = makeBackupAddDeps({
-    store: getBackupRotationStore(),
+    store: rotations,
     seal: async () => new Uint8Array(62).fill(1),
   }).deps
-  h.flowDeps = makeFlowDeps({ store: getBackupRotationStore() }).deps
+  h.flowDeps = makeFlowDeps({ store: rotations }).deps
 })
 
 afterEach(async () => {
@@ -439,7 +445,7 @@ describe("the Passkeys modal's backup picker", () => {
   it("holds the picker while the add runs, and closing the sheet ends the creation", async () => {
     const seen: { signal?: AbortSignal } = {}
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       driver: (_, options) => {
         seen.signal = options.signal
         return new Promise(() => {})
@@ -539,13 +545,13 @@ describe("the Passkeys modal's add entry", () => {
       "Use the passkey you signed in with. Only a passkey already on your account can add a new one.",
     )
     expect(approveButton()?.textContent).toBe("Approve with your current passkey")
-    expect((await getBackupRotationStore().get(OWNER))?.phase).toBe("created")
+    expect((await rotations.get(OWNER))?.phase).toBe("created")
     expect(lastAddInput()).toMatchObject({ owner: OWNER, choice: "computer" })
   })
 
   it("a failure after the passkey was created says the passkey stays on the device", async () => {
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       seal: async () => {
         throw new Error("seal broke")
       },
@@ -556,35 +562,37 @@ describe("the Passkeys modal's add entry", () => {
     expect(panel()).toBeNull()
     expect(text()).toContain("Could not check, try again")
     expect(text()).toContain("stays on your device but does not open this account")
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
+    expect(await rotations.get(OWNER)).toBeNull()
   })
 
   it("an attempt abandoned by closing the modal while its record is being written saves nothing", async () => {
-    const write = webStorage.setItem.bind(webStorage)
+    await rotations.ready
+    const apply = backend.apply
     let release: () => void = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
-    const spy = vi.spyOn(webStorage, "setItem").mockImplementationOnce(async (key, value) => {
-      await held
-      return write(key, value)
-    })
+    let writes = 0
+    backend.apply = async (ops) => {
+      if (writes++ === 0) await held
+      return apply(ops)
+    }
     await mount()
     await act(async () => entry()!.click())
     await flush(3)
-    expect(spy).toHaveBeenCalledTimes(1)
+    expect(writes).toBe(1)
     await act(async () => root.unmount())
     container.remove()
     release()
     await flush(3)
-    expect(await getBackupRotationStore().get(OWNER)).toBeNull()
-    expect(JSON.parse((await webStorage.getItem(BACKUP_ROTATION_STORAGE_KEY)) ?? "{}")).toEqual({})
-    spy.mockRestore()
+    expect(await rotations.get(OWNER)).toBeNull()
+    expect(await loadRecords(rotations.view)).toEqual([])
+    backend.apply = apply
     await mount()
     expect(entry()?.disabled).toBe(false)
   })
 
   it("a failed creation keeps the entry and says why", async () => {
     h.deps = makeBackupAddDeps({
-      store: getBackupRotationStore(),
+      store: rotations,
       driver: async () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       },
@@ -599,7 +607,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows a pending record even once the account lists two keys, with no new entry", async () => {
     listKeys(2)
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
@@ -663,7 +671,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows the pending panel when the account's keys cannot be read", async () => {
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc"))
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(text()).toContain("Couldn't read the account's keys.")
@@ -674,46 +682,46 @@ describe("the Passkeys modal's add entry", () => {
 
   it("shows the pending panel when the account does not verify", async () => {
     h.resolveOxideIdentity.mockResolvedValue({ kind: "unverified" })
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
     expect(entry()).toBeNull()
   })
 
-  it("blocks the add while the saved records cannot be read, and reads again on request", async () => {
-    resetBackupRotationStoreForTests()
-    const read = vi.spyOn(webStorage, "getItem").mockRejectedValueOnce(new Error("locked"))
-    h.deps = makeBackupAddDeps({ store: getBackupRotationStore() }).deps
+  it("blocks the add while a saved record does not read, and offers the reload", async () => {
+    backend.entries.set(
+      `acct/backupRotations/${OWNER.toLowerCase()}`,
+      JSON.stringify({ owner: OWNER, phase: "typo" }),
+    )
+    rotations = testRotations(backend)
+    openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+    h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
     expect(entry()).toBeNull()
     expect(panel()).toBeNull()
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-store-retry"]')
     expect(retry?.textContent).toBe("Try again")
-    await act(async () => retry!.click())
-    await flush(2)
-    expect(entry()?.disabled).toBe(false)
-    read.mockRestore()
   })
 
   it("acts on no record while the account read is still out", async () => {
     let settle: (identity: unknown) => void = () => {}
     h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
-    await getBackupRotationStore().put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
+    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
     await mount()
     await flush(3)
     expect(text()).toContain("Loading")
     expect(panel()).toBeNull()
     expect(h.depsBuilt).toBe(0)
-    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
+    expect((await rotations.get(other))?.phase).toBe("funded")
     settle({ kind: "verified", identity: { account: OWNER, nameHash: "0x", generations: [] } })
     await flush(3)
     expect(panel()).toBeNull()
     expect(entry()?.disabled).toBe(false)
     expect(h.depsBuilt).toBe(0)
-    expect((await getBackupRotationStore().get(other))?.phase).toBe("funded")
+    expect((await rotations.get(other))?.phase).toBe("funded")
   })
 
   it("treats an identity read that could not conclude as a failed read, with a retry", async () => {
@@ -740,7 +748,7 @@ describe("the Passkeys modal's add entry", () => {
 
   it("offers a retry when the pending record's dependencies cannot be built", async () => {
     h.depsFailures = 1
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).toBeNull()
@@ -752,7 +760,7 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("cancelling the attempt brings the entry back with the leftover-passkey line", async () => {
-    await getBackupRotationStore().put(createdRecord())
+    await rotations.put(createdRecord())
     await mount()
     await flush(2)
     expect(panel()).not.toBeNull()
