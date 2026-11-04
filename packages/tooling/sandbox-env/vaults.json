@@ -88,5 +88,17 @@
     "share": {
       "address": "0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E"
     }
+  },
+  {
+    "tag": "aave-usdt",
+    "name": "Aave USDT",
+    "riskText": "Funds in this vault carry the risk of Aave's contracts and of the USDT reserve.",
+    "conversion": "Curve",
+    "share": {
+      "address": "0x7Bc3485026Ac48b6cf9BaF0A377477Fff5703Af8"
+    },
+    "variables": {
+      "curvePool": "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
+    }
   }
 ]
