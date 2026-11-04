@@ -71,7 +71,7 @@ export default migrated({
     "src/app/sessionTasks.ts",
     "src/platform/wallet.ts",
     "src/platform/storage/mapRange.ts",
-    "src/platform/storage/requests.ts",
+    "src/platform/storage/storageMigrations/**/*.ts",
     "src/ui/activity/feedSources.ts",
     "src/ui/activity/useFeed.ts",
     "src/ui/notificationText.ts",

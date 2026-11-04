@@ -11,7 +11,7 @@ import {
   type LocalConfig,
 } from "@obsidion/core/constants"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
-import { deviceStorage } from "./rollupStorage"
+import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
@@ -147,7 +147,7 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
   return {
     ...state.readonly,
     async load() {
-      const older = olderPayments()
+      const older = olderPayments(DEVICE_KEYS.unresolvedPayments)
       let carried = false
       await db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
@@ -166,40 +166,7 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
       // Published once the read, and any carry, committed.
       state.set(stateOf(saved, signups, loaded))
       // An in-memory database forgets what it carried, so the older key stays for the next load.
-      if (carried && durable()) dropOlderPayments()
+      if (carried && durable()) dropOlderPayments(DEVICE_KEYS.unresolvedPayments)
     },
-  }
-}
-
-/**
- * The saved holds with older builds' added, those saved winning; undefined when the saved ones do
- * not parse, so neither copy is touched.
- */
-function withOlder(saved: string | null, older: string): string | null | undefined {
-  let into: Record<string, unknown>
-  try {
-    into = saved === null ? {} : (JSON.parse(saved) as Record<string, unknown>)
-  } catch {
-    return undefined
-  }
-  const add = Object.fromEntries(payments(older))
-  const merged = { ...add, ...into }
-  return Object.keys(merged).length === Object.keys(into).length ? saved : JSON.stringify(merged)
-}
-
-/** The holds older builds kept in `localStorage`, carried into the database once. */
-function olderPayments(): string | null {
-  try {
-    return deviceStorage.getItem(DEVICE_KEYS.unresolvedPayments)
-  } catch {
-    return null
-  }
-}
-
-function dropOlderPayments(): void {
-  try {
-    deviceStorage.removeItem(DEVICE_KEYS.unresolvedPayments)
-  } catch (err) {
-    console.warn("[device] the older payment holds stay until the next load", err)
   }
 }

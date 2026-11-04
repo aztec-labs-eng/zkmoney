@@ -85,7 +85,7 @@ import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithd
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { legacyUnlisted } from "../platform/storage/requests"
+import { legacyUnlisted } from "../platform/storage/storageMigrations/receiveCodeUnlisted"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
