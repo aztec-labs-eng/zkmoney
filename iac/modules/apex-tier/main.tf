@@ -74,7 +74,7 @@ resource "aws_cloudfront_distribution" "apex" {
   http_version        = "http2and3"
   price_class         = "PriceClass_100"
   comment             = var.comment
-  aliases             = var.hosts_live ? var.hosts : []
+  aliases             = var.hosts
   default_root_object = var.serve_site ? "index.html" : null
 
   dynamic "origin" {
@@ -130,9 +130,9 @@ resource "aws_cloudfront_distribution" "apex" {
   }
 }
 
-# Alias records, not CNAMEs: the apex can't CNAME. Off until the hosts are on this distribution.
+# Alias records, not CNAMEs: the apex can't CNAME.
 resource "aws_route53_record" "apex" {
-  for_each = var.hosts_live ? toset(flatten([for h in var.hosts : ["${h}/A", "${h}/AAAA"]])) : toset([])
+  for_each = toset(flatten([for h in var.hosts : ["${h}/A", "${h}/AAAA"]]))
 
   zone_id = var.zone_id
   name    = split("/", each.key)[0]

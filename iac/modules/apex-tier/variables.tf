@@ -24,11 +24,6 @@ variable "skip_validation_names" {
   default     = []
 }
 
-variable "hosts_live" {
-  description = "Whether the hosts are this distribution's aliases with DNS pointed at it. A host can sit on one distribution per account at a time."
-  type        = bool
-}
-
 variable "serve_site" {
   description = "Whether non-link requests serve the site from the module's bucket; otherwise they redirect to the wallet's root."
   type        = bool
