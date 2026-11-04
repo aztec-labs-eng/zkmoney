@@ -127,8 +127,8 @@ import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
-  wakeWithdrawalTracker,
   planSwapLeg,
+  ownSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
@@ -361,7 +361,15 @@ export type LinkStores = Pick<Session, "paylinks" | "operations" | "db">
 /** What a paylink flow reads and writes in the session it runs in: a task's core, or a session. */
 export type PaylinkSession = Pick<
   SessionCore,
-  "paylinks" | "operations" | "db" | "withdrawals" | "owedClaims" | "burnDurations" | "contacts"
+  | "paylinks"
+  | "operations"
+  | "db"
+  | "withdrawals"
+  | "owedClaims"
+  | "burnDurations"
+  | "contacts"
+  | "wake"
+  | "withdrawalTracker"
 > &
   Pick<SessionCore, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
   RegistrationBroadcastStores &
@@ -1356,7 +1364,7 @@ async function seedRegistrationBurn(
         const pending = await submission.recover(deps.wallet.node)
         const broadcast = pending && (pending.l2TxHash ?? submission.txHash)
         if (pending && broadcast) {
-          wakeWithdrawalTracker()
+          void deps.own.wake(deps.own.withdrawalTracker)
           return broadcast
         }
         const message =
@@ -1396,7 +1404,7 @@ async function seedRegistrationBurn(
             fields: { phase: "submitting", l2TxHash: txHash as Hex },
           })
         }
-        wakeWithdrawalTracker()
+        void deps.own.wake(deps.own.withdrawalTracker)
       } catch (e) {
         console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
       }
@@ -1459,7 +1467,7 @@ export function claimLinkToL1(
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
 export async function planLinkClaimSwap(
-  own: ChainSession,
+  own: ChainSession & Pick<SessionCore, "auth">,
   fragment: string,
   amount: bigint,
   recipient: Address,
@@ -1471,12 +1479,11 @@ export async function planLinkClaimSwap(
   const { note, tuple } = await readPaylinkSource(chain, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   return planSwapLeg(
-    chain.wallet,
+    (tuple) => ownSwapRecoverer(own, tuple),
     receiveAsset,
     recipient,
     amount,
     quote,
-    undefined,
     tuple,
     proverTip,
   )
@@ -1547,7 +1554,7 @@ async function claimLinkToL1Flow(
   })
   const { record, result } = await runBurn({
     op,
-    wallet: deps.wallet,
+    own: deps.own,
     record: {
       recipient,
       recipientProvenance: "saved-recipient",

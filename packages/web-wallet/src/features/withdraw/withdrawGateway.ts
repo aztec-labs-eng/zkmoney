@@ -17,7 +17,6 @@ import type { Address, Hex } from "viem"
 import { createPublicClient, formatUnits, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  type ContractService,
   createWithdrawEventSource,
   L1SwapEscrowReader,
   L1WithdrawalFinalizationReader,
@@ -47,6 +46,7 @@ import {
   trackWithdrawalSubmission,
   withdrawalRecipients,
   bestEffort,
+  readyValue,
   task,
   within,
   WalletError,
@@ -66,7 +66,12 @@ import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { session, type Session } from "../../session/session"
+import {
+  accountKitOf,
+  type AccountKit,
+  type Session,
+  type SessionCore,
+} from "../../session/session"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -127,12 +132,6 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
   }
   rails = { tuple, value }
   return value
-}
-
-/** Runs the session's withdrawal tracker over the records now in its store. */
-export function wakeWithdrawalTracker(): void {
-  const open = session()
-  void open.wake(open.tasks.withdrawalTracker)
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -268,13 +267,10 @@ async function rescanToken(
 }
 
 export interface WithdrawDeps {
-  wallet: ObsidionWallet
-  account: ObsidionAccount
-  tokenService: TokenService
-  contractService: ContractService
   screener: AddressScreener
   own: Session
 }
+type WithdrawKit = WithdrawDeps & AccountKit
 
 /**
  * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
@@ -316,9 +312,15 @@ export interface BurnResult {
   blockNumber: number
 }
 
+/** What a burn writes in the session it runs in. */
+export type BurnSession = Pick<
+  SessionCore,
+  "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet"
+>
+
 export interface BurnInput<R extends BurnResult> {
   op: OperationHandle
-  wallet: ObsidionWallet
+  own: BurnSession
   /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
   /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
@@ -348,8 +350,9 @@ export interface BurnInput<R extends BurnResult> {
 export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
-  const { op, wallet } = input
-  const { withdrawals: store, operations, db } = session()
+  const { op, own } = input
+  const wallet = await readyValue(own.wallet)
+  const { withdrawals: store, operations, db } = own
   await store.ready
   const localId = input.localId ?? newWithdrawalLocalId()
   const record = await store.create({
@@ -370,7 +373,7 @@ export async function runBurn<R extends BurnResult>(
     if (conflict) {
       await bestEffort("unknown", store.remove(localId))
       const earlier = await bestEffort("unknown", revivePendingWithdrawal(store, conflict))
-      if (earlier) wakeWithdrawalTracker()
+      if (earlier) void own.wake(own.withdrawalTracker)
       throw new PendingTxConflictError(
         conflict,
         earlier
@@ -382,7 +385,7 @@ export async function runBurn<R extends BurnResult>(
     const pending = await submission.recover(wallet.node)
     if (pending) {
       op.leaveToChain(pending.l2TxHash ?? submission.txHash)
-      wakeWithdrawalTracker()
+      void own.wake(own.withdrawalTracker)
       return { record: pending }
     }
     // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
@@ -417,7 +420,7 @@ export async function runBurn<R extends BurnResult>(
     op.leaveToChain(result.txHash)
     return { record: (await store.get(localId)) ?? record }
   }
-  wakeWithdrawalTracker()
+  void own.wake(own.withdrawalTracker)
   return { record: mined, result }
 }
 
@@ -448,12 +451,12 @@ export interface SwapRecoverer {
  * Undefined for DAI without a gas swap.
  */
 export async function planSwapLeg(
-  _wallet: ObsidionWallet,
+  /** Who can take the escrow back on the deployment the leg uses. */
+  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
   amount: bigint,
   commit?: SwapCommit,
-  recoverer?: SwapRecoverer,
   source?: OxideEnvTuple,
   /** Must match the burn's, which the escrow's funding is net of. */
   proverTip = 0n,
@@ -467,7 +470,7 @@ export async function planSwapLeg(
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
   const nonce = Fr.random().toString() as Hex
   const [{ account, secret }, withdrawalFee] = await Promise.all([
-    recoverer ?? ownSwapRecoverer(tuple),
+    recoverer(tuple),
     withdrawalExecutorFee(tuple),
   ])
   const plan = planSwapOnWithdraw({
@@ -545,26 +548,26 @@ async function submitSponsoredWithdrawalFlow(
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
   onStage("building")
-  const { decimals } = await deps.tokenService.fetchTokenInformation()
+  const kit = { ...deps, ...(await accountKitOf(deps.own)) }
+  const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = parseUnits(amountDisplay, decimals)
   assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
-  const ctx = await burnContext(deps, recipient)
+  const ctx = await burnContext(kit, recipient)
   const swap = await planSwapLeg(
-    deps.wallet,
+    (tuple) => ownSwapRecoverer(deps.own, tuple),
     receiveAsset,
     recipient,
     amount,
     swapCommit,
-    undefined,
     ctx.tuple,
     proverTip,
   )
   const burn = { recipient, recipientAlias, amount, swap, swapCommit, proverTip }
-  return (await runSponsoredBurn(op, deps, ctx, burn, onStage)).record
+  return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
 /** What a sponsored burn to `recipient` settles against, read before any record exists. */
-export async function burnContext(deps: WithdrawDeps, recipient: Address) {
+export async function burnContext(deps: WithdrawKit, recipient: Address) {
   // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
   // the same policy at batching time, where a blocked recipient means a burned-but-never-
   // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
@@ -624,7 +627,7 @@ async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
  */
 export async function runSponsoredBurn(
   op: OperationHandle,
-  deps: WithdrawDeps,
+  deps: WithdrawKit,
   { tokenSymbol, tokenDecimals, sponsor, tuple, deployment }: BurnContext,
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
@@ -637,7 +640,7 @@ export async function runSponsoredBurn(
 
   const { record, result } = await runBurn({
     op,
-    wallet: deps.wallet,
+    own: deps.own,
     record: {
       recipient,
       recipientProvenance: "saved-recipient",
@@ -679,7 +682,7 @@ export async function runSponsoredBurn(
 
 /** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
-  deps: Pick<WithdrawDeps, "account" | "wallet" | "contractService">,
+  deps: Pick<AccountKit, "account" | "wallet" | "contractService">,
   sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
   what: string,
 ): void {
@@ -692,8 +695,12 @@ export function noteSponsoredMine(
 }
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
-export async function ownSwapRecoverer(tuple: OxideEnvTuple, secret?: Fr): Promise<SwapRecoverer> {
-  const msk = secret ?? (await session().auth.getSecretKey())
+export async function ownSwapRecoverer(
+  own: Pick<SessionCore, "auth">,
+  tuple: OxideEnvTuple,
+  secret?: Fr,
+): Promise<SwapRecoverer> {
+  const msk = secret ?? (await own.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
     l1PublicClient(getConfig()),

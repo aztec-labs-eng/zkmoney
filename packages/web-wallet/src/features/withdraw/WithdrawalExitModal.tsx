@@ -54,9 +54,10 @@ export function WithdrawalExitModal({
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
   const releasedTo = viaEscrow ? truncateMiddle(release, 12) : recipient
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const teeSigner = useResource(useSession().teeSigner)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const teeSigner = useResource(session.teeSigner)
   const bridgeMode = isDesktopL1SubmitActive()
 
   return (
@@ -104,6 +105,7 @@ export function WithdrawalExitModal({
         return await selfFinalize(record, wallet, {
           wagmi,
           tuple: own?.tuple,
+          own: session,
           from,
           onHelperOpened,
           onStage,

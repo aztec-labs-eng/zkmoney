@@ -33,11 +33,7 @@ session-accessor packages/web-wallet/src/features/receive/useReceiveCode.ts 1  #
 session-accessor packages/web-wallet/src/features/registration/claimSponsorship.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/registration/registrationResume.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/requests/requestLinkCreation.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/src/features/savings/savingsGateway.ts 3  # ZKM-1687
 session-accessor packages/web-wallet/src/features/sipa/sipaSweep.ts 2  # ZKM-1687
-session-accessor packages/web-wallet/src/features/withdraw/selfFinalize.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/src/features/withdraw/swapRecovery.ts 3  # ZKM-1687
-session-accessor packages/web-wallet/src/features/withdraw/withdrawGateway.ts 3  # ZKM-1687
 session-accessor packages/web-wallet/src/session/account.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/test/dev/demoMode.test.ts 56  # ZKM-1687
 session-accessor packages/web-wallet/test/dev/flowCaptureFixtures.test.ts 4  # ZKM-1687
@@ -70,11 +66,10 @@ session-accessor packages/web-wallet/test/features/registration/claimRestart.tes
 session-accessor packages/web-wallet/test/features/registration/claimTicket.test.ts 4  # ZKM-1687
 session-accessor packages/web-wallet/test/features/registration/registrationRecords.test.ts 47  # ZKM-1687
 session-accessor packages/web-wallet/test/features/requests/useNonContactRequests.test.tsx 1  # ZKM-1687
-session-accessor packages/web-wallet/test/features/savings/savingsMoveSeed.test.ts 2  # ZKM-1687
+session-accessor packages/web-wallet/test/features/savings/savingsMoveSeed.test.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/withdraw/fresh/freshAddressCheck.test.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/test/features/withdraw/fresh/freshAddressGateway.test.ts 2  # ZKM-1687
-session-accessor packages/web-wallet/test/features/withdraw/swapRecovery.test.ts 3  # ZKM-1687
-session-accessor packages/web-wallet/test/features/withdraw/withdrawGateway.test.ts 2  # ZKM-1687
+session-accessor packages/web-wallet/test/features/withdraw/fresh/freshAddressGateway.test.ts 1  # ZKM-1687
+session-accessor packages/web-wallet/test/features/withdraw/withdrawGateway.test.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/test/platform/auth/enterInstalledKey.test.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/test/platform/session.test.ts 3  # ZKM-1687
 session-accessor packages/web-wallet/test/platform/storage/walletSessionCommit.test.ts 2  # ZKM-1687

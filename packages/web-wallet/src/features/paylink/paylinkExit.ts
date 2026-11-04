@@ -49,6 +49,7 @@ import {
   currentDeployment,
   planSwapLeg,
   runBurn,
+  type BurnSession,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
@@ -62,7 +63,7 @@ import { chainOf, type Chain, type ChainSession, type Session } from "../../sess
 export interface PaylinkExitDeps {
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
-  own: ChainSession & Pick<Session, "operations" | "withdrawals" | "owedClaims">
+  own: ChainSession & BurnSession & Pick<Session, "owedClaims">
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -159,7 +160,7 @@ export async function planCashOutSwap(
   const { params, note, tuple } = await readPaylinkSource(chain, fragment)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planSwapLeg(chain.wallet, receiveAsset, recipient, amount, quote, recoverer, tuple)
+  return planSwapLeg(async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -223,7 +224,7 @@ async function cashOutLinkFlow(
   }
   const { record, result } = await runBurn({
     op,
-    wallet: voucher.wallet,
+    own: deps.own,
     // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
     reportContext: "paylink:claim",
     record: {
@@ -269,9 +270,7 @@ async function cashOutLinkFlow(
   // A burn left to the chain reports once the tracker marks its record mined.
   void bestEffort(
     "unknown",
-    deps.own.withdrawals
-      .all()
-      .then((burns) => reportPaylinkClaims(burns, deps.own.owedClaims)),
+    deps.own.withdrawals.all().then((burns) => reportPaylinkClaims(burns, deps.own.owedClaims)),
   )
   return record
 }

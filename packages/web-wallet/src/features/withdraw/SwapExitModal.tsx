@@ -95,7 +95,7 @@ export function SwapExitModal({
   const config = getConfig()
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const { savingsMoves } = useSession()
+  const own = useSession()
   const { copied, copy } = useCopy()
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move ? true : reason === "stuck" && record.phase === "swapping"
@@ -149,6 +149,7 @@ export function SwapExitModal({
       destination: target ?? undefined,
       from: l1.account ?? undefined,
       linkFragment,
+      own,
       onHelperOpened: setSubmitUrl,
       // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (next: L1ExitStage) => {
@@ -160,7 +161,7 @@ export function SwapExitModal({
       request = prompt.begin()
       const hash = move
         ? next === "recover"
-          ? await recoverSkyEscrowMove(savingsMoves, move, record, opts)
+          ? await recoverSkyEscrowMove(own.savingsMoves, move, record, opts)
           : await runSkyEscrowMove(move, record, opts)
         : next === "recover"
         ? await recoverSwapWithdrawal(record, opts)

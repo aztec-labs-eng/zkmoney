@@ -322,6 +322,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       rails: deps.withdrawalRails,
     }),
     wake,
+    auth: deps.auth,
   }
 }
 
@@ -391,6 +392,7 @@ export function openSession(deps: SessionDeps) {
     contractService,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
+    withdrawalTracker: tracker,
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
     accountRecord,
@@ -621,6 +623,18 @@ export const chainOf = async (own: ChainSession) => ({
   contractService: await readyValue(own.contractService),
 })
 export type Chain = Awaited<ReturnType<typeof chainOf>>
+
+/** An account session's wallet, contracts, account and token, once each is ready. */
+export async function accountKitOf(own: ChainSession & Pick<SessionCore, "account" | "token">) {
+  if (!own.account || !own.token) throw new WalletError("wallet.notReady", "no account session")
+  const chain = await chainOf(own)
+  return {
+    ...chain,
+    account: await readyValue(own.account),
+    tokenService: await readyValue(own.token),
+  }
+}
+export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {

@@ -24,6 +24,7 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import { currentTxAmountCap } from "../token/oxideToken"
+import { accountKitOf } from "../../session/session"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {
@@ -65,7 +66,8 @@ export async function submitFreshAddressWithdrawal(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<WithdrawalRecord> {
   const { recipient, recipientAlias, fundsAsset, quote } = input
-  const { decimals } = await deps.tokenService.fetchTokenInformation()
+  const kit = { ...deps, ...(await accountKitOf(deps.own)) }
+  const { decimals } = await kit.tokenService.fetchTokenInformation()
   const amount = freshBurnAmount(input.fundsDisplay, input.gasDisplay, quote.floorAtomic, decimals)
   const daiForGas = freshDaiForGas(fundsAsset, parseUnits(input.gasDisplay, decimals))
   const summary = `${usdBalance(input.fundsDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
@@ -73,21 +75,21 @@ export async function submitFreshAddressWithdrawal(
   const { record } = await runOperation(deps.own.operations, operation, async (op) => {
     onStage("building")
     assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
-    const ctx = await burnContext(deps, recipient)
+    const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote
+    const recoverer = await ownSwapRecoverer(deps.own, ctx.tuple)
     const swap = await planSwapLeg(
-      deps.wallet,
+      async () => recoverer,
       fundsAsset,
       recipient,
       amount,
       quote,
-      await ownSwapRecoverer(ctx.tuple),
       ctx.tuple,
       proverTip,
       daiForGas,
     )
     const burn = { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, proverTip }
-    return runSponsoredBurn(op, deps, ctx, burn, onStage)
+    return runSponsoredBurn(op, kit, ctx, burn, onStage)
   })
   return record
 }

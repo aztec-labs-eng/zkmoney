@@ -185,14 +185,19 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
-      expect.anything(),
+      expect.any(Function),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      { account: RECIPIENT, secret: linkSecret },
       SOURCE,
     )
+    // The bearer recovers with the link's secret, whatever the deployment.
+    const [recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [() => Promise<unknown>]
+    await expect(recoverer()).resolves.toEqual({
+      account: RECIPIENT,
+      secret: linkSecret,
+    })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }

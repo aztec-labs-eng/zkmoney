@@ -7,6 +7,7 @@ import { testPage, testCore } from "../../support/page"
 import {
   SkyFactoryMismatchError,
   createSavingsMoves,
+  fixed,
   memoryBackend,
   openDatabase,
   type SavingsQuote,
@@ -128,10 +129,11 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+/** The session each test opens. */
+let own: object
+beforeEach(() => {
+  own = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+})
 afterEach(closeSession)
 
 const quoteOf = (net: bigint): SavingsQuote => ({
@@ -158,8 +160,8 @@ const source = () =>
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
         exitToL1PrivateSponsored: h.exit,
       },
-      moves,
-      own: { operations: {} },
+      // The session's stores, with the test's moves and wallet.
+      own: Object.assign(Object.create(own), { savingsMoves: moves, wallet: fixed("wallet", {}) }),
     } as never,
     TUPLE as never,
   )

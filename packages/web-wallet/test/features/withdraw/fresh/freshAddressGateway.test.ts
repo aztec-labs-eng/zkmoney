@@ -4,6 +4,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../../support/page"
+import { openTestSession } from "../../../support/session"
+import type { AccountKit } from "../../../../src/session/session"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -105,18 +107,23 @@ const exitMock = () =>
   }))
 
 type Given = { screen?: () => Promise<unknown> }
-const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
-  ({
+const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
+  const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: vi.fn(screen) },
-    own: session(),
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),
     },
-  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])
+  }
+  const own = openTestSession({ ...kit, token: kit.tokenService })
+  return {
+    ...kit,
+    screener: { screen: vi.fn(screen) },
+    own,
+  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0] & AccountKit
+}
 
 const exitCalls = (d: ReturnType<typeof deps>) =>
   (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls as ExitCall[]
