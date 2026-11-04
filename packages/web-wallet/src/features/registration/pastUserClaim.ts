@@ -5,11 +5,9 @@ import {
   composeWireNameHash,
   deriveBootstrapKey,
 } from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { collectOnboardingKeys } from "../../session/account"
-import { accountServiceFor } from "./registrationDeps"
+import type { OnboardingKeys } from "../../session/account"
 import { provePastUser } from "./pastUserProver"
 
 export class PastUserAlreadyUsedError extends Error {}
@@ -20,13 +18,18 @@ export interface PastUserProof {
   publicInputs: [Hex, Hex, Hex, Hex]
 }
 
+export interface PastUserClaimDeps {
+  keys: Pick<OnboardingKeys, "secretKey">
+  accountService: Pick<AccountServiceClient, "claimPastUser">
+  prove: typeof provePastUser
+}
+
 /** Proves the old wallet's `signature` for this account's bootstrap key and spends it for the earned schedule. */
-export async function claimPastUser(account: ObsidionAccount, signature: Hex): Promise<void> {
-  const keys = await collectOnboardingKeys(account)
-  const owner = deriveBootstrapKey(keys.secretKey).address.toLowerCase() as Hex
-  const { proof, publicInputs } = await provePastUser({ signature, owner })
+export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Promise<void> {
+  const owner = deriveBootstrapKey(deps.keys.secretKey).address.toLowerCase() as Hex
+  const { proof, publicInputs } = await deps.prove({ signature, owner })
   try {
-    await accountServiceFor(getConfig(), keys).claimPastUser({
+    await deps.accountService.claimPastUser({
       proof,
       publicInputs: publicInputs as [Hex, Hex, Hex, Hex],
     })

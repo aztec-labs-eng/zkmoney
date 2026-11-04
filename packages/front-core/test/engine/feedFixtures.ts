@@ -3,8 +3,8 @@ import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
-import type { ContactRow } from "../../src/hooks/useContactsDirectory"
+import type { BackupRotationRecord } from "../../src/engine/backupRotations"
+import type { ContactRow } from "../../src/engine/contacts"
 import {
   selectFeed,
   type FeedContext,

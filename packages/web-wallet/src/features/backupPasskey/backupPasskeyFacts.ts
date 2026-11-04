@@ -7,7 +7,6 @@ import {
   operationIndex,
   unreadDeposits,
   useAfter,
-  useCachedRecords,
   useStore,
   withNotes,
   withOperation,
@@ -39,7 +38,6 @@ import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
@@ -196,7 +194,8 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
  * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
  * read failed, the Savings moves replay included, since a move it missed would land after the
- * switch, unclaimed; `refresh` also starts a paylink rescan and reads the Savings moves again.
+ * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
+ * unreadable until the page reloads.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -213,7 +212,7 @@ export function useBackupEntryFacts(
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
-  const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const savingsMoves = useStore(useSession().savingsMoves.view)
   const replayed = useSavingsMovesReplayed(identity)
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
@@ -232,18 +231,16 @@ export function useBackupEntryFacts(
       stale = true
     }
   }, [active, wallet, contractService, synced, run])
-  const retryMoves = savingsMoves.retry
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     sweep.recheck()
-    retryMoves()
-  }, [sweep, retryMoves])
+  }, [sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
   if (links === "unreadable" || replayed === false || savingsMoves.failed)
     return { facts: "unreadable", refresh }
   const loaded =
-    withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated && replayed !== undefined
+    withdrawals.hydrated && !holdings.pending && savingsMoves.loaded && replayed !== undefined
   if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
   return {
     facts: {

@@ -1,7 +1,7 @@
 /** How the activity feed lists a backup passkey add: its funding, its deposit and its price. */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
+import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { FeedItem } from "../../src/engine/activityFeed"
 import { E18, HOUR, NOW, addr, burn, deposit, feedOf } from "./feedFixtures"

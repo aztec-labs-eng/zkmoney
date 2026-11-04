@@ -13,7 +13,7 @@
  */
 import type { Database } from "@obsidion/front-core"
 import { DEVICE_KEYS, writeDeviceKeys, type DeviceState } from "./deviceKeys"
-import { removeOldWalletKeys } from "./rollupStorage"
+import { removeOldWalletKeys } from "./storageMigrations/oldLocalStorage"
 import { removeFromOtherDatabases, walletStoreIsPersistent } from "./walletStorage"
 
 const ID_KEY = DEVICE_KEYS.storageId

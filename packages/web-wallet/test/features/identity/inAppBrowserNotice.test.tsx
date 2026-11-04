@@ -3,6 +3,7 @@ import { act, StrictMode, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -93,7 +94,7 @@ describe("InAppBrowserNotice", () => {
     act(() => root.unmount())
     root = createRoot(container)
     as(UA.androidChromeStale, "/enter")
-    stashClaimLink("frag-2")
+    stashClaimLink(tabStash, "frag-2")
     await show(<InAppBrowserNotice mode="leave-or-update" reportContext="enter" />)
     expect(escape()!.dataset.escape).toBe("reopen")
     expect(maybeLink()!.getAttribute("href")).toBe(PLAY)

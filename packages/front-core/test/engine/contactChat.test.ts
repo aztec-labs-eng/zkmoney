@@ -8,7 +8,7 @@ import { sameChat, selectContactChat } from "../../src/engine/contactChat"
 import { memoryStore, derived } from "../../src/engine/store"
 import { resolveRequests, type StoredRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
-import type { ContactRow } from "../../src/hooks/useContactsDirectory"
+import type { ContactRow } from "../../src/engine/contacts"
 
 const NOW = 1_800_000_000_000
 const E18 = 10n ** 18n

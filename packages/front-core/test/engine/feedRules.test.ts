@@ -3,7 +3,7 @@ import type { Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
+import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {

@@ -8,8 +8,8 @@ import { isSpendEnvelopeRefusal, type SpendShape, type TxHashCallback } from "@o
 import type { Hex } from "viem"
 import type {
   PreviousAccountMove,
-  PreviousAccountWatchStore,
-} from "../storages/PreviousAccountWatchStore"
+  PreviousAccountWatches,
+} from "../../engine/previousAccountWatches"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust, openWatch, pushWatch } from "./previousAccount"
@@ -18,7 +18,7 @@ import { isDust, openWatch, pushWatch } from "./previousAccount"
 export const PREVIOUS_MOVE_POLL_MS = 15_000
 
 export interface PreviousMoveDeps {
-  store: PreviousAccountWatchStore
+  store: PreviousAccountWatches
   /** The watch's key: the previous account's address. */
   address: string
   /** The account the move sends from. */

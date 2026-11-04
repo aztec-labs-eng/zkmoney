@@ -9,6 +9,7 @@ import {
   type ClaimRequest,
 } from "../../../src/features/onboarding/oxideOnboarding"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
 import {
   ticketSignupContinuation,
@@ -123,7 +124,7 @@ describe("ticket redemption after the registration preflight", () => {
 
 describe("a link with no ticket for this signup, which pays the name's own deposit", () => {
   beforeEach(() => {
-    stashClaimLink(PAYLINK_FRAGMENT)
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
     harness.h.sign.mockResolvedValue(
       nameClaim({
         terms: earnedTerms({ fee: String(RANDOM.fee), minDeposit: String(RANDOM.min) }),

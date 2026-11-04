@@ -1,7 +1,7 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { SpendShape, TxHashCallback } from "@obsidion/sdk"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { txOutcome, type TxOutcome } from "../../../src/core/rotation/backupRotationFlow"
 import {
   movePreviousBalance,
@@ -10,12 +10,15 @@ import {
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
 import { WATCH_WINDOW_MS } from "../../../src/core/rotation/previousAccount"
+import { openDatabase } from "../../../src/engine/database"
+import { WalletError } from "../../../src/engine/errors"
+import { memoryBackend, type MemoryBackend } from "../../../src/engine/memoryBackend"
 import {
-  PreviousAccountWatchStore,
+  createPreviousAccountWatches,
   type PreviousAccountMove,
   type PreviousAccountWatch,
-} from "../../../src/core/storages/PreviousAccountWatchStore"
-import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+  type PreviousAccountWatches,
+} from "../../../src/engine/previousAccountWatches"
 import { word } from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n
@@ -55,14 +58,6 @@ const chunk = (txHash: string, over: Partial<PreviousAccountMove> = {}): Previou
   ...over,
 })
 
-class FlakyStorage extends InMemoryStorageAdapter {
-  refuseWrites = false
-  override async setItem(key: string, value: string): Promise<void> {
-    if (this.refuseWrites) throw new Error("disk full")
-    return super.setItem(key, value)
-  }
-}
-
 interface World {
   clock: { t: number }
   shape: SpendShape
@@ -82,7 +77,8 @@ interface World {
 
 const dai = (amount: bigint) => `${Number(amount) / 1e18}`
 
-function harness(over: Partial<World> = {}, storage = new FlakyStorage()) {
+/** A run over `storage`: a harness over the same backend is a reload. */
+function harness(over: Partial<World> = {}, storage: MemoryBackend = memoryBackend()) {
   const world: World = {
     clock: { t: START },
     shape: notes(),
@@ -94,7 +90,7 @@ function harness(over: Partial<World> = {}, storage = new FlakyStorage()) {
     ...over,
   }
   const controller = new AbortController()
-  const store = PreviousAccountWatchStore.get(storage)
+  const store = createPreviousAccountWatches({ db: openDatabase(storage) })
   const deps: PreviousMoveDeps = {
     store,
     address: ONE_KEY,
@@ -128,12 +124,10 @@ function harness(over: Partial<World> = {}, storage = new FlakyStorage()) {
   return { deps, world, store, storage, controller }
 }
 
-const seed = (store: PreviousAccountWatchStore, over: Partial<PreviousAccountWatch> = {}) =>
+const seed = (store: PreviousAccountWatches, over: Partial<PreviousAccountWatch> = {}) =>
   store.update(ONE_KEY, () => ({ address: ONE_KEY, watchUntilMs: START, ...over }))
 
-const stored = async (store: PreviousAccountWatchStore) => (await store.get(ONE_KEY))?.move
-
-beforeEach(() => PreviousAccountWatchStore.resetForTests())
+const stored = async (store: PreviousAccountWatches) => (await store.get(ONE_KEY))?.move
 
 describe("movePreviousBalance", () => {
   it("sends one chunk, waits for its checkpoint, then sends the next, and ends done", async () => {
@@ -220,9 +214,8 @@ describe("movePreviousBalance", () => {
   })
 
   it("resolves a chunk a reload left in flight before it plans", async () => {
-    const storage = new FlakyStorage()
+    const storage = memoryBackend()
     await seed(harness({}, storage).store, { move: chunk(hash(9)) })
-    PreviousAccountWatchStore.resetForTests()
     const { deps, world, controller } = harness({ shape: notes(1n * DAI) }, storage)
     world.outcomes.set(hash(9), MINED)
     world.waits = [
@@ -316,10 +309,10 @@ describe("movePreviousBalance", () => {
   it("stops the send when the chunk cannot be saved, and the next run plans again", async () => {
     const { deps, world, controller, store, storage } = harness({ shape: notes(1n * DAI) })
     await seed(store)
-    storage.refuseWrites = true
-    await expect(movePreviousBalance(deps, controller.signal)).rejects.toThrow("disk full")
+    storage.failing.commits = true
+    await expect(movePreviousBalance(deps, controller.signal)).rejects.toBeInstanceOf(WalletError)
     expect(world.log).toEqual(["sign 1"])
-    storage.refuseWrites = false
+    storage.failing.commits = false
     world.waits = [
       () => {
         world.outcomes.set(hash(2), MINED)
@@ -409,7 +402,7 @@ describe("movePreviousBalance", () => {
 
 describe("the chunk's expiry", () => {
   it("caps a far-future expiry once when saved, so a transaction that never lands ends dead", async () => {
-    const storage = new FlakyStorage()
+    const storage = memoryBackend()
     let finalizedAt = 0
     const node = {
       getTxReceipt: vi.fn(async () => ({ status: TxStatus.DROPPED })),
@@ -426,7 +419,6 @@ describe("the chunk's expiry", () => {
     expect(run.deps.outcome).toHaveBeenCalledTimes(4)
     for (const call of vi.mocked(run.deps.outcome).mock.calls) expect(call[1]).toBe(capped)
 
-    PreviousAccountWatchStore.resetForTests()
     const reloaded = harness({}, storage)
     reloaded.deps.outcome = vi.fn((txHash: string, expiresAtMs: number) =>
       txOutcome(node, txHash, expiresAtMs, reloaded.world.clock.t),
@@ -565,5 +557,30 @@ describe("the watch window", () => {
       watchUntilMs: START + PREVIOUS_MOVE_POLL_MS + WATCH_WINDOW_MS,
       move: chunk(hash(1)),
     })
+  })
+})
+
+describe("a saved watch that does not read", () => {
+  /** A run over a watch damaged on disk, its store reopened on it. */
+  async function damaged() {
+    const storage = memoryBackend()
+    await seed(harness({}, storage).store, { move: chunk(hash(9)) })
+    const key = `acct/previousAccountWatches/${ONE_KEY.toLowerCase()}`
+    const raw = JSON.stringify({ address: ONE_KEY, watchUntilMs: "soon" })
+    storage.entries.set(key, raw)
+    return { ...harness({ shape: notes(1n * DAI) }, storage), key, raw }
+  }
+
+  it("stops a move rather than reading no chunk in flight", async () => {
+    const { deps, controller, storage, key, raw } = await damaged()
+    await expect(movePreviousBalance(deps, controller.signal)).rejects.toBeInstanceOf(WalletError)
+    expect(deps.send).not.toHaveBeenCalled()
+    expect(storage.entries.get(key)).toBe(raw)
+  })
+
+  it("stops a settle rather than answering that no chunk is stored", async () => {
+    const { deps } = await damaged()
+    await expect(settleStoredChunk(deps)).rejects.toBeInstanceOf(WalletError)
+    expect(deps.outcome).not.toHaveBeenCalled()
   })
 })

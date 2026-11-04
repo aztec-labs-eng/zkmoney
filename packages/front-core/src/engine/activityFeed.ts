@@ -5,7 +5,7 @@
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { BackupRotationRecord } from "../core/storages/BackupRotationStore"
+import type { BackupRotationRecord } from "./backupRotations"
 import { WITHDRAWAL_TERMINAL_PHASES } from "../core/services/bridge/types"
 import {
   isFundsLegUnsent,
@@ -45,7 +45,7 @@ import {
   resolveContactForTx,
   type TxContactDirectory,
 } from "../core/txContactResolution"
-import type { ContactRow } from "../hooks/useContactsDirectory"
+import type { ContactRow } from "./contacts"
 import type {
   FaucetTransaction,
   PaylinkTransaction,

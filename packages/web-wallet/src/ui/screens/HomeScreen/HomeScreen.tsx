@@ -31,6 +31,7 @@ import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
@@ -42,9 +43,9 @@ import {
   splitTicking,
   useSavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
-import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { usdAtomicFloor } from "../../format"
-import { useHideBalances } from "../../prefs"
+import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { BalanceSkeleton } from "../../Skeletons"
 import { customEndpointsLabel } from "../../EndpointsModal"
 import { HomeActions, type HomeAction } from "../HomeActions"
@@ -275,7 +276,8 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const [hideBal, setHideBal] = useHideBalances()
+  const { database, device } = useSession()
+  const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings()
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
@@ -385,7 +387,7 @@ function Home() {
   const updating = !onSavings && mainUpdating
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
-  const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
   const { claims } = useSession()
@@ -462,7 +464,7 @@ function Home() {
             className="zkm-btn-reset"
             aria-label={copy.toggleBalance}
             style={{ display: "inline-flex", color: "inherit" }}
-            onClick={() => setHideBal(!hideBal)}
+            onClick={() => savePrefs(database, { hideBalances: String(!hideBal) })}
           >
             {phone && !hideBal ? (
               <PhoneIcon name="eye" size={18} />

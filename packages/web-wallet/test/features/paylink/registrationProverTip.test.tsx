@@ -13,6 +13,8 @@ import {
   useRegistrationSpeed,
   type RegistrationSpeed,
 } from "../../../src/features/paylink/registrationProverTip"
+import { closeSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -67,6 +69,7 @@ describe("useRegistrationSpeed", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     onCommit.mockClear()
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -75,6 +78,7 @@ describe("useRegistrationSpeed", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    closeSession()
     vi.useRealTimers()
   })
 

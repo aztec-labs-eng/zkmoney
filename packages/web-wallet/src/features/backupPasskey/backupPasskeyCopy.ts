@@ -298,14 +298,15 @@ function unknownReason(reason: never): never {
 
 /**
  * Where Home's line about the previous account stands: `unchecked` while this device's rotations
- * cannot be read, `refused` after a spend refusal, `stuck` once its retries ran out, `failed` after
- * any other failed move.
+ * load, `unreadable` once they or the account's watch do not read, `refused` after a spend refusal,
+ * `stuck` once its retries ran out, `failed` after any other failed move.
  */
 export type PreviousAccountView =
   | "moving"
   | "move"
   | "resume"
   | "unchecked"
+  | "unreadable"
   | "backupSession"
   | "refused"
   | "stuck"
@@ -315,6 +316,7 @@ export const previousAccountActions = {
   move: "Move them",
   resume: "Resume in Settings",
   retry: panelCopy.tryAgain,
+  reload: panelCopy.tryAgain,
 }
 
 /**
@@ -342,6 +344,12 @@ export function previousAccountCopy(
       }
     case "unchecked":
       return { line: arrived }
+    case "unreadable":
+      // Proposed: no amount is known while the watch does not read, so the line reuses the sheet's.
+      return {
+        line: amount === undefined && !savings ? entryCopy.unreadable : arrived,
+        action: "reload",
+      }
     case "backupSession":
       return { line: arrived, detail: "Sign in with your first passkey to move them." }
     case "refused":

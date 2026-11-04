@@ -3,13 +3,12 @@
  * yet moved onto persistent stores, and the shared clock.
  */
 import {
-  UpgradeActivity,
   bestEffort,
   derived,
   OPEN,
   PENDING,
-  legacyRecords,
   legacyStore,
+  newestMovesFirst,
   operationRows,
   syncCatchUp,
   type BackupRotationRecord,
@@ -24,24 +23,21 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type Requests,
+  type SavingsMoves,
   type SipaDeposits,
   type SipaProcessingState,
   type Sourced,
   type Transaction,
   type TransferOperation,
+  type UpgradeActivity,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getBackupRotationStore } from "../../features/backupPasskey/backupRotationStore"
-import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
-import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
 /** The account's upgrade runs: each session's feed loads its own account's. */
-function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
-  const upgrades = UpgradeActivity.get(webStorage)
+function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   void bestEffort("unknown", upgrades.changed())
   return legacyStore(
     {
@@ -55,23 +51,6 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
     NO_UPGRADES,
   )
 }
-
-/** This device's backup passkey attempts. A failed read leaves them unloaded, never empty. */
-function rotationsStore(): ReadonlyStore<Sourced<readonly BackupRotationRecord[]>> {
-  const rotations = getBackupRotationStore()
-  return legacyStore(
-    { read: () => rotations.list(), subscribe: (listener) => rotations.onChanged(listener) },
-    [],
-  )
-}
-
-// A record source mirrors its list for the page's life, so each is built once per page.
-let moves: ReadonlyStore<FeedSources["moves"]> | undefined
-let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
-
-const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
-export const oldVersionWithdrawalRecords = () =>
-  (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
 /**
  * What Home reads beside its window: every pending row, every row that pays a request, the links
@@ -126,6 +105,12 @@ export function feedBase(
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   paylinks: Pick<Paylinks, "view">,
   operations: Pick<Operations, "view">,
+  savingsMoves: Pick<SavingsMoves, "view">,
+  rollup: {
+    upgrades: UpgradeActivity
+    oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
+  },
+  rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,
 ): ReadonlyStore<FeedBase> {
   return derived(
     [
@@ -135,11 +120,11 @@ export function feedBase(
       requests.loaded,
       sipaDeposits.view,
       withdrawals.list,
-      upgradesStore(),
-      savingsMoves(),
-      oldVersionWithdrawalRecords(),
+      upgradesStore(rollup.upgrades),
+      savingsMoves.view,
+      rollup.oldVersionWithdrawals,
       processing,
-      rotationsStore(),
+      rotations,
       syncCatchUp.status,
       wallClock,
     ] as const,
@@ -165,11 +150,12 @@ export function feedBase(
       deposits,
       withdrawals,
       upgrades: upgrades.value,
-      moves,
+      // A failed read counts as read: the feed shows what it has.
+      moves: { records: newestMovesFirst(moves.records), hydrated: moves.loaded || moves.failed },
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
-      // A funding whose attempt is unread reads as pending; the Passkeys sheet shows the retry.
-      rotations: rotations.loaded ? rotations.value : "unread",
+      // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
+      rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
       catchingUp: catching,
       now,
     }),

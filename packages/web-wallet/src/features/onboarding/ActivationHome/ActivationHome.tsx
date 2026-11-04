@@ -19,7 +19,7 @@ import {
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "../oxideOnboarding"
-import { OwnTagSheet } from "../OwnTagSheet"
+import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"

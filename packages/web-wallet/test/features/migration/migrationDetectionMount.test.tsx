@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
-import type { IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
+import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
@@ -39,6 +39,8 @@ const h = vi.hoisted(() => ({
 
 /** The session's identity, which `enter` sets. */
 const entered = vi.hoisted(() => ({ store: undefined as unknown as Store<IdentityView> }))
+/** The session's balance store, on memory. */
+const stored = vi.hoisted(() => ({ balances: undefined as unknown as BalanceStore }))
 const enter = (value: WalletIdentity | null) =>
   entered.store.set({ value, loaded: true, failed: false })
 
@@ -114,6 +116,7 @@ vi.mock("../../../src/session/session", async () => {
   }
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
   const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
+  stored.balances = core.createBalanceStore({ db: core.openDatabase(core.memoryBackend()) })
   // The page's wallet, the account, the token and the balances, read at each render.
   return {
     session: () => ({ identity: entered.store, operations }),
@@ -127,6 +130,7 @@ vi.mock("../../../src/session/session", async () => {
       account: core.fixed("account", h.account.obsidionAccount),
       token: core.fixed("token", h.asset.current.tokenService),
       balances: balancesOf(h.balance),
+      balanceStore: stored.balances,
       registrations,
     }),
   }
@@ -277,7 +281,7 @@ const { openMigrationDialog, useUpgradeStatus } = await import(
 const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
-const { BalanceStorage } = await import("@obsidion/front-core")
+const { loadRecords, selectEntry } = await import("@obsidion/front-core")
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
 const { acquireUpgradeLock, upgradeLock } = await import(
   "../../../src/features/migration/upgradeLock"
@@ -538,7 +542,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       incomplete: false,
       balance: 10n ** 17n,
     }
-    await BalanceStorage.get(webStorage).updateBalance(
+    await stored.balances.write(
       oldVersionScope(dust.tuple.portal, "0xabc"),
       dust.tuple.l2Token,
       10n ** 17n,
@@ -568,7 +572,7 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
       h.balance = { main: 0n, known: true }
       enter(null)
       walletStorage.removeItem(`webwallet.oldHoldingsRead/${BOOTED_PORTAL.toLowerCase()}/0xabc`)
-      await BalanceStorage.get(webStorage).updateBalance(
+      await stored.balances.write(
         oldVersionScope(dust.tuple.portal, "0xabc"),
         dust.tuple.l2Token,
         0n,
@@ -2487,7 +2491,14 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       holdings,
     })
   const recorded = (tuple: { portal: string; l2Token: string }) =>
-    BalanceStorage.get(webStorage).getBalance(oldVersionScope(tuple.portal, "0xabc"), tuple.l2Token)
+    loadRecords(stored.balances.view).then(
+      () =>
+        selectEntry(
+          stored.balances.view.get(),
+          oldVersionScope(tuple.portal, "0xabc"),
+          tuple.l2Token,
+        )?.atomic,
+    )
   let pending = () => false
   function Waiting() {
     const { pending: now } = useOldVersionHoldings()
@@ -2575,7 +2586,9 @@ describe("MigrationDetectionMount — old-version holdings", () => {
   it("says the check failed when storage refuses a source's record", async () => {
     withTokenService()
     session()
-    const write = vi.spyOn(webStorage, "setItem").mockRejectedValueOnce(new Error("QuotaExceeded"))
+    const write = vi
+      .spyOn(stored.balances, "write")
+      .mockRejectedValueOnce(new Error("QuotaExceeded"))
     h.probe.mockResolvedValue({
       current,
       historic: [drained],
@@ -2649,7 +2662,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     const loading = () =>
       card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
     const record = (amount: bigint) =>
-      BalanceStorage.get(webStorage).updateBalance(
+      stored.balances.write(
         oldVersionScope(funded.tuple.portal, "0xabc"),
         funded.tuple.l2Token,
         amount,
@@ -3060,12 +3073,12 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
         walletStorage.setItem("webwallet.version/0xabc", BOOTED_PORTAL.toLowerCase())
       markOldHoldingsRead("0xabc")
       h.balance = { main: 2n * 10n ** 18n, known: true }
-      await BalanceStorage.get(webStorage).updateBalance(
+      await stored.balances.write(
         oldVersionScope(source.tuple.portal, "0xabc"),
         source.tuple.l2Token,
         20n * wad,
       )
-      await BalanceStorage.get(webStorage).updateBalance(
+      await stored.balances.write(
         oldVersionScope(savingsSource.tuple.portal, "0xabc"),
         savingsSource.tuple.l2Token,
         60n * wad,
@@ -3114,7 +3127,7 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
       expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
       await act(async () =>
-        BalanceStorage.get(webStorage).updateBalance(
+        stored.balances.write(
           oldVersionScope(savingsSource.tuple.portal, "0xabc"),
           savingsSource.tuple.l2Token,
           0n,

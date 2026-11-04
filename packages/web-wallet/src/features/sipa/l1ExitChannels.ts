@@ -5,6 +5,7 @@
  * the funds go to an address the user types (any EOA can submit — only `target` is paid).
  */
 import type { Address, Hex, PublicClient } from "viem"
+import type { Config } from "wagmi"
 import { WalletError } from "@obsidion/core/errors"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -33,12 +34,17 @@ export interface L1ExitChannel {
 export async function injectedWalletChannel(
   config: WebWalletConfig,
   opts: {
+    wagmi: Config
     from?: Hex
     onStage?: (stage: L1ExitStage) => void
     readClient?: PublicClient
-  } = {},
+  },
 ): Promise<L1ExitChannel> {
-  const { walletClient, account, chain } = await getL1Clients(config.l1ChainId, opts.from)
+  const { walletClient, account, chain } = await getL1Clients(
+    opts.wagmi,
+    config.l1ChainId,
+    opts.from,
+  )
   const publicClient = opts.readClient ?? l1PublicClient(config)
   return {
     target: account,

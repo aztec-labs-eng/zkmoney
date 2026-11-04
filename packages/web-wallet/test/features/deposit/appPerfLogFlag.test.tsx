@@ -13,10 +13,6 @@ vi.mock("wagmi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("wagmi")>()),
   WagmiProvider: () => null,
 }))
-vi.mock("../../../src/session/wagmi", () => ({
-  wagmiConfig: () => ({}),
-  rainbowkitTheme: {},
-}))
 vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
   prefetchLiveSavingsApy: () => {},
@@ -36,7 +32,9 @@ it("hands VITE_PROVE_TX_PERF_LOGS to the sdk once the wallet's config loads", as
   openTestSession()
   const root = createRoot(document.createElement("div"))
   const activeTab = { node: {}, pxeBoot: { kind: "none" }, activeSince: 0 } as never
-  await act(async () => root.render(<App boot={{} as never} activeTab={activeTab} />))
+  await act(async () =>
+    root.render(<App boot={{ page: { wagmi: {} } } as never} activeTab={activeTab} />),
+  )
   await vi.waitFor(() => expect(h.setPerfLogFlag).toHaveBeenCalledWith(true))
   await act(async () => root.unmount())
 })

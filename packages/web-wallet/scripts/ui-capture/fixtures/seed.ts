@@ -10,10 +10,9 @@ import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
-import { BalanceStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
+import { WalletError } from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../../src/dev/demoFixtures"
-import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { saveIdentity } from "../../../src/session/account"
 import { session } from "../../../src/session/session"
 export * from "../../../src/dev/seedDemo"
@@ -39,7 +38,9 @@ export const seedDemo: typeof actual = async (scenario) => {
   const balance = query.get("balanceFixture")
   if (balance) {
     if (!/^\d+(\.\d+)?$/.test(balance)) throw new Error(`Unknown balance fixture: ${balance}`)
-    await BalanceStorage.get(webStorage).updateBalance(`${config.network}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, parseUnits(balance, 18))
+    const { balanceStore } = session()
+    if (!balanceStore) throw new WalletError("wallet.notReady", "the balance fixture seeds an account session")
+    await balanceStore.write(`${config.network}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, parseUnits(balance, 18))
   }
   if (desktopState()) {
     installDesktopBridge()

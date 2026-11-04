@@ -31,7 +31,7 @@ import type {
   BackupRotationPhase,
   BackupRotationPlan,
   BackupRotationRecord,
-} from "../core/storages/BackupRotationStore"
+} from "./backupRotations"
 import type { SavingsMoveRecord } from "../core/services/savings/types"
 import { canSelfRunSkyEscrow } from "../oxide/skyEscrowExit"
 
