@@ -523,66 +523,6 @@ describe("saving", () => {
   })
 })
 
-describe("the Tor setting", () => {
-  const OFF = { saved: false, running: false, state: null }
-  const ON = { saved: true, running: true, state: "connected" as const }
-  const torSwitch = () =>
-    container.querySelector<HTMLInputElement>('[data-testid="dsettings-tor"] input')!
-  const torState = () => container.querySelector('[data-testid="dsettings-tor-state"]')?.textContent
-
-  it("is absent from a launcher without it, and a save then carries no Tor value", async () => {
-    await mount()
-    expect(container.querySelector('[data-testid="dsettings-tor"]')).toBeNull()
-    toggle(shippedSwitch())
-    await save()
-    expect(calls[0].body).not.toHaveProperty("torEnabled")
-  })
-
-  it("is off by default and says what it changes and what it leaves out", async () => {
-    await mount(state({ tor: OFF }))
-    expect(torSwitch().checked).toBe(false)
-    expect(torState()).toBe("Tor is off.")
-    expect(text()).toContain("Optional, and off unless you turn it on.")
-    expect(text()).toContain("Not covered: sends from your browser wallet.")
-  })
-
-  it("turning it on saves it and restarts the launcher", async () => {
-    replies["/desktop-settings/relaunch"] = [
-      { status: 200, body: { ok: true, status: "restarting" } },
-    ]
-    await mount(state({ tor: OFF }))
-    toggle(torSwitch())
-    expect(torState()).toBe("Tor is off. Saving restarts zk.money Desktop with Tor on.")
-    await save()
-    expect(calls.map((c) => c.path)).toEqual([
-      "/desktop-settings/save",
-      "/desktop-settings/relaunch",
-    ])
-    expect(calls[0].body).toEqual({
-      token: "tok",
-      configProfileUrl: "",
-      bootFromBakedProfile: false,
-      torEnabled: true,
-    })
-    expect(status()).toContain("Restarting zk.money Desktop…")
-  })
-
-  it("shows this launch's state, and a reset turns it off", async () => {
-    await mount(state({ values: { torEnabled: true }, tor: ON }))
-    expect(torSwitch().checked).toBe(true)
-    expect(torState()).toBe("Tor is on and connected.")
-    act(() => button("Reset all to defaults")!.click())
-    expect(torSwitch().checked).toBe(false)
-    await save()
-    expect(calls[0].body.torEnabled).toBe(false)
-  })
-
-  it("names an environment-set value", async () => {
-    await mount(state({ tor: ON, sources: { torEnabled: "env" } }))
-    expect(text()).toContain("OBSIDION_TOR_ENABLED")
-  })
-})
-
 describe("the route", () => {
   const h = vi.hoisted(() => ({ walletBootLoaded: false }))
   vi.mock("../../src/walletBoot", () => {

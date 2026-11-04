@@ -11,6 +11,7 @@ import {
   type EndpointCommit,
   type EndpointEditor,
 } from "../../../src/ui/endpointsEditor"
+import torCopy from "../../../src/ui/TorEndpointsNote/TorEndpointsNote.copy"
 
 const RECORD = "webwallet.endpoints"
 let root: Root
@@ -150,15 +151,14 @@ describe("the endpoint editor under zk.money Desktop", () => {
   it("with Tor on, says what it covers, what it leaves out, and what a personal key gives away", async () => {
     underLauncher(["l1-proxy", "tor"])
     await mount()
-    expect(shown("endpoints-tor-note")).toContain("Tor is on in zk.money Desktop.")
-    expect(shown("endpoints-tor-note")).toContain("outside Tor")
-    expect(shown("endpoints-l1-key-note")).toContain("identifies you to the provider")
-    expect(shown("endpoints-node-key-note")).toContain("identifies you to the node's operator")
+    expect(shown("endpoints-tor-note")).toBe(torCopy.on + torCopy.outside)
+    expect(shown("endpoints-l1-key-note")).toBe(torCopy.l1RpcKey)
+    expect(shown("endpoints-node-key-note")).toBe(torCopy.nodeKey)
   })
 
   it("with Tor off, says where to turn it on", async () => {
     underLauncher(["l1-proxy"])
     await mount()
-    expect(shown("endpoints-tor-note")).toContain("Tor is off.")
+    expect(shown("endpoints-tor-note")).toBe(torCopy.off + torCopy.outside)
   })
 })

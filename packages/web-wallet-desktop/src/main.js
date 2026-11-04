@@ -16,7 +16,9 @@ const {
   loadEndpoints,
   saveEndpoints,
   settingsPageState,
+  settingsSaveValues,
   torEnabled,
+  torLaunch,
   updateEndpoints,
 } = require("./config")
 const { createL1SubmitBridge } = require("./l1SubmitBridge")
@@ -245,9 +247,15 @@ async function start() {
   }
   let profile = profileState()
 
-  // This launch's Tor; a saved change applies at the next launch.
-  const torOn = torEnabled(config, endpointState)
-  if (torOn && endpointState.sources.torEnabled === "file") {
+  // This launch's Tor; a saved change applies at the next launch. One SOCKS port per launch, so a
+  // restarted Tor keeps the port the proxy and Chrome hold.
+  const { enabled: torOn, socksPort: torSocksPort } = await torLaunch(
+    config,
+    endpointState,
+    freeLoopbackPort,
+  )
+  // Off in the file starts the next launch without Tor only when nothing else turns it on.
+  if (torOn && endpointState.sources.torEnabled === "file" && !config.tor.enabled) {
     turnTorOff = () => updateEndpoints(endpointsFilePath, { torEnabled: false }, settingRules)
   }
 
@@ -285,9 +293,7 @@ async function start() {
     if (useDock) app.dock.setBadge(status && status !== "connected" ? status : "")
   }
 
-  // Before any listener: the wallet never runs with Tor on and not bootstrapped. One SOCKS port
-  // per launch, so a restarted Tor keeps the port its consumers hold.
-  const torSocksPort = torOn ? await freeLoopbackPort() : null
+  // Before any listener: the wallet never runs with Tor on and not bootstrapped.
   if (torOn) {
     const quit = async () => {
       await stopEverything()
@@ -349,7 +355,11 @@ async function start() {
         tor: { saved: torEnabled(config, endpointState), running: torOn, state: torStatus.state() },
       }),
     save: async (body) => {
-      saveEndpoints(endpointsFilePath, body, settingRules)
+      saveEndpoints(
+        endpointsFilePath,
+        settingsSaveValues(endpointsFilePath, body, endpointState, settingRules),
+        settingRules,
+      )
       endpointState = loadEndpoints(endpointsFilePath, settingRules)
       profile = profileState()
     },
@@ -357,13 +367,14 @@ async function start() {
     relaunch: async () => {
       if (torEnabled(config, endpointState) === torOn) return walletSession.relaunch()
       restartOnClose = true
+      let status
       try {
-        const status = await walletSession.close()
-        return status === "accepted" ? "restarting" : status
-      } catch (error) {
-        restartOnClose = false
-        throw error
+        status = await walletSession.close()
+      } finally {
+        // Only a close this call started may restart the launcher.
+        restartOnClose = status === "accepted"
       }
+      return status === "accepted" ? "restarting" : status
     },
   }
 

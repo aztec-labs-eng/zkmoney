@@ -179,7 +179,22 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     expect((refusal as Error).message).not.toMatch(/deposit/i)
   })
 
-  it("keeps the group out of every field an error report or analytics event could copy", async () => {
+  /** Every field of an error and its causes, as an error report or analytics event might copy. */
+  const reportable = (error: unknown) => {
+    const fields: unknown[] = []
+    for (let e: unknown = error; e instanceof Error; e = e.cause) {
+      fields.push(e.message, e.stack, e.name, ...Object.values(e))
+    }
+    return JSON.stringify(fields)
+  }
+  const expectNoGroup = (error: unknown) => {
+    const text = reportable(error)
+    expect(text).toContain("/svc/l1")
+    expect(text).not.toMatch(/deposit/i)
+    expect(text.toLowerCase()).not.toContain(A.toLowerCase())
+  }
+
+  it("keeps the group out of every field of a refusal", async () => {
     underLauncher(["l1-proxy", "tor"])
     vi.stubGlobal(
       "fetch",
@@ -191,14 +206,28 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     )({ chain: foundry, retryCount: 0 })
       .request({ method: "eth_chainId" })
       .catch((caught: unknown) => caught)
-    const fields: unknown[] = []
-    for (let e: unknown = error; e instanceof Error; e = e.cause) {
-      fields.push(e.message, e.stack, e.name, ...Object.values(e))
+    expect(error).toBeInstanceOf(Error)
+    expectNoGroup(error)
+  })
+
+  it("keeps the group out of every field of a timeout", async () => {
+    underLauncher(["l1-proxy", "tor"])
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("fetch", hang())
+      const read = l1Transport(
+        config,
+        depositGroup(A),
+      )({ chain: foundry, retryCount: 0 })
+        .request({ method: "eth_chainId" })
+        .catch((caught: unknown) => caught)
+      await vi.advanceTimersByTimeAsync(30_000)
+      const error = await read
+      expect(error).toBeInstanceOf(TimeoutError)
+      expectNoGroup(error)
+    } finally {
+      vi.useRealTimers()
     }
-    const text = JSON.stringify(fields)
-    expect(text).toContain("/svc/l1")
-    expect(text).not.toMatch(/deposit/i)
-    expect(text.toLowerCase()).not.toContain(A.toLowerCase())
   })
 
   it("with Tor on, allows 30 s per request", async () => {

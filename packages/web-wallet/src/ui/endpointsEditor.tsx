@@ -16,8 +16,8 @@ import {
   type EndpointOverrides,
 } from "../config/endpointOverrides"
 import { desktopL1ProxyActive, desktopTorEnabled } from "../platform/desktopBridge"
-import { EndpointNote, TorEndpointsNote } from "./TorEndpointsNote"
-import torCopy from "./TorEndpointsNote.copy"
+import { EndpointNote, TorEndpointsNote } from "./TorEndpointsNote/TorEndpointsNote"
+import torCopy from "./TorEndpointsNote/TorEndpointsNote.copy"
 
 type Field = {
   kind: EndpointKind
