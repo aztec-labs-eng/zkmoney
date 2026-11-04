@@ -120,9 +120,10 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in Exclude<keyof SponsoredPaylinkDeps, "rollupAddress" | "contacts">]: Resource<
-    SponsoredPaylinkDeps[K]
-  >
+  [K in Exclude<
+    keyof SponsoredPaylinkDeps,
+    "rollupAddress" | "contacts" | "owedClaims" | "burnDurations"
+  >]: Resource<SponsoredPaylinkDeps[K]>
 }
 
 /** What the task calls out to, bound late for the suites that mock these modules. */
@@ -172,7 +173,7 @@ export function ticketClaim(
     registrations: Pick<RegistrationStore, "view">
     operations: Pick<Operations, "view">
     backupRotations: BackupRotations | null
-  },
+  } & Pick<SponsoredPaylinkDeps, "owedClaims" | "burnDurations">,
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
@@ -217,7 +218,16 @@ export function ticketClaim(
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
       const rollupAddress = wallet.networkId
-      const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }
+      const deps = {
+        wallet,
+        account,
+        tokenService,
+        teeSigner,
+        contractService,
+        rollupAddress,
+        owedClaims: own.owedClaims,
+        burnDurations: own.burnDurations,
+      }
       // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
       // review it opens reads it too.
       if (await within(io.claimed(deps, fragment), "link claimed", { signal })) {

@@ -89,7 +89,6 @@ import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdr
 import { wallClock } from "../lib/clock"
 import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { legacyUnlisted } from "../platform/storage/storageMigrations/receiveCodeUnlisted"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
@@ -103,6 +102,7 @@ import {
   mergedRows,
   oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
+import { watchWithdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -125,7 +125,7 @@ function views(core: SessionCore) {
         failed: rows.failed || sipa.failed,
       }),
     ),
-    legacyUnlisted,
+    legacy: core.deps.database,
   })
   const base = feedBase(
     requests,
@@ -291,6 +291,8 @@ export function sessionTasks(
           registrations: core.registrations,
           operations: core.operations,
           backupRotations: core.backupRotations,
+          owedClaims: core.owedClaims,
+          burnDurations: core.burnDurations,
         },
       ),
     ]
@@ -470,6 +472,11 @@ export function sessionTasks(
       stops.push(
         onIdle(() => void wake(broadcasts.task)),
         followProving(core.operations),
+        watchWithdrawReports({
+          withdrawals,
+          funnel: core.withdrawFunnel,
+          claims: core.owedClaims,
+        }),
       )
     },
     views: open,

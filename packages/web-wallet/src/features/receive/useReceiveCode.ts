@@ -8,6 +8,7 @@ import {
   useContractServiceContext,
   type Transfers,
   type ContactRow,
+  type ReceiveCode,
   type Requests,
   useResource,
   useStore,
@@ -25,11 +26,10 @@ import {
   currentCode,
   nextCode,
   openCode,
-  receiveCodeKey,
+  receiveCodeId,
   setCodeAmount,
   type CodeDeps,
   type CodeForm,
-  type ReceiveCode,
 } from "./receiveCode"
 
 /** How often a failed or address-less code is retried. */
@@ -122,7 +122,8 @@ export function useReceiveCode(enabled: boolean) {
   const rollupAddress = obsidionWallet?.networkId
   const { contractService } = useContractServiceContext()
   const tokenService = useResource(useSession().token)
-  const { transfers, requests, sipaDeposits, sipaAddresses } = useSession()
+  const { transfers, requests, sipaDeposits, sipaAddresses, receiveCodes } = useSession()
+  /** The code this visit resolved, as committed; a saved code shows only once it is resolved. */
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
@@ -146,11 +147,13 @@ export function useReceiveCode(enabled: boolean) {
       !obsidionWallet ||
       !contractService ||
       !tokenService ||
-      !sipaAddresses
+      !sipaAddresses ||
+      !receiveCodes
     )
       return null
     return {
-      key: receiveCodeKey(rollupAddress, tag),
+      codes: receiveCodes,
+      id: receiveCodeId(rollupAddress, tag),
       readyAddress: () =>
         sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
           console.warn("[receive] no ready address:", err)
@@ -194,16 +197,17 @@ export function useReceiveCode(enabled: boolean) {
     requests,
     sipaDeposits,
     sipaAddresses,
+    receiveCodes,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
   useEffect(() => {
-    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag) return
+    if (!import.meta.env.DEV || !isDemoMode() || !enabled || !tag || !receiveCodes) return
     void import("../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => {
-      setDemoDeps(demoCodeDeps(tag))
+      setDemoDeps(demoCodeDeps(tag, receiveCodes))
       setPayment(demoPayment(location.search))
     })
-  }, [enabled, tag])
+  }, [enabled, tag, receiveCodes])
   const deps = demoDeps ?? walletDeps
 
   // One write at a time: two mints would show one code and leave the other's request behind.

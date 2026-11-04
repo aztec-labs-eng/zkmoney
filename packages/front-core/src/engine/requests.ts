@@ -4,7 +4,7 @@ import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
-import type { Database, Write } from "./database"
+import type { Database, Reads, Write } from "./database"
 import { bestEffort } from "./errors"
 import { loadRecords, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
@@ -145,8 +145,8 @@ export interface RequestsDeps {
   db: Database
   /** `loaded` once every payment source loaded; `failed` when one could not be read. */
   payments: ReadonlyStore<RequestPayments & { loaded: boolean; failed: boolean }>
-  /** Lowercase ids of Receive codes minted without an amount, from before the flag was stored. */
-  legacyUnlisted?: () => Iterable<string>
+  /** The page's database, which holds the ids of older builds' Receive codes minted without an amount. */
+  legacy?: Pick<Reads, "get">
 }
 
 /** What the user, or the payer, does to a request. */
@@ -185,13 +185,13 @@ export function requestTransition(
   }
 }
 
-export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): Requests {
+export function createRequests({ db, payments, legacy }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
     version: 3,
     id: (request) => request.id,
-    migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacyUnlisted }),
+    migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacy }),
     load: "all",
   })
   const resolved = derived([store.view, payments] as const, (saved, paid) => ({

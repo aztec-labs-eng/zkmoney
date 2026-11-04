@@ -218,6 +218,8 @@ async function harness(
         contractService: needs.contractService.resource,
       },
       {
+        owedClaims: own.owedClaims,
+        burnDurations: own.burnDurations,
         auth: own.auth,
         zkJwtProofs: own.zkJwtProofs,
         claims,

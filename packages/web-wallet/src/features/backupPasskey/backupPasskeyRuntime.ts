@@ -409,6 +409,8 @@ export async function buildBackupFlowDeps(input: {
       contractService,
       teeSigner,
       rollupAddress: wallet.networkId,
+      owedClaims: own.owedClaims,
+      burnDurations: own.burnDurations,
     }
   }
   /** Reads pinned to the finalized block, for the portal's release check. */
