@@ -15,6 +15,12 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import {
+  createOwedClaims,
+  memoryBackend,
+  openDatabase,
+  type OwedClaims,
+} from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -124,15 +130,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+/** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
+let claims: OwedClaims
+beforeEach(() => {
+  claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+})
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -152,6 +159,7 @@ const deps = (compliant = true) =>
     contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
     teeSigner: { _id: "enclave" },
     rollupAddress: `0x${"ab".repeat(20)}`,
+    owedClaims: claims,
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
   } as unknown as Parameters<typeof cashOutLink>[0])
 
@@ -269,7 +277,7 @@ describe("cashOutLink", () => {
       // Nothing was owed for the refused link.
       await reportPaylinkClaims(
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-        webStorage,
+        claims,
       )
       expect(claimedEvents()).toHaveLength(1)
     } finally {
@@ -349,7 +357,7 @@ describe("cashOutLink claim reporting", () => {
     // The withdrawals view reporting again finds nothing owed.
     await reportPaylinkClaims(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
+      claims,
     )
     expect(claimedEvents()).toHaveLength(1)
   })
@@ -360,7 +368,7 @@ describe("cashOutLink claim reporting", () => {
     analytics.enabled = true
     await reportPaylinkClaims(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
+      claims,
     )
     expect(claimedEvents()).toHaveLength(0)
   })

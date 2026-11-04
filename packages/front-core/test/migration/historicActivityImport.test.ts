@@ -5,10 +5,8 @@ import {
   ACCOUNT_STORAGE_KEY,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   importHistoricActivity,
-  KEY_SAVINGS_MOVES,
   retiredDatabaseOf,
   retiredSipaDeposit,
-  SavingsMoveStorage,
   TRANSACTIONS_STORAGE_KEY,
   scannedNetworks,
   type RetiredDatabase,
@@ -16,6 +14,8 @@ import {
   type WithdrawalRecord,
 } from "../../src/core"
 import { createTransfers } from "../../src/engine/transfers"
+import { createSavingsMoves } from "../../src/engine/savingsMoves"
+import { KEY_SAVINGS_MOVES } from "../../src/storageMigrations/savingsMoves"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -122,7 +122,7 @@ function setup() {
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
   const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })
-  const savingsMoves = new SavingsMoveStorage(storage)
+  const savingsMoves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
   const deps = (dbs: RetiredDatabase[], ownsStorage?: () => boolean) => ({
     storage,
     readOtherDatabases: readOf(dbs),
@@ -249,7 +249,22 @@ describe("importHistoricActivity", () => {
     })
 
     expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
-    expect(savingsMoves.list()).toEqual([{ ...move("w1", { deposit: claimed }), retired: true }])
+    expect(await savingsMoves.all()).toEqual([
+      { ...move("w1", { deposit: claimed }), retired: true },
+    ])
+  })
+
+  it("skips a retired Savings move that does not read, and carries the rest", async () => {
+    const { savingsMoves, deps } = setup()
+    const good = { withdrawalLocalId: "w1", direction: "in", amount: "5", startTime: 1 }
+    const db = database("7", {
+      scanned: [OLD],
+      withdrawals: [withdrawal({}), withdrawal({ localId: "w2" })],
+      savingsMoves: [good, { withdrawalLocalId: "w2", amount: "5" }] as SavingsMoveRecord[],
+    })
+
+    expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)
+    expect(await savingsMoves.all()).toEqual([{ ...good, retired: true }])
   })
 
   it("dedups link rows by link when they carry no hash", async () => {

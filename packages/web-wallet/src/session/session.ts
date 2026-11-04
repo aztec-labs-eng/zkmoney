@@ -13,6 +13,11 @@ import {
   createBalanceStore,
   createContacts,
   createPreviousAccountWatches,
+  createSavingsMoves,
+  createReceiveCodes,
+  createOwedClaims,
+  createWithdrawFunnel,
+  createBurnDurations,
   createIdentity,
   type AccountRecord,
   createTransfers,
@@ -235,6 +240,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const contacts = signIn ? createContacts({ db }) : null
   const backupRotations = signIn ? createBackupRotations({ db }) : null
   const previousAccountWatches = signIn ? createPreviousAccountWatches({ db }) : null
+  const savingsMoves = createSavingsMoves({ db })
+  const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -282,6 +289,11 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     contacts,
     backupRotations,
     previousAccountWatches,
+    savingsMoves,
+    receiveCodes,
+    owedClaims: createOwedClaims({ db }),
+    withdrawFunnel: createWithdrawFunnel({ db }),
+    burnDurations: createBurnDurations({ db }),
     balanceStore,
     tokenRows,
     account,
@@ -370,6 +382,16 @@ export function openSession(deps: SessionDeps) {
     backupRotations: core.backupRotations,
     /** The watches over the one-key accounts a rotation left; a visitor has none. */
     previousAccountWatches: core.previousAccountWatches,
+    /** The account's Savings moves; a visitor's stays empty. */
+    savingsMoves: core.savingsMoves,
+    /** The account's Receive codes; a visitor has none. */
+    receiveCodes: core.receiveCodes,
+    /** Link claims' `claimed` events still to send. */
+    owedClaims: core.owedClaims,
+    /** The withdraw funnel phases already reported. */
+    withdrawFunnel: core.withdrawFunnel,
+    /** How long this device's recent burns took to mine. */
+    burnDurations: core.burnDurations,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
     /** The account's token rows; a visitor has none. */

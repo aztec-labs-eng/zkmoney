@@ -131,7 +131,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
 }))
 
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_ms: number) => {}))
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
   recordBurnDuration,
@@ -165,7 +165,10 @@ const deps = () =>
     tokenService: { fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }) },
     teeSigner: {},
     rollupAddress: {},
+    burnDurations: BURNS,
   } as unknown as Parameters<typeof claimLinkToL1>[0])
+/** The flow's own burn timing, apart from the session's. */
+const BURNS = { add: async () => {}, samples: async () => [] }
 const screener = { screen: async () => ({ compliant: true }) } as never
 
 const burnArgs = () => {
@@ -244,7 +247,8 @@ describe("claimLinkToL1", () => {
     expect(record.proverTip).toBe(tip.toString())
     expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP - tip, 18))
     expect(recordBurnDuration).toHaveBeenCalledTimes(1)
-    expect(recordBurnDuration.mock.calls[0]![0]).toBeGreaterThanOrEqual(0)
+    expect(recordBurnDuration.mock.calls[0]![0]).toBe(BURNS)
+    expect(recordBurnDuration.mock.calls[0]![1]).toBeGreaterThanOrEqual(0)
   })
 
   it("refuses a link the fee and the tip would consume, before any record exists", async () => {

@@ -18,14 +18,33 @@ export function usePaylinkKit(): PaylinkKit | undefined {
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(useSession().token)
   const teeSigner = useResource(useSession().teeSigner)
+  const { owedClaims, burnDurations } = useSession()
   const contacts = useSession().contacts ?? undefined
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
       obsidionWallet && tokenService && teeSigner && contractService && rollupAddress
-        ? { wallet: obsidionWallet, tokenService, contractService, teeSigner, rollupAddress, contacts }
+        ? {
+            wallet: obsidionWallet,
+            tokenService,
+            contractService,
+            teeSigner,
+            rollupAddress,
+            contacts,
+            owedClaims,
+            burnDurations,
+          }
         : undefined,
-    [obsidionWallet, tokenService, teeSigner, contractService, rollupAddress, contacts],
+    [
+      obsidionWallet,
+      tokenService,
+      teeSigner,
+      contractService,
+      rollupAddress,
+      contacts,
+      owedClaims,
+      burnDurations,
+    ],
   )
 }
 
@@ -50,13 +69,14 @@ export function useLinkExitDeps(): PaylinkExitDeps | undefined {
   const obsidionWallet = useResource(useSession().wallet)
   const rollupAddress = obsidionWallet?.networkId
   const teeSigner = useResource(useSession().teeSigner)
+  const { owedClaims } = useSession()
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
       obsidionWallet && teeSigner && contractService
-        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress }
+        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress, owedClaims }
         : undefined,
-    [obsidionWallet, teeSigner, contractService, rollupAddress],
+    [obsidionWallet, teeSigner, contractService, rollupAddress, owedClaims],
   )
 }
 

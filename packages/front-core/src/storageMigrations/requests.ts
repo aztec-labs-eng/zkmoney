@@ -3,10 +3,11 @@
  * when no supported build older than the one that writes `acct/requests` v3 remains.
  */
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
-import type { Database, Write } from "../engine/database"
+import type { Database, Reads, Write } from "../engine/database"
 import { WalletError } from "../engine/errors"
 import { decodeRecord, encodeRecord } from "../engine/persistentStore"
 import type { RequestStatus, StoredRequest } from "../engine/requests"
+import { LEGACY_UNLISTED_KEY } from "./receiveCodes"
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
 
@@ -36,6 +37,19 @@ function legacyRequests(raw: string | null): [string, StoredRequest][] {
   return [...out]
 }
 
+/** Lowercase ids of the Receive codes older builds minted without an amount, kept apart. */
+async function legacyUnlisted(legacy: Pick<Reads, "get"> | undefined): Promise<Set<string>> {
+  const raw = await legacy?.get(LEGACY_UNLISTED_KEY)
+  if (raw === undefined) return new Set()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return new Set() // the decode boundary: older builds read an unreadable list as none
+  }
+  return new Set(Array.isArray(parsed) ? parsed.map((id) => String(id).toLowerCase()) : [])
+}
+
 function withUnlisted(
   records: [string, StoredRequest][],
   unlisted: ReadonlySet<string>,
@@ -49,11 +63,7 @@ function withUnlisted(
 export async function migrateRequests(
   from: number | undefined,
   w: Write,
-  {
-    db,
-    prefix,
-    legacyUnlisted,
-  }: { db: Database; prefix: string; legacyUnlisted?: () => Iterable<string> },
+  { db, prefix, legacy }: { db: Database; prefix: string; legacy?: Pick<Reads, "get"> },
 ): Promise<void> {
   if (from !== undefined && from !== 1 && from !== 2) {
     throw new WalletError("invariant", `requests: unknown version ${from}`)
@@ -67,6 +77,6 @@ export async function migrateRequests(
     id,
     row.status === "paid" ? { ...row, payerApproved: true } : row,
   ])
-  for (const [id, row] of withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])))
+  for (const [id, row] of withUnlisted(approved, await legacyUnlisted(legacy)))
     w.put(`${prefix}/${id}`, encodeRecord(row))
 }

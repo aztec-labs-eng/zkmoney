@@ -759,7 +759,7 @@ What the code still holds that the design above does not. A change that resolves
 
 | Debt | Resolved by |
 |---|---|
-| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
+| Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
 | Page-wide legacy singletons (`UpgradeActivity.get`, …) hold one account's records for the page; one account per page depends on the reload | ZKM-1763, store by store. |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: once ZKM-1763 converts the other readers, only rollup-migration readers remain, and the load goes with them. |
@@ -776,7 +776,7 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | Tasks and flows read the module-level `session()`, not their own session: among them registration's `unlockedSessionKeys`, `gateWitness`, and the callers outside ZKM-1631 (`cutover/account`, `paylink`, `sipaRecovery`) | ZKM-1687, by slice. `unlockedSessionKeys` goes in ZKM-1710. |
-| `walletStorage` readers outside converted domains: `receiveCode`, auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1707 (`receiveCode`) and ZKM-1625 (the rest). |
+| `walletStorage` readers outside converted domains: auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1625. |
 | Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect and the `TicketSheet` probe | ZKM-1713. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
