@@ -9,7 +9,6 @@ storage packages/front-core/src/core/migration/savedApprovals.ts adapter  # ZKM-
 storage packages/front-core/src/core/migration/upgradeActivity.ts adapter  # ZKM-1625
 storage packages/front-core/src/core/services/paylink/PendingPaylinkMigrationStore.ts adapter  # ZKM-1625
 storage packages/front-core/src/core/services/paylink/PendingPaylinkMigrationStore.ts recordStorage  # ZKM-1625
-storage packages/front-core/src/xmtp/inboxDriver.ts adapter  # ZKM-1763
 storage packages/web-wallet/src/dev/seedDemo.ts walletStorage  # ZKM-1625
 storage packages/web-wallet/src/features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx webStorage  # ZKM-1625
 storage packages/web-wallet/src/features/migration/createWebMetadataMigration.ts webStorage  # ZKM-1625
@@ -18,4 +17,3 @@ storage packages/web-wallet/src/features/migration/oldVersionBalance.ts walletSt
 storage packages/web-wallet/src/features/migration/probeAccountResiduals.ts webStorage  # ZKM-1625
 storage packages/web-wallet/src/features/migration/upgradeLock.ts walletStorage  # ZKM-1625
 storage packages/web-wallet/src/features/migration/upgradeLock.ts webStorage  # ZKM-1625
-storage packages/web-wallet/src/platform/xmtp/WebXmtpClient.ts adapter  # ZKM-1763
