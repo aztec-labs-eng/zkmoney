@@ -35,11 +35,15 @@ export const atPar = async (_direction: VaultMoveDirection, amount: bigint) => (
 
 export interface ConversionAdapter {
   readonly kind: PositionConversion
-  /** Reads the adapters it needs from the executor feature. Throws when the feature lacks one. */
+  /**
+   * Reads the adapters it needs from the executor feature, and anything else from `position`.
+   * Throws when either lacks what it needs.
+   */
   bind(
     client: ConversionClient,
     feature: MultiStepFeature,
     chainId: bigint,
+    position: PositionFeature,
   ): Promise<BoundConversion>
 }
 
@@ -70,7 +74,7 @@ export async function bindVaultConversion(
       `conversion ${position.conversion} has no route`,
     )
   }
-  return adapter.bind(client, args.feature, args.chainId).catch((error: unknown) => {
+  return adapter.bind(client, args.feature, args.chainId, position).catch((error: unknown) => {
     throw new UnsupportedVaultPositionError(
       position.id,
       error instanceof Error ? error.message : String(error),
