@@ -48,14 +48,16 @@ describe("a fresh device", () => {
               main: held.main,
               shares: held.shares,
             })
+            const replayed = fresh.positions.moves.get().records
+            expect(
+              replayed.map((m) => [m.direction, m.phase, m.replayedFrom !== undefined]),
+            ).toEqual([
+              ["out", "claimed", true],
+              ["in", "claimed", true],
+            ])
           },
           { timeout: REPLAY_MS, interval: 5_000 },
         )
-        const replayed = fresh.positions.moves.get().records
-        expect(replayed.map((m) => [m.direction, m.phase, m.replayedFrom !== undefined])).toEqual([
-          ["out", "claimed", true],
-          ["in", "claimed", true],
-        ])
       } finally {
         await fresh.close()
       }
