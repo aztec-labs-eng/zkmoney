@@ -53,6 +53,37 @@ test("packaged metadata is checked outside the app archive", () => {
   }
 })
 
+test("Tor is off by default, and the setting is validated", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-config-"))
+  const previous = process.env.OBSIDION_TOR_ENABLED
+  const write = (config) =>
+    fs.writeFileSync(path.join(root, "config/default.json"), JSON.stringify(config))
+  try {
+    delete process.env.OBSIDION_TOR_ENABLED
+    fs.mkdirSync(path.join(root, "config"))
+    assert.deepEqual(defaults.tor, { enabled: false })
+    write(defaults)
+    assert.equal(loadConfig(root).tor.enabled, false)
+    const metadata = { pageHostname: "wallet.zk.money", passkeyRpId: "auth.zk.money" }
+    assert.deepEqual(composeLauncherConfig(defaults, metadata).tor, { enabled: false })
+    write({ ...defaults, tor: undefined })
+    assert.equal(loadConfig(root).tor.enabled, false)
+    write({ ...defaults, tor: { enabled: true } })
+    assert.equal(loadConfig(root).tor.enabled, true)
+    process.env.OBSIDION_TOR_ENABLED = "0"
+    assert.equal(loadConfig(root).tor.enabled, false)
+    delete process.env.OBSIDION_TOR_ENABLED
+    for (const tor of [true, { enabled: "true" }, []]) {
+      write({ ...defaults, tor })
+      assert.throws(() => loadConfig(root), /tor must be an object/)
+    }
+  } finally {
+    if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
+    else process.env.OBSIDION_TOR_ENABLED = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("OBSIDION_ENCLAVE_TARGET retargets only a build that proxies the enclave", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-enclave-"))
   const previous = process.env.OBSIDION_ENCLAVE_TARGET

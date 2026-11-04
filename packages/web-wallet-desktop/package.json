@@ -11,12 +11,13 @@
     "start": "electron .",
     "test": "node --test \"scripts/*.test.js\" && node scripts/smoke-test.js",
     "test:chrome": "node scripts/relaunch-check.js",
-    "check": "node --check src/main.js && node --check src/config.js && node --check src/tls.js && node --check src/server.js && node --check src/proxy.js && node --check src/chrome.js && node --check src/probe.js && node --check src/walletSession.js && node --check scripts/smoke-test.js && node --check scripts/relaunch-check.js && node --check scripts/preflight-package.js && node --check scripts/compose-config.js && node --check scripts/write-build-meta.mjs",
-    "dist:mac": "electron-builder --mac dmg zip",
-    "dist:win": "electron-builder --win nsis",
-    "dist:linux": "electron-builder --linux AppImage",
-    "dist": "electron-builder --mac dmg zip --win nsis --linux AppImage",
-    "build": "pnpm run check"
+    "check": "node --check src/main.js && node --check src/config.js && node --check src/tls.js && node --check src/server.js && node --check src/proxy.js && node --check src/chrome.js && node --check src/probe.js && node --check src/walletSession.js && node --check src/tor.js && node --check scripts/smoke-test.js && node --check scripts/relaunch-check.js && node --check scripts/preflight-package.js && node --check scripts/compose-config.js && node --check scripts/write-build-meta.mjs && node --check scripts/fetch-tor.js",
+    "dist:mac": "node scripts/fetch-tor.js darwin-arm64 darwin-x64 && electron-builder --mac dmg zip",
+    "dist:win": "node scripts/fetch-tor.js win32-x64 && electron-builder --win nsis",
+    "dist:linux": "node scripts/fetch-tor.js linux-x64 && electron-builder --linux AppImage",
+    "dist": "node scripts/fetch-tor.js all && electron-builder --mac dmg zip --win nsis --linux AppImage",
+    "build": "pnpm run check",
+    "fetch:tor": "node scripts/fetch-tor.js"
   },
   "dependencies": {
     "selfsigned": "^2.4.1"
@@ -27,6 +28,16 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "torBundle": {
+    "version": "16.0",
+    "torVersion": "0.4.9.15",
+    "sha256": {
+      "darwin-arm64": "b8da251eccbe9e82f3681ee3af3c97fb4291c4a4e153e5b824bde48a1117cd6a",
+      "darwin-x64": "5b1860215c26f2d408392d1d79e798a2f81d65eb939510bb94c11f237bd0bfc3",
+      "win32-x64": "2ee123e9167318a3742778ff704e75f01d4780f05a14522d451fe011011077c4",
+      "linux-x64": "cc950ebe9acb80188325c3a2cd8817def7dd7237d6fdcd861bb87b234a0cb2fd"
+    }
   },
   "build": {
     "appId": "money.zk.wallet.desktop",
@@ -57,7 +68,21 @@
         "dmg",
         "zip"
       ],
-      "artifactName": "zkmoney-desktop-mac-${arch}.${ext}"
+      "artifactName": "zkmoney-desktop-mac-${arch}.${ext}",
+      "binaries": [
+        "Contents/Resources/tor/tor",
+        "Contents/Resources/tor/libevent-2.1.7.dylib"
+      ],
+      "extraResources": [
+        {
+          "from": "tor/darwin-${arch}",
+          "to": "tor",
+          "filter": [
+            "**/*",
+            "!.bundle.json"
+          ]
+        }
+      ]
     },
     "dmg": {
       "title": "zk.money Desktop ${version}"
@@ -66,14 +91,34 @@
       "target": [
         "nsis"
       ],
-      "artifactName": "zkmoney-desktop-windows-setup.${ext}"
+      "artifactName": "zkmoney-desktop-windows-setup.${ext}",
+      "extraResources": [
+        {
+          "from": "tor/win32-${arch}",
+          "to": "tor",
+          "filter": [
+            "**/*",
+            "!.bundle.json"
+          ]
+        }
+      ]
     },
     "linux": {
       "category": "Finance",
       "target": [
         "AppImage"
       ],
-      "artifactName": "zkmoney-desktop-linux-${arch}.${ext}"
+      "artifactName": "zkmoney-desktop-linux-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "tor/linux-${arch}",
+          "to": "tor",
+          "filter": [
+            "**/*",
+            "!.bundle.json"
+          ]
+        }
+      ]
     }
   }
 }
