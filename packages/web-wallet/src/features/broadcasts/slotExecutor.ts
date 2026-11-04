@@ -9,6 +9,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getAddress, type Address, type Hex } from "viem"
+import { sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertSubsidySweepsSipa,
@@ -58,6 +59,8 @@ export interface SipaPublishInputs {
   messageSecret: Fr
   intent: SipaIntent
   sipaArgs: SipaRecoverCandidate["args"]
+  /** The factory the address deploys through: its SIPA set's. */
+  sipaFactory: Address
 }
 
 /** Publish inputs read back from a record, with the CREATE2 origin they came from. */
@@ -89,14 +92,30 @@ export function publishInputsFromRecord(
     messageSecret: Fr.fromHexString(record.messageSecret),
     intent,
     sipaArgs: candidate.args,
+    sipaFactory: candidate.sipaFactory,
     candidate,
   }
 }
 
 /**
+ * Whether `candidate` deploys through the deployment's factory, or is of one of its earlier SIPA
+ * sets.
+ */
+export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvTuple): boolean {
+  if (candidate.sipaFactory.toLowerCase() === tuple.sipaFactory?.toLowerCase()) return true
+  const forwardingTable =
+    "forwardingTable" in candidate.args ? candidate.args.forwardingTable : undefined
+  return !!sipaGenerationOf(tuple, {
+    sipaFactory: candidate.sipaFactory,
+    forwardingTable,
+    implementation: candidate.args.implementation,
+  })
+}
+
+/**
  * What an address that no longer re-derives still publishes: its record, provided the record's args
- * deploy exactly that address under this deployment's factory. An address of another factory is not
- * this deployment's to publish; its record stays for recovery.
+ * deploy exactly that address under one of the deployment's SIPA sets. An address of another set is
+ * not this deployment's to publish; its record stays for recovery.
  */
 async function recordedPublishInputs(
   record: SipaDeposit | undefined,
@@ -104,8 +123,7 @@ async function recordedPublishInputs(
 ): Promise<SipaPublishInputs | null> {
   const recorded = publishInputsFromRecord(record)
   if (!recorded || !record) return null
-  const factory = requireTupleField(tuple, "sipaFactory") as Address
-  if (recorded.candidate.sipaFactory.toLowerCase() !== factory.toLowerCase()) return null
+  if (!isKnownSipaSet(recorded.candidate, tuple)) return null
   const predicted = await predictSipaCandidate(l1PublicClient(getConfig()), recorded.candidate)
   return predicted.toLowerCase() === record.sipaAddress.toLowerCase() ? recorded : null
 }
@@ -164,18 +182,29 @@ async function broadcastSipa(
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =
     derived.address.toLowerCase() === record.sipaAddress.toLowerCase()
-      ? { ...derived, messageSecret: derived.resolution.messageSecret }
+      ? {
+          ...derived,
+          messageSecret: derived.resolution.messageSecret,
+          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        }
       : await recordedPublishInputs(record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired", "the address no longer derives")
-  const { address, user, messageSecret, intent, sipaArgs } = inputs
+  const { address, user, messageSecret, intent, sipaArgs, sipaFactory } = inputs
   const [deployed, routes] = await Promise.all([
     readSipaDeployed(publicClient, address),
-    getSipaSweepRoutes(config, tuple, sipaArgs, "deposit", requireTupleField(tuple, "token")),
+    getSipaSweepRoutes(
+      config,
+      tuple,
+      sipaArgs,
+      "deposit",
+      requireTupleField(tuple, "token"),
+      sipaFactory,
+    ),
   ])
   if (!deployed && !("recoveryAddress" in sipaArgs)) {
     await assertSubsidySweepsSipa(publicClient, {
       routes,
-      sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+      sipaFactory,
       intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
@@ -197,7 +226,7 @@ async function broadcastSipa(
     intentHash: intent.intentHash,
     sipa: address,
     deployed,
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    sipaFactory,
     intent: OxideSipaIntent.Deposit,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
