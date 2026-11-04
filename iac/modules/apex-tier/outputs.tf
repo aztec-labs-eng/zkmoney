@@ -8,5 +8,5 @@ output "distribution_domain_name" {
 }
 
 output "site_bucket" {
-  value = one(aws_s3_bucket.site[*].id)
+  value = aws_s3_bucket.site.id
 }
