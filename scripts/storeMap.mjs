@@ -22,7 +22,8 @@ const CHANNEL_IMPLEMENTATIONS = [
 const DIRECT_ALLOWED = ["packages/web-wallet/src/platform/storage/", "packages/web-wallet/src/dev/"]
 
 // The keys each channel may hold, and the key type that allows any key it types. A trailing `*` is
-// a prefix.
+// a prefix. DEVICE mirrors `DeviceStorageKey` in packages/web-wallet/src/platform/storage/
+// rollupStorage.ts, and TAB mirrors `TabKey` in packages/web-wallet/src/platform/storage/tabStash.ts.
 const DEVICE = {
   keys: ["webwallet.endpoints", "zkm_bid", "webwallet.attribution", "webwallet.inbound-invite"],
   type: "DeviceStorageKey",

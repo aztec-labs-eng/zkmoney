@@ -31,6 +31,7 @@ import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { peekTicketSignup, updateTicketSignup } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
 import {
@@ -304,7 +305,7 @@ export function OnboardingScreen({
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
   // wizard owns the marker outright; a pending reservation only the link its terms name.
-  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
+  const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
   const pendingUrgent =
     openPending &&
@@ -375,7 +376,7 @@ export function OnboardingScreen({
     withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
     onCommit: (tip, speed, fee) => {
-      updateTicketSignup({ proverTip: tip.toString(), speed, ...feeField(fee) })
+      updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(fee) })
       return record
         ? commitRegistrationProverTip(rendered.registrations, record, tip, speed, fee)
         : undefined

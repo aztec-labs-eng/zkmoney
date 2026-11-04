@@ -51,6 +51,7 @@ import {
   isPhysicalOnly,
   preferredSlot,
   recordPasskeyEnvironment,
+  type PasskeyEnvironmentStore,
   recoverPubkeyFromAssertions,
   runPasskeyAssertion,
   runPasskeyCreation,
@@ -71,7 +72,7 @@ import {
   type CachedMsk,
   type SessionLock,
 } from "../storage/activeStorage"
-import type { Device } from "../storage/deviceKeys"
+import { writeDeviceKeys, type Device } from "../storage/deviceKeys"
 import { holdsAccountRecords } from "../storage/WebStorageAdapter"
 import {
   type AlphaAuthProvider,
@@ -87,7 +88,6 @@ import {
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
-import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import {
@@ -341,6 +341,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private readonly database: Database
   /** The page's device keys: the session tuple and the passkey map. */
   readonly device: Device
+  /** The last passkey environment, in the device's keys. */
+  private readonly environment: PasskeyEnvironmentStore
   private readonly withSessionLock: SessionLock
   readonly rpId: string
   private readonly rpName: string
@@ -386,6 +388,10 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
     this.database = options.database
     this.device = options.device
+    this.environment = {
+      last: () => options.device.get().passkeyEnv,
+      save: (record) => writeDeviceKeys(options.database, { passkeyEnv: JSON.stringify(record) }),
+    }
     this.withSessionLock = options.sessionLock
     this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
     this.rpId = options.rpId
@@ -698,10 +704,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
         // Assertions carry no provider id; the creation record does, when this browser made the
         // key. The record waits on Client Hints and never holds the ceremony.
         const known = await this.identityMap.get(result.credentialId)
-        void recordPasskeyEnvironment(
-          { aaguid: known?.prfAaguid, posture },
-          PASSKEY_ENVIRONMENT_KEY,
-        )
+        void recordPasskeyEnvironment({ aaguid: known?.prfAaguid, posture }, this.environment)
       },
     })
   }
@@ -1188,13 +1191,13 @@ export class WebAlphaAuthService implements AlphaAuthService {
               },
               posture,
             },
-            PASSKEY_ENVIRONMENT_KEY,
+            this.environment,
           )
         }
       },
     })
     const { created, slot, prfOutput, securityKey, backupEligible } = await (localCreation
-      ? countingLocalRefusals(creating)
+      ? countingLocalRefusals(this.database, creating)
       : creating
     ).catch((err: unknown) => {
       if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true

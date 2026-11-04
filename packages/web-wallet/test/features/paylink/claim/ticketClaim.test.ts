@@ -21,6 +21,7 @@ import { runUserFlow } from "../../../../src/features/provingGate"
 import { createClaims } from "../../../../src/features/paylink/claims"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import {
   claimLinkId,
@@ -191,7 +192,7 @@ async function harness(
   read: Partial<PaymentLink> = {},
   withdrawals: Pick<Withdrawals, "ready" | "list"> = session().withdrawals,
 ) {
-  stashClaimLink(PAYLINK_FRAGMENT)
+  stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   readEarlier(read)
   await seedRegistration(pendingRecord({ terms: ticket }))
   const claims = createClaims()

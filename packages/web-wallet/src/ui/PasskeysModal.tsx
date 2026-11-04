@@ -22,6 +22,7 @@ import {
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -77,7 +78,7 @@ import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
-import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
+import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { handOffAccount, useSession } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
@@ -522,10 +523,10 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, device, identity } = useSession()
+  const { auth, database, device, identity } = useSession()
   const obsidionWallet = useResource(useSession().wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
-  const [names, setNames] = useState(readPasskeyNames)
+  const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -653,7 +654,7 @@ export function PasskeysModal({
                   key={row.pubkeyHex}
                   row={row}
                   name={names[row.pubkeyHex]}
-                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
+                  onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
                 />
               ))}
             </div>

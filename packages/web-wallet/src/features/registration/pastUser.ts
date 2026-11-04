@@ -4,7 +4,7 @@ import type { Config } from "wagmi"
 import { memoryStore, useResource, useStore } from "@obsidion/front-core"
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import type { tabStash } from "../../platform/storage/tabStash"
+import type { TabKey, tabStash } from "../../platform/storage/tabStash"
 import { getConfig } from "../../config/env"
 import { collectOnboardingKeys } from "../../session/account"
 import { isWalletRejection } from "../../session/l1Wallet"
@@ -66,7 +66,7 @@ export interface PastUserVerified extends PastUserProof {
 }
 
 const VERIFIED_KEY = "zkm.pastUserVerified"
-const checkKey = (owner: string) => `zkm.pastUserCheck.${owner}`
+const checkKey = (owner: string): TabKey => `zkm.pastUserCheck.${owner}`
 
 /**
  * The page's past-user check: one at a time, so closing its modal leaves it running and its result

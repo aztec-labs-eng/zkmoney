@@ -44,7 +44,6 @@ vi.mock("../../../src/features/registration/openRegistration", async (importOrig
 }))
 vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../../../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,

@@ -14,6 +14,7 @@ import words from "./OpenInBrowser.copy"
 import styles from "./OpenInBrowser.module.css"
 import { hasConnectStash } from "../../contacts/connectReceive"
 import { peekClaimStash } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { useSession } from "../../../session/session"
 import { stampLandingSource, withLandingSource } from "../../../lib/trafficSource"
 import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "../inAppCardTelemetry"
@@ -38,7 +39,7 @@ function wayOut(path: string | undefined, routerState: unknown, grant: string | 
   const href = currentOpenInBrowserHref(url)
   if (!href) return { kind: "none" }
   if (hash || new URLSearchParams(search).get("next")?.includes("#")) return { kind: "hint" }
-  if (routerState != null || peekClaimStash() || hasConnectStash() || grant) {
+  if (routerState != null || peekClaimStash(tabStash) || hasConnectStash(tabStash) || grant) {
     return { kind: "reopen" }
   }
   return { kind: "link", href, url }

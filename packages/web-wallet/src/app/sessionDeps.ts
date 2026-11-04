@@ -45,6 +45,7 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
+import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -171,6 +172,7 @@ export function openPage(
   const database = openDatabase(opfsBackend)
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
+  bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
     core,

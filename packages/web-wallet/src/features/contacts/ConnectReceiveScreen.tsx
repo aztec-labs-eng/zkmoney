@@ -26,6 +26,7 @@ import {
   takeConnectStash,
   type ConnectPreview,
 } from "./connectReceive"
+import { tabStash } from "../../platform/storage/tabStash"
 import { verifyTag } from "./registryResolution"
 
 type ViewState =
@@ -60,7 +61,7 @@ export function ConnectReceiveScreen() {
     // In-app navigations reach here without passing the App-mount capture — stash-and-strip again
     // (no-op when the fragment is already gone), then consume.
     stashInboundConnect()
-    const stash = takeConnectStash()
+    const stash = takeConnectStash(tabStash)
     if (!stash) {
       navigate("/contacts", { replace: true })
       return

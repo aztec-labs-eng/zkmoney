@@ -8,9 +8,9 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
-import { GOOGLE_CALLBACK_PATH } from "../../src/features/paylink/googleAuth"
+import { GOOGLE_CALLBACK_PATH, GOOGLE_RELAY_CHANNEL } from "../../src/features/paylink/googleRelay"
 import { ACTIVE_TAB_LOCK, STALLED_AFTER_MS } from "../../src/platform/storage/activeTabLifecycle"
-import { activeRollup, rollupKey } from "../../src/platform/storage/rollupStorage"
+import { activeRollup } from "../../src/platform/storage/rollupStorage"
 import { closeWalletStore } from "../../src/platform/storage/walletStorage"
 import { FakeLocks } from "../support/fakeLocks"
 import { testWalletDbs } from "../support/fakeWalletDb"
@@ -423,9 +423,11 @@ describe("BootGate", () => {
     const request = vi.spyOn(fake, "request")
     vi.spyOn(window, "close").mockImplementation(() => {})
     history.replaceState(null, "", `${GOOGLE_CALLBACK_PATH}#state=s&id_token=t`)
+    const opener = new BroadcastChannel(GOOGLE_RELAY_CHANNEL)
+    const relayed = new Promise<unknown>((resolve) => (opener.onmessage = (e) => resolve(e.data)))
     await render()
-    const relayed = localStorage.getItem(rollupKey("obsidion-google-callback:s"))
-    expect(JSON.parse(relayed!)).toMatchObject({ idToken: "t", state: "s" })
+    await expect(relayed).resolves.toMatchObject({ idToken: "t", state: "s" })
+    opener.close()
     expect(request).not.toHaveBeenCalled()
     expect(fake.isHeld(ACTIVE_TAB_LOCK)).toBe(true)
     expect(h.createPxeStore).not.toHaveBeenCalled()

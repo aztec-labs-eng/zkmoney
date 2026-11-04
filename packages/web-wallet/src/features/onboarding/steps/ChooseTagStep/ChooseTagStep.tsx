@@ -3,6 +3,7 @@ import { flushSync } from "react-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
+import { useSession } from "../../../../session/session"
 import { OnboardingCard } from "../../OnboardingCard"
 import {
   nameIsUnavailable,
@@ -68,7 +69,8 @@ export function ChooseTagStep({
 }) {
   const [typed, setTyped] = useState(normalizeTag(initialHandle ?? "") ?? "")
   // The phone intro covers the form: it stays out of reach until the intro is opened.
-  const [covered, setCovered] = useState(ticketIntroShows)
+  const { device } = useSession()
+  const [covered, setCovered] = useState(() => ticketIntroShows(device.get().ticketIntroSeen))
   const field = useRef<HTMLInputElement>(null)
   // On a phone focusing the field opens the keyboard and scrolls the sheet: the user taps it instead.
   const phone = usePhoneLayout()

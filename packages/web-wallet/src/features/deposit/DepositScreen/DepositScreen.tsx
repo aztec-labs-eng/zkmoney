@@ -82,10 +82,7 @@ import { useL1Wallet } from "../../../session/l1Wallet"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "../OneTimeAddressWarning"
-import {
-  DepositPrivacyDisclaimer,
-  isDepositPrivacyDisclaimerHidden,
-} from "../DepositPrivacyDisclaimer"
+import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import {
   CoinIcon,
   DepositAddressSheet,
@@ -297,7 +294,9 @@ function DepositScreenBody({
     () => coins.find((t) => t.address === tokens.settlement.address) ?? coins[0]!,
   )
   const settlement = settlementOf(tokens, token)
-  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
+  const [disclaimer, setDisclaimer] = useState(
+    () => !session.device.get().hideDepositPrivacyDisclaimer,
+  )
   const [facts, setFacts] = useState<DepositDisplayFacts>()
   const [factsFailed, setFactsFailed] = useState(false)
   const [factsAttempt, setFactsAttempt] = useState(0)

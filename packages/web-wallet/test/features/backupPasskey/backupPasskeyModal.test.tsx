@@ -165,7 +165,7 @@ import {
   sent,
   signedRecord,
 } from "../../support/backupAdd"
-import { seedDeviceKeys, testCore } from "../../support/page"
+import { committed, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { BackupReminderLine } = await import(
@@ -307,6 +307,8 @@ const rowRoles = () =>
   )
 const press = (testId: string) =>
   act(async () => container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click())
+/** Waits for the name's write to commit. */
+const saved = () => act(async () => testCore().database.write(async () => {}))
 const nameInput = () => container.querySelector<HTMLInputElement>('[data-testid="passkey-name"]')!
 const typeName = (value: string) => {
   const el = nameInput()
@@ -344,11 +346,10 @@ describe("the Passkeys modal's key list", () => {
     await press("passkey-rename")
     typeName("  Work   laptop ")
     await press("passkey-name-save")
+    await saved()
     expect(rowTitles()).toEqual(["Work laptop"])
     expect(rowRoles()).toEqual(["Sign-up"])
-    expect(JSON.parse(localStorage.getItem("webwallet.passkey-names")!)).toEqual({
-      [hexOf(ROOT_KEY)]: "Work laptop",
-    })
+    expect(committed().passkeyNames).toEqual({ [hexOf(ROOT_KEY)]: "Work laptop" })
 
     await act(async () => root.unmount())
     container.remove()
@@ -361,8 +362,9 @@ describe("the Passkeys modal's key list", () => {
     await act(async () => {
       nameInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     })
+    await saved()
     expect(rowTitles()).toEqual(["iCloud Keychain"])
-    expect(localStorage.getItem("webwallet.passkey-names")).toBe("{}")
+    expect(committed().passkeyNames).toEqual({})
   })
 })
 

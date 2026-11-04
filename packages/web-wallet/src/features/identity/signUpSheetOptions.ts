@@ -21,13 +21,16 @@ export function signUpSheetOptions(input: {
   reach: PhoneReach
   preferred?: SignUpChoice
   reopened?: SheetReopen
+  /** The device's `localRefusals`. */
+  refusals: number
 }): SignUpOptions {
   const extension = passkeyExtensionFor()
   const ua = currentUserAgentInfoSync()
+  const { refusals, ...probed } = input
   return signUpOptionsFor({
-    ...input,
+    ...probed,
     extension,
-    refusedOften: localRefusalsOverLimit(extension !== "none"),
+    refusedOften: localRefusalsOverLimit(extension !== "none", refusals),
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
   })

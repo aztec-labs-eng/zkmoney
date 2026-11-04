@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
+import { isDust, useStore, type BackupRotationRecord } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { usdAtomicFloor } from "../../ui/format"
 import { PasskeysModal } from "../../ui/PasskeysModal"
-import { useHideBalances } from "../../ui/prefs"
+import { useSession } from "../../session/session"
 import {
   previousAccountActions,
   previousAccountCopy,
@@ -69,7 +69,7 @@ export function PreviousAccountLine() {
   const state = useSyncExternalStore(watcher.subscribe, watcher.getSnapshot)
   const tries = useSyncExternalStore(streak.subscribe, streak.get)
   const rotations = useBackupRotations()
-  const [hideBal] = useHideBalances()
+  const hideBal = useStore(useSession().device, (s) => s.hideBalances)
   const [sheet, setSheet] = useState(false)
   const leave = useRef<AbortController | undefined>(undefined)
   useEffect(() => {

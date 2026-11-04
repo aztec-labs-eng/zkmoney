@@ -57,6 +57,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/Con
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
+import { tabStash } from "./platform/storage/tabStash"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
@@ -227,7 +228,7 @@ function WalletGate() {
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect. While the
   // name claim is pending, /connect goes back to Home, so the replay waits for the claim.
-  if (!claimPending && location.pathname !== "/connect" && hasConnectStash()) {
+  if (!claimPending && location.pathname !== "/connect" && hasConnectStash(tabStash)) {
     return <Navigate to="/connect" replace />
   }
   return (

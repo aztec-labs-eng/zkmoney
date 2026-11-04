@@ -14,7 +14,7 @@ import {
   type IconName,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
-import { saveSetting } from "../../platform/storage/deviceKeys"
+import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { getConfig } from "../../config/env"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
@@ -30,7 +30,6 @@ import { StrandedRecoveryModal } from "../../features/deposit/recovery/StrandedR
 import { NON_CONTACT_REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useNonContactRequests } from "../../features/requests/useNonContactRequests"
 import { RESET_PATH } from "../ResetScreen"
-import { useHideBalances } from "../prefs"
 import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
@@ -71,8 +70,8 @@ function Section({ label, children }: { label: ReactNode; children: ReactNode })
 export function SettingsScreen() {
   const navigate = useNavigate()
   const config = getConfig()
-  const [hideBal, setHideBal] = useHideBalances()
   const { database, device, identity: entered } = useSession()
+  const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
   const nonContact = useNonContactRequests()
@@ -143,7 +142,12 @@ export function SettingsScreen() {
           <SettingsRow
             icon="eye-off"
             label="Hide balance"
-            trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
+            trailing={
+              <GradientToggle
+                isOn={hideBal}
+                onChange={(on) => savePrefs(database, { hideBalances: String(on) })}
+              />
+            }
           />
           <SettingsRow
             icon="database"

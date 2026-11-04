@@ -13,6 +13,7 @@ import {
   type ClaimInputs,
 } from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
 import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
@@ -117,7 +118,7 @@ const noTick = () => {}
 
 /** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
-  stashClaimLink(PAYLINK_FRAGMENT)
+  stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   if (registration) await seedRegistration(pendingRecord({ terms: registration }))
   await session().withdrawals.ready
   await loadRecords(session().registrations.view)
@@ -262,7 +263,7 @@ describe("Home's claim sheet", () => {
 
   it("clears a fragment that does not decode and closes", async () => {
     const onDone = vi.fn()
-    stashClaimLink("not-a-link")
+    stashClaimLink(tabStash, "not-a-link")
     openClaimFlow(session(), "not-a-link", () => ({
       requested: false,
       onDone,
@@ -272,7 +273,7 @@ describe("Home's claim sheet", () => {
       detecting: false,
     })).start(new AbortController().signal)
     expect(onDone).toHaveBeenCalledOnce()
-    expect(peekClaimStash()).toBeNull()
+    expect(peekClaimStash(tabStash)).toBeNull()
   })
 
   it("publishes what the sheet decided of the link's funding as it reacts and as it ends", async () => {
@@ -364,9 +365,9 @@ describe("the claim sheet of a ticket signup's link", () => {
     const h = await sheet({}, ticket())
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "confirmed" }))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
+    expect(peekClaimStash(tabStash)).toBe(PAYLINK_FRAGMENT)
     await burn("done")
-    await vi.waitFor(() => expect(peekClaimStash()).toBeNull())
+    await vi.waitFor(() => expect(peekClaimStash(tabStash)).toBeNull())
     expect(h.inputs.onDone).toHaveBeenCalled()
   })
 
@@ -375,7 +376,7 @@ describe("the claim sheet of a ticket signup's link", () => {
     await burn("failed")
     await seedRegistration(pendingRecord({ terms: ticket(), phase: "failed_taken" }))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(peekClaimStash()).toBe(PAYLINK_FRAGMENT)
+    expect(peekClaimStash(tabStash)).toBe(PAYLINK_FRAGMENT)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
   })
 })
