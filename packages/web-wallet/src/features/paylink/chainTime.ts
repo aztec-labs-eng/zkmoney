@@ -98,9 +98,8 @@ export function subscribeToChainSeconds(
     // Paused while the tab is hidden: the value's only consumer is a label on screen, and a read
     // on return means nothing renders against a stale tip.
     const hidden = () => document.visibilityState === "hidden"
-    const stopPolling = pace.every(CHAIN_POLL_MS, () =>
-      hidden() ? undefined : readTip(node, clock),
-    )
+    const tick = () => (hidden() ? undefined : readTip(node, clock))
+    const stopPolling = pace.every(CHAIN_POLL_MS, tick) // slice-check-ignore: ZKM-1778
     // The handler also runs at once with the current state, which the read above already covers.
     let returning = false
     const stopWatching = whenVisibilityChanges({

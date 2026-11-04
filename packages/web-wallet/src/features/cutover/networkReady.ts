@@ -26,7 +26,7 @@ function poll(node: ProvenReader, pace: Pick<Pace, "after">) {
   polling = true
   const tick = async () => {
     const done = await readNetworkReady(node).catch(() => false)
-    if (!done) pace.after(POLL_MS, () => void tick())
+    if (!done) pace.after(POLL_MS, () => void tick()) // slice-check-ignore: ZKM-1625
   }
   void tick()
 }
