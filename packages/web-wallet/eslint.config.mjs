@@ -194,7 +194,6 @@ export default migrated({
     "test/features/deposit/sipa/sipaSlots.test.ts",
     "test/features/deposit/sipa/sipaPoolRefill.test.ts",
     "test/features/broadcasts/slotExecutorLanded.test.ts",
-    "test/features/broadcasts/oweRepublish.test.ts",
     "test/features/withdraw/rescanWithdrawals.test.ts",
     "test/features/registration/chooseOwnName.test.ts",
     "test/features/registration/claimRestart.test.ts",

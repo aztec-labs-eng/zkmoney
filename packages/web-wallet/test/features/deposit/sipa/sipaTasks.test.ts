@@ -55,7 +55,7 @@ function start() {
     custody: custody.readonly,
     stamps: createFundingStamps(store),
     refreshBalance: async () => {},
-    republish: async () => false,
+    wakeBroadcasts: () => {},
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
   stops.push(

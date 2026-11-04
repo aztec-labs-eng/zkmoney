@@ -134,8 +134,8 @@ export interface SipaPipelineDeps {
   stamps: FundingStamps
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
-  /** Owes `sipa`'s broadcast again, landing only from L2 block `sinceBlock`; false when it cannot. */
-  republish(sipa: Address, sinceBlock: number): Promise<boolean>
+  /** Runs the broadcasts a pass owes again. */
+  wakeBroadcasts(): void
 }
 
 /** A pass's inputs read once per run. */
@@ -207,12 +207,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       registrationScheduleFor: (sipa: string) =>
         registrationScheduleForSipa(deps.registrations, sipa),
       onFundingWalletDetected: upsertDepositL1WalletContact,
-      onSweptAddressFunded: async (sipa: Address) => {
-        if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
-          console.warn(`[sipa] ${sipa} has no broadcast to repeat; stuck exits remain`)
-      },
-      onSweepOverdue: async (sipa: Address) =>
-        deps.republish(sipa, Number(await wallet.node.getBlockNumber())),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
@@ -322,6 +316,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
+  /** A scan pass: the broadcasts it owes again run at once. */
+  const scanPass = async (pass: Parameters<typeof scanSipaDeposits>[0]) => {
+    const result = await scanSipaDeposits(pass)
+    if (result.republished > 0) deps.wakeBroadcasts()
+    return result
+  }
+
   /** What every pass leaves for the screens and the funding stamps. */
   const observed = async (result: SipaScanResult) => {
     if (result.chainTime !== undefined) chainTime.set(result.chainTime)
@@ -339,7 +340,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(store, wallet.networkId)
-          return scanSipaDeposits({
+          return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: false,
             signal,
@@ -374,7 +375,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           const candidates = deps.visible.get()
             ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
             : []
-          return scanSipaDeposits({
+          return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
             resolverCandidates: candidates,
@@ -431,7 +432,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       await readyValue(deps.discovery)
       return oneAtATime("passFor", undefined, async () => {
         const inputs = await railInputs(store, wallet.value.networkId)
-        const scanned = await scanSipaDeposits({
+        const scanned = await scanPass({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
           discover: true,
         })

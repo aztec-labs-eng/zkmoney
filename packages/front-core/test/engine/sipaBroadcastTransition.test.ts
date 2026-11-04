@@ -183,6 +183,27 @@ describe("sipaDepositTransition: broadcasts", () => {
     expect(next?.broadcast?.republishSince).toBeUndefined()
   })
 
+  it("owes a resweepable address with no broadcast one its record rebuilds", () => {
+    const origin = (resweepable: boolean) =>
+      ({ protocol: "legacy-eoa", resweepable } as SipaDeposit["origin"])
+    const republish: SipaDepositEvent = { type: "broadcastRepublish", sinceBlock: 9, at: NOW }
+
+    expect(
+      sipaDepositTransition({ ...record(), origin: origin(true) }, republish, NOW)?.broadcast,
+    ).toEqual({
+      kind: "deposit",
+      source: { type: "slot" },
+      state: "queued",
+      createdAt: NOW,
+      failures: 0,
+      fundedAt: NOW,
+      republishSince: 9,
+    })
+    expect(
+      sipaDepositTransition({ ...record(), origin: origin(false) }, republish, NOW),
+    ).toBeUndefined()
+  })
+
   it("makes a shown pool broadcast the user's, and funds move an owed slot to the front", () => {
     const pool = record(job("queued", { kind: "pool", failures: 2, retryAt: NOW + 9 }))
     expect(sipaDepositTransition(pool, { type: "shown", at: NOW }, NOW)).toMatchObject({

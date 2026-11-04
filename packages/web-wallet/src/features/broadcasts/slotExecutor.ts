@@ -34,7 +34,6 @@ import {
   type BroadcastExecutor,
   type BroadcastJobOf,
   type SipaDeposit,
-  type SipaDeposits,
   type SipaRecoverCandidate,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
@@ -276,34 +275,6 @@ export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<Broadcas
       })
     },
   }
-}
-
-/**
- * Owes `sipa`'s broadcast again, landing only from L2 block `sinceBlock`: the record's own, else one
- * its record rebuilds. A device that never broadcast the address, such as a new browser, or one
- * holding a resolver's or a previous account's address, has none of its own. False when neither
- * exists, as for a registration's or a rotation's address without its signed inputs.
- */
-export async function oweRepublish(
-  store: SipaDeposits,
-  sipa: string,
-  sinceBlock: number,
-): Promise<boolean> {
-  const at = Date.now()
-  const record = await store.get(sipa)
-  if (record?.broadcast) {
-    await store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at })
-    return true
-  }
-  if (!record || !(await recordedPublishInputs(record, await getOxideTuple(getConfig()))))
-    return false
-  await store.oweBroadcast(sipa, {
-    kind: "deposit",
-    source: { type: "slot" },
-    fundedAt: at,
-    republishSince: sinceBlock,
-  })
-  return true
 }
 
 /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
