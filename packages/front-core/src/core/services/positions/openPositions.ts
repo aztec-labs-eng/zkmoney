@@ -2,17 +2,15 @@ import type { OxideBridge, OxideDeployment } from "@obsidion/core/oxide"
 import { WalletError } from "../../../engine/errors"
 import { positionCatalog } from "../../../engine/positions"
 import type { PositionListing } from "../../../engine/positions"
-import type { Resource } from "../../../engine/resource"
 import type { Task } from "../../../engine/runtime"
 import { listPositions, readyPosition } from "./listPositions"
 import { buildPositionMove, runPositionMove } from "./positionMoveFlows"
 import type { PositionsDeps } from "./positionMoveFlows"
 import { positionsTasks } from "./settlePositionMoves"
+import type { PositionsTaskNeeds } from "./settlePositionMoves"
 import type { Positions } from "./types"
 
-export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed"> {
-  /** The settle task runs while it is ready. */
-  wallet: Resource<unknown>
+export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed">, PositionsTaskNeeds {
   /** The profile's `positions`. */
   listings: readonly PositionListing[]
   deployment: OxideDeployment
@@ -40,7 +38,7 @@ async function recoverPositionMove(
 
 /** The account's positions, as the profile lists them. */
 export function openPositions(open: OpenPositionsDeps): PositionsService {
-  const { listings, deployment, pinned, wallet, ...rest } = open
+  const { listings, deployment, pinned, wallet, milestones, ...rest } = open
   const listed = listPositions(positionCatalog(deployment, pinned, listings), rest.conversions)
   const deps: PositionsDeps = { ...rest, listed }
   const { routes, account, conversions } = deps
@@ -72,6 +70,6 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
     recover: (featureId, id) => recoverPositionMove(deps, featureId, id),
     moves: deps.moves.list,
     withdrawals: deps.withdrawals.list,
-    tasks: positionsTasks(deps, wallet),
+    tasks: positionsTasks(deps, { wallet, milestones }),
   }
 }

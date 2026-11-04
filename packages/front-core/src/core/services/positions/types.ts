@@ -7,6 +7,7 @@ import type {
   VaultLimits,
   VaultMove,
   VaultMoveArgs,
+  VaultMoveBurn,
   VaultMoveDeposit,
   VaultMoveQuote,
   VaultRouteDeployment,
@@ -87,6 +88,8 @@ export interface VaultRoutes {
   commitment(secret: Fr, recipient: AztecAddress): Promise<Hex>
   /** The L1 head, where a move's deposit search starts. */
   head(): Promise<bigint>
+  /** The first L1 block at or after `timeMs`; the head when L1 has not reached it. */
+  blockAt(timeMs: number): Promise<bigint>
 }
 
 export interface PositionBurn {
@@ -125,6 +128,8 @@ export interface PositionsAccount {
   ): Promise<WithdrawalBurnResult>
   /** Waits for the deposit's L1→L2 message and claims it; resolves too when it was claimed. */
   claim(bridge: OxideBridge, deposit: PositionDeposit): Promise<void>
+  /** The account's vault-move burns on `bridge`, read back from their recovery events. */
+  moveBurns(bridge: OxideBridge): Promise<VaultMoveBurn[]>
 }
 
 /** One account's vault positions, by the profile's feature ids. */

@@ -25,7 +25,8 @@ export interface PositionMoveRecord {
   direction: PositionDirection
   /** What left the source: Main's token moving in, shares moving out. */
   amount: bigint
-  quote: VaultMoveQuote
+  /** Absent on a move replayed from chain, which keeps no quote. */
+  quote?: VaultMoveQuote
   route: { steps: string[]; payloadBytes: number }
   /** With the master secret, derives the deposit's claim secret and the recovery salt. */
   nonce: Hex
@@ -41,10 +42,22 @@ export interface PositionMoveRecord {
   l1?: { releaseTx?: Hash; depositTx?: Hash }
   deposit?: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
   failure?: Failure
+  /** The burn's L2 tx, on a move rebuilt from the burn's recovery events. */
+  replayedFrom?: string
 }
+
+/** The phases a replay finds a move in: its deposit made, or not yet. */
+export type ReplayedPhase = Extract<PositionMovePhase, "released" | "depositSeen">
 
 export type PositionMoveEvent =
   | { type: "built"; record: Omit<PositionMoveRecord, "phase" | "startTime"> }
+  | {
+      type: "replayed"
+      record: Omit<PositionMoveRecord, "phase" | "replayedFrom"> & {
+        phase: ReplayedPhase
+        replayedFrom: string
+      }
+    }
   | { type: "burned" }
   | { type: "released"; txHash?: Hash }
   | {
@@ -63,8 +76,8 @@ export const isPositionMoveSettled = (record: Pick<PositionMoveRecord, "phase">)
   TERMINAL.has(record.phase)
 
 /**
- * The one place a move record changes; `undefined` leaves it as it is. `built` alone creates one.
- * Terminal phases take nothing. Only a move not yet released can fail: after the release its funds
+ * The one place a move record changes; `undefined` leaves it as it is. `built` and `replayed`
+ * alone create one. Terminal phases take nothing. Only a move not yet released can fail: after the release its funds
  * sit in the destination portal, and only their claim remains.
  */
 export function positionMoveTransition(
@@ -75,6 +88,7 @@ export function positionMoveTransition(
   if (event.type === "built") {
     return record ? undefined : { ...event.record, phase: "burning", startTime: now }
   }
+  if (event.type === "replayed") return record ? undefined : event.record
   if (!record || TERMINAL.has(record.phase)) return undefined
   switch (event.type) {
     case "burned":

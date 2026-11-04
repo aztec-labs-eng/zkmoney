@@ -115,8 +115,8 @@ it(
     const added = await positions.add(sky, AMOUNT)
     await waitForMoveState(positions, added.id, "done", { ms: MOVE_MS })
     const held = await savings.getBalance()
-    expect(held - escrow.shares).toBeGreaterThanOrEqual(added.quote.minOut)
-    expect(added.quote.relayerTip).toBeLessThanOrEqual(escrow.quote.fee)
+    expect(held - escrow.shares).toBeGreaterThanOrEqual(added.quote!.minOut)
+    expect(added.quote!.relayerTip).toBeLessThanOrEqual(escrow.quote.fee)
     expect(held - escrow.shares).toBeGreaterThanOrEqual(escrow.shares)
 
     const balance = await positions.balance(sky)

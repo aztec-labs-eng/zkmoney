@@ -2,8 +2,10 @@ import type { PositionMoveEvent, PositionMoveRecord } from "../../../engine/posi
 import { task } from "../../../engine/runtime"
 import type { Resource } from "../../../engine/resource"
 import type { Task } from "../../../engine/runtime"
+import type { Milestones } from "../../../engine/milestones"
 import type { PositionsDeps } from "./positionMoveFlows"
 import { readyPosition } from "./listPositions"
+import { replayPositionMoves } from "./replayPositionMoves"
 
 export type SettleDeps = Pick<
   PositionsDeps,
@@ -70,17 +72,45 @@ export async function settlePositionMoves(deps: SettleDeps, signal?: AbortSignal
   }
 }
 
+export interface PositionsTaskNeeds {
+  /** The tasks run while it is ready to claim. */
+  wallet: Resource<unknown>
+  /** Marks `movesReplayed` once the first replay ran. */
+  milestones?: Pick<Milestones, "mark">
+}
+
 /**
- * The positions' runtime tasks, which run while `wallet` is ready to claim. The withdrawal tracker,
- * which they read, runs beside them.
+ * The positions' runtime tasks. `positionsReplay` rebuilds the moves this device has no record of
+ * and claims them, once per session; `positionsSettle` carries every open move on. Their passes run
+ * one at a time, so no deposit is claimed twice at once. The withdrawal tracker, which they read,
+ * runs beside them.
  */
-export function positionsTasks(deps: SettleDeps, wallet: Resource<unknown>): Task[] {
+export function positionsTasks(deps: SettleDeps, needs: PositionsTaskNeeds): Task[] {
+  let passes: Promise<void> = Promise.resolve()
+  const oneAtATime = (pass: () => Promise<void>) => (passes = passes.then(pass, pass))
+  const { wallet, milestones } = needs
   return [
     task("positionsSettle", {
       needs: { wallet },
       every: POSITIONS_SETTLE_EVERY_MS,
       backoff: { baseMs: 5_000, maxMs: 60 * 60_000 },
-      run: ({ signal }) => settlePositionMoves(deps, signal),
+      run: ({ signal }) => oneAtATime(() => settlePositionMoves(deps, signal)),
+    }),
+    task("positionsReplay", {
+      needs: { wallet },
+      after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
+      every: "once",
+      backoff: { baseMs: 30_000, maxMs: 60 * 60_000 },
+      async run({ signal }) {
+        try {
+          await oneAtATime(async () => {
+            await replayPositionMoves(deps, signal)
+            await settlePositionMoves(deps, signal)
+          })
+        } finally {
+          if (!signal.aborted) milestones?.mark("movesReplayed")
+        }
+      },
     }),
   ]
 }
