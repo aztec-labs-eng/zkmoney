@@ -73,7 +73,8 @@ tsconfig.build.tsbuildinfo
 *~
 .*.swp
 .*.swo
-pxe-*
+# PXE data directories the sdk tests create in the package directory (not docs named pxe-*)
+pxe-*/
 
 # deploy bridge-claim resume state (see packages/tooling/l2-contracts-deployer/src/deployStateDir.ts)
 .deploy-state/
