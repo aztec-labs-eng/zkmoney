@@ -1,6 +1,6 @@
 # apex
 
-The zone apex and `www`: one CloudFront distribution answered by its viewer-request function, plus its certificate and alias records. The zone itself belongs to the account root (`iac/accounts/<env>`). The resources are in [`modules/apex-tier`](../modules/apex-tier).
+The zone apex and `www`: one CloudFront distribution serving the marketing site, its viewer-request function, bucket, certificate and alias records. The zone itself belongs to the account root (`iac/accounts/<env>`). The resources are in [`modules/apex-tier`](../modules/apex-tier).
 
 | | |
 | --- | --- |
@@ -10,23 +10,18 @@ The zone apex and `www`: one CloudFront distribution answered by its viewer-requ
 
 ## Behavior
 
-`/p`, `/r`, `/connect` and `/pay/<tag>` redirect to the matching wallet page with only `utm_*` parameters kept.
-
-- `serve_site` (staging): everything else is the site in the tier's bucket (`function/apex-site.js`), unknown paths 404, and `/.well-known/assetlinks.json` is answered by the function for the Android apps.
-- Otherwise (prod): everything else redirects to the wallet's root, and the origin is a placeholder no request reaches (`function/apex-links.js`, exercised by `node --test iac/modules/apex-tier/function/apex-links.test.mjs`).
+`/p`, `/r`, `/connect` and `/pay/<tag>` redirect to the matching wallet page with only `utm_*` parameters kept. Everything else is the site in the tier's bucket; unknown paths 404. `/.well-known/assetlinks.json` is answered by the function for the tier's Android apps (staging's POC). The function is `function/apex-site.js`.
 
 The certificate covers every host. A name and its wildcard share one ACM validation record, so the apex's is published by the tier's `*.<zone>` certificate (`iac/modules/app-tier/dns.tf`) and this root creates only the others (prod's `www`). Tearing down the tier's `zkmoney-app` stops this certificate renewing.
 
 ## Publish the site
 
-Every tier publishes `apex/bucket` and `apex/distribution-id` facts. Build, then publish (a tier without `serve_site` keeps the site out of view):
+Every tier publishes `apex/bucket` and `apex/distribution-id` facts. Build, then publish, or run the `Deploy Marketing Web` workflow:
 
 ```sh
 pnpm --filter @obsidion/marketing-web build
 AWS_PROFILE=zkmoney-<env> .github/scripts/marketing-web-publish.sh <env>
 ```
-
-A tier that has not been applied since the bucket was added is refused.
 
 ## Apply
 

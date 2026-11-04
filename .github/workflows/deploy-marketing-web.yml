@@ -1,7 +1,7 @@
 name: Deploy Marketing Web
 
 # Builds packages/marketing-web and publishes it to the tier's apex bucket (iac/apex) through
-# .github/scripts/marketing-web-publish.sh, which refuses a tier that does not serve the site.
+# .github/scripts/marketing-web-publish.sh.
 
 on:
   workflow_dispatch:

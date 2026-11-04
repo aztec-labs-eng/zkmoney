@@ -19,8 +19,7 @@ data "aws_caller_identity" "current" {
 }
 
 locals {
-  domain     = var.environment == "prod" ? "zk.money" : "staging.zk.money"
-  serve_site = var.environment == "staging"
+  domain = var.environment == "prod" ? "zk.money" : "staging.zk.money"
 }
 
 data "aws_route53_zone" "apex" {
@@ -37,10 +36,9 @@ module "apex_tier" {
   hosts       = var.environment == "prod" ? [local.domain, "www.${local.domain}"] : [local.domain]
   zone_id     = data.aws_route53_zone.apex.zone_id
   wallet_host = "wallet.${local.domain}"
-  comment     = var.environment == "prod" ? "zk.money + www: short links and everything else to the wallet" : "${local.domain}: short links and the site"
+  comment     = var.environment == "prod" ? "zk.money + www: short links and the site" : "${local.domain}: short links and the site"
   # The tier's *.<zone> certificate (iac/zkmoney-app) publishes the apex's validation record.
   skip_validation_names = [local.domain]
-  serve_site            = local.serve_site
   # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the
   # Android POC's debug signing key.
   android_apps = var.environment == "staging" ? [
