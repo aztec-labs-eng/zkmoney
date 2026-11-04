@@ -41,8 +41,13 @@ export interface LightL1 {
   url: string
   /** The rollup this view follows. */
   fixture: RollupFixture
-  /** MessageSent events mined since the last call, in Inbox order. */
-  newInboxMessages(): Promise<InboxMessage[]>
+  /**
+   * MessageSent events mined since the last committed scan, in Inbox order, and the L1 block the read reached.
+   * The scan position moves only through {@link LightL1.inboxScanned}, so a block that fails reads them again.
+   */
+  newInboxMessages(): Promise<{ messages: InboxMessage[]; through: bigint }>
+  /** Commits a scan through L1 block `through`, once the block that took its messages is sealed. */
+  inboxScanned(through: bigint): void
   /** Whether L1 has mined blocks the light node has not scanned its Inbox in. */
   hasUnscannedBlocks(): boolean
   /** The Outbox, read the way the archiver reads it. */
@@ -155,15 +160,18 @@ export async function startLightL1(): Promise<LightL1> {
       fixture,
       async newInboxMessages() {
         const head = BigInt(chain.head.header.number)
-        if (head <= view.scanned) return []
+        if (head <= view.scanned) return { messages: [], through: view.scanned }
         const logs = await view.inbox.getMessageSentEvents(view.scanned + 1n, head)
-        view.scanned = head
-        return logs.map((log) => ({
+        const messages = logs.map((log) => ({
           index: log.args.index,
           leaf: log.args.leaf,
           l1BlockNumber: log.l1BlockNumber,
           inboxRollingHash: log.args.inboxRollingHash,
         }))
+        return { messages, through: head }
+      },
+      inboxScanned(through) {
+        if (through > view.scanned) view.scanned = through
       },
       hasUnscannedBlocks: () => BigInt(chain.head.header.number) > view.scanned,
       get outbox() {

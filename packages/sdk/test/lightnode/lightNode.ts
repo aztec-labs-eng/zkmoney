@@ -877,7 +877,8 @@ export async function createLightNode(
     const blockNumber = BlockNumber(sync.blockNumber + 1)
     const timestamp = nextTimestamp(minTimestamp)
     // Every message L1 has mined since the last block, as automine consumes them.
-    const messages = l1 ? await span("l1.inboxScan", () => l1.newInboxMessages()) : []
+    const scan = l1 ? await span("l1.inboxScan", () => l1.newInboxMessages()) : undefined
+    const messages = scan?.messages ?? []
     if (messages.length) await stores.messages.addL1ToL2Messages(messages)
     const leaves = messages.map((m) => m.leaf)
     lastTimestamp = timestamp
@@ -941,6 +942,8 @@ export async function createLightNode(
         ]),
       )
       await span("node.block.worldState", () => ws.handleL2BlockAndMessages(block, leaves))
+      // Only now: a block that failed above leaves its messages to the next block's scan.
+      if (scan) l1!.inboxScanned(scan.through)
       for (const effect of block.body.txEffects)
         for (const log of effect.privateLogs)
           if (log.fields.length) archiver.privateTags.add(log.fields[0]!.toString())
