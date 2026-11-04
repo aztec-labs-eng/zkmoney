@@ -53,6 +53,7 @@ import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
   accountsOfSession,
   followSavedSession,
+  stopSession,
   type BroadcastDeps,
   type PageSessionDeps,
 } from "../session/session"
@@ -62,7 +63,7 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
-import { opfsBackend } from "../platform/storage/walletStorage"
+import { beforePageExit, opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
 
 const documentVisible: ReadonlyStore<boolean> = {
@@ -219,7 +220,15 @@ export function openPage(
     ...dev,
   }
   const sessions = pageSessionDeps(page)
+  beforePageExit(stopPageWork)
   return page
+}
+
+/** Stops the page's OPFS writers before it leaves: the session's tasks, then the PXE they call. */
+export async function stopPageWork(): Promise<void> {
+  stopSession()
+  const wallet = pageWallet().get()
+  if (wallet.status === "ready") await wallet.value.pxe.stop()
 }
 
 export const pageSessionDeps =

@@ -17,6 +17,7 @@ import {
   listStores,
   storePoolDirectory,
 } from "@aztec-labs/kv-store/sqlite-opfs"
+import { bestEffort } from "@obsidion/core/errors"
 import type { DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { mapRange } from "./mapRange"
 import { openPooledStore } from "./openPooledStore"
@@ -651,13 +652,8 @@ async function runExitStep(step: () => Promise<void> | void): Promise<void> {
       resolve()
     }, EXIT_STALL_MS)
   })
-  try {
-    await Promise.race([Promise.resolve().then(step), stalled])
-  } catch (e) {
-    console.error("[walletStorage] a step before leaving failed:", e)
-  } finally {
-    clearTimeout(timer)
-  }
+  await Promise.race([bestEffort("unknown", Promise.resolve().then(step)), stalled])
+  clearTimeout(timer)
 }
 
 async function flushForExit(): Promise<void> {

@@ -67,7 +67,6 @@ import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import type { SessionLock } from "../platform/storage/activeStorage"
 import { SIPA_SLOTS_PREFIX, WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
-import { beforePageExit } from "../platform/storage/walletStorage"
 
 /** `id` is null for the namespace a page with no account writes under. */
 export type Namespace = { readonly id: string | null; readonly prefix: string }
@@ -435,9 +434,6 @@ export function handOffAccount(account: ObsidionAccount): Session {
 export function stopSession(): void {
   current.get()?.close()
 }
-
-// Added at load, so it runs before the PXE's step: no task starts work on a stopping PXE.
-beforePageExit(stopSession)
 
 export function closeSession(): void {
   current.get()?.close()
