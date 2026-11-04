@@ -15,6 +15,9 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../config/endpointOverrides"
+import { desktopL1ProxyActive, desktopTorEnabled } from "../platform/desktopBridge"
+import { EndpointNote, TorEndpointsNote } from "./TorEndpointsNote"
+import torCopy from "./TorEndpointsNote.copy"
 
 type Field = {
   kind: EndpointKind
@@ -194,20 +197,25 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
 
 /**
  * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead.
+ * kind it lacks shows the fixed text instead. Under zk.money Desktop they say what Tor covers,
+ * unless `torNote` is off for a host that says it itself.
  */
 export function EndpointFields({
   editor,
   defaults = {},
   disabled = false,
+  torNote = true,
 }: {
   editor: EndpointEditor
   defaults?: Partial<Record<EndpointKind, string>>
   disabled?: boolean
+  torNote?: boolean
 }) {
   const { values, apiKey, keyWithheld, baseline, errors, keyError, edit } = editor
+  const desktop = desktopL1ProxyActive()
   return (
     <>
+      {desktop && torNote && <TorEndpointsNote torOn={desktopTorEnabled()} />}
       {FIELDS.map((field) => {
         const id = `endpoint-${field.kind}`
         const error = errors[field.kind]
@@ -257,6 +265,9 @@ export function EndpointFields({
                   <span>{hint}</span>
                 </p>
               ))}
+              {desktop && field.kind === "l1Rpc" && (
+                <EndpointNote text={torCopy.l1RpcKey} testId="endpoints-l1-key-note" />
+              )}
             </div>
             {field.kind === "node" && (
               <div className="ww-endpoints__field">
@@ -298,6 +309,9 @@ export function EndpointFields({
                   <Icon name="info-circle" size={14} color="var(--text-secondary)" />
                   <span>Only needed if the node above asks for one.</span>
                 </p>
+                {desktop && (
+                  <EndpointNote text={torCopy.nodeKey} testId="endpoints-node-key-note" />
+                )}
               </div>
             )}
           </Fragment>

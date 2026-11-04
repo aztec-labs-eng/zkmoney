@@ -12,10 +12,12 @@ import {
   type DesktopSettingsState,
 } from "./state"
 import { useDomEffect } from "../ui/useDomEffect"
+import { TorSetting } from "./TorSetting"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
   bootFromBakedProfile: "OBSIDION_BOOT_FROM_BAKED_PROFILE",
+  torEnabled: "OBSIDION_TOR_ENABLED",
 }
 const NOT_HTTP = "Enter a full http(s) URL."
 const WRONG_SHAPE =
@@ -170,7 +172,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const editor = useEndpointEditor({ onEdit: () => setStatus(undefined) })
   const [url, setUrl] = useState(state.values.configProfileUrl ?? "")
   const [shipped, setShipped] = useState(state.values.bootFromBakedProfile === true)
-  const [saved, setSaved] = useState({ url, shipped })
+  const [tor, setTor] = useState(state.tor?.saved === true)
+  const [saved, setSaved] = useState({ url, shipped, tor })
   // Saving rewrites a settings file the launcher could not use, as its banner promises.
   const [repair, setRepair] = useState(state.problems.some((p) => p.source !== "env"))
   const [busy, setBusy] = useState(false)
@@ -184,7 +187,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   // switch off. One the launcher already runs on (an environment value among them) is its to report.
   const urlActivated = typedUrl !== saved.url || (saved.shipped && !shipped)
   const urlError = urlActivated ? profileUrlError(typedUrl, shipped, network) : undefined
-  const configChanged = repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped
+  const configChanged =
+    repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped || tor !== saved.tor
   const baked = state.profile.baked
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
@@ -229,6 +233,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       const answer = await post("/desktop-settings/save", {
         configProfileUrl: typedUrl,
         bootFromBakedProfile: shipped,
+        ...(state.tor ? { torEnabled: tor } : {}),
       })
       if (answer === "no-answer") {
         return fail(
@@ -236,7 +241,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         )
       }
       if (!answer.ok) return fail(answer.error)
-      setSaved({ url: typedUrl, shipped })
+      setSaved({ url: typedUrl, shipped, tor })
       setRepair(false)
       setResetAsked(false)
       configPosted = true
@@ -267,6 +272,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       text:
         relaunch.status === "already-relaunching"
           ? "Your settings are saved. The wallet is already relaunching; restart zk.money Desktop if nothing happens."
+          : relaunch.status === "restarting"
+          ? "Restarting zk.money Desktop… This window closes with the wallet. Open zk.money Desktop again if nothing happens."
           : "Relaunching… This window closes with the wallet. Restart zk.money Desktop if nothing happens.",
     })
   }
@@ -276,6 +283,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     editor.edit({ node: "", nodeApiKey: "", sourceNode: "", l1Rpc: "", enclave: "" })
     setUrl("")
     setShipped(false)
+    setTor(false)
     setResetAsked(true)
   }
 
@@ -288,7 +296,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         value built into the app.
       </p>
 
-      <EndpointFields editor={editor} disabled={busy || relaunching} />
+      <EndpointFields editor={editor} disabled={busy || relaunching} torNote={state.tor === null} />
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
@@ -414,6 +422,21 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       </p>
       {state.sources.bootFromBakedProfile === "env" && (
         <EnvWarning name={ENV_NAMES.bootFromBakedProfile} />
+      )}
+
+      {state.tor && (
+        <TorSetting
+          tor={state.tor}
+          checked={tor}
+          disabled={busy || relaunching}
+          onChange={(checked) => {
+            setTor(checked)
+            setStatus(undefined)
+          }}
+          envWarning={
+            state.sources.torEnabled === "env" && <EnvWarning name={ENV_NAMES.torEnabled} />
+          }
+        />
       )}
 
       <div className="ww-dsettings__actions">

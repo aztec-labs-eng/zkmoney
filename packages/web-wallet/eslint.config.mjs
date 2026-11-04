@@ -359,6 +359,8 @@ export default migrated({
     "src/ui/activity/pagedRows/pagedRows.tsx",
     "src/ui/screens/ActivityScreen/ActivityScreen.tsx",
     "src/ui/screens/HomeScreen/HomeScreen.tsx",
+    "src/ui/TorEndpointsNote.tsx",
+    "src/desktopSettings/TorSetting.tsx",
     "src/ui/screens/HomeTransactions/HomeTransactions.tsx",
     "src/features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "src/features/onboarding/EnterAppScreen/EnterAppScreen.tsx",

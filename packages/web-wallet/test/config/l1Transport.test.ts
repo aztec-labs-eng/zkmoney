@@ -205,4 +205,27 @@ describe("l1Transport with Tor on, under the launcher's /svc/l1 proxy", () => {
 
     expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
   })
+
+  it("keeps the group out of every field an error report or analytics event could copy", async () => {
+    underLauncher(["l1-proxy", "tor"])
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Tor is not connected", { status: 503 })),
+    )
+    const error = await l1Transport(
+      config,
+      depositGroup(A),
+    )({ chain: foundry, retryCount: 0 })
+      .request({ method: "eth_chainId" })
+      .catch((caught: unknown) => caught)
+    const fields: unknown[] = []
+    for (let e: unknown = error; e instanceof Error; e = e.cause) {
+      fields.push(e.message, e.stack, e.name, ...Object.values(e))
+    }
+    const text = JSON.stringify(fields)
+    expect(text).toContain("/svc/l1")
+    expect(text).not.toMatch(/deposit/i)
+    expect(text.toLowerCase()).not.toContain(A.toLowerCase())
+  })
+
 })

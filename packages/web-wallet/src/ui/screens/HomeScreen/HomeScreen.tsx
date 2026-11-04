@@ -28,6 +28,7 @@ import { RegisterNameCard } from "../../../features/onboarding/SecureNameNoticeC
 import { ActivationHome } from "../../../features/onboarding/ActivationHome/ActivationHome"
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
+import { desktopTorState } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -401,6 +402,7 @@ function Home() {
   const requestedClaim = useStore(claims.state, (s) => s.requested)
   const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(page.config.endpoints)
+  const torState = desktopTorState()
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
   const receive: HomeAction = {
@@ -497,6 +499,22 @@ function Home() {
                 iconLeading
                 labelFontSize={12}
               />
+            )}
+            {torState && (
+              <button
+                type="button"
+                className="zkm-btn-reset"
+                title={copy.tor.title}
+                data-testid="home-tor-marker"
+                onClick={() => navigate("/settings")}
+              >
+                <LiquidGlassPill
+                  label={copy.tor[torState]}
+                  icon="lock-shield"
+                  iconLeading
+                  labelFontSize={12}
+                />
+              </button>
             )}
             {customEndpoints && (
               <CustomEndpointsPill
