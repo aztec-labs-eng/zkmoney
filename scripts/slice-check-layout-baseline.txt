@@ -4,6 +4,7 @@ cycle features/backupPasskey -> features/deposit
 cycle features/backupPasskey -> features/migration
 cycle features/backupPasskey -> features/operations
 cycle features/backupPasskey -> features/paylink
+cycle features/backupPasskey -> features/savings  # ZKM-1710
 cycle features/backupPasskey -> features/withdraw
 cycle features/broadcasts -> features/backupPasskey
 cycle features/broadcasts -> features/deposit
@@ -132,6 +133,7 @@ folder ui/activity/ActivityDetailHost/ActivityDetailHost.tsx no-copy
 folder ui/activity/ActivityRow/ActivityRow.tsx no-copy
 folder ui/activity/pagedRows/pagedRows.tsx no-copy
 platform platform/auth/WebAlphaAuthService.ts -> features/onboarding/backupSignIn.ts
+platform platform/auth/useAuthenticator.ts -> config/features.ts  # ZKM-1762
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts
 platform platform/sourceGeneration.ts -> config/env.ts
