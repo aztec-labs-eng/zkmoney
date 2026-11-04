@@ -14,6 +14,7 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
+import { operationRecord, testOperations } from "../../../support/operations"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -122,7 +123,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
-const { getOperationStore } = await import("../../../../src/features/operations/operations")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
 const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
 const { activeNamespace, closeSession, switchSession, session } = await import(
@@ -262,9 +262,9 @@ describe("cashOutLink", () => {
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
       ).toHaveLength(0)
       expect(
-        getOperationStore()
-          .list()
-          .filter((op) => op.state === "local"),
+        testOperations()
+          .view.get()
+          .records.filter((op) => op.state === "local"),
       ).toHaveLength(0)
       // Nothing was owed for the refused link.
       await reportPaylinkClaims(
@@ -286,9 +286,9 @@ describe("cashOutLink", () => {
     expect(record.phase).toBe("submitting")
     expect(record.l2TxHash).toBe(L2_TX)
     expect(record.failure).toBeUndefined()
-    const op = getOperationStore().get(record.operationId!)
+    const op = operationRecord(record.operationId!)
     expect(op).toMatchObject({ state: "sent", txHash: L2_TX, flow: "paylink-claim-l1" })
-    expect(getOperationStore().isLive(record.operationId!)).toBe(false)
+    expect(testOperations().live.get().has(record.operationId!)).toBe(false)
   })
 
   it("saves the burn's hash before the node takes it, and sends nothing when it cannot", async () => {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
-import { startTabBoundOperation } from "../../support/operations"
+import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -64,6 +64,7 @@ vi.mock("../../../src/session/session", async () => {
   const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
+    links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: none,
@@ -112,11 +113,14 @@ vi.mock("../../../src/session/session", async () => {
     },
   }
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
+  const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
   // The page's wallet, the account, the token and the balances, read at each render.
   return {
-    session: () => ({ identity: entered.store }),
+    session: () => ({ identity: entered.store, operations }),
+    openedSession: core.memoryStore({ operations }).readonly,
     useSession: () => ({
       identity: entered.store,
+      operations,
       notifications: bell,
       milestones,
       wallet: core.fixed("wallet", h.aztec.obsidionWallet),
@@ -254,7 +258,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-const { getOperationStore } = await import("../../../src/features/operations/operations")
 await import("../../../src/session/session")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
@@ -492,6 +495,38 @@ describe("MigrationDetectionMount — the record update with nothing to move", (
     }
   })
 
+  it("reports the upgrade's start and its end, with no funds moved", async () => {
+    sessionStorage.clear()
+    withTokenService()
+    const needsMigration = vi.fn(async () => true)
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: { ...registrationService(), needsMigration },
+    })
+    h.railPending = false
+    probed()
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) => {
+      if (opts.prepareOnly) return { phase: "broadcasting", plan: "signed-plan" }
+      needsMigration.mockResolvedValue(false)
+      return { phase: "done", plan: "signed-plan" }
+    })
+    try {
+      await render()
+      await startUpgrade()
+      await act(async () => vi.advanceTimersByTimeAsync(50))
+      const funnel = h.event.mock.calls.map(([event]) => event).filter((e) => /^migration_/.test(e))
+      expect(funnel).toEqual([
+        "migration_prompted",
+        "migration_started",
+        "migration_stage",
+        "migration_completed",
+      ])
+    } finally {
+      h.railPending = undefined
+      h.runMetadata.mockReset()
+    }
+  })
+
   it("holds Main without the old version's dust, which the upgrade leaves behind", async () => {
     enter({ address: "0xabc", claimedAt: 0 })
     markOldHoldingsRead("0xabc")
@@ -604,7 +639,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     let step: unknown
     h.runMetadata.mockImplementationOnce(async (_c: unknown, opts: RunOptions) => {
       await opts.exclusive!(async (operationId) => {
-        step = getOperationStore().get(operationId!)
+        step = operationRecord(operationId!)
       })
       return { ...snapshot, phase: "done" }
     })
@@ -1757,9 +1792,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   let saved: { mockRestore(): void } | undefined
   const runRow = () => notes.store.get("migration:run")
   const operation = () =>
-    getOperationStore()
-      .list()
-      .find((r) => r.flow === "migration")
+    testOperations()
+      .view.get()
+      .records.find((r) => r.flow === "migration")
   /** Runs until the mount aborts it, as on unmount. */
   const untilAborted = (signal: AbortSignal) =>
     new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
@@ -1799,7 +1834,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     publish = () => {}
     quote = vi.fn(async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }))
     await notes.store.remove("migration:run")
-    for (const r of getOperationStore().list()) await getOperationStore().remove(r.operationId)
+    for (const r of testOperations().view.get().records)
+      await testOperations().remove(r.operationId)
     h.metadataSession.mockResolvedValue({
       controller: {
         load: async () => {},
@@ -2144,11 +2180,19 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     })
 
   it("shows 1 Choose on every launch, and Withdraw leaves it for Withdraw", async () => {
+    sessionStorage.clear()
     probe(source)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
+    const prompted = (action: string) =>
+      expect(h.event).toHaveBeenCalledWith(
+        "migration_prompted",
+        expect.objectContaining({ action }),
+      )
+    prompted("shown")
     await act(async () => button("Withdraw funds instead")!.click())
     expect(detectedModal()).toBeNull()
+    prompted("withdraw")
     act(() => root.unmount())
     root = createRoot(container)
     await render({ request: false })

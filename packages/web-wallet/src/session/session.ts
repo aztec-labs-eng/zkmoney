@@ -11,11 +11,15 @@ import {
   createAccountRecord,
   createIdentity,
   type AccountRecord,
-  createActivity,
+  createTransfers,
+  createOperations,
+  createPaylinks,
   createBalances,
   createMilestones,
   createNotifications,
   createNameClaims,
+  createUnresolvedSends,
+  createZkJwtProofs,
   createRegistrations,
   createSipaDeposits,
   createWithdrawals,
@@ -33,7 +37,6 @@ import {
   type CatchUp,
   type ContactStorage,
   type Database,
-  type OperationStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -110,7 +113,6 @@ export interface SessionDeps {
   endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  operations: OperationStore
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
@@ -197,13 +199,22 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
-  const identity = createIdentity({
-    db,
-    legacy: deps.database,
-    opened: () => {
-      const { storageId, passkeyMap, credentialId } = deps.device.get()
-      if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
-      return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  const transfers = createTransfers({ db })
+  const zkJwtProofs = createZkJwtProofs({ db })
+  /** The account's address as this browser's passkey map records it, at the session's open. */
+  const opened = () => {
+    const { storageId, passkeyMap, credentialId } = deps.device.get()
+    if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  }
+  const identity = createIdentity({ db, legacy: deps.database, opened })
+  const unresolvedSends = createUnresolvedSends({
+    page: deps.database,
+    namespace: namespace.prefix,
+    // Older builds kept the hold under the page's root, by network and account.
+    legacyKey: () => {
+      const address = opened()?.toLowerCase()
+      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
   let observer: SipaProcessingObserver | undefined
@@ -227,12 +238,20 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    activity: createActivity({ db }),
+    transfers,
+    operations: createOperations({
+      db,
+      legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      transfers,
+    }),
+    paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     sipaDeposits,
     registrations,
     nameClaims,
+    zkJwtProofs,
     identity,
+    unresolvedSends,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -261,7 +280,7 @@ export function openSession(deps: SessionDeps) {
     (task) => runtime.wake(task),
     () => void runtime.wake(tasks.registrationDetection),
   )
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
   const features = deps.features(core)
@@ -286,7 +305,11 @@ export function openSession(deps: SessionDeps) {
     },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
-    activity,
+    transfers,
+    /** This namespace's user transactions. */
+    operations: core.operations,
+    /** The links this account made. */
+    paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
@@ -295,6 +318,10 @@ export function openSession(deps: SessionDeps) {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
+    /** The account's sealed zkJWT proofs for email-locked links. */
+    zkJwtProofs: core.zkJwtProofs,
+    /** The account's desktop deposit approved with no known hash, if one is held. */
+    unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     ...features.services,

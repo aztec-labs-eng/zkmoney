@@ -312,7 +312,8 @@ Where the v6 branch stands against this model:
 
 | Store | Loads | Indexes and their readers |
 |---|---|---|
-| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `link` (a paylink row's secret): keyed lookups by the claim reconciler and the creator-row writes. `open`: the created links still in escrow, which Home and the bell read. `claimed` (claim time): the bell's claim and reversal entries. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
+| Activity | its newest 10 rows, which Home and the recent feed read | `time`: the Activity screen and the cutover sheet page older rows 50 at a time, the bell reads receives from 24 hours before its oldest unread one, the reorg monitor its 24-hour margin, and the Send and Contacts screens' recent people the newest 100 rows (approximate beyond the newest 100 rows). `hash`: the scan and the rescan dedupe, a hash-matched write, a deep link to a row. `request`: request resolution and payer approval, every row that pays a request (§12). `peer` (address or tag): contact chat, a stale tag's past address. `pending`: failing interrupted rows, arriving funds, the reorg monitor's pending rows, and Home's pending items. CSV export, the migration probes and other rollups' databases read a full range on demand. |
+| Paylinks | every link the account made, which each feed folds into its funding row | `open`: the links still in escrow, which Home, the bell and the backup check list wherever their row sits. `claimed` (claim time): the bell's claim and reversal entries. `hash` (funding and refund hash): the rescan, the sweep and the migrated mark. `operation`: the create's own writes. A link is keyed by `paylinkIdentity`, so no key holds its secret. |
 | Notifications | the unread ones | `unread`: the load, and the bell's activity range, which starts 24 hours before the oldest unread receive or claim. `seen` (first seen, or reported anew): the last 24 hours, which the bell lists with the load, and the limit's trim, once per page. "Already rang" checks read one record by id. |
 | Requests | all (§12) | — |
 | Withdrawals | all | `hash` (burn hash): the tracker's submit and hash lookups, and the adopt check of the withdrawal rescan and the historic import. |
@@ -588,7 +589,7 @@ Domain stores and their selectors count in their feature rows. The overlap betwe
 - Cross-tab locks (`contactsLock.ts`, `withWebLock`) and `navigator.locks` leader election.
 - `IStorageAdapter.watch/subscribe`.
 - Legacy storage migrations, `NetworkStorage`'s persisted network list, and `rollupStorage`.
-- `GENERATIONS`, `stack: "v4"` branches, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
+- `GENERATIONS`, `migrationFlow.ts`, `detectGenerations`, `activeGenerationNode`, and the legacy store names.
 - Duplicate passkey files in `web-wallet/src/platform/auth/` (`passkeyErrors.ts` and five others; ~470 LOC with no app importers).
 - Notification producers that persist English text. Notifications become a selector over records, plus `readAt`/`dismissedAt`.
 - `isDemoMode()` checks in production files (22 files). The demo becomes a fake `Session`.
@@ -719,7 +720,7 @@ With no feature cuts, the domain code gets ported line for line either way. A cl
 - The old path is gone.
 - The state-tooling comparison is written up.
 
-**Size targets apply to the whole refactor, not to one slice.** Overall, the refactor should cut about 70% of total code (source plus tests). A single slice may be flat on size when it removes structural debt, such as duplicate sources of truth, event buses, singletons or float amounts.
+**Size targets apply to the whole refactor and to each slice.** Overall, the refactor should cut about 70% of total code (source plus tests). App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
 
 **A slice fails, and the in-place approach is reconsidered, if any of these holds:**
 
@@ -765,9 +766,7 @@ What the code still holds that the design above does not. A change that resolves
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | The load goes when the last legacy reader converts. |
 | Bell upgrade-run value: the bell shows a run's amount but not its value, and reports "Upgrade complete" without waiting for the value. Prices live in React contexts outside the bell. | A pricing store the engine reads. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
-| Four migration suites mock `session/session`: `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget`, `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
-| The migration arrival broadcast (`publishMigrationArrival`) sends with no `onTxHash`: no record owns its hash | The generations slice: a record that owns the hash. |
-| A payment-link send whose row is gone mid-proof still sends; a contact send throws | `saveRowTxHash` throws on a missing row. |
+| Five suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows`, and backup's `previousAccountWatcher` | The generations slice (the migration suites) and ZKM-1710 (`previousAccountWatcher`): converting them to the real `openSession`. |
 | Balances written outside the sync coordinator: `MigrationDetectionMount.tsx`, `createWebMetadataMigration.ts` | The generations slice. |
 | `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
 | A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |
@@ -778,11 +777,8 @@ What the code still holds that the design above does not. A change that resolves
 | A retired deployment's unshown pool records, and other rollups' legacy `.pool` keys, stay on disk | ZKM-1625. |
 | English `Error`: `observeDeposit` in `backupRotationFlow.ts` | ZKM-1710 (backup rotation). |
 | Tasks and flows read the module-level `session()`, not their own session: among them registration's `unlockedSessionKeys`, `gateWitness`, and the callers outside ZKM-1631 (`cutover/account`, `paylink`, `sipaRecovery`) | ZKM-1687, by slice. `unlockedSessionKeys` goes in ZKM-1710. |
-| `operations.ts` keeps module-level snapshots of the operation lists | ZKM-1687. |
-| `walletStorage` readers outside converted domains: paylink (`sponsoredPaylink`, `ticketSignupAccount`, `ticketSpent`) and `unresolvedSend`, `receiveCode`, auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1670 (paylink, `unresolvedSend`), ZKM-1707 (`receiveCode`) and ZKM-1625 (the rest). |
-| No lint rule bans direct `walletStorage` access outside platform storage | A new issue for the lint rule. |
-| Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect, the `TicketSheet` probe and `runningClaims` | A new issue (registration caches). |
-| `PaylinkClaimMount` has no owner | ZKM-1670. |
+| `walletStorage` readers outside converted domains: `receiveCode`, auth's cross-rollup reads (`WebPasskeyIdentityMap.readFromOtherDatabases`, `retiredSession`) and the fenced migration files (`oldVersionBalance`, `upgradeLock`) | ZKM-1707 (`receiveCode`) and ZKM-1625 (the rest). |
+| Module-level state in registration and onboarding: `resumeTail`, the sponsor resolver and subscription checks, the sponsor-account cache, the reported-quote dedupe, `preBootTaps`, the prover-tip effect and the `TicketSheet` probe | ZKM-1713. |
 | Test files over 600 lines with own-module `vi.mock`: the auth suites, `enterAppScreenPolicy` and backup's. `depositExitSheet` mocks auth and identity | ZKM-1712 (auth), ZKM-1710 (backup) and ZKM-1709 (`depositExitSheet`). |
 | The passkey identity map overwrites an unreadable map as empty | ZKM-1704. |
 | The registration rebuild catches a claim-server failure (`rebuildBody` in `oxideRegistration.ts`) and picks its own retry delay | Accepted exception: throwing would surface `broadcastFailed` where the rebuild now defers. |

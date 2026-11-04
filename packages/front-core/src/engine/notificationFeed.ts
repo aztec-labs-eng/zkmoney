@@ -4,7 +4,7 @@
  */
 import type { ConfirmationOutcome } from "../core/services/coordination/ReorgMonitor"
 import type { OldVersionWithdrawal } from "../core/migration/OldVersionWithdrawalStorage"
-import type { OperationRecord } from "../core/services/operations/OperationStore"
+import type { OperationRecord } from "./operationTransition"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import {
   depositOwed,
@@ -12,7 +12,8 @@ import {
   type RegistrationStage,
 } from "../core/services/registration/registrationStage"
 import { sipaReasonShown, type SipaProcessingKind } from "../core/services/deposits/sipaProcessing"
-import type { PaylinkTransaction, TokenTransaction, Transaction } from "../types/transactions"
+import type { TokenTransaction, Transaction } from "../types/transactions"
+import type { PaylinkRecord } from "./paylinkTransition"
 import {
   bridgeEntries,
   recoveredWithdrawalIds,
@@ -61,12 +62,12 @@ export type NotificationAbout =
     }
   | { kind: "registrationEnded"; tag: string; registered: boolean }
   | { kind: "receive"; tx: TokenTransaction }
-  | { kind: "paylinkClaimed"; tx: PaylinkTransaction }
+  | { kind: "paylinkClaimed"; link: PaylinkRecord }
   | { kind: "operation"; record: OperationRecord }
   /** A "Withdraw to Ethereum" run from old versions. */
   | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
-  /** `tx`: the paylink row a reclaim notice names. */
-  | { kind: "event"; event: NotificationEvent; tx?: PaylinkTransaction }
+  /** `link`: the link a reclaim notice names. */
+  | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
 
 export interface NotificationEntry {
   id: string
@@ -84,6 +85,8 @@ export interface NotificationEntry {
 
 export interface NotificationSources extends BridgeSources {
   rows: readonly Transaction[]
+  /** The links the bell reads: the open ones and those claimed lately. */
+  links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   registrations: readonly PendingRegistrationRecord[]
   /** The active wallet's L2 address: its registration is the one reported. */
@@ -117,9 +120,6 @@ export const claimedNotificationId = (txHash: string) => `paylink:claimed:${lowe
 const claimReversedId = (txHash: string) => `paylink:claim-reversed:${lower(txHash)}`
 
 export const reorgFailedId = (txHash: string, epoch = 0) => `reorg:failed:${lower(txHash)}:${epoch}`
-
-const isPaylinkRow = (tx: Transaction): tx is PaylinkTransaction =>
-  (tx as PaylinkTransaction).emailPaymentAction !== undefined
 
 function registrationEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   const account = sources.account?.toLowerCase()
@@ -211,37 +211,39 @@ function rowEntries(
         settledAt: tx.timestamp,
       })
     }
-    // A claim a reorg reverted keeps its entry beside the reversal. The creator's own claim is not
-    // news to them.
-    if (
-      isPaylinkRow(tx) &&
-      tx.claimedBy !== "self" &&
-      (tx.isClaimed || reversed.has(lower(tx.txHash)))
-    ) {
-      out.push({
-        id: claimedNotificationId(tx.txHash),
-        about: { kind: "paylinkClaimed", tx },
-        timestampMs: tx.claimedAt,
-        severity: "success",
-        icon: "checkmark.circle",
-        pending: false,
-        target: { type: "paylink.claimed", txHash: tx.txHash },
-        settledAt: tx.claimedAt ?? tx.timestamp,
-      })
-    }
+  }
+  // A claim a reorg reverted keeps its entry beside the reversal. The creator's own claim is not
+  // news to them.
+  for (const link of sources.links) {
+    const { txHash } = link
+    if (!txHash || link.claimedBy === "self") continue
+    if (!link.isClaimed && !reversed.has(lower(txHash))) continue
+    out.push({
+      id: claimedNotificationId(txHash),
+      about: { kind: "paylinkClaimed", link },
+      timestampMs: link.claimedAt,
+      severity: "success",
+      icon: "checkmark.circle",
+      pending: false,
+      target: { type: "paylink.claimed", txHash },
+      settledAt: link.claimedAt ?? link.timestamp,
+    })
   }
   return out
 }
 
-function eventEntry(event: NotificationEvent, rows: readonly Transaction[]): DerivedNotification {
+function eventEntry(
+  event: NotificationEvent,
+  links: readonly PaylinkRecord[],
+): DerivedNotification {
   const entry = (
     severity: NotificationSeverity,
     icon: string,
     target: NotificationTarget,
-    tx?: PaylinkTransaction,
+    link?: PaylinkRecord,
   ): DerivedNotification => ({
     id: event.id,
-    about: { kind: "event", event, ...(tx && { tx }) },
+    about: { kind: "event", event, ...(link && { link }) },
     timestampMs: event.at,
     pending: false,
     severity,
@@ -266,10 +268,8 @@ function eventEntry(event: NotificationEvent, rows: readonly Transaction[]): Der
       })
     case "reclaimable": {
       const { txHash } = event.data
-      const tx = rows.find(
-        (r): r is PaylinkTransaction => isPaylinkRow(r) && lower(r.txHash) === lower(txHash),
-      )
-      return entry("info", "clock.arrow.circlepath", { type: "paylink.reclaimable", txHash }, tx)
+      const link = links.find((l) => !!l.txHash && lower(l.txHash) === lower(txHash))
+      return entry("info", "clock.arrow.circlepath", { type: "paylink.reclaimable", txHash }, link)
     }
     case "migrationResiduals":
       return entry("info", "clock.arrow.circlepath", { type: "migration.residuals" })
@@ -295,7 +295,7 @@ export function deriveNotifications(
     ...registrationEntries(sources, now),
     ...oldVersionWithdrawalEntries(sources),
     ...rowEntries(sources, reversed),
-    ...[...events.values()].map((event) => eventEntry(event, sources.rows)),
+    ...[...events.values()].map((event) => eventEntry(event, sources.links)),
   ]
   const seen = new Set<string>()
   return all.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id)) as DerivedNotification[]
@@ -473,7 +473,7 @@ export function watchNotifications(
   }
   const reversed = derived(
     [sources, notifications.state, notifications.events] as const,
-    (s, state, events) => claimReversals(s.rows, state, events),
+    (s, state, events) => claimReversals(s.links, state, events),
     (a, b) => a.join() === b.join(),
   )
   const reverse = () => {
@@ -493,20 +493,19 @@ export function watchNotifications(
  * the link's epoch and clears `isClaimed`; a refund clears it too, so a refunded link is no reversal.
  */
 export function claimReversals(
-  rows: readonly Transaction[],
+  links: readonly PaylinkRecord[],
   state: ReadonlyMap<string, NotificationState>,
   events: ReadonlyMap<string, NotificationEvent>,
 ): string[] {
-  return rows.flatMap((tx) =>
-    isPaylinkRow(tx) &&
-    !!tx.txHash &&
-    !tx.isClaimed &&
-    !tx.isRefunded &&
-    !tx.isMigrated &&
-    (tx.reorgEpoch ?? 0) > 0 &&
-    state.has(claimedNotificationId(tx.txHash)) &&
-    !events.has(claimReversedId(tx.txHash))
-      ? [tx.txHash]
+  return links.flatMap((link) =>
+    !!link.txHash &&
+    !link.isClaimed &&
+    !link.isRefunded &&
+    !link.isMigrated &&
+    (link.reorgEpoch ?? 0) > 0 &&
+    state.has(claimedNotificationId(link.txHash)) &&
+    !events.has(claimReversedId(link.txHash))
+      ? [link.txHash]
       : [],
   )
 }

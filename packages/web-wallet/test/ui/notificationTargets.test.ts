@@ -65,6 +65,17 @@ describe("notification target -> activity detail", () => {
     })
   })
 
+  it("asks for a link recheck from a sent link's entry, and from no other", () => {
+    for (const type of ["paylink.claimed", "paylink.reclaimable"] as const)
+      expect(notificationRoute(entry({ type, txHash: "0xl" }))).toMatchObject({
+        state: { openTxHash: "0xl" },
+        recheckLinks: true,
+      })
+    expect(
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" })),
+    ).not.toHaveProperty("recheckLinks")
+  })
+
   it("outdates a reorg failure notice once its row confirms; a confirmation notice never", () => {
     const reorg = { type: "reorg.txDetail", txHash: "0xt" } as const
     expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({

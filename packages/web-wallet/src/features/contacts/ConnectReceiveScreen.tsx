@@ -3,7 +3,6 @@ import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
   ContactStorage,
-  PendingConnectBackStorage,
   decodeInline,
   type Contact,
 } from "@obsidion/front-core"
@@ -97,7 +96,6 @@ export function ConnectReceiveScreen() {
     const result = await confirmConnect(preview, {
       addOrMergeContact: (entry) => ContactStorage.get().addOrMergeContact(entry),
       sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
-      queueConnectBack: (entry) => PendingConnectBackStorage.get().enqueue(entry),
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: own.get().value?.handle,
     })

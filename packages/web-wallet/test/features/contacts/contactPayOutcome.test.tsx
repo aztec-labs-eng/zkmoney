@@ -12,9 +12,6 @@ const m = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   entry: undefined as import("@obsidion/front-core").Contact | undefined,
 }))
-vi.mock("../../../src/features/operations/operations", async () =>
-  (await import("../../support/fakeOperations")).fakeOperationsModule(),
-)
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   ContactStorage: { get: () => ({ getEntries: async () => [] }) },

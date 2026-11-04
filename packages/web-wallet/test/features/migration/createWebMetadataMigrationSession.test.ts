@@ -28,7 +28,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.mock("../../../src/session/session", () => ({
-  session: () => ({ activity: { all: async () => [] } }),
+  session: () => ({ transfers: { all: async () => [] } }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),

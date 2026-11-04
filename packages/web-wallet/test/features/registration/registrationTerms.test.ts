@@ -172,16 +172,17 @@ describe("a link-funded registration's binding", () => {
 })
 
 describe("the terms actions", () => {
-  it("commit a review's tip and speed", async () => {
+  it("commit a review's tip and speed with the withdrawal fee that priced them", async () => {
     const terms = { deadline: 1 }
     expect(
       await after(terms, (r) =>
-        commitRegistrationProverTip(session().registrations, r, 4n, "faster"),
+        commitRegistrationProverTip(session().registrations, r, 4n, "faster", 7n),
       ),
     ).toEqual({
       deadline: 1,
       proverTip: "4",
       speed: "faster",
+      withdrawalFee: "7",
     })
   })
 
@@ -189,12 +190,14 @@ describe("the terms actions", () => {
     const { registrations } = session()
     const record = pendingRecord({ terms: { deadline: 1 } })
     await seedRegistration(record)
-    await commitRegistrationProverTip(registrations, record, 4n, "faster")
+    await commitRegistrationProverTip(registrations, record, 4n, "faster", 7n)
     expect(loadRegistrationTerms(registrations, ACCOUNT)).toMatchObject({ proverTip: "4" })
     testWalletDbs().onApply = () => {
       throw new Error("disk full")
     }
-    await expect(commitRegistrationProverTip(registrations, record, 5n, "faster")).rejects.toThrow()
+    await expect(
+      commitRegistrationProverTip(registrations, record, 5n, "faster", 7n),
+    ).rejects.toThrow()
     testWalletDbs().onApply = undefined
   })
 

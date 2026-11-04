@@ -21,10 +21,9 @@ import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
 import { useSession } from "../../session/session"
 import { operationIdOf } from "../../features/operations/operationEntries"
-import { openTicketClaimReview } from "../../features/paylink/claimPrompt"
+import { openTicketClaimReview } from "../../features/paylink/ticketContinuation"
 import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
 import { TabLine, type TabPlace } from "../../features/operations/TabLine"
-import { getOperationStore, operationsLoaded } from "../../features/operations/operations"
 import styles from "./NotificationsPanel.module.css"
 
 const panelOpen = createExternalState(false)
@@ -57,6 +56,8 @@ export interface NotificationRoute {
   activate?: boolean
   /** Open the migration dialog, at the residuals' list for their row. */
   migration?: "residuals" | "run"
+  /** A sent link's detail: ask the chain whether it was claimed since the last sweep. */
+  recheckLinks?: boolean
 }
 
 /**
@@ -108,9 +109,9 @@ export function notificationRoute(entry: NotificationEntry): NotificationRoute |
           : { openDepositAddress: t.sourceId, notice },
     }
   }
-  return t.txHash
-    ? { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
-    : null
+  if (!t.txHash) return null
+  const route = { to: "/activity", state: { openTxHash: t.txHash, notice, ...noticeStale } }
+  return t.type.startsWith("paylink.") ? { ...route, recheckLinks: true } : route
 }
 
 /** What opening an entry does; null when it has nothing to open here. */
@@ -119,6 +120,7 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
+  const { paylinkSweep: sweep, claims } = useSession()
   return useCallback(
     (entry: NotificationEntry) => {
       const route = notificationRoute(entry)
@@ -126,12 +128,13 @@ export function useRouteOpener(): EntryOpener {
         ? () => {
             if (route.migration)
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
-            if (route.activate) openTicketClaimReview()
+            if (route.activate) openTicketClaimReview(claims)
+            if (route.recheckLinks) sweep.recheck()
             if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null
     },
-    [navigate],
+    [navigate, sweep, claims],
   )
 }
 
@@ -196,16 +199,16 @@ export function useNotificationList(scope?: NotificationScope) {
     },
     [scope],
   )
-  const { bell, notifications, device } = useSession()
+  const { bell, notifications, operations } = useSession()
   const { running, entries, state, stamped } = useStore(bell, select)
-  const loaded = useStore(operationsLoaded)
+  const loaded = useStore(operations.view).loaded
   const dismiss = useCallback(
     (id: string) => {
       const operationId = operationIdOf(id)
       if (!operationId) return void bestEffort("unknown", notifications.dismiss([id]))
-      void getOperationStore().dismiss(operationId).catch(console.warn)
+      void operations.apply(operationId, { type: "dismissed", at: Date.now() }).catch(console.warn)
     },
-    [notifications],
+    [notifications, operations],
   )
   /**
    * Opening an entry: an operation's is marked read, and so are the old-version funds row and a
@@ -214,12 +217,13 @@ export function useNotificationList(scope?: NotificationScope) {
   const opened = useCallback(
     (entry: NotificationEntry) => {
       const operationId = operationIdOf(entry.id)
-      if (operationId) void getOperationStore().markRead([operationId]).catch(console.warn)
+      if (operationId)
+        void operations.apply(operationId, { type: "read", at: Date.now() }).catch(console.warn)
       else if (entry.target.type === "migration.residuals" || entry.target.type === "migration.run")
         void bestEffort("unknown", notifications.markRead([entry.id]))
       else if (!entry.pending) void bestEffort("unknown", notifications.dismiss([entry.id]))
     },
-    [notifications],
+    [notifications, operations],
   )
   const markAllRead = useCallback(() => {
     const unread = scope
@@ -227,13 +231,14 @@ export function useNotificationList(scope?: NotificationScope) {
       : [...entries.filter((e) => !e.read).map((e) => e.id), ...state.keys()]
     void bestEffort("unknown", notifications.markRead(unread.filter((id) => !operationIdOf(id))))
     const ops = unread.map(operationIdOf).filter((id) => id !== undefined)
-    if (ops.length) void getOperationStore().markRead(ops).catch(console.warn)
-  }, [scope, entries, state, notifications])
+    for (const id of ops)
+      void operations.apply(id, { type: "read", at: Date.now() }).catch(console.warn)
+  }, [scope, entries, state, notifications, operations])
   // Running operations and live rows stay: their work has not ended.
   const clearAll = useCallback(() => {
     for (const e of entries) if (!e.pending) dismiss(e.id)
-    if (!scope) void getOperationStore().dismissEnded(device.get().storageId).catch(console.warn)
-  }, [scope, entries, dismiss, device])
+    if (!scope) void operations.dismissEnded().catch(console.warn)
+  }, [scope, entries, dismiss, operations])
   return {
     entries,
     running,

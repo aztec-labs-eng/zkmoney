@@ -4,6 +4,7 @@ import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWi
 import type { FeedItem } from "../../src/engine/activityFeed"
 import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
 import { resolveRequests } from "../../src/engine/requests"
+import type { OperationRecord } from "../../src/engine/operationTransition"
 import {
   ada,
   addr,
@@ -13,8 +14,10 @@ import {
   feedOf,
   HOUR,
   kinds,
+  link,
   NOW,
   request,
+  token,
   tx,
 } from "./feedFixtures"
 
@@ -39,8 +42,10 @@ describe("selectFeed", () => {
       rows: [
         tx({ action: "send", txHash: "", id: "op1", status: "pending" }),
         tx({ action: "receive", txHash: "0xr" }),
-        tx({ action: "Pay To Email", txHash: "0xp", untilClaimable: NOW / 1000 + 60 } as never),
-        tx({ action: "Pay To Email", txHash: "0xq", isClaimed: true } as never),
+      ],
+      links: [
+        link({ txHash: "0xp", untilClaimable: NOW / 1000 + 60 }),
+        link({ txHash: "0xq", isClaimed: true }),
       ],
     }).items
     const by = Object.fromEntries(items.map((i) => [i.id, [i.direction, i.pending]]))
@@ -71,6 +76,26 @@ describe("selectFeed", () => {
     }).items
     expect(kinds(items)).toEqual(["paidLink:link"])
     expect(items[0]).toMatchObject({ amount: { atomic: 5n * E18, decimals: 18 } })
+  })
+
+  it("shows a link as recovering while its refund is local, from the refund's begin", () => {
+    const funded = link({ txHash: "0xf", untilClaimable: Math.floor(NOW / 1000) + 3600 })
+    const refund = {
+      operationId: "refund",
+      flow: "paylink-reclaim",
+      summary: "",
+      state: "local",
+      startedAt: NOW,
+      kind: "paylink-refund",
+      payload: { networkId: "net", token, amountAtomic: "0", flavor: "direct", linkId: "0xf" },
+    } as OperationRecord
+    const recovering = (state: OperationRecord["state"]) => {
+      const operations = [{ ...refund, state }]
+      const [item] = feedOf({ links: [funded], operations }).items
+      return item.kind === "link" ? item.view.recovering : "none"
+    }
+    expect(recovering("local")).toBe("cancel")
+    expect(recovering("failed")).toBeFalsy()
   })
 
   it("dates an L2-paid link at its payment, which can land long after the ask", () => {
@@ -246,27 +271,26 @@ describe("selectFeed", () => {
   })
 
   it("retires a link made on another rollup: nothing here shares or recovers it", () => {
-    const link = tx({
-      action: "Pay To Email",
-      emailPaymentAction: "Pay To Email",
+    const made = link({
       txHash: "0xp",
       paylink: "https://l/#x",
       untilClaimable: NOW / 1000 + 60,
       networkId: "0xold",
-    } as never)
+    })
     const view = (activeNetworkId: string) =>
-      (feedOf({ rows: [link] }, { activeNetworkId }).items[0] as Extract<FeedItem, { kind: "tx" }>)
-        .link
+      (
+        feedOf({ links: [made] }, { activeNetworkId }).items[0] as Extract<
+          FeedItem,
+          { kind: "link" }
+        >
+      ).view
     expect(view("0xold")?.canShare).toBe(true)
     expect(view("0xnew")?.canShare).toBe(false)
   })
 
   it("offers a link's recovery only to the account that made it", () => {
     const nowSec = NOW / 1000
-    const link = tx({
-      action: "Pay To Email",
-      emailPaymentAction: "Pay To Email",
-      flavor: "direct",
+    const made = link({
       txHash: "0xp",
       paylink: "https://l/#x",
       fallbackSecret: "0xf",
@@ -274,12 +298,12 @@ describe("selectFeed", () => {
       fromClaimable: 0,
       untilClaimable: nowSec + 86_400,
       refundableUntil: nowSec + 3_600,
-    } as never)
+    })
     const offer = (account: string) =>
       (
-        feedOf({ rows: [link] }, { chainNowSec: nowSec, account }).items[0] as Extract<
+        feedOf({ links: [made] }, { chainNowSec: nowSec, account }).items[0] as Extract<
           FeedItem,
-          { kind: "tx" }
+          { kind: "link" }
         >
       ).creatorAction
     expect(offer("0xONE")).toBe("cancel")

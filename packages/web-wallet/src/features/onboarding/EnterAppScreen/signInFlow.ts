@@ -460,7 +460,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     const fragment = peekClaimStash()
     if (!fragment) return undefined
     try {
-      const pending = loadTicketSignupAttempt(config.rpId, linkIdentity(fragment))
+      const pending = loadTicketSignupAttempt(own, config.rpId, linkIdentity(fragment))
       if (!pending || isTicketSignupCreating(pending)) return undefined
       const address = result.account.getAddress().toString().toLowerCase()
       return pending.l2Address.toLowerCase() === address ? fragment : undefined
