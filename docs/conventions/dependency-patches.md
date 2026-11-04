@@ -49,8 +49,8 @@ The deployment planner (`planDeployment`) has a page of its own:
   fails its simulation as the kernels would fail its proof.
 - **Test**: every SDK light-node suite and every web wallet E2E test runs with proving off, and
   `test/paylink/email/failures.sandbox.test.ts` covers the expiration rule.
-- **Upstream**: none filed.
-- **Owner and removal**: the in-process test world's owner. Drop the hunks when the PXE proves
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 3.
+- **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
 
 ## `@aztec-labs/kv-store@6.0.0`
@@ -63,9 +63,9 @@ The deployment planner (`planDeployment`) has a page of its own:
   and dominates an E2E test's onboarding.
 - **Gate**: off unless the page sets the switch; the E2E world's init script does. Every web wallet build but an E2E one (`VITE_E2E_WALLET_HOOK`) replaces the switch with `false` (`define` in `vite.config.ts`), so no other bundle can turn it on.
 - **Test**: the web wallet E2E tests, whose onboarding times out without it on a loaded host.
-- **Upstream**: an issue proposing the same change for every store, since the column carries
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 2: the same change for every store, since the column carries
   nothing for these row kinds.
-- **Owner and removal**: the in-process test world's owner. Drop it when kv-store stops hashing
+- **Owner and removal**: nventuro, through the upstream issue. Drop it when kv-store stops hashing
   these rows.
 
 ## `@aztec-labs/sqlite3mc-wasm@6.0.0`
@@ -78,9 +78,9 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Gate**: none; this is a product fix and ships.
 - **Test**: the claim recovery E2E test (`e2e/onboarding/claim.spec.ts`) fails without it.
 - **Upstream**: fixed in SQLite (forum post b2fbb61642; check-ins 9168a6f1be on trunk and
-  ea1d55e202e6 on branch-3.53), not yet released. An issue asks Aztec to rebuild sqlite3mc-wasm on
-  a SQLite release with the fix.
-- **Owner and removal**: drop it when the pinned `@aztec-labs/sqlite3mc-wasm` is built on a SQLite
+  ea1d55e202e6 on branch-3.53), not yet released. [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 4, asks Aztec to rebuild
+  sqlite3mc-wasm on a SQLite release with the fix.
+- **Owner and removal**: nventuro, through the upstream issue. Drop it when the pinned `@aztec-labs/sqlite3mc-wasm` is built on a SQLite
   release that includes those check-ins.
 
 ## `@ethereumjs/vm@10.1.3`
@@ -132,5 +132,6 @@ Not a patch, but the same boundary rule applies, so the copies are recorded here
   for, DROPPED inside and past the grace, a revert, a timeout, no timeout, an interval and an
   initial delay. Each case must read at the same times and end the same way. It fails when a new
   aztec.js changes its waits.
-- **Owner and removal**: the in-process test world's owner. Delete both copies when the pinned
+- **Upstream**: [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661), item 1.
+- **Owner and removal**: nventuro, through the upstream issue. Delete both copies when the pinned
   aztec.js lets a caller supply the wait between reads, and pass the pace there.
