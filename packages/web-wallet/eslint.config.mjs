@@ -241,5 +241,6 @@ export default migrated({
     "test/features/onboarding/registration/registrationFundingTokens.test.tsx",
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
+    "test/features/backupPasskey/accountHistory.test.ts",
   ],
 })

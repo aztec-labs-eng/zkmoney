@@ -35,10 +35,11 @@ const FOUND: PreviousAccountState = {
   address: PREVIOUS,
   holdings: [main(1234n * CENT)],
   signs: true,
-  check: "complete",
+  checking: false,
   moving: false,
   refusals: 0,
 }
+const NOTHING: PreviousAccountState = { signs: false, checking: false, moving: false, refusals: 0 }
 const status = (state: Partial<PreviousAccountState>, rotations: unknown = []) => {
   const history = selectAccountHistory({ ...FOUND, ...state }, undefined, rotations as never)
   if (history.kind !== "rotation") throw new Error("expected the rotation's event")
@@ -47,17 +48,11 @@ const status = (state: Partial<PreviousAccountState>, rotations: unknown = []) =
 
 describe("selectAccountHistory", () => {
   it("has no event while neither this session nor an earlier one found a previous account", () => {
-    expect(
-      selectAccountHistory({ signs: false, moving: false, refusals: 0 }, undefined, []),
-    ).toEqual({
-      kind: "none",
-    })
+    expect(selectAccountHistory(NOTHING, undefined, [])).toEqual({ kind: "none" })
   })
 
   it("lists the saved earlier address before this session finds it, unchecked", () => {
-    expect(
-      selectAccountHistory({ signs: false, moving: false, refusals: 0 }, PREVIOUS, []),
-    ).toEqual({
+    expect(selectAccountHistory(NOTHING, PREVIOUS, [])).toEqual({
       kind: "rotation",
       earlier: PREVIOUS,
       status: { kind: "unchecked" },
@@ -65,34 +60,29 @@ describe("selectAccountHistory", () => {
   })
 
   it("shows a running move, then a running check, over what the last check found", () => {
-    expect(status({ moving: true, check: "running" })).toEqual({ kind: "moving" })
-    expect(status({ check: "running" })).toEqual({ kind: "checking" })
+    expect(status({ moving: true, checking: true })).toEqual({ kind: "moving" })
+    expect(status({ checking: true })).toEqual({ kind: "checking" })
   })
 
-  it("calls the address empty only after this session's complete check read it, leaving out dust", () => {
+  it("calls the address empty only once a check read it and claimed all, leaving out dust", () => {
     expect(status({ holdings: [main(CENT - 1n), savings(0n, 0n)] })).toEqual({ kind: "empty" })
-    expect(status({ holdings: [], check: "incomplete" })).toEqual({ kind: "incomplete" })
-    const noneFound = { signs: false, moving: false, refusals: 0, check: "complete" as const }
-    expect(selectAccountHistory(noneFound, PREVIOUS, [])).toMatchObject({
+    expect(status({ holdings: [], checkFailed: true })).toEqual({ kind: "incomplete" })
+    expect(status({ holdings: [], claimsIncomplete: true })).toEqual({ kind: "incomplete" })
+    expect(selectAccountHistory(NOTHING, PREVIOUS, [])).toMatchObject({
       status: { kind: "unchecked" },
     })
   })
 
   it("says funds may wait on a backup session whose check found nothing but couldn't claim", () => {
-    const unclaimed = { holdings: [main(0n)], check: "incomplete" as const, claimsIncomplete: true }
-    expect(status({ ...unclaimed, signs: false })).toEqual({ kind: "unclaimed" })
-    expect(status(unclaimed)).toEqual({ kind: "incomplete" })
-    expect(status({ ...unclaimed, holdings: undefined, signs: false })).toEqual({
-      kind: "incomplete",
-    })
+    const unclaimed = { holdings: [main(0n)], claimsIncomplete: true, signs: false }
+    expect(status(unclaimed)).toEqual({ kind: "unclaimed" })
+    expect(status({ ...unclaimed, checkFailed: true })).toEqual({ kind: "incomplete" })
   })
 
-  it("keeps funds a cut-short check found, and offers to move them", () => {
-    expect(status({ check: "incomplete" })).toEqual({
-      kind: "found",
-      held: [main(1234n * CENT)],
-      action: "move",
-    })
+  it("keeps funds a failed or short check found, and offers to move them", () => {
+    const found = { kind: "found", held: [main(1234n * CENT)], action: "move" }
+    expect(status({ checkFailed: true })).toEqual(found)
+    expect(status({ claimsIncomplete: true })).toEqual(found)
   })
 
   it("offers no move on a session signed with the backup passkey", () => {

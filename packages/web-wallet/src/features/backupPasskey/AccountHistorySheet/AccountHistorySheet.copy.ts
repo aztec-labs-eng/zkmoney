@@ -23,7 +23,6 @@ export default {
   main: "Main Account",
   savings: "Savings",
   unpriced: "Price unavailable",
-  hidden: "$••••••",
   move: "Move funds",
   approve: "You'll approve each step with your first passkey.",
   moving: "Moving your previous account's funds…",

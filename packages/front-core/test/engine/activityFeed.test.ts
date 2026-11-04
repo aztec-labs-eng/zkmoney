@@ -520,10 +520,10 @@ describe("selectFeed", () => {
     expect(item).toMatchObject({ id: stuck.sipaAddress, offer: { reason: "stuck" } })
   })
 
-  it("leaves out a transfer from a rotated wallet's previous account, whatever its tag", () => {
+  it("leaves out a transfer from a rotated wallet's previous account by its sender address alone", () => {
     const previous = `0x${"0d".repeat(32)}`
     const rows = [
-      tx({ action: "receive", txHash: "0xm", from: previous }),
+      tx({ action: "receive", txHash: "0xm", from: previous, senderL2Address: addr("0b") }),
       tx({ action: "receive", txHash: "0xt", from: "ada", senderL2Address: previous }),
       tx({ action: "receive", txHash: "0xo", from: "ada", senderL2Address: addr("0a") }),
       tx({ action: "send", txHash: "0xs", to: previous }),
@@ -532,7 +532,7 @@ describe("selectFeed", () => {
       feedOf({ rows }, ctx)
         .items.map((i) => i.id)
         .sort()
-    expect(ids({ previousAccount: `0x${"0D".repeat(32)}` })).toEqual(["0xo", "0xs"])
+    expect(ids({ previousAccount: `0x${"0D".repeat(32)}` })).toEqual(["0xm", "0xo", "0xs"])
     expect(ids()).toEqual(["0xm", "0xo", "0xs", "0xt"])
   })
 

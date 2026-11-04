@@ -8,11 +8,20 @@ import {
   PREVIOUS_MOVE_POLL_MS,
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
+import { openDatabase } from "../../../src/engine/database"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import {
+  createSavedPreviousAccount,
+  type PreviousAccountMove,
+} from "../../../src/engine/savedPreviousAccount"
 import { word } from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n
 const DUST = 10n ** 16n
 const START = 10_000
+const ONE_KEY = `0x${"11".repeat(32)}`
+const TWO_KEY = `0x${"22".repeat(32)}`
+const OTHER = `0x${"33".repeat(32)}`
 
 const DONE = { kind: "done" }
 const STOPPED = { kind: "stopped" }
@@ -35,6 +44,14 @@ const notes = (...amounts: bigint[]): SpendShape => ({
   depositTotal: 0n,
   balance: amounts.reduce((total, amount) => total + amount, 0n),
 })
+const chunk = (txHash: string, over: Partial<PreviousAccountMove> = {}): PreviousAccountMove => ({
+  destination: TWO_KEY,
+  txHash,
+  expiresAtMs: START + 60_000,
+  amount: DAI,
+  ...over,
+})
+
 interface World {
   clock: { t: number }
   shape: SpendShape
@@ -54,7 +71,7 @@ interface World {
 
 const dai = (amount: bigint) => `${Number(amount) / 1e18}`
 
-function harness(over: Partial<World> = {}) {
+function harness(over: Partial<World> = {}, backend = memoryBackend()) {
   const world: World = {
     clock: { t: START },
     shape: notes(),
@@ -66,7 +83,11 @@ function harness(over: Partial<World> = {}) {
     ...over,
   }
   const controller = new AbortController()
+  const saved = createSavedPreviousAccount(openDatabase(backend))
   const deps: PreviousMoveDeps = {
+    saved,
+    address: ONE_KEY,
+    destination: TWO_KEY,
     shape: vi.fn(async () => world.shape),
     cap: 2n * DAI,
     dust: DUST,
@@ -92,8 +113,12 @@ function harness(over: Partial<World> = {}) {
     }),
     now: () => world.clock.t,
   }
-  return { deps, world, controller }
+  return { deps, world, controller, saved, backend }
 }
+
+type Run = ReturnType<typeof harness>
+const stored = (run: Pick<Run, "saved">) => run.saved.move(ONE_KEY)
+const seed = (run: Pick<Run, "saved">, move = chunk(hash(9))) => run.saved.saveMove(ONE_KEY, move)
 
 describe("movePreviousBalance", () => {
   it("sends one chunk, waits for its checkpoint, then sends the next, and ends done", async () => {
@@ -180,7 +205,8 @@ describe("movePreviousBalance", () => {
     ["reverted", { kind: "reverted" } as TxOutcome],
     ["reverted at a checkpoint", included(true, "reverted")],
   ])("cuts the next chunk from the live shape once its chunk is %s", async (_, outcome) => {
-    const { deps, world, controller } = harness({ shape: notes(1n * DAI) })
+    const run = harness({ shape: notes(1n * DAI) })
+    const { deps, world, controller } = run
     world.waits = [
       () => void world.outcomes.set(hash(1), outcome),
       () => {
@@ -190,6 +216,41 @@ describe("movePreviousBalance", () => {
     ]
     expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
     expect(world.log).toEqual(["sign 1", "sent 1", "sign 1", "sent 1"])
+    expect(await stored(run)).toBeUndefined()
+  })
+
+  it("resolves a chunk a reload left in flight before it plans", async () => {
+    const backend = memoryBackend()
+    await seed(harness({}, backend))
+    const { deps, world, controller } = harness({ shape: notes(1n * DAI) }, backend)
+    world.outcomes.set(hash(9), MINED)
+    world.waits = [
+      () => {
+        world.outcomes.set(hash(1), MINED)
+        world.shape = notes()
+      },
+    ]
+    expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
+    expect(deps.outcome).toHaveBeenNthCalledWith(1, hash(9), START + 60_000)
+    expect(vi.mocked(deps.outcome).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(deps.shape).mock.invocationCallOrder[0]!,
+    )
+    expect(deps.send).toHaveBeenCalledTimes(1)
+  })
+
+  it("resolves a chunk an earlier session sent elsewhere by its hash, then refuses with no new send", async () => {
+    const run = harness({ shape: notes(1n * DAI) })
+    await seed(run, chunk(hash(9), { destination: OTHER }))
+    run.world.waits = [() => void run.world.outcomes.set(hash(9), MINED)]
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual({
+      kind: "refused",
+      reason: "destination",
+      amount: DAI,
+    })
+    expect(run.deps.outcome).toHaveBeenCalledTimes(2)
+    expect(run.deps.send).not.toHaveBeenCalled()
+    expect(run.deps.shape).not.toHaveBeenCalled()
+    expect(await stored(run)).toBeUndefined()
   })
 
   it("stops with nothing sent when cancelled while the send prepares", async () => {
@@ -203,27 +264,58 @@ describe("movePreviousBalance", () => {
     expect(world.log).toEqual([])
   })
 
-  it("stops while a chunk is in flight, sending nothing more", async () => {
-    const { deps, controller } = harness({ shape: notes(2n * DAI, 1n * DAI) })
-    expect(await movePreviousBalance(deps, controller.signal)).toEqual(STOPPED)
-    expect(deps.send).toHaveBeenCalledTimes(1)
+  it("stops while a chunk is in flight and keeps it", async () => {
+    const run = harness({ shape: notes(2n * DAI, 1n * DAI) })
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
+    expect(run.deps.send).toHaveBeenCalledTimes(1)
+    expect(await stored(run)).toEqual(chunk(hash(1), { amount: 2n * DAI }))
   })
 
-  it("on an aborted signal reads nothing and sends nothing", async () => {
-    const { deps, controller } = harness({ shape: notes(1n * DAI) })
-    controller.abort()
-    expect(await movePreviousBalance(deps, controller.signal)).toEqual(STOPPED)
-    expect(deps.shape).not.toHaveBeenCalled()
-    expect(deps.send).not.toHaveBeenCalled()
+  it("on an aborted signal reads a saved chunk once and keeps it, and with none sends nothing", async () => {
+    const run = harness({ shape: notes(1n * DAI) })
+    run.controller.abort()
+    await seed(run)
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
+    expect(run.deps.outcome).toHaveBeenCalledTimes(1)
+    expect(await stored(run)).toEqual(chunk(hash(9)))
+    await run.saved.clearMove(ONE_KEY, hash(9))
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
+    expect(run.deps.shape).not.toHaveBeenCalled()
+    expect(run.deps.send).not.toHaveBeenCalled()
   })
 
-  it("fails the run when the send throws after its hash, sending nothing more", async () => {
-    const { deps, controller } = harness({
-      shape: notes(2n * DAI, 1n * DAI),
-      afterHash: new Error("node unreachable"),
-    })
-    await expect(movePreviousBalance(deps, controller.signal)).rejects.toThrow("node unreachable")
-    expect(deps.send).toHaveBeenCalledTimes(1)
+  it("stops the send when the chunk cannot be saved, and the next run plans again", async () => {
+    const run = harness({ shape: notes(1n * DAI) })
+    await stored(run)
+    run.backend.failing.commits = true
+    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toThrow()
+    expect(run.world.log).toEqual(["sign 1"])
+    run.backend.failing.commits = false
+    run.world.waits = [
+      () => {
+        run.world.outcomes.set(hash(2), MINED)
+        run.world.shape = notes()
+      },
+    ]
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(DONE)
+    expect(run.world.log).toEqual(["sign 1", "sign 1", "sent 1"])
+  })
+
+  it("keeps a chunk whose send threw after it was saved, and resolves it by hash next time", async () => {
+    const run = harness({ shape: notes(1n * DAI), afterHash: new Error("node unreachable") })
+    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toThrow(
+      "node unreachable",
+    )
+    expect((await stored(run))?.txHash).toBe(hash(1))
+    run.world.afterHash = undefined
+    run.world.waits = [
+      () => {
+        run.world.outcomes.set(hash(1), MINED)
+        run.world.shape = notes()
+      },
+    ]
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(DONE)
+    expect(run.deps.send).toHaveBeenCalledTimes(1)
   })
 
   it("ends refused with the chunk's amount on a spend refusal", async () => {
@@ -285,35 +377,34 @@ describe("movePreviousBalance", () => {
 })
 
 describe("the chunk's expiry", () => {
-  it("caps a far-future expiry, so a transaction that never lands ends dead", async () => {
+  it("caps a far-future expiry when saved, so a chunk that never lands ends dead after a reload", async () => {
     let finalizedAt = 0
     const node = {
       getTxReceipt: vi.fn(async () => ({ status: TxStatus.DROPPED })),
       finalizedTimestampMs: vi.fn(async () => finalizedAt),
     }
-    const { deps, world, controller } = harness({
-      shape: notes(1n * DAI),
-      expiresAtMs: 10 ** 15,
-    })
-    deps.outcome = vi.fn((txHash: string, expiresAtMs: number) =>
-      txOutcome(node, txHash, expiresAtMs, world.clock.t),
-    )
+    const outcomeAt = (run: Run) =>
+      vi.fn((txHash: string, expiresAtMs: number) =>
+        txOutcome(node, txHash, expiresAtMs, run.world.clock.t),
+      )
+    const run = harness({ shape: notes(1n * DAI), expiresAtMs: 10 ** 15 })
+    run.deps.outcome = outcomeAt(run)
+    run.world.waits = [() => undefined]
+    expect(await movePreviousBalance(run.deps, run.controller.signal)).toEqual(STOPPED)
     const capped = START + MAX_TX_LIFETIME_MS
-    world.waits = [
-      () => {
-        world.clock.t = capped + 1
-        finalizedAt = capped + 1
-        world.shape = notes()
-      },
-    ]
-    expect(await movePreviousBalance(deps, controller.signal)).toEqual(DONE)
-    expect(deps.outcome).toHaveBeenCalledTimes(2)
-    for (const call of vi.mocked(deps.outcome).mock.calls) expect(call[1]).toBe(capped)
+    expect((await stored(run))?.expiresAtMs).toBe(capped)
+
+    const reloaded = harness({ shape: notes() }, run.backend)
+    reloaded.deps.outcome = outcomeAt(reloaded)
+    reloaded.world.clock.t = capped + 1
+    finalizedAt = capped + 1
+    expect(await movePreviousBalance(reloaded.deps, reloaded.controller.signal)).toEqual(DONE)
+    expect(await stored(reloaded)).toBeUndefined()
   })
 
   it("keeps an expiry inside the transaction's lifetime as reported", async () => {
-    const { deps, controller } = harness({ shape: notes(1n * DAI), expiresAtMs: START + 1_000 })
-    await movePreviousBalance(deps, controller.signal)
-    expect(deps.outcome).toHaveBeenCalledWith(hash(1), START + 1_000)
+    const run = harness({ shape: notes(1n * DAI), expiresAtMs: START + 1_000 })
+    await movePreviousBalance(run.deps, run.controller.signal)
+    expect((await stored(run))?.expiresAtMs).toBe(START + 1_000)
   })
 })

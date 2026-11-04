@@ -7,9 +7,9 @@ import {
   IconCircle,
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
-import { bestEffort, useResource, useStore } from "@obsidion/front-core"
+import { useResource, useStore } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
-import { shortAddr, usdAtomicFloor } from "../../../ui/format"
+import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { useHideBalances } from "../../../ui/prefs"
 import {
@@ -46,9 +46,10 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
     leave.current = controller
     return () => controller.abort()
   }, [])
-  const check = wallet ? () => void bestEffort("unknown", watcher.check(wallet)) : undefined
+  // A check's failure is its outcome, published in the watcher's state.
+  const check = wallet ? () => void watcher.check(wallet) : undefined
   const move = () => void watcher.move({ signal: leave.current?.signal })
-  const amount = (atomic: bigint) => (hideBal ? copy.hidden : usdAtomicFloor(atomic))
+  const amount = (atomic: bigint) => (hideBal ? HIDDEN_BALANCE : usdAtomicFloor(atomic))
   const rotation = history.kind === "rotation"
   return (
     <Modal variant="create" label={copy.title} onClose={onClose} className="ww-feedback">

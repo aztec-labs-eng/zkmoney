@@ -60,18 +60,15 @@ function checkStatus(
   rotations: BackupRotations,
 ): CheckStatus {
   if (state.moving) return { kind: "moving" }
-  if (state.check === "running") return { kind: "checking" }
+  if (state.checking) return { kind: "checking" }
   const held = (state.holdings ?? []).filter(worthMoving)
   if (held.length === 0) {
-    // A cut-short check can't tell an empty address from one it failed to read, and a check
-    // that found no account read none.
-    if (state.check === "complete" && state.address) return { kind: "empty" }
+    if (state.checkFailed) return { kind: "incomplete" }
+    if (!state.holdings || !state.address) return { kind: "unchecked" }
+    // A claims pass that fell short can't tell an empty address from one with deposits waiting.
+    if (!state.claimsIncomplete) return { kind: "empty" }
     // Only the first passkey claims the account's deposits, so a backup session can't finish.
-    if (state.check === "incomplete" && state.holdings && state.claimsIncomplete && !state.signs) {
-      return { kind: "unclaimed" }
-    }
-    if (state.check === "incomplete") return { kind: "incomplete" }
-    return { kind: "unchecked" }
+    return state.signs ? { kind: "incomplete" } : { kind: "unclaimed" }
   }
   const found = (note?: FoundNote, action?: "move" | "retry"): CheckStatus => ({
     kind: "found",
