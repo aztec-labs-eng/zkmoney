@@ -159,24 +159,44 @@ function buildChromeArguments({
   windowMode = "app",
   includeTestTypeFlag = true,
   devtoolsPipe = false,
+  torSocksPort = null,
 }) {
   // localhost (sandbox dev mode) needs no resolver mapping — Chrome dials the loopback
   // server directly, and localhost is already a valid passkey RP. Real hostnames get
   // the MAP rule so the production origin resolves to the local server.
   const isLocalhost = hostname === "localhost"
+  const tor = torSocksPort !== null
   const targetUrl = isLocalhost
     ? `https://localhost:${localPort}${startPath}`
     : `https://${hostname}${startPath}`
+  const resolverRules = [
+    ...(isLocalhost ? [] : [`MAP ${hostname}:443 127.0.0.1:${localPort}`]),
+    // With Tor on, only loopback resolves locally: socks5 resolves proxied names inside Tor, and
+    // this stops what resolves on its own, like the DNS prefetcher. The first matching MAP wins,
+    // and an EXCLUDE applies to every MAP.
+    ...(tor ? ["MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1"] : []),
+  ]
   const argumentsList = [
     `--user-data-dir=${profilePath}`,
-    ...(isLocalhost
-      ? []
-      : [`--host-resolver-rules=MAP ${hostname}:443 127.0.0.1:${localPort},EXCLUDE localhost`]),
+    ...(resolverRules.length > 0
+      ? [`--host-resolver-rules=${[...resolverRules, "EXCLUDE localhost"].join(",")}`]
+      : []),
     `--ignore-certificate-errors-spki-list=${spkiSha256}`,
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-mode",
   ]
+
+  if (tor) {
+    // Loopback stays direct through Chrome's implicit bypass (<-loopback> would send it to Tor).
+    // The wallet hostname bypasses the proxy so its MAP rule reaches the local server.
+    argumentsList.push(
+      `--proxy-server=socks5://127.0.0.1:${torSocksPort}`,
+      ...(isLocalhost ? [] : [`--proxy-bypass-list=${hostname}`]),
+      "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    )
+  }
 
   if (includeTestTypeFlag) {
     argumentsList.push("--test-type")
