@@ -63,6 +63,7 @@ const redeem = (wallet = walletAt({ block: 5 }), info: object = offer, onProving
     accountService: service(info),
     secretKey: {} as never,
     fragment: "frag",
+    device: {} as never,
     onProving,
   })
 
@@ -101,7 +102,7 @@ describe("redeemGoldenTicketForLink", () => {
   it("remembers a ticket the service refused as spent, and still surfaces the refusal", async () => {
     h.redeem.mockRejectedValueOnce(new AccountServiceError(409, "ticket_spent"))
     await expect(redeem()).rejects.toThrow("ticket_spent")
-    expect(rememberTicketSpent).toHaveBeenCalledWith("frag")
+    expect(rememberTicketSpent).toHaveBeenCalledWith(expect.anything(), "frag")
   })
 
   it("binds the passkey's owner and the live threshold to the prepared witness, and says when it proves", async () => {

@@ -72,7 +72,10 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
+import { followProving } from "../features/operations/operations"
+import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
@@ -132,31 +135,36 @@ function accountHistory(core: SessionCore): ReadonlyStore<AccountHistory> {
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const reads = activityReads(activity)
+  const reads = activityReads(transfers, paylinks, core.operations)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
-      rows: rows.records,
-      deposits: sipa.records,
-      loaded: rows.loaded && sipa.loaded,
-      failed: rows.failed || sipa.failed,
-    })),
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
     legacyUnlisted,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
-  const rows = bellRows(activity, notifications, reads.open)
+  const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)
+  const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
     rows,
     core.identity,
     milestones,
     core.registrations.view,
+    core.operations,
     core.savedPreviousAccount.address,
   )
-  // Home: the window, with every pending row, escrowed link and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
+  // Home: the window, with every pending row and request payment.
+  const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
   let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
@@ -164,7 +172,7 @@ function views(core: SessionCore) {
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
+    contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
     /** Only Settings reads it, so it is built on first read. */
@@ -177,9 +185,9 @@ function views(core: SessionCore) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<Page, "signup" | "pastUser" | "claims" | "onboardingMock" | "demoDepositAddress">,
 ) {
-  const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
   const stops: Array<() => void> = []
@@ -226,7 +234,8 @@ export function sessionTasks(
             contractService,
           }),
           db,
-          transactionStore: activity,
+          transactionStore: transfers,
+          operations: core.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
           contacts: createContactsByL2(signIn.contacts),
@@ -237,7 +246,7 @@ export function sessionTasks(
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([activity.view, open().reads.pending]),
+          transactions: mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
           withdrawals: withdrawals.list,
           milestones,
         }),
@@ -253,6 +262,18 @@ export function sessionTasks(
           contractService,
           refreshBalance: () => scan.refreshBalance(),
         }),
+    )
+    const paylinks = paylinkSweep(
+      { wallet, account, token, contractService },
+      chainPass({
+        transfers,
+        paylinks: core.paylinks,
+        operations: core.operations,
+        db,
+        secretKey: () => deps.auth.getSecretKey(),
+        endpointScope: () => deps.endpointScope,
+      }),
+      wake,
     )
     const rescan = rescanWithdrawals({
       store: withdrawals,
@@ -275,6 +296,18 @@ export function sessionTasks(
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
       }),
       ...historicImports(wallet, signIn, deps),
+      paylinks.task,
+      ticketClaim(
+        { wallet, account, tokenService: token, teeSigner: core.teeSigner, contractService },
+        {
+          auth: deps.auth,
+          zkJwtProofs: core.zkJwtProofs,
+          claims: page.claims,
+          withdrawals,
+          registrations: core.registrations,
+          operations: core.operations,
+        },
+      ),
     ]
     const previous = signIn.previousAccount
     if (previous) {
@@ -298,7 +331,7 @@ export function sessionTasks(
                 contractService,
               }),
               db,
-              transactionStore: activity,
+              transactionStore: transfers,
               tags: createTagForwardResolver(resolveTagForCommit),
               contacts: createContactsByL2(signIn.contacts),
               token: token.metadata,
@@ -322,7 +355,8 @@ export function sessionTasks(
               signal,
               paylinkService: new PaylinkService(wallet, account, token, contractService),
               linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-              store: activity,
+              store: transfers,
+              links: core.paylinks,
               db,
               token: token.metadata,
             })
@@ -331,7 +365,7 @@ export function sessionTasks(
         }),
       )
     }
-    return { scan, savings, tasks }
+    return { scan, savings, paylinks, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -456,12 +490,12 @@ export function sessionTasks(
       ),
     }),
     wallet,
+    db,
     store: sipaDeposits,
-    operations: deps.operations,
+    operations: core.operations,
     txState: broadcastState,
-    scope: namespace.id,
   })
-  const { operations } = deps
+  const { operations } = core
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
@@ -480,8 +514,9 @@ export function sessionTasks(
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
       wallet,
-      activity,
+      transfers,
       withdrawals,
+      operations,
       tracker: core.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -489,8 +524,6 @@ export function sessionTasks(
     operationsSettle({ wallet, operations }),
     interruptedSweep({
       wallet,
-      db,
-      activity,
       withdrawals,
       operations,
       activeSince: () => deps.activeSince,
@@ -511,12 +544,16 @@ export function sessionTasks(
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(onIdle(() => void wake(broadcasts.task)))
+      stops.push(
+        onIdle(() => void wake(broadcasts.task)),
+        followProving(core.operations),
+      )
     },
     views: open,
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      claims: page.claims,
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
       /** This page sends the address's broadcast itself: the task leaves it until released. */
@@ -569,6 +606,8 @@ export function sessionTasks(
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The sent links' rescan and claim sweep. */
+      paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
     close() {
       for (const stop of stops) stop()

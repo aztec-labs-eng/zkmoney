@@ -6,18 +6,20 @@ import {
   UpgradeActivity,
   bestEffort,
   derived,
-  onRefundInFlightChanged,
   OPEN,
   PENDING,
   legacyRecords,
-  refundsInFlight,
   legacyStore,
+  operationRows,
   syncCatchUp,
-  type Activity,
+  type Transfers,
   type ContactActivitySources,
   type FeedSources,
   type Loaded,
   type OldVersionWithdrawal,
+  type Operations,
+  type PaylinkRecord,
+  type Paylinks,
   type ReadonlyStore,
   type RecordSet,
   type Requests,
@@ -25,6 +27,7 @@ import {
   type SipaProcessingState,
   type Sourced,
   type Transaction,
+  type TransferOperation,
   type Withdrawals,
 } from "@obsidion/front-core"
 import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
@@ -60,27 +63,41 @@ export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
 /**
- * The activity rows Home reads beside its window: every pending row, every link still in escrow,
- * and every row that pays a request.
+ * What Home reads beside its window: every pending row, every row that pays a request, the links
+ * still in escrow, and this device's transfers, each of which is its operation.
  */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
-  open: ReadonlyStore<RecordSet<Transaction>>
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>
   paying: ReadonlyStore<RecordSet<Transaction>>
+  transfers: ReadonlyStore<RecordSet<Transaction>>
 }
 
-export function activityReads(activity: Activity): ActivityReads {
+export function activityReads(
+  transfers: Transfers,
+  paylinks: Paylinks,
+  operations: Pick<Operations, "view">,
+): ActivityReads {
   return {
-    pending: activity.query("pending", PENDING),
-    open: activity.query("open", OPEN),
-    paying: activity.query("request", {}),
+    pending: transfers.query("pending", PENDING),
+    open: paylinks.query("open", OPEN),
+    paying: transfers.query("request", {}),
+    transfers: transferRows(operations),
   }
 }
 
-/** Several row reads as one, each row once: loaded once all are, failed if any is. */
-export function mergedRows(
-  sets: readonly ReadonlyStore<RecordSet<Transaction>>[],
+/** The rows of this device's transfers `keep` lists. */
+function transferRows(
+  operations: Pick<Operations, "view">,
+  keep?: (op: TransferOperation) => boolean,
 ): ReadonlyStore<RecordSet<Transaction>> {
+  return derived([operations.view], (ops) => operationRows(ops, keep))
+}
+
+/** Several reads as one, each record once: loaded once all are, failed if any is. */
+export function mergedRows<R extends { id: string } = Transaction>(
+  sets: readonly ReadonlyStore<RecordSet<R>>[],
+): ReadonlyStore<RecordSet<R>> {
   return derived(sets, (...read) => ({
     records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
     loaded: read.every((set) => set.loaded),
@@ -90,19 +107,19 @@ export function mergedRows(
 
 export type FeedBase = Omit<FeedSources, "rows">
 
-/** What every feed reads beside its rows. */
+/** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
   requests: Requests,
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
+  paylinks: Pick<Paylinks, "view">,
+  operations: Pick<Operations, "view">,
 ): ReadonlyStore<FeedBase> {
-  const refunds: ReadonlyStore<ReadonlySet<string>> = {
-    get: refundsInFlight,
-    subscribe: onRefundInFlightChanged,
-  }
   return derived(
     [
+      paylinks.view,
+      operations.view,
       requests.view,
       requests.loaded,
       sipaDeposits.view,
@@ -111,11 +128,12 @@ export function feedBase(
       savingsMoves(),
       oldVersionWithdrawalRecords(),
       processing,
-      refunds,
       syncCatchUp.status,
       wallClock,
     ] as const,
     (
+      links,
+      ops,
       requests,
       requestsLoaded,
       deposits,
@@ -124,10 +142,11 @@ export function feedBase(
       moves,
       oldVersionWithdrawals,
       processing,
-      refunding,
       catching,
       now,
     ) => ({
+      links,
+      operations: ops,
       requests,
       requestsLoaded,
       deposits,
@@ -136,7 +155,6 @@ export function feedBase(
       moves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
-      refunding,
       catchingUp: catching,
       now,
     }),
@@ -151,12 +169,17 @@ export function feedSources(
   return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
 }
 
-/** The rows exchanged with these L2 addresses. */
+/** The rows exchanged with these L2 addresses, this device's sends to them among them. */
 export function peerRows(
-  activity: Pick<Activity, "query">,
+  transfers: Pick<Transfers, "query">,
+  operations: Pick<Operations, "view">,
   addresses: readonly string[],
 ): ReadonlyStore<RecordSet<Transaction>> {
-  return mergedRows(addresses.map((address) => activity.query("peer", address.toLowerCase())))
+  const peers = new Set(addresses.map((address) => address.toLowerCase()))
+  return mergedRows([
+    ...[...peers].map((address) => transfers.query("peer", address)),
+    transferRows(operations, (op) => op.kind === "send" && peers.has(op.payload.to.toLowerCase())),
+  ])
 }
 
 /** The newest rows the recent people are read from. */
@@ -164,14 +187,20 @@ const RECENT_PEOPLE_ROWS = 100
 
 /** What `recentContacts` reads: the newest interactions with contacts, whatever the feed shows. */
 export function contactActivity(
-  activity: Activity,
+  transfers: Transfers,
+  reads: Pick<ActivityReads, "transfers">,
   requests: Requests,
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
 ): ReadonlyStore<ContactActivitySources> {
-  const recent = activity.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
+  const recent = transfers.query("time", { reverse: true, limit: RECENT_PEOPLE_ROWS })
   return derived(
-    [recent, requests.view, sipaDeposits.view, withdrawals.list] as const,
+    [
+      mergedRows([recent, reads.transfers]),
+      requests.view,
+      sipaDeposits.view,
+      withdrawals.list,
+    ] as const,
     (transactions, requests, deposits, burns) => ({
       transactions: transactions.records,
       requests,

@@ -10,7 +10,7 @@ import { createTransferEventSource, type TokenService } from "../../../sdk/src/i
 
 import { TransferEventScanner } from "../../src/core/services/transactions/TransferEventScanner"
 import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
-import { createActivity, type Activity } from "../../src/engine/activity"
+import { createTransfers, type Transfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { derived } from "../../src/engine/store"
@@ -53,7 +53,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
 
   // B's device state.
   let requests: Requests
-  let transactions: Activity
+  let transactions: Transfers
   /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
   let scanner: TransferEventScanner
@@ -71,7 +71,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     tokenDecimals = (await tokenService.fetchTokenInformation()).decimals
 
     const db = openDatabase(memoryBackend())
-    transactions = createActivity({ db })
+    transactions = createTransfers({ db })
     const paying = transactions.query("request", {})
     requests = createRequests({
       db: openDatabase(memoryBackend()),

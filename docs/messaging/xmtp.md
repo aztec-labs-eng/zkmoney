@@ -43,13 +43,7 @@ ConnectBack provides contact discovery. It is fully serverless: there is no serv
 
 The sharer creates `{name}.zk.money/connect#<base64url-cbor>`. The fragment contains the complete packet. `packages/front-core/src/core/handshake/handshakeInlineCodec.ts` decodes it locally. The integer-keyed CBOR packet includes a format/chain version, `kind: "handshake"`, the sharer's XMTP handle, a fresh UUID, and optional L1 stealth address, L2 address, and mint time. The scanner uses the tag in `{name}` for a Registry cross-check. The name-less `zk.money/connect#…` form has lower trust and supports non-discoverable users. Decode fails closed on malformed or unknown data.
 
-The flow is:
-
-1. The sharer records the fresh UUID in local `IssuedConnectStorage` and renders the inline link as a QR.
-2. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. If the send fails, the wallet stores it in `PendingConnectBackStorage` and retries on XMTP startup and later foreground transitions.
-3. The sharer's `ConnectBackReceiver` matches the UUID against its local issued ledger and attributes the contact to the authenticated DM sender. It adds the scanner idempotently and removes the UUID. There is no server blob to revoke.
-
-The wallet cannot reverse-resolve an XMTP address to a tag or L2 address. The sharer therefore stores the scanner as a non-routable `pending-handshake` contact keyed by the XMTP handle. A later Registry-backed L2 add can update the contact. A ConnectBack alone does not establish a verified payment route.
+The wallet only scans. It mints no handshake links; the dev bot's `handshake-generate` is the one sharer. The scanner decodes the packet offline, cross-checks a tagged link through the Registry, and adds the sharer as a contact or pending handshake. If a stored contact under another tag has the same address or name, the scanner adds nothing, sends no ConnectBack and names that contact. Otherwise it sends the UUID to the packet's XMTP handle as `obsidion.xyz/connect-back:1.0`, encoded by `ConnectBackCodec`. The send is fire-and-forget: a tab without an XMTP client sends nothing, and a failed send is logged, not retried. The wallet's inbox driver skips an incoming ConnectBack like any other unhandled content.
 
 The inline packet is unencrypted and cannot be revoked. Anyone who sees a packet containing an L2 address learns that address permanently. The fragment is not sent in the HTTP request, but clients can still copy or log it, and recipients can share it.
 

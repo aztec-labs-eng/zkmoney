@@ -34,15 +34,15 @@ describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     await session().requests.add(pending)
-    // A reload whose requests load before the activity rows that would pay them.
+    // A reload whose requests load before the transfer rows that would pay them.
     closeSession()
     await walletStorage.batch(() =>
-      walletStorage.removeItem(`${activeNamespace(testCore().device).prefix}acct/meta/activity`),
+      walletStorage.removeItem(`${activeNamespace(testCore().device).prefix}acct/meta/transfers`),
     )
     let land!: () => void
     const landed = new Promise<void>((resolve) => (land = resolve))
     testWalletDbs().onApply = async (_version, ops) => {
-      if (ops.some(([key]) => key.endsWith("acct/meta/activity"))) await landed
+      if (ops.some(([key]) => key.endsWith("acct/meta/transfers"))) await landed
     }
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     ContactStorage.get(webStorage)

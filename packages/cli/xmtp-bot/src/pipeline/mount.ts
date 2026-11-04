@@ -1,5 +1,5 @@
 /**
- * Mounts front-core's inbox pipeline (driver + connect-back/request receivers) and the
+ * Mounts front-core's inbox pipeline (driver + request receiver) and the
  * chain-native transfer scanner over node adapters — the bot-side mirror of web's mounts.
  * Deep dist imports throughout: front-core's root barrel pulls React via `./hooks`, which a
  * Node CLI must not load.
@@ -8,7 +8,6 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { createPublicClient, http, type PublicClient } from "viem"
 import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDriver.js"
-import { ConnectBackReceiver } from "@obsidion/front-core/dist/xmtp/ConnectBackReceiver.js"
 import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
 import type { ITagForwardResolver } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
 import type { Transaction } from "@obsidion/front-core/dist/types/transactions.js"
@@ -19,7 +18,7 @@ import type {
   RequestStoreWrites,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
+import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engine/transfers.js"
 import {
   createRequests,
   watchPayerApprovals,
@@ -29,13 +28,11 @@ import {
 import { derived, type ReadonlyStore } from "@obsidion/front-core/dist/engine/store.js"
 import type { RecordSet } from "@obsidion/front-core/dist/engine/persistentStore.js"
 import type { Database } from "@obsidion/front-core/dist/engine/database.js"
-import { IssuedConnectStorage } from "@obsidion/front-core/dist/core/storages/IssuedConnectStorage.js"
 import { resolveTagViaRegistry } from "@obsidion/front-core/dist/oxide/registryTagResolution.js"
 import {
   TagValidationError,
   type RegistryTagResolution,
 } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
-import { createClaimedTagVerifier } from "@obsidion/front-core/dist/xmtp/tagForwardResolver.js"
 import type { Network } from "@obsidion/sdk"
 import type { AztecWallet } from "../aztec.ts"
 import type { ResolvedConfig } from "../config.ts"
@@ -56,9 +53,8 @@ export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
   scanner: TransferEventScanner
   contacts: ContactStorage
-  transactions: Activity
+  transactions: Transfers
   requests: Requests
-  issuedConnects: IssuedConnectStorage
   resolveTag(tag: string): Promise<RegistryTagResolution>
 }
 
@@ -103,9 +99,9 @@ function tagForwardResolver(
 /** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
 export function botRequests(
   db: Database,
-  activity: Activity,
+  transfers: Transfers,
 ): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
-  const paying = activity.query("request", {})
+  const paying = transfers.query("request", {})
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
@@ -157,7 +153,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = createActivity({ db: storage.db })
+  const transactions = createTransfers({ db: storage.db })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
   watchPayerApprovals({
@@ -166,14 +162,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     approve: (address) => contacts.approveAutoAdded(address),
   })
   if (hooks?.onRequestStatus) watchRequestStatus(bot, hooks.onRequestStatus)
-  const issuedConnects = IssuedConnectStorage.get(storage)
-
-  const connectBackReceiver = new ConnectBackReceiver(
-    issuedConnects,
-    { addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) },
-    createClaimedTagVerifier(resolveTag),
-    receiverLogger,
-  )
 
   // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
   // tag rides the event meta and is verified against the on-chain `from` via the registry.
@@ -241,9 +229,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,
-    connectBackReceiver,
     requestReceiver: new RequestReceiver(requestStoreWrites, receiverLogger),
-    ownXmtpAddress: xmtp.xmtpAddress,
     currentAccount: async () => ({
       tag: opts.tag,
       l2Address: wallet.l2Address,
@@ -258,7 +244,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     contacts,
     transactions,
     requests,
-    issuedConnects,
     resolveTag,
   }
 }

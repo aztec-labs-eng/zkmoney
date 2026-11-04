@@ -8,6 +8,7 @@ import {
   depositAmounts,
   depositPhaseCopy,
   failureReason,
+  FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   neverCreditsL2,
@@ -19,7 +20,7 @@ import {
   type FeedItem,
   type Money,
   type PaylinkStatusKind,
-  type PaylinkTransaction,
+  type PaylinkRecord,
   type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
@@ -83,10 +84,10 @@ export interface ActivityRowView {
    */
   creatorAction?: CreatorLinkAction
   /**
-   * The stored row behind a creator paylink row. The detail modal's reclaim/cancel gate reads
-   * fields no view row carries (flavor, claim window, creator, refund material).
+   * The link behind a creator paylink row. The detail modal's reclaim/cancel gate reads fields no
+   * view row carries (flavor, claim window, creator, refund material).
    */
-  paylinkRow?: PaylinkTransaction
+  paylinkRow?: PaylinkRecord
 }
 
 /** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
@@ -189,11 +190,46 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
+type LinkItem = Extract<FeedItem, { kind: "link" }>
+
+/** A created link as its row and detail sheet show it. */
+export function linkRowView(item: LinkItem): ActivityRowView {
+  const { link, view, op } = item
+  const status = FUNDING_STATUS[item.funding]
+  const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
+  return {
+    id: item.id,
+    counterparty: view.title,
+    avatarIcon: "link",
+    timestamp: rowTimestamp(link.timestamp),
+    timestampMs: link.timestamp,
+    amount: `-${usdCents(item.amount)}`,
+    statusLabel: view.statusLabel,
+    status,
+    error: failureReason({ status, action: PaylinkActionEnum.PAY, failure }),
+    txHash: link.txHash || undefined,
+    networkId: link.networkId,
+    note: link.memo || undefined,
+    paylink: link.paylink,
+    paylinkStatus: item.paylinkStatus,
+    refundTxHash: link.refundTxHash,
+    refundStatus: item.refundStatus,
+    canShare: view.canShare,
+    creatorAction: item.creatorAction,
+    paylinkRow: link,
+  }
+}
+
+/** A transfer or a created link: the items a transaction row shows. */
+export type RowItem = TxItem | LinkItem
+
+/** A row item as its row and detail sheet show it. */
+export const rowView = (item: RowItem): ActivityRowView =>
+  item.kind === "link" ? linkRowView(item) : txRowView(item)
+
 /** A transaction item as its row and detail sheet show it. */
 export function txRowView(item: TxItem): ActivityRowView {
   const { tx, link } = item
-  const create = tx.action === PaylinkActionEnum.PAY
-  const paylinkRow = create ? (tx as PaylinkTransaction) : undefined
   const counterparty = link
     ? link.title
     : tx.action === "faucet"
@@ -224,13 +260,7 @@ export function txRowView(item: TxItem): ActivityRowView {
     txHash: tx.txHash || undefined,
     networkId: tx.networkId,
     note: memo || undefined,
-    paylink: paylinkRow && typeof paylinkRow.paylink === "string" ? paylinkRow.paylink : undefined,
-    paylinkStatus: item.paylinkStatus,
-    refundTxHash: paylinkRow?.refundTxHash,
-    refundStatus: item.refundStatus,
     canShare: link?.canShare,
-    creatorAction: item.creatorAction,
-    paylinkRow,
   }
 }
 
