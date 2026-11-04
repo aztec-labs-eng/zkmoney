@@ -5,6 +5,7 @@ export default migrated({
   copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",
+    "src/storageMigrations/**/*.ts",
     "src/core/paymentRequest/requestLinkMint.ts",
     "src/types/networkStamp.ts",
     "src/core/services/transactions/TransferEventScanner.ts",

@@ -47,7 +47,8 @@ Stop, and report back without implementing, when any of these applies:
 - No synchronous reads, no pending or optimistic copy, no `latest()`, no write counters. Selectors stay pure, and no effect fetches.
 - A failed commit rejects and changes nothing. A failed load or query reports `failed`, never empty. Stores never retry; flows and the runtime's backoff do.
 - A platform implements only `DatabaseBackend` and passes the shared contract suite (`test/engine/backendContract.ts`).
-- No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage.
+- No direct `walletStorage`, `localStorage` or `sessionStorage` outside platform storage and storage migrations. `localStorage` keeps four keys, each read or captured before a database opens: `webwallet.endpoints`, `zkm_bid`, `webwallet.attribution` and `webwallet.inbound-invite`. Tab stashes stay in `sessionStorage` through `tabStash`.
+- Storage migrations, the code that reads or moves an older build's stored data, live under a `storageMigrations/` directory: `front-core/src/storageMigrations/`, and web-wallet's `platform/storage/storageMigrations/`. Each file opens with `/** Storage migration: <what it carries>. Remove when <condition>. */`.
 - Keep migrations to a minimum. If the data can be recovered from chain plus the master secret at reasonable cost (about one fresh-device replay, a few seconds of L1/node reads), its store migrates to empty and the scan refills it. Carry data forward only when the chain cannot give it back, and say in the report why a rebuild was not enough.
 - Legacy keys are read once by the migration, through the `Database`, and kept for one release; they are never written again.
 
@@ -72,7 +73,7 @@ Stop, and report back without implementing, when any of these applies:
 ```
 app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts
 session/    openSession, resources, runtime wiring, account identity, shared stateful services
-platform/   browser adapters only: storage/, auth/, xmtp/, pxe/, desktop/, generations/, shims/
+platform/   browser adapters only: storage/ (with storage/storageMigrations/), auth/, xmtp/, pxe/, desktop/, generations/, shims/
 features/<x>/   one folder per domain: views, view-model selectors, thin flows, <x>Tasks.ts
 ui/         presentational parts with no session access
 copy/  errors/  telemetry/  dev/
@@ -101,7 +102,8 @@ copy/  errors/  telemetry/  dev/
 | Prettier format | lint |
 | Compiler strictness | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
 | Layout: ranked feature imports, `session/` imports no feature, `platform/` imports only `platform/`, no new cycles, no production import from `dev/` but `dev/demoFlag.ts`, no engine code in `ui/` or a component folder, a complete folder for each linted component (a CSS module only when it has styles of its own) | `slice-check`, which reads the order above and fails on an entry that `scripts/slice-check-layout-baseline.txt` does not list. A slice that removes a listed entry prunes it with `--write-layout-baseline` and adds none. An entry may name its owning issue after `  # ` |
-| No direct `walletStorage`, `localStorage`, `sessionStorage` or `indexedDB` outside platform storage | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed |
+| No direct `localStorage`, `sessionStorage` or `indexedDB` outside `platform/storage/`, `storageMigrations/` and `dev/`, and no `walletStorage` outside `platform/storage/` and `storageMigrations/` | lint, on migrated paths; the package's `storageBaseline` lists the files not yet fixed. `slice-check` reports each legacy store (`scripts/store-map.mjs`'s definition) and each direct use of `localStorage`, `sessionStorage` or `indexedDB` outside those three directories as a `storage` entry, and fails on one `scripts/store-map-baseline.txt` does not list. A slice that removes an entry prunes it with `--write-store-baseline` |
+| A storage migration opens with a block comment that names it ("Storage migration:") and states "Remove when" | `slice-check` |
 
 A rule in this preamble without an automated check is a gap. Add the check to `@obsidion/lint-config` or `scripts/slice-check.mjs` in the slice that finds it.
 
@@ -225,7 +227,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
 - The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
-- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count, the open issues in the refactor's Linear project, and app source without `storageMigrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
+- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count from `scripts/store-map.mjs`, the open issues in the refactor's Linear project (sub-issues included, counted before the slice's PR sub-issues exist and after they close), and app source without `storageMigrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
 - Storage migrations, the code that reads or moves an older build's stored data, live under a `storageMigrations/` directory in their package. Each file there states its removal condition, and `slice-loc` counts the directory apart from app source. The v5→v6 rollup migration is separate: it stays where it is, fenced for the generations slice.
 - A slice opens a new issue only if it closes at least as many existing ones.
 

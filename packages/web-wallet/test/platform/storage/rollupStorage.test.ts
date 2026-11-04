@@ -4,12 +4,12 @@ import {
   __resetActiveRollupForTests,
   DEVICE_KEYS,
   deviceStorage,
-  removeOldWalletKeys,
   rollupKey,
   rollupStorage,
   setActiveRollup,
 } from "../../../src/platform/storage/rollupStorage"
 import { closeWalletStore, walletStorage } from "../../../src/platform/storage/walletStorage"
+import { removeOldWalletKeys } from "../../../src/platform/storage/storageMigrations/oldLocalStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { demoBootInput } from "../../../src/dev/demoProfile"
 

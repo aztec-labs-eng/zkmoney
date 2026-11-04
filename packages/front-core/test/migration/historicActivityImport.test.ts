@@ -21,12 +21,10 @@ import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
 import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import {
-  createSipaDeposits,
-  KEY_SIPA_DEPOSITS,
-  type SipaDeposit,
-} from "../../src/engine/sipaDeposits"
-import { createWithdrawals, KEY_WITHDRAWALS } from "../../src/engine/withdrawals"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { createWithdrawals } from "../../src/engine/withdrawals"
+import { KEY_SIPA_DEPOSITS } from "../../src/storageMigrations/sipaDeposits"
+import { KEY_WITHDRAWALS } from "../../src/storageMigrations/withdrawals"
 import type { TokenInTxService, TokenTransaction, Transaction } from "../../src/types"
 
 const ACTIVE = "0xactive"

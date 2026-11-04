@@ -31,7 +31,8 @@ import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/acti
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
-import { activeRollup, removeOldWalletKeys } from "../platform/storage/rollupStorage"
+import { activeRollup } from "../platform/storage/rollupStorage"
+import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,

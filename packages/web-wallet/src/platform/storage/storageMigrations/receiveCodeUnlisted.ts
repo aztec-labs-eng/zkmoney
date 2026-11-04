@@ -1,5 +1,8 @@
-/** What the account's payment requests read beside its own namespace. */
-import { walletStorage } from "./walletStorage"
+/**
+ * Storage migration: the ids of Receive codes older builds minted without an amount. Remove when no
+ * supported build older than the one that writes `acct/requests` v3 remains.
+ */
+import { walletStorage } from "../walletStorage"
 
 /** Ids of the Receive codes minted without an amount, kept apart from the requests. Read only. */
 const LEGACY_UNLISTED_KEY = "webwallet.receiveCode.unlisted"
