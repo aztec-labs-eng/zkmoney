@@ -28,8 +28,8 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  savingsValue: (shares: bigint) => shares,
-  useSavingsPosition: () => ({ position: { sharePrice: 10n ** 18n } }),
+  savingsValue: (shares: bigint, price: bigint) => (shares * price) / 10n ** 18n,
+  useSavingsPosition: () => ({ position: { sharePrice: 105n * 10n ** 16n } }),
 }))
 vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 1, l1Chain: { name: "Ethereum" } }),
@@ -281,10 +281,10 @@ describe("withdrawing an old version's funds", () => {
     tips: { main: 35n * 10n ** 16n, savings: 35n * 10n ** 16n },
   }
   it.each([
-    ["Privately", "Main", [], TIPS, "$9.65 DAI"],
-    ["Privately", "Main and Savings", [SAVINGS], BOTH, "$9.65 DAI + $9.65 sUSDS"],
-    ["Publicly", "Main", [], TIPS, "$10.00 DAI"],
-    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "$10.00 DAI + $10.00 sUSDS"],
+    ["Privately", "Main", [], TIPS, "9.65 DAI"],
+    ["Privately", "Main and Savings", [SAVINGS], BOTH, "9.65 DAI + 9.65 sUSDS"],
+    ["Publicly", "Main", [], TIPS, "10 DAI"],
+    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "10 DAI + 10 sUSDS"],
   ])(
     "names each token received in the %s review of %s",
     async (route, _, extra, quote, receive) => {

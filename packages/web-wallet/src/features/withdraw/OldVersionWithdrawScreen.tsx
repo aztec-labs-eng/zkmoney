@@ -5,15 +5,15 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { isAddress, type Address, type Hex } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits, isAddress, type Address, type Hex } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdAtomicFloor } from "../../ui/format"
+import { tokenFigure, usdAtomicFloor } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection, useL1Wallet } from "../../session/l1Wallet"
 import {
@@ -363,7 +363,7 @@ export function OldVersionWithdrawScreen() {
             ? "…"
             : received(
                 net(quote.moving.main, quote.tips.main),
-                shareUsd(net(quote.moving.savings, quote.tips.savings)),
+                net(quote.moving.savings, quote.tips.savings),
                 savingsSymbol,
               ),
       }}
@@ -381,7 +381,7 @@ export function OldVersionWithdrawScreen() {
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n
   const receive = funds
-    ? received(funds.main.refundable, shareUsd(savingsFunds?.refundable ?? 0n), savingsSymbol)
+    ? received(funds.main.refundable, savingsFunds?.refundable ?? 0n, savingsSymbol)
     : "…"
   const notes = [
     ...(missing
@@ -474,8 +474,11 @@ export function OldVersionWithdrawScreen() {
 
 const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
 
-const received = (dai: bigint, savingsUsd: bigint, symbol: string) =>
+const figure = (atomic: bigint, symbol: string) =>
+  tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), symbol)
+
+const received = (dai: bigint, shares: bigint, symbol: string) =>
   [
-    ...(dai || !savingsUsd ? [`${usdAtomicFloor(dai)} DAI`] : []),
-    ...(savingsUsd ? [`${usdAtomicFloor(savingsUsd)} ${symbol}`] : []),
+    ...(dai || !shares ? [figure(dai, "DAI")] : []),
+    ...(shares ? [figure(shares, symbol)] : []),
   ].join(" + ")
