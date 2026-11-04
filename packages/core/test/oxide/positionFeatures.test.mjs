@@ -131,12 +131,35 @@ test("a malformed position is rejected with its reason beside a good one", () =>
 
 test("a conversion outside the contract's set is rejected", () => {
   const { positions, rejected } = read({
-    "fea-vault-a-v6": vaultFeature({ variables: { conversion: "Curve" } }),
+    "fea-vault-a-v6": vaultFeature({ variables: { conversion: "Teleport" } }),
   })
 
   assert.deepEqual(positions, [])
   assert.deepEqual(rejected, [
-    { id: "fea-vault-a-v6", problem: "unknown-conversion", detail: "Curve" },
+    { id: "fea-vault-a-v6", problem: "unknown-conversion", detail: "Teleport" },
+  ])
+})
+
+test("a Curve conversion reads its pool, and is rejected without a usable one", () => {
+  const POOL = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
+  const curve = (variables) => vaultFeature({ variables: { conversion: "Curve", ...variables } })
+  const { positions, rejected } = read({
+    "fea-vault-a-v6": curve({ curvePool: POOL }),
+    "fea-vault-b-v6": curve({}),
+    "fea-vault-c-v6": curve({ curvePool: "0x0000000000000000000000000000000000000000" }),
+    "fea-vault-d-v6": vaultFeature({ variables: { conversion: "DaiUsds", curvePool: POOL } }),
+  })
+
+  assert.deepEqual(
+    positions.map((p) => [p.id, p.conversion, p.curvePool]),
+    [
+      ["fea-vault-a-v6", "Curve", POOL],
+      ["fea-vault-d-v6", "DaiUsds", undefined],
+    ],
+  )
+  assert.deepEqual(rejected, [
+    { id: "fea-vault-b-v6", problem: "unusable-address", detail: "curvePool" },
+    { id: "fea-vault-c-v6", problem: "unusable-address", detail: "curvePool" },
   ])
 })
 

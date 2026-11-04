@@ -43,9 +43,11 @@ import {
   USDS_VAULT,
   VAULT,
   NONE,
+  CURVE,
   PSM,
   TOO_LONG,
   USDC_VAULT,
+  POOL_COIN_VAULT,
 } from "./vaultFixtures.js"
 
 const COMMITMENT = `0x00${"ab".repeat(31)}` as Hex
@@ -187,6 +189,20 @@ describe("a vault move's recovery data", () => {
     },
     { deployment: USDC_VAULT, conversion: PSM, direction: "in" as const, bytes: 1088, chunks: 5 },
     { deployment: USDC_VAULT, conversion: PSM, direction: "out" as const, bytes: 1184, chunks: 5 },
+    {
+      deployment: POOL_COIN_VAULT,
+      conversion: CURVE,
+      direction: "in" as const,
+      bytes: 1152,
+      chunks: 5,
+    },
+    {
+      deployment: POOL_COIN_VAULT,
+      conversion: CURVE,
+      direction: "out" as const,
+      bytes: 1152,
+      chunks: 5,
+    },
   ])(
     "$bytes-byte payload, $direction: $chunks chunks, carrying the nonce",
     ({ deployment, conversion, direction, bytes, chunks }) => {

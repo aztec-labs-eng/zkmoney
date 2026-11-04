@@ -17,7 +17,7 @@ export const POSITION_KINDS = ["vault", "token"] as const
 export type PositionKind = (typeof POSITION_KINDS)[number]
 
 /** How a move turns Main's token into the position bridge's asset and back. */
-export const POSITION_CONVERSIONS = ["None", "DaiUsds", "Psm", "UniswapV3"] as const
+export const POSITION_CONVERSIONS = ["None", "DaiUsds", "Psm", "UniswapV3", "Curve"] as const
 export type PositionConversion = (typeof POSITION_CONVERSIONS)[number]
 
 /** The Etherplan project of oxide's shared `MultiStepExecutor` feature. */
@@ -48,6 +48,8 @@ export interface PositionFeature {
   main: OxideBridge
   /** Its `underlying` is the vault for kind `vault`, the token for kind `token`. */
   position: OxideBridge
+  /** The pool a `Curve` conversion exchanges through: the feature's `curvePool` variable. */
+  curvePool?: string
 }
 
 export type PositionFeatureProblem =
@@ -159,10 +161,21 @@ function readPosition(
   if (!isMember(POSITION_CONVERSIONS, conversion)) {
     return { problem: "unknown-conversion", detail: String(conversion) }
   }
+  const { curvePool } = feature.variables
+  if (conversion === "Curve" && !isWellFormedNonZeroL1Address(curvePool)) {
+    return { problem: "unusable-address", detail: "curvePool" }
+  }
   if (kind === "vault" && !hasExecutor) {
     return { problem: "missing-executor", detail: MULTI_STEP_PROJECT }
   }
-  return { id: feature.id, kind, conversion, main, position }
+  return {
+    id: feature.id,
+    kind,
+    conversion,
+    main,
+    position,
+    ...(conversion === "Curve" ? { curvePool: curvePool as string } : {}),
+  }
 }
 
 /**
