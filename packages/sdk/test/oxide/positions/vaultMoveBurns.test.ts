@@ -21,6 +21,8 @@ import {
   MAIN_PORTAL,
   NONE,
   POSITION_PORTAL,
+  PSM,
+  USDC_VAULT,
   USDS_VAULT,
   VAULT,
   DAI_VAULT,
@@ -57,6 +59,8 @@ describe("readVaultMoveBurn", () => {
   it.each([
     { deployment: DAI_VAULT, conversion: NONE, direction: "in" as const, to: POSITION_PORTAL },
     { deployment: USDS_VAULT, conversion: DAI_USDS, direction: "out" as const, to: MAIN_PORTAL },
+    { deployment: USDC_VAULT, conversion: PSM, direction: "in" as const, to: POSITION_PORTAL },
+    { deployment: USDC_VAULT, conversion: PSM, direction: "out" as const, to: MAIN_PORTAL },
   ])(
     "reads a $direction move back from its recovery data",
     ({ deployment, conversion, direction, to }) => {
