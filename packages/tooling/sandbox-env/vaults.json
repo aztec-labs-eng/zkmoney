@@ -6,6 +6,9 @@
     "conversion": "None",
     "share": {
       "mock": "svDAI"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -15,6 +18,9 @@
     "conversion": "DaiUsds",
     "share": {
       "bridge": "susds"
+    },
+    "yield": {
+      "kind": "sky-ssr"
     }
   },
   {
@@ -24,6 +30,9 @@
     "conversion": "None",
     "share": {
       "address": "0x500331c9fF24D9d11aee6B07734Aa72343EA74a5"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -33,6 +42,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -42,6 +54,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0xdd0f28e19C1780eb6396170735D45153D261490d"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -51,6 +66,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0x56A76b428244a50513ec81e225a293d128fd581D"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -60,6 +78,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0x195B3a57dd0480534c84A5607a52a92304fA81f2"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -69,6 +90,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0x18E862E34938Db06C9244966A93939E7892F5119"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -78,6 +102,9 @@
     "conversion": "None",
     "share": {
       "address": "0x5caF5a86f39073637Ac7c8A7b5290871de80cb9b"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   },
   {
@@ -87,6 +114,9 @@
     "conversion": "Psm",
     "share": {
       "address": "0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E"
+    },
+    "yield": {
+      "kind": "sharePrice"
     }
   }
 ]

@@ -94,6 +94,7 @@ export interface SandboxVaultName {
   tag: string
   name: string
   riskText: string
+  yield?: { kind: "sky-ssr" | "sharePrice" }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -255,6 +256,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       portal: position.position.portal,
       name: named.name,
       riskText: named.riskText,
+      ...(named.yield ? { yield: named.yield } : {}),
     }
   })
 

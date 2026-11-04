@@ -27,6 +27,8 @@ export interface SandboxVault {
   riskText: string
   conversion: PositionConversion
   share: VaultShare
+  /** Where the wallet reads the rate; without one it shows none. */
+  yield?: { kind: "sky-ssr" | "sharePrice" }
 }
 
 /** A vault's share bridge, when the deploy made one, and its position feature. */
@@ -63,7 +65,10 @@ export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
 }
 
 function sandboxVault(entry: unknown, where: string): SandboxVault {
-  const { tag, name, riskText, conversion, share } = (entry ?? {}) as Record<string, unknown>
+  const { tag, name, riskText, conversion, share, yield: rate } = (entry ?? {}) as Record<
+    string,
+    unknown
+  >
   const fail = (what: string): never => {
     throw new Error(`${where}: ${what}`)
   }
@@ -72,6 +77,10 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
   if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
   if (!POSITION_CONVERSIONS.includes(conversion as PositionConversion)) {
     fail(`conversion ${String(conversion)} is none of ${POSITION_CONVERSIONS.join(", ")}`)
+  }
+  const rateKind = (rate as { kind?: unknown } | undefined)?.kind
+  if (rate !== undefined && rateKind !== "sky-ssr" && rateKind !== "sharePrice") {
+    fail(`yield ${JSON.stringify(rate)} is none of { kind: "sky-ssr" }, { kind: "sharePrice" }`)
   }
   const kinds = Object.entries((share ?? {}) as Record<string, unknown>)
   const [kind, value] = kinds[0] ?? []

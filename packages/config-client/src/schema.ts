@@ -100,6 +100,13 @@ const positionEntry = z.strictObject({
   riskText: text,
   /** Held positions users can only move out of. */
   exitOnly: z.boolean().optional(),
+  /** Where the position's rate is read; without one the wallet shows no rate. */
+  yield: z
+    .discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("sky-ssr") }),
+      z.strictObject({ kind: z.literal("sharePrice") }),
+    ])
+    .optional(),
 })
 
 export type ConfigPositionEntry = z.infer<typeof positionEntry>

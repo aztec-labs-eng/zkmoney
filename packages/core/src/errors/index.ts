@@ -122,6 +122,10 @@ export type ErrorCode =
   | "position.unknown"
   /** A listed position no vault move reaches: not a vault, or its conversion is unimplemented. */
   | "position.noRoute"
+  /** A held position the profile does not list takes no move in. */
+  | "position.exitOnly"
+  /** A position's rate could not be read; it shows without one. */
+  | "position.yieldUnread"
   /** The position has no move with this id. */
   | "position.moveUnknown"
   /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
