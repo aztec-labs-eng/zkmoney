@@ -244,6 +244,15 @@ describe("resolveAccountlessRequest", () => {
     expect(readUserL2AddressHistoryMock).not.toHaveBeenCalled()
   })
 
+  it("pays a Receive code that carries no pin, whatever the @tag resolves to", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, requesterAddress: undefined, compact: true }),
+      deps(async () => ({ ...resolved, l2Address: MOVED })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(readUserL2AddressHistoryMock).not.toHaveBeenCalled()
+  })
+
   describe("when the @tag names another account than the link pins", () => {
     const moved = () => deps(async () => ({ ...resolved, l2Address: MOVED }))
 
