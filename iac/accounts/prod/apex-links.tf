@@ -40,6 +40,7 @@ resource "aws_route53_record" "apex_cert_validation" {
 resource "aws_acm_certificate_validation" "apex" {
   provider        = aws.us_east_1
   certificate_arn = aws_acm_certificate.apex.arn
+  depends_on      = [aws_route53_record.apex_cert_validation]
 }
 
 resource "aws_cloudfront_distribution" "apex" {
