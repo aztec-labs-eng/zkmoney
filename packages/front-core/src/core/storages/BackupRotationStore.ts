@@ -356,6 +356,8 @@ export interface BackupRotationRecord {
   unswept?: true
   /** The L1 transaction that sent the deposit address's money back out. */
   recovery?: { txHash: Hex }
+  /** The recovery that ended the attempt at `recovered`; money recovered after it never replaces it. */
+  recovered?: { txHash: Hex }
   /** The re-root's checkpoints, each written as it completes. */
   reroot?: { batch?: Hex; switched?: boolean; rebound?: boolean; receiveCode?: boolean }
   move?: { runs: MoveRun[] }
@@ -577,6 +579,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
     return false
   if (!optional(v.unswept, (u) => u === true)) return false
   if (!optional(v.recovery, (r) => isObj(r) && isWord(r.txHash))) return false
+  if (!optional(v.recovered, (r) => isObj(r) && isWord(r.txHash))) return false
   if (
     !optional(
       v.reroot,

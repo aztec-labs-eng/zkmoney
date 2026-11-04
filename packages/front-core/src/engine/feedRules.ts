@@ -328,17 +328,25 @@ export function fundingRecovery(
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
   const rotation = attemptOf(record, rotations)
   if (rotation) {
-    const { suspended, plan, recovery } = rotation
+    const { suspended, plan, recovery, recovered } = rotation
     if (suspended && BACKUP_ADDED.includes(suspended)) return undefined
     // An attempt ends at `recovered` only once none of its fundings can still land, so money parked
-    // over it later is not this funding's, and the recovery noted for that money is not its own.
-    if (suspended === "recovered") return { state: "recovered", deposited: plan?.deposited }
+    // over it later is not this funding's: its recovery is the one that ended the attempt.
+    if (suspended === "recovered") {
+      return {
+        state: "recovered",
+        deposited: plan?.deposited,
+        ...(recovered ? { recoveryTxHash: recovered.txHash } : {}),
+      }
+    }
     const state = recoveryState(rotation)
     if (!state) return undefined
+    // An attempt that ended without `recovered` kept its recovery in `recovery`.
+    const tx = state === "recovered" ? recovered ?? recovery : recovery
     return {
       state,
       ...(state === "recovered" && plan?.deposited ? { deposited: plan.deposited } : {}),
-      ...(recovery ? { recoveryTxHash: recovery.txHash } : {}),
+      ...(tx ? { recoveryTxHash: tx.txHash } : {}),
     }
   }
   // The deposit address outlives the attempt's record, which the Recovered card's Done removes. A

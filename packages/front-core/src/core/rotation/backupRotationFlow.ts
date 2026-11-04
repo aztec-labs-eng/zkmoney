@@ -1469,7 +1469,14 @@ const endRecovered =
   (record: BackupRotationRecord, recovery: NonNullable<BackupRotationRecord["recovery"]>): Patch =>
   (c) =>
     unmoved(c, record)
-      ? stripSettled({ ...c, phase: "recovered", ...CLEARED, unswept: undefined, recovery })
+      ? stripSettled({
+          ...c,
+          phase: "recovered",
+          ...CLEARED,
+          unswept: undefined,
+          recovery,
+          recovered: recovery,
+        })
       : null
 
 /** Whether nothing can reach the deposit address any more: no funding landing, no sweep, nothing held. */

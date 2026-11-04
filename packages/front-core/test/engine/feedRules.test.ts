@@ -224,10 +224,18 @@ describe("fundingRecovery", () => {
   })
 
   // An attempt ends at recovered only once none of its fundings can land, so later money is not this one's.
-  it("keeps a recovered funding recovered when money lands at the address later", () => {
-    const reparked = stopped({ suspended: "recovered", plan })
-    expect(of([reparked])).toEqual({ state: "recovered", deposited: "1800" })
-    expect(of([{ ...reparked, recovery }])).toEqual({ state: "recovered", deposited: "1800" })
+  it("keeps a recovered funding recovered, with its own recovery, when money lands later", () => {
+    const later = { txHash: `0x${"07".repeat(32)}` as Hex }
+    const own = { state: "recovered", deposited: "1800", recoveryTxHash: recovery.txHash }
+    const reparked = stopped({ suspended: "recovered", plan, recovered: recovery })
+    expect(of([reparked])).toEqual(own)
+    expect(of([{ ...reparked, recovery: later }])).toEqual(own)
+    // Back at recovered once the later money went back too.
+    const ended = stopped({ phase: "recovered", attention: undefined, suspended: undefined })
+    expect(of([{ ...ended, plan, recovery: later, recovered: recovery }])).toEqual(own)
+    // An attempt that ended without `recovered` names no recovery rather than the later money's.
+    const unnamed = stopped({ suspended: "recovered", plan, recovery: later })
+    expect(of([unnamed])).toEqual({ state: "recovered", deposited: "1800" })
   })
 
   // The Recovered card's Done removes the attempt's record.
