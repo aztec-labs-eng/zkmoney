@@ -265,7 +265,7 @@ describe("an address paid twice", () => {
     ])
   })
 
-  it("lets a payment pay the next link at its address when an L2 receive paid the one before", () => {
+  it("uses a deposit to pay the newer link when an L2 transfer paid the older link there", () => {
     const link = { direction: "outgoing", kind: "link", contactTag: "", sipaAddress: SIPA } as const
     const paidOnL2 = request({
       ...link,
