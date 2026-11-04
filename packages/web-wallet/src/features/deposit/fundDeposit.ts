@@ -156,7 +156,7 @@ export interface FundDepositDeps {
   tokenMetadata(token: Address): Promise<{ symbol: string; decimals: number }>
   displayFacts: typeof loadDepositDisplayFacts
   balance(account: Address, token: Address): Promise<L1TokenBalance>
-  l1Clients: typeof getL1Clients
+  l1Clients: (chainId: number, from?: Hex) => ReturnType<typeof getL1Clients>
   desktop: { active(): boolean; submit: typeof submitViaDesktopBridge }
 }
 

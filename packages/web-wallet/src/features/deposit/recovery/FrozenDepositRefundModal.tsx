@@ -95,7 +95,7 @@ export function FrozenDepositRefundModal({
           {copy.moveInstead}
         </TextButton>
       }
-      run={({ from, onHelperOpened, onStage, nextRequest }) =>
+      run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           { operationId: crypto.randomUUID(), flow: "withdraw", summary: copy.operationSummary },
           async () => {
@@ -109,7 +109,7 @@ export function FrozenDepositRefundModal({
                   onHelperOpened,
                   onStage,
                 })
-              : await injectedWalletChannel(config, { from, onStage })
+              : await injectedWalletChannel(config, { wagmi, from, onStage })
             const result = await refundFrozenDeposit(frozen, to, channel, nextRequest)
             setPaid({ amount: result.refunded, to })
             return result.hashes

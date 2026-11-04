@@ -488,6 +488,7 @@ export function ManualSweepAction({
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(own, record, {
+        wagmi: l1.wagmi,
         keys,
         ...opts,
         screen: (a) => screener.screen(a),

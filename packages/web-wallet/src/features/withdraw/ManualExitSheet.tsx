@@ -5,6 +5,7 @@ import { Modal } from "../../ui/Modal"
  */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
+import type { Config } from "wagmi"
 import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { lapTimer } from "../../lib/analytics"
@@ -29,6 +30,7 @@ const STAGE_LABEL: Record<L1ExitStage, string> = {
 }
 
 export interface ManualExitRunOptions {
+  wagmi: Config
   /** The connected injected wallet, which submits and takes the tip. */
   from?: Hex
   onHelperOpened: (submitUrl: string) => void
@@ -115,6 +117,7 @@ export function ManualExitSheet({
     try {
       request = prompt.begin()
       const sent = await run({
+        wagmi: l1.wagmi,
         from: (l1.account as Hex | null) ?? undefined,
         onHelperOpened: setSubmitUrl,
         onStage,

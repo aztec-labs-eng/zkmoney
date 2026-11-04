@@ -1056,6 +1056,7 @@ describe("withdrawal self-finalize", () => {
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
     const { createPublicClient, custom } = await import("viem")
+    const { testWagmi } = await import("../support/page")
 
     const store = await withdrawalStore()
     const record = store.list.get().records.find((r) => r.localId === "wdraw_demo_7")!
@@ -1064,6 +1065,7 @@ describe("withdrawal self-finalize", () => {
     // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
     // injected demo wallet rather than the app's RPC.
     const base = await injectedWalletChannel(getConfig(), {
+      wagmi: testWagmi,
       onStage: (s) => stages.push(s),
       readClient: createPublicClient({ transport: custom(window.ethereum!) }),
     })

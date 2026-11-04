@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import type { Hex } from "viem"
+import type { Config } from "wagmi"
 import { memoryStore, useResource, useStore } from "@obsidion/front-core"
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -69,7 +70,7 @@ const checkKey = (owner: string) => `zkm.pastUserCheck.${owner}`
  * reopens the modal. A passed check is kept for the tab, per account; before one, the owner-less
  * proof waits for a tag.
  */
-export function createPastUser(stash: typeof tabStash) {
+export function createPastUser(stash: typeof tabStash, wagmi: Config) {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
@@ -123,7 +124,7 @@ export function createPastUser(stash: typeof tabStash) {
       patch({ running: true })
       dispatch(owner, { type: "connected", account })
       try {
-        const signature = await signPastUserMessage(account)
+        const signature = await signPastUserMessage(wagmi, account)
         dispatch(owner, { type: "signed" })
         if (obsidionAccount) await claimPastUser(obsidionAccount, signature)
         else setVerified({ account, ...(await provePastUserForGrant(signature)) })

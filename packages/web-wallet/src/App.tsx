@@ -24,7 +24,8 @@ import {
   useOutlet,
 } from "react-router-dom"
 import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
-import { getConfig, type WebBootConfig } from "./config/env"
+import { getConfig } from "./config/env"
+import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
@@ -87,7 +88,7 @@ import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import { RainbowKitModalLayer } from "./features/deposit/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
 import "./features/deposit/rainbowkit.css"
-import { rainbowkitTheme, wagmiConfig } from "./session/wagmi"
+import { rainbowkitTheme } from "./session/wagmi"
 
 const queryClient = new QueryClient()
 
@@ -325,7 +326,7 @@ function AppRouter({ children }: { children: ReactNode }) {
   )
 }
 
-export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: ActiveTabBoot }) {
+export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   setActiveTabSince(activeTab.activeSince)
   const { contractService, device } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device))
@@ -333,7 +334,7 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
   useState(stashInboundConnect)
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
-    <WagmiProvider config={wagmiConfig()} reconnectOnMount={false}>
+    <WagmiProvider config={boot.page.wagmi} reconnectOnMount={false}>
       <QueryClientProvider client={queryClient}>
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <RainbowKitModalLayer>
