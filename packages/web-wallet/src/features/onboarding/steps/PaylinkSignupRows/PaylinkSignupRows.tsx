@@ -1,7 +1,7 @@
 import { formatUnits } from "viem"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
-import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
-import { DEPOSIT_TERMS_PENDING } from "../../deposit/DepositTermsRows/DepositTermsRows"
+import type { PaylinkSignupQuote } from "../../../paylink/paylinkSignupQuote"
+import { DEPOSIT_TERMS_PENDING } from "../../../deposit/DepositTermsRows/DepositTermsRows"
 import copy from "./PaylinkSignupRows.copy"
 
 /** `0.50 DAI`: at least cents, and every digit a fee carries beyond them. */

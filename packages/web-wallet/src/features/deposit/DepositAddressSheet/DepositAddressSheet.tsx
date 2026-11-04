@@ -6,17 +6,17 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { Modal } from "../../ui/Modal"
-import { StyledQr } from "../../ui/StyledQr"
-import { usePhoneLayout } from "../../ui/usePhoneLayout"
-import { useTabBoundOperation } from "../operations/operations"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import { DepositFact } from "../../ui/screens/DepositFact"
-import { tokenAmountLabel } from "./AddressLimits"
-import type { DepositTokenOption } from "../sipa/loadDepositFacts"
-import { WaitingBlock } from "./WaitingBlock"
-import { L1AddressText } from "../../ui/L1AddressText"
-import ethBadge from "../../assets/deposit/eth-fill.svg"
+import { Modal } from "../../../ui/Modal"
+import { StyledQr } from "../../../ui/StyledQr"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { useTabBoundOperation } from "../../operations/operations"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
+import { DepositFact } from "../../../ui/screens/DepositFact"
+import { tokenAmountLabel } from "../AddressLimits"
+import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
+import { WaitingBlock } from "../WaitingBlock"
+import { L1AddressText } from "../../../ui/L1AddressText"
+import ethBadge from "../../../assets/deposit/eth-fill.svg"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"

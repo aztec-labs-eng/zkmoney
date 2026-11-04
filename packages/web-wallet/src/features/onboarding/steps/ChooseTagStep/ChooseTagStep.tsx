@@ -2,26 +2,26 @@ import { useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { OnboardingCard } from "../OnboardingCard"
+import { usePhoneLayout } from "../../../../ui/usePhoneLayout"
+import { OnboardingCard } from "../../OnboardingCard"
 import {
   nameIsUnavailable,
   useNameAvailability,
   type RouteNameGrant,
-} from "../../registration/nameAvailability"
+} from "../../../registration/nameAvailability"
 import {
   GoldenTicketArt,
   GoldenTicketHead,
   GoldenTicketIntro,
   ticketClaimLabel,
   ticketIntroShows,
-} from "./GoldenTicketHead"
-import { SignupStepper } from "./SignupStepper"
+} from "../GoldenTicketHead"
+import { SignupStepper } from "../SignupStepper"
 import copy from "./ChooseTagStep.copy"
 import {
   TagAvailabilityNotes,
   type InviteNotice,
-} from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+} from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
 /**
  * Step one of a paylink-funded signup (mockup frame 6): the golden ticket, what the link pays, and

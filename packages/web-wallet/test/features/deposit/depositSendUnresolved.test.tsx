@@ -74,7 +74,7 @@ const approvals = vi.hoisted(() => ({
   submission: "submission-1",
   pending: Promise.resolve(),
 }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: {
     deposit: { address: string }
     onSendUnresolved: () => void

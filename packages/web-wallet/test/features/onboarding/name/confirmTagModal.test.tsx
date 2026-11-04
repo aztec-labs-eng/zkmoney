@@ -6,7 +6,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { SignInStart } from "../../../../src/features/onboarding/steps/ConfirmTagModal"
+import type { SignInStart } from "../../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal"
 
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
@@ -43,7 +43,7 @@ vi.mock("../../../../src/features/onboarding/OnboardingCard", () => ({
   ),
 }))
 
-const { ConfirmTagModal } = await import("../../../../src/features/onboarding/steps/ConfirmTagModal")
+const { ConfirmTagModal } = await import("../../../../src/features/onboarding/steps/ConfirmTagModal/ConfirmTagModal")
 
 let container: HTMLDivElement
 let root: Root

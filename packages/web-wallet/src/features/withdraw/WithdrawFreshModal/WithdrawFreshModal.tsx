@@ -19,7 +19,7 @@ import {
   PrimaryGradientButton,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import {

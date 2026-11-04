@@ -4,9 +4,9 @@
  */
 import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
-import { whenLabel } from "../../ui/detailRows"
-import { processingCopy } from "./processingCopy"
-import { session } from "../../session/session"
+import { whenLabel } from "../../../ui/detailRows"
+import { processingCopy } from "../processingCopy"
+import { session } from "../../../session/session"
 
 export function DepositProcessingNotice({
   sipaAddress,

@@ -1,8 +1,8 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useEffect, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
-import { errorMessage } from "../../errors/catalog"
+import { errorMessage } from "../../../errors/catalog"
 import {
   depositLimits,
   floorToTypeable,
@@ -10,57 +10,63 @@ import {
   type UsdValuation,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortL1Addr, tokenFigure } from "../../ui/format"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { getConfig } from "../../../config/env"
+import { showReportableError } from "../../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import {
+  amountError,
+  decimalInput,
+  parseAmount,
+  shortL1Addr,
+  tokenFigure,
+} from "../../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import {
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
   isDesktopL1SubmitActive,
-} from "../../platform/desktopBridge"
-import { useCopy } from "../../ui/hooks"
+} from "../../../platform/desktopBridge"
+import { useCopy } from "../../../ui/hooks"
 import {
   amountExceedsBalance,
   InsufficientL1BalanceError,
   type L1TokenBalance,
-} from "./l1DepositTokenBalance"
-import { isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
-import { browserSubmission, holdEnds } from "./fundDeposit"
+} from "../l1DepositTokenBalance"
+import { isWalletRejection, type useL1Wallet } from "../../../session/l1Wallet"
+import { browserSubmission, holdEnds } from "../fundDeposit"
 import {
   depositCreditNote,
   settlementOf,
   useDepositTokens,
   type DepositTokenOption,
-} from "../sipa/loadDepositFacts"
-import { session } from "../../session/session"
-import type { DepositStage } from "./sipaAddresses"
-import type { DepositAddress } from "../sipa/depositTarget"
-import type { DepositTarget } from "../sipa/depositTarget"
-import ethIcon from "../../assets/deposit/ethereum.webp"
-import { useL1TokenBalance } from "./useL1TokenBalance"
-import { FundingCapacityPanel } from "./FundingCapacityPanel"
-import type { UnknownCapacityPolicy } from "./fundingCapacity"
-import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
-import { useFundingCapacity } from "./useFundingCapacity"
+} from "../../sipa/loadDepositFacts"
+import { session } from "../../../session/session"
+import type { DepositStage } from "../sipaAddresses"
+import type { DepositAddress } from "../../sipa/depositTarget"
+import type { DepositTarget } from "../../sipa/depositTarget"
+import ethIcon from "../../../assets/deposit/ethereum.webp"
+import { useL1TokenBalance } from "../useL1TokenBalance"
+import { FundingCapacityPanel } from "../FundingCapacityPanel"
+import type { UnknownCapacityPolicy } from "../fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "../fundingPreflight"
+import { useFundingCapacity } from "../useFundingCapacity"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "./walletPrompt"
+} from "../walletPrompt"
 import {
   LimitNotice,
   OperationLimits,
   usdFigureGrouped,
   type LimitProblem,
-} from "../limits/publicLimit"
-import { LimitsInfoButton, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
+} from "../../limits/publicLimit"
+import { LimitsInfoButton, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "connecting": "Connecting your wallet",

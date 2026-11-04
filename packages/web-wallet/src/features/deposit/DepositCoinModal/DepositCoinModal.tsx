@@ -6,10 +6,10 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { Modal } from "../../ui/Modal"
-import { usePickerDismiss } from "../../ui/usePickerDismiss"
-import { CoinIcon } from "./DepositAddressSheet"
-import type { DepositTokenOption } from "../sipa/loadDepositFacts"
+import { Modal } from "../../../ui/Modal"
+import { usePickerDismiss } from "../../../ui/usePickerDismiss"
+import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
+import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({

@@ -6,13 +6,13 @@ import {
   nameIsUnavailable,
   useNameAvailability,
   type RouteNameGrant,
-} from "../../registration/nameAvailability"
+} from "../../../registration/nameAvailability"
 import {
   TagAvailabilityNotes,
   type InviteNotice,
-} from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+} from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
-export type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+export type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
 /**
  * Invitation page content (ULT-667): heading, the tag input + "Activate account" control with the

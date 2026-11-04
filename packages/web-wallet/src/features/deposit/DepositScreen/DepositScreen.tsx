@@ -52,8 +52,11 @@ import {
   useRegistrationTagConfirmed,
 } from "../../registration/openRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
-import { DepositFromWalletModal, type SentDeposit } from "../DepositFromWalletModal"
-import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import {
+  DepositFromWalletModal,
+  type SentDeposit,
+} from "../DepositFromWalletModal/DepositFromWalletModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
@@ -89,7 +92,7 @@ import {
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "../DepositAddressSheet"
+} from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../WaitingBlock"
 import type { DepositStage } from "../sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"

@@ -3,32 +3,32 @@ import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
-import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
-import { OnboardingCard } from "./OnboardingCard"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
+import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { OnboardingCard } from "../OnboardingCard"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
   registrationOverLimit,
   useRegistrationFunding,
-} from "./steps/DepositAddress/DepositAddress"
-import { AddressCapacityPanel } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
-import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
-import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
-import { InfoButton } from "../limits/InfoButton"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
+} from "../steps/DepositAddress/DepositAddress"
+import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { CheckAgainPill, WaitingBlock } from "../../deposit/WaitingBlock"
+import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../../limits/capacitySources"
+import { InfoButton } from "../../limits/InfoButton"
+import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
   fundingAssetsLabel,
-} from "../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue, formatDepositSeen } from "../registration/depositAmounts"
-import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { useDepositTokens } from "../sipa/loadDepositFacts"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import ethIcon from "../../assets/deposit/ethereum.webp"
+} from "../../deposit/DepositTermsRows/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
+import { useDepositTokens } from "../../sipa/loadDepositFacts"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import ethIcon from "../../../assets/deposit/ethereum.webp"
 
 const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
 

@@ -88,7 +88,7 @@ vi.mock("../../../src/ui/EndpointsModal", async (original) => ({
 }))
 
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
+vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
 

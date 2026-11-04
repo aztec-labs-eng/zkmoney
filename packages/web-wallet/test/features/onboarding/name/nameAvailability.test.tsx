@@ -36,8 +36,12 @@ vi.mock("../../../../src/features/onboarding/steps/SignupStepper", () => ({
 const { drawTag, probeNameAvailability } = await import(
   "../../../../src/features/registration/nameAvailability"
 )
-const { InvitationStep } = await import("../../../../src/features/onboarding/steps/InvitationStep")
-const { ChooseTagStep } = await import("../../../../src/features/onboarding/steps/ChooseTagStep")
+const { InvitationStep } = await import(
+  "../../../../src/features/onboarding/steps/InvitationStep/InvitationStep"
+)
+const { ChooseTagStep } = await import(
+  "../../../../src/features/onboarding/steps/ChooseTagStep/ChooseTagStep"
+)
 
 const answering = (body: unknown, status = 200) =>
   vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }))

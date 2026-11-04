@@ -8,13 +8,13 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { useResource } from "@obsidion/front-core"
-import { useSession } from "../../../session/session"
-import { Modal } from "../../../ui/Modal"
-import { DepositExitModal } from "../DepositExitModal/DepositExitModal"
-import { FrozenDepositRefundModal } from "./FrozenDepositRefundModal"
-import { readStrandedToken } from "./sipaRecovery"
+import { useSession } from "../../../../session/session"
+import { Modal } from "../../../../ui/Modal"
+import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
+import { FrozenDepositRefundModal } from "../FrozenDepositRefundModal"
+import { readStrandedToken } from "../sipaRecovery"
 import copy from "./StrandedRecoveryModal.copy"
-import { errorMessage } from "../../../errors/catalog"
+import { errorMessage } from "../../../../errors/catalog"
 
 /**
  * Settings entry to recover a token left at one of this wallet's deposit addresses, for a case the
