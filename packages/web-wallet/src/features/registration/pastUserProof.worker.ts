@@ -1,11 +1,18 @@
 /// <reference lib="webworker" />
 import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
+import type { IosSettings } from "../../platform/bbWasmPath"
 import { proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
 import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
 
 export type PastUserProofRequest =
-  | { kind: "prove"; signature: Hex; owner: Hex; leavesUrl: string }
+  | {
+      kind: "prove"
+      signature: Hex
+      owner: Hex
+      leavesUrl: string
+      ios: IosSettings
+    }
   | { kind: "lookup"; address: Hex; leavesUrl: string }
 
 export type PastUserProofReply =
@@ -43,7 +50,13 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   log(`loaded circuit and ${leaves.length / 32} leaves (${leaves.length} bytes)`)
   const inputs = await pastUserInputs({ signature: data.signature, owner: data.owner, leaves })
   log("inputs built", { merkle_root: inputs.merkle_root, owner: inputs.owner })
-  const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user")
+  const { proof, publicInputs } = await proveNoirCircuit(
+    circuit,
+    inputs,
+    "past-user",
+    undefined,
+    data.ios,
+  )
   log("proved", { publicInputs })
   return { ok: true, proof: bytesToHex(proof), publicInputs }
 }

@@ -11,6 +11,7 @@ import initABI, {
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { barretenbergWasm } from "./bbWasmPath"
+import type { IosSettings } from "./bbWasmPath"
 
 export interface NoirCircuit {
   bytecode: string
@@ -38,10 +39,10 @@ export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
  * worker pool and the reference string load once. It outlives every proof. The logger is the one
  * the PXE's prover would pass, so its thread-count line still prints.
  */
-export function proverBackend(): Promise<Barretenberg> {
+export function proverBackend(ios?: IosSettings): Promise<Barretenberg> {
   return Barretenberg.initSingleton({
     logger: createLogger("pxe:prover").verbose,
-    ...barretenbergWasm(),
+    ...barretenbergWasm(ios),
   })
 }
 
@@ -70,6 +71,7 @@ export async function proveNoirCircuit(
   inputs: Record<string, unknown>,
   label: string,
   onLap?: (lap: NoirProofLap, ms: number) => void,
+  ios?: IosSettings,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await initWasm()
@@ -89,7 +91,7 @@ export async function proveNoirCircuit(
     throw circuitError(circuit, err)
   })
   step("witness", "witness solved")
-  const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend())
+  const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend(ios))
   step("backend", "backend ready")
   const result = await backend.generateProof(compressWitness(solved))
   console.log(`[${label}] proof in ${lap("proof")}ms`)
