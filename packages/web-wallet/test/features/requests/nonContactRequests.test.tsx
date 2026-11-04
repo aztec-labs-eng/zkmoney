@@ -23,7 +23,9 @@ vi.mock("../../../src/features/actionGate", () => ({
     if (!gate.upgrade) run()
   },
 }))
-vi.mock("../../../src/features/contacts/requestActions", () => ({ declineRequestById }))
+vi.mock("../../../src/features/contacts/requestActions", () => ({
+  declineRequestById: (_own: unknown, id: string) => declineRequestById(id),
+}))
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   // The glass buttons need optics jsdom cannot render; these tests are about what they say.
@@ -38,6 +40,8 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 const { NonContactRequestsEntry, NonContactRequestsScreen } = await import(
   "../../../src/features/requests/NonContactRequestsScreen"
 )
+const { openTestSession } = await import("../../support/session")
+const { closeSession } = await import("../../../src/session/session")
 
 const request = (id: string, contactTag: string, note?: string): PaymentRequest => ({
   id,
@@ -66,6 +70,7 @@ beforeEach(() => {
   inbox.allowed = true
   inbox.unavailable = false
   declineRequestById.mockClear()
+  openTestSession()
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -73,6 +78,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  closeSession()
 })
 
 const mount = (path: string, element: React.ReactNode) =>

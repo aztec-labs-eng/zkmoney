@@ -91,9 +91,9 @@ export function ReceiveScreen() {
   const form = useCodeForm(code, setAmount)
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
-  const tokenService = useResource(useSession().token)
-  const wallet = useResource(useSession().wallet)
-  const { identity } = useSession()
+  const own = useSession()
+  const tokenService = useResource(own.token)
+  const wallet = useResource(own.wallet)
   const [who, setWho] = useState<"contact" | "anyone">("anyone")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
@@ -103,7 +103,7 @@ export function ReceiveScreen() {
   const amount = parseRequestAmount(form.amount)
 
   const requestContact = async (contact: string) => {
-    const requesterTag = identity.get().value?.handle
+    const requesterTag = own.identity.get().value?.handle
     if (!amount) {
       setShake(true)
       amountInput.current?.focus()
@@ -114,15 +114,12 @@ export function ReceiveScreen() {
     setSendError("")
     setSendHint("")
     try {
-      await requestFromContact(
-        { tokenService, wallet },
-        {
-          tag: contact,
-          requesterTag,
-          amountDisplay: String(amount),
-          note: form.note.trim() || undefined,
-        },
-      )
+      await requestFromContact(own, {
+        tag: contact,
+        requesterTag,
+        amountDisplay: String(amount),
+        note: form.note.trim() || undefined,
+      })
       fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),

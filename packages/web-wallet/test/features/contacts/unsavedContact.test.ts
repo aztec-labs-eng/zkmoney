@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import type { OnNetwork, Transaction } from "@obsidion/front-core"
+import type { Session } from "../../../src/session/session"
 
 const m = vi.hoisted(() => ({
   typeAhead: vi.fn(),
@@ -15,7 +16,7 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
 const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
   "@obsidion/front-core"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
@@ -27,38 +28,39 @@ const ADDRESS = `0x${"2c".repeat(32)}`
 const OWN = "me"
 const resolved = (l2Address = ADDRESS) => ({ status: "resolved", l2Address })
 
+let own: Session
 beforeEach(() => {
   vi.clearAllMocks()
-  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+  own = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 })
 afterEach(closeSession)
 
 describe("lookUpUnsavedContact", () => {
   it("opens a registered tag as an unsaved L2 contact", async () => {
     m.typeAhead.mockResolvedValue(resolved())
-    expect(await lookUpUnsavedContact("Grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
+    expect(await lookUpUnsavedContact(own, "Grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
     expect(m.typeAhead).toHaveBeenCalledWith("grace")
   })
 
   it("finds nothing for an unregistered tag, an invalid tag, or the user's own tag", async () => {
     m.typeAhead.mockResolvedValue({ status: "notFound" })
-    expect(await lookUpUnsavedContact("nobody", OWN)).toBeNull()
+    expect(await lookUpUnsavedContact(own, "nobody", OWN)).toBeNull()
 
     m.typeAhead.mockRejectedValue(new TagValidationError("bad tag"))
-    expect(await lookUpUnsavedContact("bad-tag", OWN)).toBeNull()
+    expect(await lookUpUnsavedContact(own, "bad-tag", OWN)).toBeNull()
 
     m.typeAhead.mockClear()
-    expect(await lookUpUnsavedContact("me", OWN)).toBeNull()
+    expect(await lookUpUnsavedContact(own, "me", OWN)).toBeNull()
     expect(m.typeAhead).not.toHaveBeenCalled()
   })
 
   it("opens a tag still on an older zk.money at the address its past transfers used", async () => {
     m.typeAhead.mockResolvedValue({ status: "staleRollup" })
-    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ""))
+    expect(await lookUpUnsavedContact(own, "grace", OWN)).toEqual(unsavedContact("grace", ""))
 
     const txHash = `0x${"5a".repeat(32)}`
     const sent = { action: "send", token: { amount: 5 }, toTag: "Grace", to: ADDRESS }
-    await session().transfers.record({
+    await own.transfers.record({
       ...sent,
       id: txHash,
       txHash,
@@ -66,12 +68,12 @@ describe("lookUpUnsavedContact", () => {
       timestamp: 1,
       networkId: "0xnet",
     } as OnNetwork<Transaction>)
-    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
+    expect(await lookUpUnsavedContact(own, "grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
   })
 
   it("opens a tag still on an older zk.money at the address this device's send used", async () => {
     m.typeAhead.mockResolvedValue({ status: "staleRollup" })
-    const { operations } = session()
+    const { operations } = own
     await operations.begin({ operationId: "op-grace", flow: "send", summary: "" })
     const token = {
       address: "0xt",
@@ -84,13 +86,13 @@ describe("lookUpUnsavedContact", () => {
     }
     const payload = { networkId: "0xnet", token, amountAtomic: "5", to: ADDRESS, toTag: "Grace" }
     await operations.apply("op-grace", { type: "transfer", transfer: { kind: "send", payload } })
-    expect(await lookUpUnsavedContact("grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
+    expect(await lookUpUnsavedContact(own, "grace", OWN)).toEqual(unsavedContact("grace", ADDRESS))
   })
 
   it("lets a network failure through so the page can say so", async () => {
     const down = new Error("rpc down")
     m.typeAhead.mockRejectedValue(down)
-    await expect(lookUpUnsavedContact("grace", OWN)).rejects.toBe(down)
+    await expect(lookUpUnsavedContact(own, "grace", OWN)).rejects.toBe(down)
   })
 })
 

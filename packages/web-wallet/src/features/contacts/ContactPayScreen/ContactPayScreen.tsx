@@ -117,7 +117,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         const found = findContactEntry(entries, idOrTag ?? "")
         const next =
           found ??
-          (request ? null : await lookUpUnsavedContact(idOrTag ?? "", identity.get().value?.handle))
+          (request
+            ? null
+            : await lookUpUnsavedContact(session, idOrTag ?? "", identity.get().value?.handle))
         if (current) setEntry(next)
       })
       .catch((e) => {
@@ -240,14 +242,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         isSend
           ? {
               mode: "send",
-              deps: {
-                wallet: obsidionWallet,
-                account: obsidionAccount,
-                tokenService,
-                contractService,
-                contacts: accountContacts(session),
-                own: session,
-              },
+              own: session,
               tag,
               senderTag,
               amountDisplay: amount,
@@ -257,7 +252,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           : {
               mode: "request",
-              deps: { tokenService, wallet: obsidionWallet },
+              own: session,
               tag,
               senderTag,
               amountDisplay: amount,

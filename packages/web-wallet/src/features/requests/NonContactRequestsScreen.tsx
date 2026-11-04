@@ -12,6 +12,7 @@ import {
 import { useBack } from "../../ui/hooks"
 import { requestAmountLabel } from "../../ui/format"
 import { declineRequestById } from "../contacts/requestActions"
+import { useSession } from "../../session/session"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
 import { RequestsUnavailableNotice } from "./RequestsUnavailableNotice/RequestsUnavailableNotice"
 import {
@@ -111,6 +112,7 @@ export function NonContactRequestsScreen() {
   const navigate = useNavigate()
   const guard = useActionGuard()
   const back = useBack("/contacts")
+  const own = useSession()
   const { requests, allowed, unavailable } = useNonContactRequests()
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
@@ -118,11 +120,11 @@ export function NonContactRequestsScreen() {
   const [decliningAll, setDecliningAll] = useState(false)
   const now = Date.now()
 
-  const decline = (id: string) => void declineRequestById(id).catch(console.warn)
+  const decline = (id: string) => void declineRequestById(own, id).catch(console.warn)
   const declineAll = async () => {
     setDecliningAll(true)
     try {
-      for (const request of requests) await declineRequestById(request.id).catch(console.warn)
+      for (const request of requests) await declineRequestById(own, request.id).catch(console.warn)
     } finally {
       setDecliningAll(false)
     }

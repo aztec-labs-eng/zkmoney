@@ -205,7 +205,7 @@ function ContactDetail() {
     if (!asksRegistry) return
     let cancelled = false
     setLookingUp(true)
-    lookUpUnsavedContact(idOrTag ?? "", session.identity.get().value?.handle)
+    lookUpUnsavedContact(session, idOrTag ?? "", session.identity.get().value?.handle)
       .then(
         (contact) => {
           if (!cancelled) setUnsaved({ route: idOrTag, contact })
@@ -223,7 +223,7 @@ function ContactDetail() {
     return () => {
       cancelled = true
     }
-  }, [asksRegistry, idOrTag, session.identity])
+  }, [asksRegistry, idOrTag, session])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
@@ -394,7 +394,7 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(m.id).catch(console.warn),
+        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
         secondary: true,
       }
       if (notUpgraded) return [decline]
