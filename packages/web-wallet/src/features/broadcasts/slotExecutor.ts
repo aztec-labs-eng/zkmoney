@@ -166,7 +166,7 @@ async function broadcastSipa(
     derived && derived.address.toLowerCase() === record.sipaAddress.toLowerCase()
       ? { ...derived, messageSecret: derived.resolution.messageSecret }
       : await recordedPublishInputs(record, tuple)
-  if (!inputs) throw new WalletError("deposit.addressRetired", "the address no longer derives")
+  if (!inputs) throw new WalletError("deposit.addressRetired")
   const { address, user, messageSecret, intent, sipaArgs } = inputs
   const [deployed, routes] = await Promise.all([
     readSipaDeployed(publicClient, address),
@@ -247,7 +247,7 @@ export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<Broadcas
     send: async (job, attempt) => {
       const { sipaDeposits, sipaKeys } = session()
       const record = await sipaDeposits.get(job.address)
-      if (!record) throw new WalletError("deposit.addressRetired", "no deposit record")
+      if (!record) throw new WalletError("deposit.addressRetired")
       const keys = sipaKeys?.get()
       if (keys?.status !== "ready")
         throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS, "unlock")
@@ -267,7 +267,7 @@ export function slotExecutor(wallet: ObsidionWallet): BroadcastExecutor<Broadcas
       }
       // Registered on the pinned deployment's rollup: a fill of the previous one is never served.
       if (job.kind === "pool" && record.slot?.deployment !== sipaPoolDeployment(tuple))
-        throw new WalletError("deposit.addressRetired", "pool fill of a retired deployment")
+        throw new WalletError("deposit.addressRetired")
       return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
         sponsor,
         operationId: attempt.operationId,
