@@ -10,14 +10,12 @@ import {
 } from "../../../src/features/requests/accountlessRequest"
 import {
   RequestDecimalsMismatchError,
-  RequesterMismatchError,
   RequesterNotUpgradedError,
 } from "../../../src/features/requests/accountlessRequestErrors"
 import {
   buildErc20TransferUri,
   buildErc20TransferUriWithoutAmount,
 } from "../../../src/features/requests/eip681"
-import { recipientNotUpgradedCopy } from "../../../src/features/migration/upgradeCopy"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -31,13 +29,11 @@ const HEAD = 500n
 
 const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
 const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
-const readUserL2AddressHistoryMock = vi.fn(async (..._args: unknown[]): Promise<string[]> => [L2])
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
   readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
-  readUserL2AddressHistory: (...args: unknown[]) => readUserL2AddressHistoryMock(...args),
   readDepositSIPAImplementation: async () => IMPLEMENTATION,
 }))
 
@@ -78,39 +74,63 @@ function packet(over: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
   }
 }
 
-/** An L1 where the token has `decimals` and each address holds what `chain` says. */
+/** The requester's registry record: the L2 address written at each block, oldest first. */
+type History = { block: bigint; l2Address: string }[]
+
+/**
+ * An L1 where the token has `decimals`, each address holds what `chain` says and the registry holds
+ * `history`. A `history` that is a promise stands for a log read that fails or never settles.
+ */
 function l1(
   decimals = 6,
   chain: Record<string, { balance?: bigint; code?: string; tokens?: Record<string, bigint> }> = {},
   predict: (address: string, args: unknown[]) => string = () => SIPA,
+  history: History | (() => Promise<never>) = [],
 ): PublicClient {
+  const recordAt = (block: bigint) =>
+    typeof history === "function" ? undefined : [...history].reverse().find((r) => r.block <= block)
   return {
     readContract: async ({
       address,
       functionName,
       args,
+      blockNumber,
     }: {
       address: string
       functionName: string
       args?: string[]
+      blockNumber?: bigint
     }) =>
       functionName === "decimals"
         ? decimals
         : functionName === "predictSIPA"
         ? predict(address, args!)
+        : functionName === "hasUserRecord"
+        ? !!recordAt(blockNumber!)
+        : functionName === "getUserRecord"
+        ? { l2Address: recordAt(blockNumber!)!.l2Address }
         : chain[args![0]]?.tokens?.[address] ??
           (address === TOKEN ? chain[args![0]]?.balance : 0n) ??
           0n,
     getCode: async ({ address }: { address: string }) => chain[address]?.code,
     getBlockNumber: async () => HEAD,
+    getContractEvents: async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+      typeof history === "function"
+        ? history()
+        : history
+            .filter((r) => r.block >= fromBlock && r.block <= toBlock)
+            .map((r) => ({ args: { record: { l2Address: r.l2Address } } })),
   } as unknown as PublicClient
 }
 
-function deps(resolveRequester: () => Promise<RegistryTagResolution> = async () => resolved) {
+function deps(
+  resolveRequester: () => Promise<RegistryTagResolution> = async () => resolved,
+  history?: Parameters<typeof l1>[3],
+) {
   return {
     tuple,
     // The token contract reports the decimals the packets below declare.
-    publicClient: l1(),
+    publicClient: l1(6, {}, () => SIPA, history),
     resolveRequester,
     chainId: 11155111,
     acceptedTokens: [TOKEN],
@@ -121,7 +141,6 @@ describe("resolveAccountlessRequest", () => {
   beforeEach(() => {
     resolveSipaAddressMock.mockClear()
     readDepositFeeMock.mockClear()
-    readUserL2AddressHistoryMock.mockClear()
   })
   it("uses the embedded SIPA and never CCIP-resolves", async () => {
     const result = await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())
@@ -210,10 +229,10 @@ describe("resolveAccountlessRequest", () => {
       deps(async () => ({ status: "notFound" })),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.tagWarning).toMatch(/no longer registered/)
+    expect(result.tagWarning).toBe("unregistered")
   })
 
-  it("keeps the QR when the @tag cannot be checked, and says why", async () => {
+  it("keeps the QR when the @tag cannot be checked, and says so", async () => {
     const result = await resolveAccountlessRequest(
       packet({ sipaAddress: SIPA }),
       deps(async () => {
@@ -221,7 +240,7 @@ describe("resolveAccountlessRequest", () => {
       }),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.tagWarning).toBe("Failed to fetch")
+    expect(result.tagWarning).toBe("unchecked")
   })
 
   it("pays a Receive code whose pin is the @tag's current account", async () => {
@@ -244,7 +263,6 @@ describe("resolveAccountlessRequest", () => {
     )
     expect(result.sipaAddress).toBe(SIPA)
     expect(result.tagWarning).toBeUndefined()
-    expect(readUserL2AddressHistoryMock).not.toHaveBeenCalled()
   })
 
   it("pays a Receive code that carries no pin, whatever the @tag resolves to", async () => {
@@ -253,82 +271,90 @@ describe("resolveAccountlessRequest", () => {
       deps(async () => ({ ...resolved, l2Address: MOVED })),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(readUserL2AddressHistoryMock).not.toHaveBeenCalled()
   })
 
   describe("when the @tag names another account than the link pins", () => {
-    const moved = () => deps(async () => ({ ...resolved, l2Address: MOVED }))
+    const moved = (history: Parameters<typeof l1>[3] = []) =>
+      deps(async () => ({ ...resolved, l2Address: MOVED }), history)
+    const refusal = (reason: string) => ({
+      code: "contact.requestMismatch",
+      data: { tag: "alice", reason },
+    })
 
     it("refuses as moved when the tag's account recorded the pinned address", async () => {
-      readUserL2AddressHistoryMock.mockResolvedValueOnce([
-        L2.toUpperCase().replace("0X", "0x"),
-        MOVED,
-      ])
-      const refusal = resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved())
-      await expect(refusal).rejects.toBeInstanceOf(RequesterMismatchError)
-      await expect(refusal).rejects.toMatchObject({ tag: "alice", reason: "moved" })
+      // Recorded before the deployment's first block: a deployment can adopt an older registry.
+      const history = [
+        { block: 50n, l2Address: L2.toUpperCase().replace("0X", "0x") },
+        { block: 150n, l2Address: MOVED },
+      ]
+      await expect(
+        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved(history)),
+      ).rejects.toMatchObject(refusal("moved"))
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
     it("refuses as another owner's when the pinned address is not in its history", async () => {
-      readUserL2AddressHistoryMock.mockResolvedValueOnce([MOVED])
       await expect(
-        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
-      ).rejects.toMatchObject({ name: "RequesterMismatchError", reason: "otherOwner" })
+        resolveAccountlessRequest(
+          packet({ sipaAddress: SIPA }),
+          moved([{ block: 150n, l2Address: MOVED }]),
+        ),
+      ).rejects.toMatchObject(refusal("otherOwner"))
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
-    it("reads the tag's account history over the active deployment's life", async () => {
-      await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()).catch(() => {})
-      expect(readUserL2AddressHistoryMock).toHaveBeenCalledWith(
-        expect.anything(),
-        tuple.accountMetadataRegistry,
-        resolved.account,
-        { fromBlock: 100n, toBlock: HEAD },
-      )
+    it("ignores an address the record held only before the active deployment", async () => {
+      const history = [
+        { block: 50n, l2Address: L2 },
+        { block: 80n, l2Address: MOVED },
+      ]
+      await expect(
+        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved(history)),
+      ).rejects.toMatchObject(refusal("otherOwner"))
     })
 
     it("refuses a Receive code whose pin is the old account's", async () => {
-      readUserL2AddressHistoryMock.mockResolvedValueOnce([L2, MOVED])
       const code = packet({
         sipaAddress: SIPA,
         requesterAddress: undefined,
         requesterPin: L2.slice(0, 18),
         compact: true,
       })
-      await expect(resolveAccountlessRequest(code, moved())).rejects.toMatchObject({
-        name: "RequesterMismatchError",
-        reason: "moved",
-      })
+      const history = [
+        { block: 100n, l2Address: L2 },
+        { block: 150n, l2Address: MOVED },
+      ]
+      await expect(resolveAccountlessRequest(code, moved(history))).rejects.toMatchObject(
+        refusal("moved"),
+      )
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
     it("refuses a link without an embedded SIPA before the resolver", async () => {
-      await expect(resolveAccountlessRequest(packet(), moved())).rejects.toBeInstanceOf(
-        RequesterMismatchError,
+      await expect(resolveAccountlessRequest(packet(), moved())).rejects.toMatchObject(
+        refusal("otherOwner"),
       )
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
     it("refuses without a cause, and names no payee, when the history cannot be read", async () => {
-      readUserL2AddressHistoryMock.mockRejectedValueOnce(new Error("RPC down"))
+      const failing = () => Promise.reject(new Error("RPC down"))
       await expect(
-        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved()),
-      ).rejects.toMatchObject({ name: "RequesterMismatchError", reason: "unknown" })
+        resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved(failing)),
+      ).rejects.toMatchObject(refusal("unknown"))
       expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     })
 
     it("refuses without a cause once the history read runs past its limit", async () => {
       vi.useFakeTimers()
       try {
-        readUserL2AddressHistoryMock.mockImplementationOnce(() => new Promise(() => {}))
-        const refusal = resolveAccountlessRequest(packet({ sipaAddress: SIPA }), moved())
-        refusal.catch(() => {})
+        const stalled = resolveAccountlessRequest(
+          packet({ sipaAddress: SIPA }),
+          moved(() => new Promise(() => {})),
+        )
+        const settled = expect(stalled).rejects.toMatchObject(refusal("unknown"))
         await vi.advanceTimersByTimeAsync(MISMATCH_REASON_TIMEOUT_MS)
-        await expect(refusal).rejects.toMatchObject({
-          name: "RequesterMismatchError",
-          reason: "unknown",
-        })
+        await settled
       } finally {
         vi.useRealTimers()
       }
@@ -384,7 +410,7 @@ describe("resolveAccountlessRequest", () => {
       deps(async () => ({ status: "staleRollup" })),
     )
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.tagWarning).toBe(recipientNotUpgradedCopy.title("alice"))
+    expect(result.tagWarning).toBe("notUpgraded")
   })
 })
 

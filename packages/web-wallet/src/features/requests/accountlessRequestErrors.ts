@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 
 /** The link declares decimals that the token it is paid in does not have. */
@@ -22,9 +23,7 @@ export class RequesterNotUpgradedError extends Error {
  */
 export type RequesterMismatch = "moved" | "otherOwner" | "unknown"
 
-export class RequesterMismatchError extends Error {
-  constructor(readonly tag: string, readonly reason: RequesterMismatch) {
-    super(`@${tag} names another account than this request was made for (${reason})`)
-    this.name = "RequesterMismatchError"
-  }
+/** The refusal of a link whose tag names another L2 account; `data.reason` says why. */
+export function requesterMismatch(tag: string, reason: RequesterMismatch): WalletError {
+  return new WalletError("contact.requestMismatch", reason, { data: { tag, reason } })
 }

@@ -47,12 +47,8 @@ import { resolveTagForCommit } from "../contacts/registryResolution"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "./accountlessRequest"
-import type { AccountlessResolveResult } from "./accountlessRequest"
-import {
-  RequestDecimalsMismatchError,
-  RequesterMismatchError,
-  RequesterNotUpgradedError,
-} from "./accountlessRequestErrors"
+import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
+import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
@@ -96,6 +92,15 @@ function problemCopy(problem: PayProblem, tag: string): string {
   return problem === "notUpgraded"
     ? recipientNotUpgradedCopy.payPageHint
     : fmt(copy.problems[problem], { tag })
+}
+
+function tagWarningCopy(warning: TagWarning, tag: string): string {
+  return fmt(copy.tagWarning, {
+    warning:
+      warning === "notUpgraded"
+        ? recipientNotUpgradedCopy.title(tag)
+        : fmt(copy.tagWarnings[warning], { tag }),
+  })
 }
 
 /**
@@ -429,8 +434,9 @@ function AccountlessRequest({
           if (e instanceof RequesterNotUpgradedError) {
             return { kind: "problem", problem: "notUpgraded" }
           }
-          if (e instanceof RequesterMismatchError) {
-            return { kind: "problem", problem: MISMATCH_PROBLEM[e.reason] }
+          if (e instanceof WalletError && e.code === "contact.requestMismatch") {
+            const reason = e.data?.reason as RequesterMismatch
+            return { kind: "problem", problem: MISMATCH_PROBLEM[reason] }
           }
           // Registry identity failures are final and worded for the payer; anything else retries and
           // stays in the console.
@@ -541,7 +547,7 @@ function AccountlessRequest({
                 unchecked @tag has to outrank the pay buttons, not sit under them. */}
             {result?.tagWarning && (
               <p className="ww-invite-modal-error" role="alert">
-                {result.tagWarning} — check with them before sending.
+                {tagWarningCopy(result.tagWarning, packet.requesterTag)}
               </p>
             )}
             <p className="ww-paylink-summary__caption">

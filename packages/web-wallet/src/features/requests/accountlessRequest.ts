@@ -15,7 +15,7 @@
  * screen must surface the floor for any-amount links.
  */
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   deploymentScanRange,
@@ -35,12 +35,11 @@ import {
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
 import { withTimeout } from "../../lib/withTimeout"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
-  RequesterMismatchError,
   RequesterNotUpgradedError,
+  requesterMismatch,
 } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
@@ -54,10 +53,15 @@ export interface AccountlessResolveResult {
   /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
   paymentUri: string
-  /** The tag pin could not be checked — the SIPA is still the payee. */
-  tagWarning?: string
+  tagWarning?: TagWarning
   deployment: LinkDeployment
 }
+
+/**
+ * Why the tag pin could not be checked, so the link's address is still the payee: the tag lookup
+ * failed, the tag is gone, or it is on a retired rollup.
+ */
+export type TagWarning = "unchecked" | "unregistered" | "notUpgraded"
 
 /**
  * `active`: the address is the active deployment's, re-predicted from the link's preimage, matched by
@@ -143,7 +147,7 @@ export async function resolveAccountlessRequest(
   const declared = packet.tokenDecimals ?? 6
   if (fixed && declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
 
-  const pin = await pinRequester(packet, deps)
+  const tagWarning = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined
   // A failed check leaves the address as unproven as a link without a preimage.
   const activeTag = sipaDeploymentTag({
@@ -172,9 +176,12 @@ export async function resolveAccountlessRequest(
     sipaAddress = undefined
   if (!sipaAddress) {
     // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
-    if (pin.notUpgraded) throw new RequesterNotUpgradedError(packet.requesterTag)
-    if (pin.code) throw new WalletError(pin.code, pin.error, { data: { tag: packet.requesterTag } })
-    if (pin.error) throw new Error(pin.error)
+    if (tagWarning === "notUpgraded") throw new RequesterNotUpgradedError(packet.requesterTag)
+    if (tagWarning === "unregistered")
+      throw new WalletError("contact.unregistered", undefined, {
+        data: { tag: packet.requesterTag },
+      })
+    if (tagWarning === "unchecked") throw new WalletError("contact.unavailable")
     sipaAddress = await resolveSipaViaCcip(packet, deps)
     deployment = "active"
   }
@@ -197,7 +204,7 @@ export async function resolveAccountlessRequest(
     grossAtomic,
     paymentUri,
     deployment,
-    ...(pin.error ? { tagWarning: pin.error } : {}),
+    ...(tagWarning ? { tagWarning } : {}),
   }
 }
 
@@ -253,7 +260,7 @@ async function resolveSipaViaCcip(
   }
 }
 
-/** Throws `RequesterMismatchError` when the tag names another L2 account than the link or code pins. */
+/** Throws `contact.requestMismatch` when the tag names another L2 account than the link or code pins. */
 async function pinRequester(
   packet: RequestInlinePacket,
   deps: {
@@ -261,30 +268,22 @@ async function pinRequester(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
   },
-): Promise<{ error?: string; code?: ErrorCode; notUpgraded?: true }> {
-  let resolution: RegistryTagResolution
-  try {
-    resolution = await deps.resolveRequester(packet.requesterTag)
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) }
-  }
-  if (resolution.status === "staleRollup") {
-    return { error: recipientNotUpgradedCopy.title(packet.requesterTag), notUpgraded: true }
-  }
-  if (resolution.status !== "resolved") {
-    return {
-      error: `@${packet.requesterTag} is no longer registered`,
-      code: "contact.unregistered",
-    }
-  }
+): Promise<TagWarning | undefined> {
+  const resolution = await bestEffort(
+    "contact.unavailable",
+    deps.resolveRequester(packet.requesterTag),
+  )
+  if (!resolution) return "unchecked"
+  if (resolution.status === "staleRollup") return "notUpgraded"
+  if (resolution.status !== "resolved") return "unregistered"
   const pin = packet.requesterAddress ?? packet.requesterPin
   if (pin && !pins(pin, resolution.l2Address)) {
-    throw new RequesterMismatchError(
+    throw requesterMismatch(
       packet.requesterTag,
       await mismatchReason(deps, resolution.account as Address, pin),
     )
   }
-  return {}
+  return undefined
 }
 
 /** A full link pins the whole L2 address; a code pins its first bytes. */
@@ -311,11 +310,10 @@ async function mismatchReason(
       account,
       await deploymentScanRange(deps.publicClient, deps.tuple),
     )
-  try {
-    const history = await withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS)
-    return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"
-  } catch (err) {
-    console.warn("[request] could not read the requester's address history", err)
-    return "unknown"
-  }
+  const history = await bestEffort(
+    "contact.requestMismatch",
+    withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS),
+  )
+  if (!history) return "unknown"
+  return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"
 }

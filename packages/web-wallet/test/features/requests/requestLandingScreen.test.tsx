@@ -17,6 +17,7 @@ import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
 import { recipientNotUpgradedCopy } from "../../../src/features/migration/upgradeCopy"
+import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const L1_TOKEN = `0x${"22".repeat(20)}`
@@ -253,27 +254,35 @@ describe("RequestLandingScreen accountless landing", () => {
     ["otherOwner", "requesterChanged"],
     ["unknown", "requesterMismatch"],
   ] as const)("refuses a link whose @tag names another account (%s)", async (reason, problem) => {
-    const { RequesterMismatchError } = await import(
-      "../../../src/features/requests/accountlessRequestErrors"
-    )
-    resolve.mockRejectedValue(new RequesterMismatchError("alice", reason))
+    resolve.mockRejectedValue(requesterMismatch("alice", reason))
     await render(fragmentFor())
     expect(container.textContent).toContain(fmt(copy.problems[problem], { tag: "alice" }))
-    expect(container.textContent).not.toContain("Try again")
-    expect(button("Pay with an Ethereum wallet")).toBeUndefined()
-    // Logging in leads only to the send sheet, which refuses it too.
-    expect(button("Log in")).toBeUndefined()
+    // No retry, no way to pay and no log in: the send sheet refuses the link too.
+    expect(container.querySelector(".ww-invite__content button")).toBeNull()
   })
 
   it("offers a signed-in payer no way back to the send sheet from a refused link", async () => {
-    const { RequesterMismatchError } = await import(
-      "../../../src/features/requests/accountlessRequestErrors"
-    )
     await seedOnboarded({}, "localhost")
-    resolve.mockRejectedValue(new RequesterMismatchError("alice", "moved"))
+    resolve.mockRejectedValue(requesterMismatch("alice", "moved"))
     await render(fragmentFor(), false, { external: true })
     expect(container.textContent).toContain(fmt(copy.problems.requesterMoved, { tag: "alice" }))
-    expect(button("Pay with zk.money instead")).toBeUndefined()
+    expect(container.querySelector(".ww-invite__content button")).toBeNull()
+  })
+
+  it("warns above the pay buttons when the @tag could not be checked", async () => {
+    resolve.mockResolvedValue({
+      sipaAddress: SIPA,
+      decimals: 6,
+      feeAtomic: 0n,
+      grossAtomic: 1_000_000n,
+      paymentUri: `ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}&uint256=1000000`,
+      tagWarning: "unchecked",
+    })
+    await render(fragmentFor())
+    const warning = fmt(copy.tagWarnings.unchecked, { tag: "alice" })
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      fmt(copy.tagWarning, { warning }),
+    )
   })
 
   it("ends on a registry identity refusal with its words and no retry", async () => {
