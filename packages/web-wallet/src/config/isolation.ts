@@ -1,3 +1,5 @@
+import { keccak256, stringToHex } from "viem"
+
 /**
  * Isolation groups: which L1 requests may travel together. The Desktop build gives each group its
  * own transport, so a JSON-RPC batch never names two groups; other builds ignore the group.
@@ -30,6 +32,18 @@ export function withdrawalGroup(recordId: string): IsolationGroup {
 /** The user's connected L1 account: registration, ENS, wagmi. */
 export function accountGroup(): IsolationGroup {
   return ACCOUNT
+}
+
+const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
+
+/**
+ * The group as the launcher's `/svc/l1/<group>` path accepts it. An id outside that alphabet is
+ * replaced by its hash, which keeps groups distinct.
+ */
+export function groupPath(group: IsolationGroup): string {
+  if (PATH_SAFE.test(group)) return group
+  const colon = group.indexOf(":")
+  return `${group.slice(0, colon)}:${keccak256(stringToHex(group.slice(colon + 1))).slice(2, 42)}`
 }
 
 /** Whether this build keeps groups apart: the Desktop build alone. */

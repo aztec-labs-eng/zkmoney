@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPublicClient, TimeoutError, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
-import { depositGroup, type IsolationGroup } from "../../src/config/isolation"
+import { depositGroup, SHARED, type IsolationGroup } from "../../src/config/isolation"
 
 const RPC = "http://l1.test/rpc"
 const A = "0x00000000000000000000000000000000000000a1" as Address
@@ -16,7 +16,7 @@ interface RpcBody {
   params: unknown[]
 }
 
-let posts: { url: string; body: RpcBody[] }[]
+let posts: { url: string; upstream: string | null; body: RpcBody[] }[]
 
 beforeEach(() => {
   posts = []
@@ -25,7 +25,8 @@ beforeEach(() => {
     vi.fn(async (url: string, init: RequestInit) => {
       const parsed = JSON.parse(init.body as string) as RpcBody | RpcBody[]
       const body = Array.isArray(parsed) ? parsed : [parsed]
-      posts.push({ url: String(url), body })
+      const upstream = new Headers(init.headers).get("X-Obsidion-L1-Upstream")
+      posts.push({ url: String(url), upstream, body })
       const answers = body.map(({ id }) => ({ jsonrpc: "2.0", id, result: "0x1" }))
       return new Response(JSON.stringify(Array.isArray(parsed) ? answers : answers[0]), {
         headers: { "Content-Type": "application/json" },
@@ -119,5 +120,97 @@ describe("l1Transport", () => {
       "eth_getTransactionCount",
       "eth_getBalance",
     ])
+  })
+})
+
+describe("l1Transport under the launcher's /svc/l1 proxy", () => {
+  const ORIGIN = "https://wallet.test"
+
+  function underLauncher(capabilities: string[]) {
+    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
+    vi.stubGlobal("location", { origin: ORIGIN })
+    vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", {
+      l1SubmitPath: "/desktop/l1-submit",
+      capabilities,
+    })
+  }
+
+  const hang = () =>
+    vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
+        ),
+    )
+
+  it("sends each group to its own path, with the RPC in a header", async () => {
+    underLauncher(["recheck", "l1-proxy"])
+    await sameTick()
+
+    expect(posts).toHaveLength(2)
+    expect(posts.map((p) => p.url).sort()).toEqual([
+      `${ORIGIN}/svc/l1/deposit:${A}`,
+      `${ORIGIN}/svc/l1/deposit:${B}`,
+    ])
+    expect(posts.every((p) => p.upstream === RPC)).toBe(true)
+    expect(posts.find((p) => p.url.endsWith(A))!.body).toHaveLength(2)
+  })
+
+  it("names the baked RPC `default`", async () => {
+    underLauncher(["l1-proxy"])
+    vi.stubEnv("VITE_L1_RPC_URL", `${RPC}/baked`)
+    const transport = l1Transport({ l1RpcUrl: `${RPC}/baked` } as WebWalletConfig, SHARED)
+    await transport({ chain: foundry, retryCount: 0 }).request({ method: "eth_chainId" })
+
+    expect(posts.map((p) => [p.url, p.upstream])).toEqual([[`${ORIGIN}/svc/l1/shared`, "default"]])
+  })
+
+  it("keeps the group out of errors", async () => {
+    underLauncher(["l1-proxy"])
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Tor is not connected", { status: 503 })),
+    )
+    const refused = l1Transport(config, depositGroup(A))({ chain: foundry, retryCount: 0 })
+    const refusal = await refused
+      .request({ method: "eth_getBalance", params: [A, "latest"] })
+      .catch((error: unknown) => error as Error)
+    expect(refusal).toBeInstanceOf(Error)
+    expect((refusal as Error).message).not.toMatch(/deposit/i)
+
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("fetch", hang())
+      const timedOut = l1Transport(config, depositGroup(B))({ chain: foundry, retryCount: 0 })
+      const read = timedOut.request({ method: "eth_getBalance", params: [B, "latest"] })
+      const settled = expect(read).rejects.toSatisfy(
+        (error: unknown) => error instanceof TimeoutError && !/deposit/i.test(error.message),
+      )
+      await vi.advanceTimersByTimeAsync(15_000)
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("with Tor on, allows 30 s per request", async () => {
+    underLauncher(["l1-proxy", "tor"])
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("fetch", hang())
+      const tor = { l1RpcUrl: `${RPC}/tor` } as WebWalletConfig
+      const transport = l1Transport(tor, depositGroup(A))({ chain: foundry, retryCount: 0 })
+      const read = transport.request({ method: "eth_getBalance", params: [A, "latest"] })
+      let timedOut = false
+      const settled = expect(read)
+        .rejects.toBeInstanceOf(TimeoutError)
+        .then(() => (timedOut = true))
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(timedOut).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await settled
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

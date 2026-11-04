@@ -21,7 +21,11 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "./endpointOverrides"
-import { getDesktopL1Bridge } from "../platform/desktopBridge"
+import {
+  desktopL1ProxyActive,
+  desktopTorEnabled,
+  getDesktopL1Bridge,
+} from "../platform/desktopBridge"
 import {
   CLAIM_FPC_FUNDING,
   l1ChainIdForNetwork,
@@ -32,7 +36,7 @@ import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/typ
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import { http, TimeoutError, type HttpTransport } from "viem"
-import { groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
+import { groupPath, groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -668,19 +672,36 @@ export async function fetchLiveProfilePortal(fetchImpl?: typeof fetch): Promise<
  * The L1 transport for requests of `group` — one seam for endpoint policy. Same-tick requests
  * coalesce into one JSON-RPC batch, so parallel reads cost one round trip. The Desktop build keeps
  * one transport per group, whose batches hold that group alone; other builds share one batch.
+ * Under a launcher with the `/svc/l1` proxy, each group's requests go to `/svc/l1/<group>` with
+ * the RPC in a header, and the launcher gives each group its own connection and Tor circuit.
  */
 export function l1Transport(config: WebWalletConfig, group: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
-  const key = `${config.l1RpcUrl}|${group}`
+  const proxied = desktopL1ProxyActive()
+  const key = `${proxied}|${config.l1RpcUrl}|${group}`
   let transport = groupTransports.get(key)
   if (!transport) {
-    transport = groupTransport(config.l1RpcUrl, L1_TIMEOUT_MS)
+    transport = proxied
+      ? groupTransport(`${globalThis.location.origin}${L1_PROXY_PATH}`, l1TimeoutMs(), {
+          path: `/${groupPath(group)}`,
+          // `default` names the RPC this build bakes, which the launcher also holds.
+          upstream:
+            config.l1RpcUrl === import.meta.env.VITE_L1_RPC_URL ? "default" : config.l1RpcUrl,
+        })
+      : groupTransport(config.l1RpcUrl, L1_TIMEOUT_MS)
     groupTransports.set(key, transport)
   }
   return transport
 }
 
 const L1_TIMEOUT_MS = 15_000
+/** Allows for Tor's latency. */
+const L1_TOR_TIMEOUT_MS = 30_000
+const L1_PROXY_PATH = "/svc/l1"
+
+function l1TimeoutMs(): number {
+  return desktopTorEnabled() ? L1_TOR_TIMEOUT_MS : L1_TIMEOUT_MS
+}
 
 const groupTransports = new Map<string, HttpTransport>()
 
@@ -692,11 +713,24 @@ export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
 /**
  * viem batches every transport of one URL and abort signal together, so each group's requests carry
  * a signal of their own that never aborts; a caller's signal makes its request unbatched. A request
- * signal replaces viem's timeout, so `fetchFn` enforces it.
+ * signal replaces viem's timeout, so `fetchFn` enforces it. With `proxy`, `fetchFn` appends the
+ * group's path: viem names the URL in its errors, and a group name must not reach an error report.
  */
-function groupTransport(url: string, timeoutMs: number): HttpTransport {
+function groupTransport(
+  url: string,
+  timeoutMs: number,
+  proxy?: { path: string; upstream: string },
+): HttpTransport {
   const own = new AbortController().signal
-  const base = http(url, { timeout: timeoutMs, batch: true, fetchFn: timedFetch(timeoutMs) })
+  const base = http(url, {
+    timeout: timeoutMs,
+    batch: true,
+    fetchFn: timedFetch(
+      timeoutMs,
+      proxy ? (input, init) => fetch(`${String(input)}${proxy.path}`, init) : undefined,
+    ),
+    ...(proxy ? { fetchOptions: { headers: { "X-Obsidion-L1-Upstream": proxy.upstream } } } : {}),
+  })
   return (params) => {
     const transport = base(params)
     return {
@@ -711,13 +745,16 @@ function groupTransport(url: string, timeoutMs: number): HttpTransport {
 }
 
 /** `fetch` that fails with viem's `TimeoutError` once `ms` pass. */
-function timedFetch(ms: number): typeof fetch {
+function timedFetch(
+  ms: number,
+  send: typeof fetch = (input, init) => fetch(input, init),
+): typeof fetch {
   return async (input, init) => {
     const timeout = new AbortController()
     const timer = setTimeout(() => timeout.abort(), ms)
     const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
     try {
-      return await fetch(input, { ...init, signal })
+      return await send(input, { ...init, signal })
     } catch (err) {
       if (!timeout.signal.aborted || init?.signal?.aborted) throw err
       const url = input instanceof Request ? input.url : String(input)
