@@ -47,6 +47,7 @@ import {
   type R1PublicKeyArg,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import { buildAddPasskeyUserOp } from "@oxide/oxide-client/add_passkey.js"
 import { encodeOperationExecute } from "@oxide/oxide-client/l1_operation_quote.js"
 import type { BroadcastL1Operation } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
@@ -87,7 +88,6 @@ import {
   prepareBackupRotation,
   readAccountState,
   readRotationFundability,
-  rotationUserOp,
   verifyPersistedRotation,
   verifyWebAuthnUserOpSignature,
   type BackupPasskeyAdd,
@@ -821,7 +821,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
     async () => {
       const { account, prepared, backup } = one
       const hash = prepared.rotation.userOpHash
-      const op = { ...rotationUserOp(prepared.rotation.intent, tuple), signature: "0x" as Hex }
+      const op = {
+        ...buildAddPasskeyUserOp(prepared.rotation.intent, tuple),
+        signature: "0x" as Hex,
+      }
       const keys = await getAuthKeys(publicClient, account.owner)
       const auth = await webAuthnAuthArg(account.rootKey, hash)
       const withFlags = (flags: number) =>
@@ -1028,7 +1031,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         relayerWallet,
         publicClient,
         CANONICAL_ENTRY_POINT_V08,
-        [{ ...rotationUserOp(prepared.rotation.intent, tuple), signature }],
+        [{ ...buildAddPasskeyUserOp(prepared.rotation.intent, tuple), signature }],
         relayer,
         { waitForReceipt: true },
       )

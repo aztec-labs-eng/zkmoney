@@ -20,8 +20,6 @@ import {
   computeUserOpHash,
   encodeAddAuthKey,
   encodeAddPasskeyIntentData,
-  encodeExecuteBatch,
-  encodeSetUserRecord,
   getAuthKeys,
   getUserRecord,
   hasUserRecord,
@@ -30,23 +28,20 @@ import {
   readSIPAImplementation,
   type AddPasskeyIntent,
   type AuthKeyEntry,
-  type PackedUserOperation,
   type R1PublicKeyArg,
   type SipaDeployArgs,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
 import {
+  ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
   buildAddPasskeySweep,
+  buildAddPasskeyUserOp,
   passkeyMetadata,
   type AddPasskeySipa,
 } from "@oxide/oxide-client/add_passkey.js"
 import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
-import {
-  USER_OP_VERIFICATION_GAS,
-  configuredChainId,
-  recordUpdateCalls,
-} from "@oxide/oxide-client/record_update.js"
+import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@oxide/oxide-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
@@ -695,48 +690,10 @@ export async function verifyPersistedRotation(
   }
 }
 
-/**
- * The call gas limit an add-passkey operation declares: oxide's `CALL_GAS`, private to
- * `oxide-client/src/add_passkey.ts`, copied under the gas-table exception in `docs/account/secret-key.md`.
- */
-const ADD_PASSKEY_CALL_GAS = 400_000n
-
 /** The clone's immutable targets: the registry the record is written to and the portal it notifies. */
 export interface RotationTargets {
   metadataRegistry: Address
   namePortal: Address
-}
-
-/**
- * The unsigned user operation an add-passkey SIPA submits for `intent`, as `AddPasskeySIPA._handleOp`
- * builds it. A copy of oxide's private `buildAddPasskeyUserOp` (`oxide-client/src/add_passkey.ts`);
- * `docs/account/secret-key.md` records the exception and when it goes.
- */
-export function rotationUserOp(
-  intent: AddPasskeyIntent,
-  targets: RotationTargets,
-): PackedUserOperation {
-  return {
-    sender: intent.owner,
-    nonce: intent.nonce,
-    initCode: "0x",
-    callData: encodeExecuteBatch([
-      { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
-      ...recordUpdateCalls({
-        owner: intent.owner,
-        metadataRegistry: targets.metadataRegistry,
-        writeData: encodeSetUserRecord(intent.owner, intent.record),
-        namePortal: targets.namePortal,
-        namePortalRecipient: intent.namePortalRecipient,
-        rollupVersion: intent.rollupVersion,
-      }),
-    ]),
-    accountGasLimits: intent.accountGasLimits,
-    preVerificationGas: 0n,
-    gasFees: `0x${"00".repeat(32)}`,
-    paymasterAndData: "0x",
-    signature: "0x",
-  }
 }
 
 /** The hash the root key signs: the canonical entry point's, over the operation for `targets`. */
@@ -748,7 +705,7 @@ export function rotationUserOpHash(
   return computeUserOpHash(
     configuredChainId(client),
     CANONICAL_ENTRY_POINT_V08,
-    rotationUserOp(intent, targets),
+    buildAddPasskeyUserOp(intent, targets),
   )
 }
 
