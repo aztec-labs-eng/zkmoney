@@ -27,7 +27,7 @@ vi.mock("viem", async (importOriginal) => ({
   }),
 }))
 
-const { checkEtherfiAddress, confirmNotEtherfi, ETHERFI_FACTORY, useEtherfiAddressVerdict } =
+const { checkEtherfiAddress, ETHERFI_FACTORY, useEtherfiAddressVerdict } =
   await import("../../../src/features/withdraw/etherfiCheck")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
@@ -85,23 +85,6 @@ describe("checkEtherfiAddress", () => {
     })
     await expect(verdict).resolves.toEqual({ kind: "confirmed" })
     expect(mainnet.readContract).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe("confirmNotEtherfi", () => {
-  it.each(["rejected", "unknown", "checking", "idle"] as const)(
-    "lets a %s verdict confirm",
-    (kind) => {
-      const toEtherfi = vi.fn()
-      expect(confirmNotEtherfi(kind, toEtherfi)).toBe(true)
-      expect(toEtherfi).not.toHaveBeenCalled()
-    },
-  )
-
-  it.each(["confirmed", "account"] as const)("sends a %s address to ether.fi", (kind) => {
-    const toEtherfi = vi.fn()
-    expect(confirmNotEtherfi(kind, toEtherfi)).toBe(false)
-    expect(toEtherfi).toHaveBeenCalledOnce()
   })
 })
 

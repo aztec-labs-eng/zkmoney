@@ -9,6 +9,7 @@ import {
   useFasterWithdrawal,
   type FasterWithdrawal,
   type LoadFasterWithdrawal,
+  type WithdrawalEta,
 } from "./useFasterWithdrawal"
 import {
   WithdrawalSpeedChecking,
@@ -24,6 +25,8 @@ export const LIMIT_TIP_BLOCKED_COPY = `The tip would put this over the ${formatP
 
 export interface SpeedChoice {
   offer?: FasterWithdrawal
+  /** The standard ETA of the latest quote, tip or not. */
+  eta?: WithdrawalEta
   /** The first quote is still out. */
   loading: boolean
   speed: WithdrawalSpeed
@@ -52,6 +55,7 @@ export function useSpeedChoice({
   node,
   amount,
   initialSpeed,
+  preferFaster = false,
   answerWithinMs,
   load,
   held,
@@ -62,6 +66,8 @@ export function useSpeedChoice({
   amount?: bigint
   /** Overrides the opening choice, which is otherwise decided once by {@link opensOnFaster}. */
   initialSpeed?: WithdrawalSpeed
+  /** Opens on Faster whenever there is an offer, whatever {@link opensOnFaster} says. */
+  preferFaster?: boolean
   answerWithinMs?: number
   load?: LoadFasterWithdrawal
   held?: FasterWithdrawal
@@ -72,13 +78,23 @@ export function useSpeedChoice({
   // Fixed by the first offer, so re-quotes around the limit never flip it; reopened with the flow.
   const [opening, setOpening] = useState<WithdrawalSpeed>()
   if (!active && opening !== undefined) setOpening(undefined)
-  if (active && opening === undefined && offer && amount !== undefined) {
-    setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
+  if (active && opening === undefined && offer) {
+    if (preferFaster) setOpening("faster")
+    else if (amount !== undefined) setOpening(opensOnFaster(offer, amount) ? "faster" : "standard")
   }
   const speed = chosen ?? opening ?? "standard"
   const settled = !held && !!offer && !fasterIsWorthIt(offer)
   const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
-  return { offer, loading: live.loading, speed, setSpeed, settled, held: !!held, pricedTip }
+  return {
+    offer,
+    eta: live.eta,
+    loading: live.loading,
+    speed,
+    setSpeed,
+    settled,
+    held: !!held,
+    pricedTip,
+  }
 }
 
 export interface SpeedOutcome {

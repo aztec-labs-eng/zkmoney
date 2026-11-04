@@ -50,7 +50,6 @@ import { LimitReason } from "../limits/publicLimit"
 import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon"
-import { bridgeOutEnabled } from "../../config/features"
 import { PickerList } from "../../ui/PickerList"
 import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import {
@@ -83,8 +82,8 @@ export interface ClaimToL1Choice {
  * saved, or pasted) with the output asset and the fee breakdown, a review sheet, then the burn. The
  * amount is the whole escrow, so there is no amount step; the fee comes out of it, and a link over
  * the per-withdrawal limit is refused rather than split. The passkey ceremony is the last beat
- * needing the user: past it `OperationHandOff` hands the burn to the bell, as in
- * `WithdrawToWalletModal`. A visitor signs no passkey, so theirs hands off once the proof starts.
+ * needing the user: past it `OperationHandOff` hands the burn to the bell. A visitor signs no
+ * passkey, so theirs hands off once the proof starts.
  *
  * An email link's zkJWT proof binds the executor and the payload paying the burn destination, and on
  * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
@@ -255,7 +254,7 @@ export function ClaimToL1Modal({
     return paylinkTuple(link.tokenAddress)
   }, [link.tokenAddress])
   useEffect(() => {
-    if (isEmail || !bridgeOutEnabled) return
+    if (isEmail) return
     let live = true
     readSource()
       .then((tuple) => live && setRoutes(bridgeOutChains(tuple)))

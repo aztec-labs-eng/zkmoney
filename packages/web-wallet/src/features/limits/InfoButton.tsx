@@ -1,4 +1,5 @@
 import { Icon } from "@obsidion/web-ds"
+import type { IconName } from "@obsidion/web-ds"
 import "./aboutLimits.css"
 
 /** An info icon that opens an explanation. A real button, so click, tap and keyboard all open it. */
@@ -6,21 +7,29 @@ export function InfoButton({
   label,
   onClick,
   testId = "about-limits-link",
+  icon = "info-circle",
+  className,
+  describedBy,
 }: {
   /** The accessible name, such as "About the deposit limit". */
   label: string
-  onClick: () => void
+  /** Absent for an icon whose explanation opens on hover and focus. */
+  onClick?: () => void
   testId?: string
+  icon?: IconName
+  className?: string
+  describedBy?: string
 }) {
   return (
     <button
       type="button"
-      className="zkm-btn-reset ww-info-button"
+      className={["zkm-btn-reset ww-info-button", className].filter(Boolean).join(" ")}
       aria-label={label}
+      aria-describedby={describedBy}
       data-testid={testId}
       onClick={onClick}
     >
-      <Icon name="info-circle" />
+      <Icon name={icon} />
     </button>
   )
 }

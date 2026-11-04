@@ -86,7 +86,7 @@ export async function waitForDepositAddress(page: Page): Promise<string> {
   return sipa
 }
 
-/** Take the existing-address branch of the withdraw flow and return its address sheet. */
+/** Open the withdrawal sheet on a new address from the `/withdraw` landing and return it. */
 export async function startExistingWithdrawal(page: Page): Promise<Locator> {
   const add = page.getByTestId("withdraw-new-address")
   await expect(add).toBeVisible({ timeout: 60_000 })

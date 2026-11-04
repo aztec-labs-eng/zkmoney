@@ -16,9 +16,6 @@ import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import { activeWithdrawalExecutor, withdrawalExecutor } from "./withdrawalFee"
 
-/** The market fee a swap's relayer tip was priced at. */
-export type SwapGas = Pick<RelayerTipEstimate, "baseFee" | "priorityFee">
-
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
   /** What the plain withdrawal executor keeps from the burn. */
@@ -30,8 +27,6 @@ export interface WithdrawalFee {
   /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
    *  Zero on the direct route, which runs no swap. */
   swapRelayerTip: bigint
-  /** The fee `swapRelayerTip` was priced at. Absent on the direct route. */
-  swapGas?: SwapGas
   /** What the portal pays the first prover of the burn's checkpoint. */
   proverTip: bigint
   /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
@@ -137,7 +132,6 @@ function routeFee(
     ...(beneficiary ? { feeBeneficiary: beneficiary } : {}),
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
     swapRelayerTip,
-    ...(tip ? { swapGas: { baseFee: tip.baseFee, priorityFee: tip.priorityFee } } : {}),
     proverTip,
     floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + swapRelayerTip,
   }
@@ -198,7 +192,8 @@ export async function simulateSwapForTuple(
  * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee. A swap route, and DAI with a gas swap,
  * runs the simulator on the debounced amount and re-runs it every
  * {@link SWAP_QUOTE_REFRESH_MS} while it stays selected. A simulation that fails leaves the route
- * unavailable — there is no fallback tip to offer the relayer.
+ * unavailable once the last answer is two refreshes old: there is no fallback tip to offer the
+ * relayer.
  */
 export function useSwapSimulation({
   receiveAsset,
@@ -291,6 +286,7 @@ export function useSwapSimulation({
 
     let active = true
     let inFlight = false
+    let pricedAt: number | undefined
     setSnapshot((current) => ({
       key: requestKey,
       scope,
@@ -309,9 +305,12 @@ export function useSwapSimulation({
           ...(daiForGas > 0n ? { daiForGas } : {}),
         })
         if (!active) return
+        pricedAt = Date.now()
         setState({ status: "ready", ...quote })
       } catch {
-        if (active) setState({ status: "unavailable" })
+        // One failed refresh keeps the last quote for these inputs, so the confirm stays enabled.
+        const fresh = pricedAt !== undefined && Date.now() - pricedAt <= 2 * refreshMs
+        if (active && !fresh) setState({ status: "unavailable" })
       } finally {
         inFlight = false
       }
@@ -382,28 +381,6 @@ export function swapTipIsHigh(state: WithdrawalQuoteState, amountAtomic?: bigint
 export const FEE_UNAVAILABLE_COPY =
   "The fee can't be read right now. Check your connection and try again."
 
-export const SWAP_UNAVAILABLE_COPY = "Swap fee unavailable. Withdraw DAI instead."
-
-/** " at 3.4 gwei": the market fee the tip was priced at, base plus priority. */
-function swapGasDetail(gas: SwapGas | undefined): string {
-  if (!gas) return ""
-  return ` at ${tokenAmount(formatUnits(gas.baseFee + gas.priorityFee, 9), 1)} gwei`
-}
-
-/** What a swap route adds to the fee, and why it closes when it cannot be priced. */
-export function SwapFeeNote({ state }: { state: WithdrawalQuoteState }) {
-  if (state.status === "unavailable") {
-    return <Warning title={SWAP_UNAVAILABLE_COPY} />
-  }
-  if (!state.fee) return null
-  const tip = usdFigure(formatUnits(state.fee.swapRelayerTip, DEFAULT_DECIMALS))
-  return (
-    <small className="ww-withdraw__fee-note">
-      Includes {tip} for L1 gas{swapGasDetail(state.fee.swapGas)}.
-    </small>
-  )
-}
-
 /** The executor's protocol fee inside a quoted fee, and who receives it; nothing when it takes none. */
 export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiary?: Address }) {
   if (!fee) return null
@@ -419,10 +396,6 @@ export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiar
       .
     </small>
   )
-}
-
-export function ExecutorFeeNote({ state }: { state: WithdrawalQuoteState }) {
-  return <ProtocolFeeNote fee={state.fee?.withdrawalFee} beneficiary={state.fee?.feeBeneficiary} />
 }
 
 export function SwapGasWarning({

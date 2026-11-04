@@ -6,13 +6,11 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatUnits, getAddress, parseGwei, parseUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  ExecutorFeeNote,
   SWAP_QUOTE_REFRESH_MS,
   settledFloor,
-  SwapFeeNote,
   SwapGasWarning,
   swapFloorAtomic,
   swapTipIsHigh,
@@ -28,16 +26,13 @@ import type { WithdrawalReceiveAsset } from "../../../src/features/withdraw/with
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */
 const FEE = 10n ** 17n
-const BENEFICIARY = getAddress(`0x${"fe".repeat(20)}`)
 const readFee = async () => FEE
 /** What every route takes before its own tips: the executor's fee and the release's relayer tip. */
 const RELEASE = FEE + WITHDRAW_RELAYER_TIP
-const SWAP_GAS = { baseFee: parseGwei("2.4"), priorityFee: parseGwei("1") }
 const fee = (swapRelayerTip = TIP) => ({
   withdrawalFee: FEE,
   withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   swapRelayerTip,
-  swapGas: SWAP_GAS,
   proverTip: 0n,
   floorAtomic: RELEASE + swapRelayerTip,
 })
@@ -88,8 +83,6 @@ function Harness({
   return (
     <>
       <WithdrawalEstimate receiveAsset={receiveAsset} state={state} />
-      <SwapFeeNote state={state} />
-      <ExecutorFeeNote state={state} />
       <SwapGasWarning state={state} amountAtomic={amountAtomic} />
       <output data-testid="floor">{swapFloorAtomic(state).toString()}</output>
     </>
@@ -162,7 +155,6 @@ describe("useSwapSimulation", () => {
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("1.99912 USDC")
     expect(container.textContent).toContain("current pool state")
-    expect(container.textContent).toContain("Includes $3 for L1 gas at 3.4 gwei.")
     expect(floor()).toBe(RELEASE + TIP)
   })
 
@@ -178,16 +170,6 @@ describe("useSwapSimulation", () => {
     expect(container.textContent).toContain("2 DAI")
     expect(floor()).toBe(RELEASE)
     expect(simulate).not.toHaveBeenCalled()
-  })
-
-  it("says what the executor's fee is and who receives it", async () => {
-    await render({ receiveAsset: "DAI", simulate: vi.fn(), beneficiary: BENEFICIARY })
-    expect(container.textContent).toContain("Includes a $0.10 protocol fee paid to 0xfefeF…efEfe.")
-    expect(container.querySelector(`[title="${BENEFICIARY}"]`)).not.toBeNull()
-
-    await render({ receiveAsset: "DAI", simulate: vi.fn(), readExecutorFee: async () => 0n })
-    await tick(0)
-    expect(container.textContent).not.toContain("protocol fee")
   })
 
   it("closes the direct route while the executor's fee cannot be read", async () => {
@@ -246,7 +228,6 @@ describe("useSwapSimulation", () => {
     await tick(300)
     expect(state()).toBe("unavailable")
     expect(container.textContent).toContain("Estimate unavailable")
-    expect(container.textContent).toContain("Swap fee unavailable. Withdraw DAI instead.")
     expect(floor()).toBe(0n)
   })
 
@@ -290,7 +271,6 @@ describe("useSwapSimulation", () => {
     expect(simulate).toHaveBeenCalledTimes(2)
     expect(state()).toBe("ready")
     expect(container.textContent).toContain("0.9 USDC")
-    expect(container.textContent).toContain("Includes $4 for L1 gas")
     expect(floor()).toBe(RELEASE + TIP + 10n ** 18n)
   })
 
@@ -303,7 +283,6 @@ describe("useSwapSimulation", () => {
     await render({ receiveAsset: "USDC", amountAtomic: parseUnits("6", 18), simulate })
     expect(state()).toBe("loading")
     expect(floor()).toBe(RELEASE + TIP)
-    expect(container.textContent).toContain("Includes $3 for L1 gas")
   })
 
   it("prices the direct route afresh after a swap route, never off the swap's fee", async () => {

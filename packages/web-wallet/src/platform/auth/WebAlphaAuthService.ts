@@ -95,6 +95,7 @@ import { type RetiredSession, retiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { PASSKEY_ENVIRONMENT_KEY } from "./passkeyEnvironmentKey"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
+import { sessionSigningSignal } from "./signingAbort"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import {
   type PasskeyAnswer,
@@ -807,7 +808,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
     pubkey: Uint8Array,
     credentialId: string,
     passkeys: readonly string[],
-    signalOf?: () => AbortSignal | undefined,
+    signalOf: () => AbortSignal | undefined = sessionSigningSignal,
   ): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
     if (!memberOf(passkeys, buf.toString("hex"))) {
@@ -820,14 +821,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
       pubkey,
       this.steeringFor(credentialId),
     )
-    const sign: typeof signFn = signalOf
-      ? async (challenge, opts) => {
-          const signal = opts?.signal ?? signalOf()
-          // Before the signing UI starts, so an aborted request shows nothing.
-          signal?.throwIfAborted()
-          return signFn(challenge, signal ? { ...opts, signal } : opts)
-        }
-      : signFn
+    const sign: typeof signFn = async (challenge, opts) => {
+      const signal = opts?.signal ?? signalOf()
+      // Before the signing UI starts, so an aborted request shows nothing.
+      signal?.throwIfAborted()
+      return signFn(challenge, signal ? { ...opts, signal } : opts)
+    }
     const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),

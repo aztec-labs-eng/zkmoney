@@ -1,6 +1,6 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
@@ -52,7 +52,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => <p>Screening</p>,
 }))
 vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+vi.mock("../../../../src/features/withdraw/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route with no swap. `route` switches it to the two states where the fee is
 // missing — still being read, and reported as unreadable.
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
@@ -136,9 +136,6 @@ vi.mock("../../../../src/features/withdraw/bridgeOut", () => ({
   ],
   quoteBridgeOut,
 }))
-// Another chain is offered only with bridge-out on; the flag is read once, as the module loads.
-vi.stubEnv("VITE_BRIDGE_OUT", "true")
-afterAll(() => vi.unstubAllEnvs())
 const { ClaimToL1Modal } = await import("../../../../src/features/paylink/ClaimToL1Modal")
 const address = "0x2222222222222222222222222222222222222222"
 let container: HTMLDivElement

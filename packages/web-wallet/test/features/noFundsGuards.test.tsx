@@ -1,5 +1,5 @@
 /**
- * The "no funds" guards: paylink / withdraw / contact-send for more than the balance can't be
+ * The "no funds" guards: paylink / contact-send for more than the balance can't be
  * started (all fail-open while the balance is still unknown — the balance loads after mount, and a
  * false block is worse than a late one). The unpaid-deposit-address guard the feed applies is
  * `isUnfundedSipaDeposit`, covered in front-core alongside the store it reads.
@@ -9,7 +9,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../support/balances"
-import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
@@ -133,9 +132,6 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { NewLinkScreen } = await import("../../src/features/paylink/NewLinkScreen/NewLinkScreen")
-const { WithdrawToWalletModal } = await import(
-  "../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal"
-)
 const { ContactPayScreen } = await import(
   "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 )
@@ -167,29 +163,6 @@ describe.each([
       Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Next")!,
     prep: async (_c: HTMLDivElement) => {},
     upTo: "10",
-  },
-  {
-    name: "WithdrawToWalletModal",
-    render: () => (
-      <ScreeningProvider screener={passThroughScreener}>
-        <WithdrawToWalletModal
-          recipient="0x1111111111111111111111111111111111111111"
-          onClose={vi.fn()}
-          onDone={vi.fn()}
-        />
-      </ScreeningProvider>
-    ),
-    amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Review")!,
-    prep: async (_c: HTMLDivElement) => {
-      // The sheet screens the recipient before its CTA can enable.
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 350))
-      })
-    },
-    // The fee rides on top of the typed amount: the 0.1 relayer tip.
-    upTo: "9.9",
   },
   {
     name: "ContactPayScreen (send)",

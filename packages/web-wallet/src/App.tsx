@@ -64,10 +64,7 @@ import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/Con
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
-import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
-import { WithdrawEtherfiScreen } from "./features/withdraw/WithdrawEtherfiScreen/WithdrawEtherfiScreen"
 import { WithdrawMethodScreen } from "./features/withdraw/WithdrawMethodScreen"
-import { WithdrawFreshScreen } from "./features/withdraw/WithdrawFreshScreen"
 import { OldVersionWithdrawScreen } from "./features/withdraw/OldVersionWithdrawScreen"
 import { retiredSession } from "./platform/auth/retiredSession"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
@@ -535,16 +532,11 @@ export function App({ boot, activeTab }: { boot: WebBootConfig; activeTab: Activ
                                           <Route path="links/new" element={<NewLinkScreen />} />
                                         </Route>
                                         <Route element={<ActionGate action="withdraw" />}>
-                                          <Route path="withdraw">
-                                            <Route element={<WithdrawMethodScreen />}>
-                                              <Route index element={null} />
-                                              <Route path="existing" element={<WithdrawScreen />} />
-                                              <Route
-                                                path="etherfi"
-                                                element={<WithdrawEtherfiScreen />}
-                                              />
-                                            </Route>
-                                            <Route path="fresh" element={<WithdrawFreshScreen />} />
+                                          <Route path="withdraw" element={<WithdrawMethodScreen />}>
+                                            <Route index element={null} />
+                                            <Route path="fresh" element={null} />
+                                            <Route path="bridge" element={null} />
+                                            <Route path="etherfi" element={null} />
                                           </Route>
                                         </Route>
                                       </Route>

@@ -11,6 +11,7 @@ export function MoveReview({
   speed,
   feeLabel,
   fee,
+  feeInfo,
   totalLabel = "Total",
   total,
   network,
@@ -25,6 +26,8 @@ export function MoveReview({
   speed?: ReactNode
   feeLabel: string
   fee: string
+  /** An info button beside the fee's label. */
+  feeInfo?: ReactNode
   totalLabel?: string
   total: string
   network: ReactNode
@@ -52,9 +55,13 @@ export function MoveReview({
           </DepositFact>
         )}
         {speed}
-        <DepositFact label={feeLabel}>
+        <div className="ww-sheet__fact">
+          <span>
+            {feeLabel}
+            {feeInfo}
+          </span>
           <b>{fee}</b>
-        </DepositFact>
+        </div>
         <hr className="ww-divider" />
         <DepositFact label={totalLabel}>
           <b>{total}</b>

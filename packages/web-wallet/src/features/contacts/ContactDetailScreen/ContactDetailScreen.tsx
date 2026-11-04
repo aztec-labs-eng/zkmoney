@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
   ContactStorage,
@@ -70,6 +71,8 @@ import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
+import { isEtherfiContact } from "../../withdraw/etherfi"
+import type { WithdrawLocationState } from "../../withdraw/WithdrawMethodScreen"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -596,8 +599,15 @@ function ContactDetail() {
               style={{ flex: 1 }}
               onClick={() =>
                 guard("withdraw", () =>
-                  navigate("/withdraw/existing", {
-                    state: { recipient: entry.address, alias: entry.name },
+                  navigate("/withdraw", {
+                    state: {
+                      withdraw: {
+                        recipient: entry.address as Address,
+                        name: entry.name,
+                        etherfi: isEtherfiContact(entry),
+                        atAmount: true,
+                      },
+                    } satisfies WithdrawLocationState,
                   }),
                 )
               }

@@ -1,5 +1,5 @@
 /**
- * Feature switches read from the build environment. Each defaults to off and is turned on with the
+ * Feature switches. Those read from the build environment default to off and are turned on with the
  * string "true", the convention the other VITE_ flags follow.
  */
 
@@ -36,9 +36,5 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
 
-/**
- * Bridging a withdrawal out to another chain (`VITE_BRIDGE_OUT`). Off by default. Off, `/withdraw`
- * opens on the method picker; on, it opens on the landing with the fresh-address and bridge-out
- * banners, and the withdraw reviews and the link claim offer another chain.
- */
-export const bridgeOutEnabled = import.meta.env.VITE_BRIDGE_OUT === "true"
+/** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
+export const etherfiEntryShown = false

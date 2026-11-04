@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { useAddressScreening, useScreener } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 
@@ -17,17 +17,26 @@ export function useScreenedAddress(
   const screener = useScreener()
   const { lastScreened, screen } = useAddressScreening(screener)
   const debounceMs = opts.debounceMs ?? 0
+  // The address this hook has asked about: an earlier verdict for an address typed again waits
+  // for its new screen.
+  const [asked, setAsked] = useState<string | null>(null)
+  if (asked !== null && asked !== address) setAsked(null)
   useEffect(() => {
     if (!address) {
       void screen("")
       return
     }
-    const timer = setTimeout(() => void screen(address), debounceMs)
+    const timer = setTimeout(() => {
+      setAsked(address)
+      void screen(address)
+    }, debounceMs)
     return () => clearTimeout(timer)
   }, [address, debounceMs, screen])
 
   const verdict =
-    address && lastScreened?.address === address.toLowerCase() ? lastScreened : null
+    address && asked === address && lastScreened?.address === address.toLowerCase()
+      ? lastScreened
+      : null
   useEffect(() => {
     if (verdict?.status === "blocked") fireEvent("screening_blocked", { flow })
   }, [verdict?.status, verdict?.address, flow])

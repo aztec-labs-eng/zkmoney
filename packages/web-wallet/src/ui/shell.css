@@ -4778,6 +4778,55 @@
 .ww-privacy:focus-within .ww-privacy__pop {
   display: flex;
 }
+/* The review's fee breakdown: the privacy pop's look, spanning the fee row and opening upward. */
+.ww-sheet__fact:has(.ww-fee-pop) {
+  position: relative;
+}
+.ww-fee-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  z-index: 5;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #2c2c2c;
+  box-shadow: inset 0 0 0 1px #3a3a3a, 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: default;
+}
+/* Spans the gap below the popover, so the pointer keeps the hover on its way in. */
+.ww-fee-pop::before {
+  content: "";
+  position: absolute;
+  inset: 100% 0 -8px;
+}
+/* Beside the label, the icon centered on the capitals rather than the line box. */
+.ww-fee-info {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.ww-fee-info > .ww-info-button {
+  position: relative;
+  top: -1px;
+}
+.ww-fee-info:hover .ww-fee-pop,
+.ww-fee-info:focus-within .ww-fee-pop {
+  display: flex;
+}
+.ww-fee-pop__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .ww-privacy__pop > b {
   display: flex;
   align-items: center;
@@ -5814,10 +5863,6 @@
   align-items: center;
   gap: 4px;
 }
-.ww-withdraw__head.ww-modal__head {
-  width: 100%;
-  margin-bottom: 0;
-}
 .ww-withdraw__warning {
   --tone-rgb: 255, 176, 32;
   margin: 0;
@@ -5829,16 +5874,13 @@
   font-size: 12px;
   line-height: 1.45;
 }
-.ww-withdraw__warning[data-tone="warning"],
-.ww-withdraw__tag[data-tone="warning"] {
+.ww-withdraw__warning[data-tone="warning"] {
   --tone-rgb: 238, 208, 78;
 }
-.ww-withdraw__warning[data-tone="success"],
-.ww-withdraw__tag[data-tone="success"] {
+.ww-withdraw__warning[data-tone="success"] {
   --tone-rgb: 86, 231, 157;
 }
-.ww-withdraw__warning[data-tone="error"],
-.ww-withdraw__tag[data-tone="error"] {
+.ww-withdraw__warning[data-tone="error"] {
   --tone-rgb: 254, 112, 139;
 }
 /* A quiet footnote: no box, centered, small. */
@@ -5971,29 +6013,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-/* Send and Receive pin their heading to the top of the card. The withdraw form is tall enough that
-   centring floats its heading down the panel, so it top-aligns too — against `.ww-deposit`'s own
-   40px, which is what `ww-panel__head` uses. */
-.ww-withdraw .ww-deposit__stealth {
-  justify-content: flex-start;
-  padding-top: 0;
-}
-/* Phone widths: the content is taller than the panel, so the document scrolls; the panel itself must
-   not become a second scroll container. */
-@media (max-width: 640px) {
-  .ww-withdraw .ww-deposit__stealth {
-    flex: none;
-  }
-  .ww-withdraw .ww-deposit__or,
-  .ww-withdraw .ww-deposit__connect,
-  .ww-withdraw .ww-deposit__disconnect {
-    flex-shrink: 0;
-  }
-  .ww-withdraw .ww-deposit-warning {
-    padding-left: 24px;
-    padding-right: 24px;
-  }
-}
 .ww-withdraw__tags {
   display: flex;
   flex-wrap: wrap;
@@ -6008,6 +6027,9 @@ details[open] .ww-withdraw__warning-chevron {
   font-weight: 600;
   line-height: 1.3;
 }
+.ww-withdraw__tag[data-tone="warning"] {
+  --tone-rgb: 238, 208, 78;
+}
 .ww-withdraw__tag[data-tone] {
   color: rgb(var(--tone-rgb));
   background: rgba(var(--tone-rgb), 0.1);
@@ -6015,9 +6037,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-withdraw__tag--private {
   color: var(--accent-green);
   background: rgba(86, 231, 157, 0.1);
-}
-.ww-withdraw__tag--recommended {
-  background: linear-gradient(90deg, rgba(160, 0, 255, 0.2) 0%, rgba(0, 153, 255, 0.2) 100%);
 }
 .ww-withdraw__howto {
   border: 1px dashed rgba(255, 255, 255, 0.2);

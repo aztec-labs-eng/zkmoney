@@ -74,20 +74,6 @@ export async function checkEtherfiAddress(
   return { kind: "rejected" }
 }
 
-/**
- * Asked as a withdrawal is confirmed: true to go on. An address ether.fi knows calls `toEtherfi`
- * instead, since Cash credits neither DAI nor ETH. One ether.fi could not be asked about goes on;
- * the flow has warned the user.
- */
-export function confirmNotEtherfi(
-  kind: EtherfiAddressVerdict["kind"],
-  toEtherfi: () => void,
-): boolean {
-  if (!isEtherfiCash(kind)) return true
-  toEtherfi()
-  return false
-}
-
 /** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"
 export const PUBLIC_OPTIMISM_RPC_URL = "https://optimism-rpc.publicnode.com"
@@ -118,13 +104,21 @@ const liveDeps = (): EtherfiCheckDeps => ({
 /**
  * The verdict for the address in the field: `idle` while there is none, `checking` through the
  * debounce and the read, and a result only for the address still there. With `waitMs`, a read
- * still running by then reads `unknown` until its answer lands.
+ * still running by then reads `unknown` until its answer lands. A new `attempt` reads again.
  */
 export function useEtherfiAddressVerdict(
   address: Address | null,
   waitMs?: number,
+  attempt = 0,
 ): EtherfiAddressVerdict {
-  const [result, setResult] = useState<{ address: Address; verdict: EtherfiAddressVerdict }>()
+  const [result, setResult] = useState<{ key: string; verdict: EtherfiAddressVerdict }>()
+  const key = `${address}:${attempt}`
+  // Any change of key, clearing the field included, drops the last verdict.
+  const [seen, setSeen] = useState(key)
+  if (seen !== key) {
+    setSeen(key)
+    setResult(undefined)
+  }
 
   useEffect(() => {
     if (!address) return
@@ -133,16 +127,13 @@ export function useEtherfiAddressVerdict(
       checkEtherfiAddress(address, liveDeps())
         .catch((): EtherfiAddressVerdict => ({ kind: "unknown" }))
         .then((verdict) => {
-          if (active) setResult({ address, verdict })
+          if (active) setResult({ key, verdict })
         })
     }, DEBOUNCE_MS)
     const cap =
       waitMs &&
       setTimeout(
-        () =>
-          setResult((r) =>
-            r?.address === address ? r : { address, verdict: { kind: "unknown" } },
-          ),
+        () => setResult((r) => (r?.key === key ? r : { key, verdict: { kind: "unknown" } })),
         waitMs,
       )
     return () => {
@@ -150,9 +141,8 @@ export function useEtherfiAddressVerdict(
       clearTimeout(timer)
       clearTimeout(cap)
     }
-  }, [address, waitMs])
+  }, [address, key, waitMs])
 
-  // Keyed by address, so the render that brings a new address never carries the last one's verdict.
   if (!address) return { kind: "idle" }
-  return result?.address === address ? result.verdict : { kind: "checking" }
+  return result?.key === key ? result.verdict : { kind: "checking" }
 }

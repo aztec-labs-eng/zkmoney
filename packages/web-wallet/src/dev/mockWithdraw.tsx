@@ -1,0 +1,856 @@
+/**
+ * Dev-only `/withdraw?mock=<view>`: opens any view of the withdraw flow with fake data, no
+ * address, quote or funds needed. `?mock=list` links every view. Demo mode only (`?demo=fresh`
+ * once per tab): it fakes the session and the L1; this module fakes the balance, the saved wallets,
+ * the bridge routes, the address reads, the quotes, the speed offer, the withdrawal record and each
+ * view's start.
+ *
+ * The landing and the flow read the seed when they mount, so a view starts in its mock state and
+ * its controls then run the real handlers against the fakes. Closing the flow ends the seed.
+ * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
+ */
+import { Link } from "react-router-dom"
+import { parseUnits } from "viem"
+import type { Address, Hex } from "viem"
+import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import type {
+  BalanceView,
+  EnsLookup,
+  WithdrawalPhase,
+  WithdrawalRecord,
+  WithdrawalSpeedupEstimate,
+  WithdrawalSpeedupNode,
+} from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
+import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
+import { getConfig } from "../config/env"
+import { bridgeOutChains } from "../features/withdraw/bridgeOut"
+import type { BridgeOutChain } from "../features/withdraw/bridgeOut"
+import type { AddressFacts, AddressFactsRead } from "../features/withdraw/addressFacts"
+import { ETHERFI_CONTACT_NAME, ETHERFI_PROVIDER } from "../features/withdraw/etherfi"
+import type { EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import type { FreshQuote } from "../features/withdraw/freshAddressGateway"
+import type { LoadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import { ratePrivacy } from "../features/withdraw/useWalletPrivacy"
+import type { WalletPrivacy } from "../features/withdraw/useWalletPrivacy"
+import type {
+  WithdrawFlowEntry,
+  WithdrawFlowStep,
+  WithdrawPlan,
+} from "../features/withdraw/WithdrawFlow/WithdrawFlow"
+import type { WithdrawalSpeed } from "../features/withdraw/WithdrawalSpeedPicker"
+import type { SavedL1Wallet } from "../features/withdraw/savedL1Wallets"
+import type { WithdrawStage } from "../features/withdraw/withdrawGateway"
+import type { WithdrawalQuoteState } from "../features/withdraw/withdrawQuote"
+import type { WithdrawalReceiveAsset } from "../features/withdraw/withdrawAssets"
+import type { ScreeningVerdict, useScreenedAddress } from "../ui/screening"
+import { DEMO_OXIDE_TUPLE } from "./demoFixtures"
+import { isDemoMode } from "./demoFlag"
+
+const HANDLE = "brave-otter-42"
+const RECIPIENT: Address = "0x7B3e9c41Ad02f8B5c6e1d7a9f04C3b8e2A61D9f0"
+const LEDGER: Address = "0x2F91c6E0B8D47A3F5E2C19B0D6A8E7F43B1Da4c3"
+const ETHERFI: Address = "0xe7f1a0c4d2b39e85f6a1C0D7B4E29f3a8C5D6e01"
+const ESCROW: Address = "0x5Ca1Ab1e0000000000000000000000000000E5c0"
+const TX = `0x${"9a".repeat(32)}` as Hex
+const ENS_NAME = "rainbow.eth"
+const LOCAL_ID = "wdraw_mock"
+
+const dai = (amount: string) => parseUnits(amount, DEFAULT_DECIMALS)
+const BALANCE = dai("1240.5")
+/** Fast: 8 min for a 0.40 DAI tip; Standard: 30 min. */
+const TIP = dai("0.4")
+const STANDARD_ETA_SECONDS = 30 * 60
+const FAST_ETA_SECONDS = 8 * 60
+/** What every route takes besides the tip: $0.10, so Fast prices at $0.50. */
+const BASE_FEE = dai("0.1")
+/** What a swap loses to the pool: 500 DAI lands as 499.15 USDC. */
+const SWAP_COST = dai("0.85")
+/** What a gas share's second swap adds to the swap relayer's tip. */
+const GAS_SWAP_TIP = dai("0.12")
+const USD_PER_ETH = 3_000n
+const BASE_ETA_MINUTES = 30
+
+type Speed = "ready" | "loading" | "none" | "failed"
+type Kind = "direct" | "swap" | "bridge"
+
+/** What the reads say about one address; the fresh verdict and the rating derive from `facts`. */
+export interface AddressReads {
+  facts: AddressFactsRead
+  etherfi: EtherfiAddressVerdict["kind"]
+  screening: NonNullable<ScreeningVerdict>["status"]
+}
+
+/** The withdrawal the status step shows. */
+export interface MockSent {
+  plan: WithdrawPlan
+  chain: string
+  localId?: string
+}
+
+/** Where a view starts. Each part is read by the component that owns that state. */
+export interface WithdrawSeed {
+  /** The flow is open with this entry. */
+  entry?: WithdrawFlowEntry
+  history?: WithdrawFlowStep[]
+  /** The network and coin picker over the step. */
+  picker?: boolean
+  query?: string
+  name?: string
+  chosen?: { recipient: Address; name?: string }
+  chainId?: number
+  coin?: WithdrawalReceiveAsset
+  amount?: string
+  maxed?: boolean
+  gas?: number
+  speed?: WithdrawalSpeed
+  stage?: WithdrawStage
+  /** The passkey prompt is up. */
+  signing?: boolean
+  sent?: MockSent
+  record?: WithdrawalRecord
+}
+
+export interface WithdrawMock {
+  name: string
+  handle: string
+  /** The private balance, atomic DAI. */
+  balance: bigint
+  saved: SavedL1Wallet[]
+  /** The saved wallets' rings, by lowercase address. */
+  rated: Map<string, WalletPrivacy>
+  routes: BridgeOutChain[]
+  /** The reads of each fake address, by lowercase address. */
+  reads: Map<string, AddressReads>
+  /** The speed offer's node and loader; stable for the mock's life. */
+  speedNode: WithdrawalSpeedupNode
+  loadSpeed: LoadFasterWithdrawal
+  /** Unset once the flow closes, and on `list`. */
+  seed?: WithdrawSeed
+}
+
+const facts = (extra: Partial<AddressFacts> = {}): AddressFacts => ({
+  code: false,
+  nonce: 0,
+  balance: 0n,
+  ensName: null,
+  local: null,
+  withdrawals: 0,
+  localRead: true,
+  ...extra,
+})
+
+const FACTS = {
+  fresh: facts(),
+  used: facts({
+    nonce: 4,
+    balance: parseUnits("0.02", 18),
+    local: { kind: "withdrew-before" },
+    withdrawals: 2,
+  }),
+  exposed: facts({ nonce: 9, balance: parseUnits("0.3", 18), local: { kind: "linked-deposit" } }),
+  ens: facts({ ensName: ENS_NAME }),
+  etherfi: facts({ code: true, nonce: 1 }),
+}
+
+const read = (answer: AddressFacts): AddressFactsRead => ({ kind: "read", facts: answer })
+
+const READS = {
+  fresh: { facts: read(FACTS.fresh), etherfi: "rejected", screening: "compliant" },
+  used: { facts: read(FACTS.used), etherfi: "rejected", screening: "compliant" },
+  exposed: { facts: read(FACTS.exposed), etherfi: "rejected", screening: "compliant" },
+  ens: { facts: read(FACTS.ens), etherfi: "rejected", screening: "compliant" },
+  screened: { facts: read(FACTS.fresh), etherfi: "rejected", screening: "blocked" },
+  screenError: { facts: read(FACTS.fresh), etherfi: "rejected", screening: "error" },
+  timeout: { facts: { kind: "timeout" }, etherfi: "rejected", screening: "compliant" },
+  checking: { facts: { kind: "checking" }, etherfi: "checking", screening: "screening" },
+  etherfi: { facts: read(FACTS.etherfi), etherfi: "confirmed", screening: "compliant" },
+} satisfies Record<string, AddressReads>
+
+const saved = (name: string, address: Address): SavedL1Wallet => ({
+  name,
+  address,
+  entry: { name, address, addressKind: "ethereum-l1" },
+})
+const SAVED = [saved("Rainbow", RECIPIENT), saved("Ledger", LEDGER)]
+const SAVED_ETHERFI: SavedL1Wallet = {
+  name: ETHERFI_CONTACT_NAME,
+  address: ETHERFI,
+  entry: {
+    name: ETHERFI_CONTACT_NAME,
+    address: ETHERFI,
+    addressKind: "ethereum-l1",
+    l1Wallet: { provider: ETHERFI_PROVIDER, provenance: "saved-recipient" },
+  },
+}
+
+interface MockDef {
+  about: string
+  group: string
+  saved?: boolean
+  /** A saved ether.fi Cash address. */
+  savedEtherfi?: boolean
+  noBridge?: boolean
+  /** The recipient's reads; the fresh ones when unset. */
+  reads?: keyof typeof READS
+  /** What ether.fi says about its own address; confirmed when unset. */
+  etherfi?: EtherfiAddressVerdict["kind"]
+  speed?: Speed
+  /** The private balance in DAI; 1,240.50 when unset. */
+  balance?: string
+  seed?: (routes: BridgeOutChain[]) => WithdrawSeed
+}
+
+const RAINBOW = { recipient: RECIPIENT, name: "Rainbow" }
+const AT_AMOUNT: WithdrawFlowStep[] = ["address", "amount"]
+const AT_GAS: WithdrawFlowStep[] = ["address", "amount", "gas"]
+const AT_STATUS: WithdrawFlowStep[] = ["address", "amount", "gas", "review", "status"]
+
+const baseChain = (routes: BridgeOutChain[]) =>
+  routes.find((r) => /base/i.test(r.chain.name)) ?? routes[0]
+
+const address =
+  (query: string = RECIPIENT, name = "Rainbow"): MockDef["seed"] =>
+  () => ({
+    entry: {},
+    history: ["address"],
+    query,
+    name,
+  })
+const etherfi =
+  (query: string = ETHERFI): MockDef["seed"] =>
+  () => ({
+    entry: { start: "etherfi" },
+    history: ["etherfi"],
+    query,
+  })
+const amount =
+  (extra: WithdrawSeed = {}): MockDef["seed"] =>
+  () => ({
+    entry: {},
+    history: AT_AMOUNT,
+    query: RECIPIENT,
+    chosen: RAINBOW,
+    ...extra,
+  })
+const bridged =
+  (extra: WithdrawSeed = {}): MockDef["seed"] =>
+  (routes) => ({
+    entry: {},
+    history: AT_AMOUNT,
+    query: RECIPIENT,
+    chosen: RAINBOW,
+    chainId: baseChain(routes)?.chain.chainId,
+    coin: "USDC",
+    amount: "500",
+    ...extra,
+  })
+
+const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): FreshQuote => ({
+  relayerTip: dai("0.05"),
+  amountOut,
+  decimals,
+  floorAtomic: BASE_FEE + proverTip,
+  proverTip,
+})
+
+function bridgeQuote(amountAtomic: bigint, proverTip: bigint): BridgeOutQuote {
+  return {
+    acrossFee: parseUnits("0.05", 6),
+    minReceived: (amountAtomic - BASE_FEE - proverTip) / 10n ** 12n,
+    tip: {
+      relayerTip: dai("0.05"),
+      minPayout: dai("0.04"),
+      gasUsed: 180_000n,
+      maxFeePerGas: 2_000_000_000n,
+      usdPerEth: USD_PER_ETH * 10n ** 8n,
+      baseFee: 1_500_000_000n,
+      priorityFee: 500_000_000n,
+    },
+  }
+}
+
+/** The withdrawal a status view shows: DAI direct, USDC with $5 of gas, or USDC on Base. */
+function sentPlan(kind: Kind, routes: BridgeOutChain[]): MockSent {
+  const base = { recipient: RECIPIENT, name: "Rainbow", proverTip: TIP, speed: "faster" as const }
+  if (kind === "direct")
+    return {
+      chain: "Ethereum",
+      plan: {
+        ...base,
+        chainId: getConfig().l1ChainId,
+        coin: "DAI",
+        amountDisplay: "500",
+        gasDisplay: "0",
+        burnDisplay: "500.5",
+        receivedDisplay: "500",
+        route: { kind: "direct", quote: quoteFor(dai("500"), DEFAULT_DECIMALS, TIP) },
+        fresh: true,
+      },
+    }
+  if (kind === "swap")
+    return {
+      chain: "Ethereum",
+      plan: {
+        ...base,
+        chainId: getConfig().l1ChainId,
+        coin: "USDC",
+        amountDisplay: "495",
+        gasDisplay: "5",
+        burnDisplay: "500.5",
+        receivedDisplay: "494.15",
+        route: { kind: "swap", quote: quoteFor(parseUnits("494.15", 6), 6, TIP) },
+        fresh: true,
+      },
+    }
+  const route = baseChain(routes)!
+  return {
+    chain: route.chain.name,
+    plan: {
+      ...base,
+      chainId: route.chain.chainId,
+      coin: "USDC",
+      amountDisplay: "500",
+      gasDisplay: "0",
+      burnDisplay: "500",
+      receivedDisplay: "499.5",
+      route: {
+        kind: "bridge",
+        choice: { chain: route.chain, token: "USDC", quote: bridgeQuote(dai("500"), TIP) },
+      },
+      fresh: false,
+    },
+  }
+}
+
+/** The store's record for `sent` at `phase`, as the tracker would have written it. */
+function sentRecord({ plan }: MockSent, phase: WithdrawalPhase): WithdrawalRecord {
+  const start = Date.now() - 4 * 60_000
+  const { route } = plan
+  const terminal = phase === "done" || phase === "failed" || phase === "recovered"
+  return {
+    localId: LOCAL_ID,
+    recipient: plan.recipient,
+    recipientAlias: plan.name,
+    recipientProvenance: "saved-recipient",
+    amount: plan.burnDisplay,
+    rawAmount: dai(plan.burnDisplay).toString(),
+    tokenSymbol: "DAI",
+    tokenDecimals: DEFAULT_DECIMALS,
+    proverTip: plan.proverTip.toString(),
+    phase,
+    startTime: start,
+    ...(phase !== "submitting" && {
+      l2TxHash: TX,
+      blockNumber: 4_812,
+      minedAt: start + 60_000,
+      phaseEnteredAt: Date.now() - 45_000,
+    }),
+    ...(route.kind !== "direct" && { swapOutput: plan.coin, swapEscrow: ESCROW }),
+    ...(route.kind === "bridge" && {
+      bridgeOut: {
+        chainId: plan.chainId,
+        chainName: route.choice.chain.name,
+        minReceived: route.choice.quote.minReceived.toString(),
+        acrossFee: route.choice.quote.acrossFee.toString(),
+        nonce: TX,
+        recoveryCommitment: TX,
+        relayerTip: route.choice.quote.tip.relayerTip.toString(),
+      },
+    }),
+    ...(terminal && { endTime: start + 3 * 60_000 }),
+  }
+}
+
+const status =
+  (
+    kind: Kind,
+    at: { stage?: WithdrawStage; signing?: boolean; phase?: WithdrawalPhase },
+  ): MockDef["seed"] =>
+  (routes) => {
+    const sent = sentPlan(kind, routes)
+    return {
+      entry: {},
+      history: kind === "swap" ? AT_STATUS : ["address", "amount", "review", "status"],
+      query: RECIPIENT,
+      chosen: RAINBOW,
+      chainId: sent.plan.chainId,
+      coin: sent.plan.coin,
+      amount: sent.plan.amountDisplay,
+      gas: Number(sent.plan.gasDisplay),
+      speed: sent.plan.speed,
+      stage: at.stage,
+      signing: at.signing,
+      ...(at.phase
+        ? { sent: { ...sent, localId: LOCAL_ID }, record: sentRecord(sent, at.phase) }
+        : { sent }),
+    }
+  }
+
+const MOCKS: Record<string, MockDef> = {
+  "landing": { group: "Landing", about: "Banners and New address, no saved wallets" },
+  "landing-saved": {
+    group: "Landing",
+    about: "Two saved wallets with privacy rings",
+    saved: true,
+    reads: "used",
+  },
+  "landing-no-bridge": { group: "Landing", about: "No bridge routes", noBridge: true },
+  "address": { group: "Address", about: "Empty field", seed: address("", "") },
+  "address-fresh": { group: "Address", about: "Resolved, Fully private", seed: address() },
+  "address-used": {
+    group: "Address",
+    about: "Has transactions, Partly private",
+    reads: "used",
+    seed: address(),
+  },
+  "address-exposed": {
+    group: "Address",
+    about: "Linked deposit, Exposed",
+    reads: "exposed",
+    seed: address(),
+  },
+  "address-ens": {
+    group: "Address",
+    about: `${ENS_NAME} resolved`,
+    reads: "ens",
+    seed: address(ENS_NAME, ""),
+  },
+  "address-screened": {
+    group: "Address",
+    about: "Screening refuses the address: its message in red, Continue off",
+    reads: "screened",
+    seed: address(),
+  },
+  "address-screen-error": {
+    group: "Address",
+    about: "Screening didn't answer: Couldn't verify, Retry, Continue off",
+    reads: "screenError",
+    seed: address(),
+  },
+  "address-timeout": {
+    group: "Address",
+    about: "The address read timed out: Couldn't verify, Retry, Continue on",
+    reads: "timeout",
+    seed: address(),
+  },
+  "address-checking": {
+    group: "Address",
+    about: "Reads still running",
+    reads: "checking",
+    seed: address(),
+  },
+  "etherfi": { group: "ether.fi", about: "Empty field, the three steps", seed: etherfi("") },
+  "etherfi-saved": {
+    group: "ether.fi",
+    about: "The saved ether.fi Cash address with Change",
+    savedEtherfi: true,
+    seed: etherfi(""),
+  },
+  "etherfi-confirmed": { group: "ether.fi", about: "Address confirmed", seed: etherfi() },
+  "etherfi-account": {
+    group: "ether.fi",
+    about: "Cash account with no Ethereum deposit yet: confirm it",
+    etherfi: "account",
+    seed: etherfi(),
+  },
+  "etherfi-rejected": {
+    group: "ether.fi",
+    about: "Not an ether.fi address: Continue off",
+    etherfi: "rejected",
+    seed: etherfi(),
+  },
+  "etherfi-unknown": {
+    group: "ether.fi",
+    about: "The check didn't finish: Continue on",
+    etherfi: "unknown",
+    seed: etherfi(),
+  },
+  "amount": { group: "Amount", about: "Ethereum, DAI, empty", seed: amount() },
+  "amount-typed": {
+    group: "Amount",
+    about: "500 DAI typed, the quote in",
+    seed: amount({ amount: "500" }),
+  },
+  "amount-swap": {
+    group: "Amount",
+    about: "500 DAI to USDC on Ethereum",
+    seed: amount({ coin: "USDC", amount: "500" }),
+  },
+  "amount-bridge": {
+    group: "Amount",
+    about: "500 DAI to USDC on Base, bridge quote in",
+    seed: bridged(),
+  },
+  "amount-etherfi": {
+    group: "Amount",
+    about: "ether.fi Cash address: USDC or USDT on Ethereum only",
+    seed: () => ({
+      entry: {},
+      history: AT_AMOUNT,
+      query: ETHERFI,
+      chosen: { recipient: ETHERFI, name: "ether.fi Cash" },
+      coin: "USDC",
+      amount: "500",
+    }),
+  },
+  "amount-fast-blocked": {
+    group: "Amount",
+    about: "MAX: the balance can't cover the Fast tip",
+    seed: amount({ maxed: true }),
+  },
+  "amount-fast-checking": {
+    group: "Amount",
+    about: "The speed offer still loading: both cards disabled, checking",
+    speed: "loading",
+    seed: amount({ amount: "500" }),
+  },
+  "amount-fast-none": {
+    group: "Amount",
+    about: "Zero tip: Fast not available, Standard about 30 min",
+    speed: "none",
+    seed: amount({ amount: "500" }),
+  },
+  "amount-eta-none": {
+    group: "Amount",
+    about: "The speed read fails: Fast not available, Standard with no ETA",
+    speed: "failed",
+    seed: amount({ amount: "500" }),
+  },
+  "picker": {
+    group: "Amount",
+    about: "Network and coin picker over the amount",
+    seed: amount({ amount: "500", picker: true }),
+  },
+  "amount-over-balance": {
+    group: "Amount",
+    about: "2,000 DAI over a 1,240.50 balance",
+    seed: amount({ amount: "2000" }),
+  },
+  "gas": {
+    group: "Gas",
+    about: "No ETH on the address, $5 default",
+    seed: amount({ history: AT_GAS, coin: "USDC", amount: "500" }),
+  },
+  "gas-has-eth": {
+    group: "Gas",
+    about: "The address holds ETH, None preselected",
+    reads: "used",
+    seed: amount({ history: AT_GAS, coin: "USDC", amount: "500", gas: 0 }),
+  },
+  "gas-short": {
+    group: "Gas",
+    about: "A 503 DAI balance covers $1 of gas but not $5: $1 preselected",
+    balance: "503",
+    seed: amount({ history: AT_GAS, coin: "USDC", amount: "500", gas: 1 }),
+  },
+  "review": {
+    group: "Review",
+    about: "Ethereum, USDC, $5 gas, Fast",
+    seed: amount({
+      history: [...AT_GAS, "review"],
+      coin: "USDC",
+      amount: "500",
+    }),
+  },
+  "review-dai": {
+    group: "Review",
+    about: "DAI direct, Standard",
+    seed: amount({
+      history: ["address", "amount", "review"],
+      amount: "500",
+      speed: "standard",
+    }),
+  },
+  "review-bridge": {
+    group: "Review",
+    about: "USDC on Base, no gas",
+    seed: bridged({ history: ["address", "amount", "review"] }),
+  },
+  "status-building": {
+    group: "Status",
+    about: "Building the proof: the passkey line already shows",
+    seed: status("swap", { stage: "building" }),
+  },
+  "status-passkey": {
+    group: "Status",
+    about: "The passkey prompt is up: confirm with your passkey, no close note",
+    seed: status("swap", { stage: "proving", signing: true }),
+  },
+  "status-proving": {
+    group: "Status",
+    about: "Proving",
+    seed: status("swap", { stage: "proving" }),
+  },
+  "status-submitting": {
+    group: "Status",
+    about: "Sending the proof",
+    seed: status("swap", { stage: "submitting" }),
+  },
+  "status-l2-mined": {
+    group: "Status",
+    about: "Mined on L2: step 2 of 2, releasing to Ethereum",
+    seed: status("swap", { phase: "l2_mined" }),
+  },
+  "status-awaiting-proven": {
+    group: "Status",
+    about: "Waiting for the proof: step 2 of 2, releasing to Ethereum",
+    seed: status("swap", { phase: "awaiting_proven" }),
+  },
+  "status-finalizing": {
+    group: "Status",
+    about: "Releasing to Ethereum: step 2 of 2",
+    seed: status("swap", { phase: "finalizing_l1" }),
+  },
+  "status-swapping": {
+    group: "Status",
+    about: "Swapping to USDC: step 2 of 2",
+    seed: status("swap", { phase: "swapping" }),
+  },
+  "status-bridging": {
+    group: "Status",
+    about: "Bridging: step 2 of 2, on its way to Base",
+    seed: status("bridge", { phase: "bridging" }),
+  },
+  "done": {
+    group: "Done",
+    about: "USDC on Ethereum with $5 of gas",
+    seed: status("swap", { phase: "done" }),
+  },
+  "done-bridge": {
+    group: "Done",
+    about: "USDC on Base",
+    seed: status("bridge", { phase: "done" }),
+  },
+  "done-dai": {
+    group: "Done",
+    about: "DAI on Ethereum",
+    seed: status("direct", { phase: "done" }),
+  },
+  "failed": {
+    group: "Done",
+    about: "The withdrawal didn't complete",
+    seed: status("direct", { phase: "failed" }),
+  },
+  "recoverable": {
+    group: "Done",
+    about: "The swap didn't complete",
+    seed: status("swap", { phase: "recoverable" }),
+  },
+}
+
+/** Every profile route Across serves, Base at 30 minutes. */
+function mockRoutes(): BridgeOutChain[] {
+  return bridgeOutChains(DEMO_OXIDE_TUPLE).map((route) =>
+    /base/i.test(route.chain.name)
+      ? { ...route, chain: { ...route.chain, etaMinutes: BASE_ETA_MINUTES } }
+      : route,
+  )
+}
+
+/** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */
+function speedLoader(speed: Speed): LoadFasterWithdrawal {
+  return async () => {
+    if (speed === "loading") return new Promise(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    if (speed === "failed")
+      throw new WalletError("withdrawal.failed", "mock: speed estimate unavailable")
+    const estimate = {
+      epoch: 1,
+      checkpointIndex: 3,
+      standardEtaSeconds: STANDARD_ETA_SECONDS,
+      tippedEtaSeconds: FAST_ETA_SECONDS,
+      speedupSeconds: STANDARD_ETA_SECONDS - FAST_ETA_SECONDS,
+      worstSpeedupSeconds: STANDARD_ETA_SECONDS - FAST_ETA_SECONDS,
+      confidence: "measured",
+      pastTipCutoff: false,
+    } as unknown as WithdrawalSpeedupEstimate
+    return {
+      estimate,
+      quote: {
+        proverTip: speed === "none" ? 0n : TIP,
+        gasPriceWei: 2_000_000_000n,
+        usdPerEth: USD_PER_ETH * 10n ** 8n,
+        subsidy: 0n,
+      },
+    }
+  }
+}
+
+const SPEED_NODE = {} as WithdrawalSpeedupNode
+
+let ended = false
+let parsed: { search: string; mock: WithdrawMock | undefined } | undefined
+
+/** The mock `/withdraw` was opened with; undefined anywhere else, and outside demo mode. */
+export function mockWithdraw(): WithdrawMock | undefined {
+  if (!import.meta.env.DEV || typeof window === "undefined" || !isDemoMode()) return undefined
+  if (window.location.pathname.replace(/\/$/, "") !== "/withdraw") return undefined
+  const search = window.location.search
+  if (parsed?.search !== search) {
+    ended = false
+    parsed = { search, mock: parse(search) }
+  }
+  if (ended && parsed.mock?.seed) parsed.mock = { ...parsed.mock, seed: undefined }
+  return parsed.mock
+}
+
+function parse(search: string): WithdrawMock | undefined {
+  const name = new URLSearchParams(search).get("mock")
+  const def = name ? MOCKS[name] : undefined
+  if (!name || (!def && name !== "list")) return undefined
+  const routes = def?.noBridge ? [] : mockRoutes()
+  const reads = new Map<string, AddressReads>([
+    [RECIPIENT.toLowerCase(), READS[def?.reads ?? "fresh"]],
+    [LEDGER.toLowerCase(), READS.fresh],
+    [ETHERFI.toLowerCase(), { ...READS.etherfi, etherfi: def?.etherfi ?? "confirmed" }],
+  ])
+  return {
+    name,
+    handle: HANDLE,
+    balance: def?.balance ? dai(def.balance) : BALANCE,
+    saved: [...(def?.saved ? SAVED : []), ...(def?.savedEtherfi ? [SAVED_ETHERFI] : [])],
+    rated: new Map(
+      def?.saved
+        ? [
+            [RECIPIENT.toLowerCase(), ratePrivacy(FACTS.used, false)],
+            [LEDGER.toLowerCase(), ratePrivacy(FACTS.fresh, false)],
+          ]
+        : [],
+    ),
+    routes,
+    reads,
+    speedNode: SPEED_NODE,
+    loadSpeed: speedLoader(def?.speed ?? "ready"),
+    seed: def?.seed?.(routes),
+  }
+}
+
+/** Closing the flow ends the seed: the next open starts the real way, still on the fakes. */
+export function endWithdrawMock(): void {
+  ended = true
+}
+
+/** The mock's balance, read live. */
+export const mockBalances = (view: BalanceView, atomic: bigint): BalanceView => ({
+  ...view,
+  main: { atomic },
+  live: true,
+  known: true,
+})
+
+/** The mock's ENS name resolves to the recipient; anything else is the real lookup. */
+export function mockEns(text: string): EnsLookup | undefined {
+  return text.toLowerCase() === ENS_NAME
+    ? { name: ENS_NAME, state: "found", address: RECIPIENT }
+    : undefined
+}
+
+/** The screening the reads give `address`, over the real screener. */
+export function mockScreened(
+  real: ReturnType<typeof useScreenedAddress>,
+  address: Address,
+  status: AddressReads["screening"],
+): ReturnType<typeof useScreenedAddress> {
+  return {
+    ...real,
+    verdict: { address: address.toLowerCase(), status },
+    cleared: status === "compliant",
+  }
+}
+
+/**
+ * A route's quote at once: $0.10 plus the tip, $0.12 more with a gas share, and a swap that loses
+ * 0.85 DAI at $3,000 an ETH.
+ */
+export function mockSwapQuote({
+  receiveAsset,
+  amountAtomic,
+  proverTip = 0n,
+  daiForGas = 0n,
+}: {
+  receiveAsset: WithdrawalReceiveAsset
+  amountAtomic?: bigint
+  proverTip?: bigint
+  daiForGas?: bigint
+}): WithdrawalQuoteState {
+  const direct = receiveAsset === "DAI" && daiForGas === 0n
+  const gasTip = daiForGas > 0n ? GAS_SWAP_TIP : 0n
+  const floorAtomic = BASE_FEE + proverTip + gasTip
+  const fee = direct
+    ? {
+        withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+        withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+        swapRelayerTip: 0n,
+        proverTip,
+        floorAtomic,
+      }
+    : {
+        withdrawalFee: 0n,
+        withdrawalRelayerTip: dai("0.05"),
+        swapRelayerTip: dai("0.05") + gasTip,
+        proverTip,
+        floorAtomic,
+      }
+  if (amountAtomic === undefined || amountAtomic <= 0n) return { status: "ready", fee }
+  if (direct)
+    return {
+      status: "ready",
+      fee,
+      estimate: { amountOut: amountAtomic, decimals: DEFAULT_DECIMALS },
+    }
+  const funds = amountAtomic - floorAtomic - daiForGas - SWAP_COST
+  if (funds <= 0n) return { status: "ready", fee }
+  const gasOut = daiForGas > 0n ? daiForGas / USD_PER_ETH : undefined
+  const estimate =
+    receiveAsset === "ETH"
+      ? { amountOut: funds / USD_PER_ETH, decimals: 18, gasOut }
+      : receiveAsset === "DAI"
+      ? { amountOut: funds, decimals: DEFAULT_DECIMALS, gasOut }
+      : { amountOut: funds / 10n ** 12n, decimals: 6, gasOut }
+  return { status: "ready", fee, estimate }
+}
+
+/** A bridge-out quote after a short wait: $0.10 plus the tip off the amount. */
+export async function mockQuoteBridgeOut(args: {
+  chainId: number
+  token: BridgeOutToken
+  amount: bigint
+  proverTip?: bigint
+}): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
+  const proverTip = args.proverTip ?? 0n
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  return {
+    ...bridgeQuote(args.amount, proverTip),
+    withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+    proverTip,
+  }
+}
+
+/** `/withdraw?mock=list`: a link to every mock. */
+export function WithdrawMockList() {
+  const groups = Object.entries(MOCKS).reduce<Record<string, [string, MockDef][]>>(
+    (acc, entry) => ({ ...acc, [entry[1].group]: [...(acc[entry[1].group] ?? []), entry] }),
+    {},
+  )
+  return (
+    <div className="ww-move-landing" style={{ gap: 16 }}>
+      <h1>Withdraw mocks</h1>
+      {Object.entries(groups).map(([group, entries]) => (
+        <section key={group}>
+          <h2 style={{ fontSize: 16, margin: "8px 0" }}>{group}</h2>
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
+            {entries.map(([name, def]) => (
+              <li key={name}>
+                <Link to={`/withdraw?mock=${name}`} style={{ color: "var(--accent-gold)" }}>
+                  {name}
+                </Link>{" "}
+                <span style={{ color: "var(--text-secondary)" }}>· {def.about}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}

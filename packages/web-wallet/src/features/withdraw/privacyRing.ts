@@ -1,4 +1,4 @@
-import type { localVerdict } from "./freshAddressCheck"
+import type { localVerdict } from "./addressFacts"
 
 /** Clear, a weak link, a direct link to the user's deposit, or a read that could not tell. */
 export type RingTone = "clear" | "weak" | "direct" | "unknown"

@@ -86,15 +86,22 @@ export const loadFasterWithdrawal: LoadFasterWithdrawal = async (node) => {
   return { estimate, quote }
 }
 
-/** The faster option, and whether its first quote is still being worked out. */
+/** The standard ETA, in seconds from now, known whether or not a tip is offered. */
+export interface WithdrawalEta {
+  standardSeconds: number
+}
+
+/** The faster option, the standard ETA, and whether the first quote is still being worked out. */
 export interface FasterWithdrawalState {
   offer?: FasterWithdrawal
+  eta?: WithdrawalEta
   loading: boolean
 }
 
 /**
  * The faster option while `active`, re-quoted every {@link SWAP_QUOTE_REFRESH_MS}: waiting moves the burn
- * later in its epoch. No offer while loading, when a read fails, and when the tip is zero.
+ * later in its epoch. No offer while loading, when the tip is zero, and once no read has answered
+ * for two refreshes.
  */
 export function useFasterWithdrawal({
   active,
@@ -111,11 +118,13 @@ export function useFasterWithdrawal({
   answerWithinMs?: number
 }): FasterWithdrawalState {
   const [offer, setOffer] = useState<FasterWithdrawal | undefined>(undefined)
+  const [eta, setEta] = useState<WithdrawalEta | undefined>(undefined)
   const [answered, setAnswered] = useState(false)
   const on = active && node !== undefined
 
   useEffect(() => {
     setOffer(undefined)
+    setEta(undefined)
     setAnswered(false)
     if (!active || !node) return
     let live = true
@@ -126,6 +135,7 @@ export function useFasterWithdrawal({
         // A read slower than two refreshes leaves an offer for a burn that would now land later.
         if (Date.now() - loadedAt > 2 * refreshMs) {
           setOffer(undefined)
+          setEta(undefined)
           setAnswered(true)
         }
         return
@@ -136,8 +146,14 @@ export function useFasterWithdrawal({
         if (!live) return
         loadedAt = Date.now()
         setOffer(fasterWithdrawalOffer(loaded))
-      } catch {
-        if (live) setOffer(undefined)
+        setEta({ standardSeconds: loaded.estimate.standardEtaSeconds })
+      } catch (e) {
+        console.warn("[faster-withdrawal] offer unavailable:", e)
+        // One failed refresh keeps the last offer, so the burn priced on it stays confirmable.
+        if (live && Date.now() - loadedAt > 2 * refreshMs) {
+          setOffer(undefined)
+          setEta(undefined)
+        }
       } finally {
         inFlight = false
         if (live) setAnswered(true)
@@ -156,5 +172,5 @@ export function useFasterWithdrawal({
     }
   }, [active, node, load, refreshMs, answerWithinMs])
 
-  return on ? { offer, loading: !answered } : { loading: false }
+  return on ? { offer, eta, loading: !answered } : { loading: false }
 }

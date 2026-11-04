@@ -3,8 +3,8 @@ import {
   ContactStorage,
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
-  type Contact,
 } from "@obsidion/front-core"
+import type { Contact } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
@@ -20,7 +20,6 @@ export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
 
 /** What ether.fi Cash credits: USDC and USDT on Ethereum. DAI and ETH sent there are not credited. */
 export const ETHERFI_RECEIVE_ASSETS: readonly WithdrawalReceiveAsset[] = ["USDC", "USDT"]
-export const ETHERFI_DEFAULT_ASSET: WithdrawalReceiveAsset = "USDC"
 export const ETHERFI_ASSETS_COPY = "USDC or USDT on Ethereum only"
 
 export const isEtherfiContact = (entry: Contact) =>
@@ -57,9 +56,10 @@ export async function saveEtherfiAddress(address: Address, previous?: Address): 
  * must carry a swap stack and the manifest must name the factory and the executor that prices it.
  * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
-export function useEtherfiAvailable(): boolean | undefined {
+export function useEtherfiAvailable(enabled = true): boolean | undefined {
   const swapStack = networkHasSwapStack(getConfig().network)
-  const tuple = useOxideTuple(!SWAP_ROUTE_SHOWCASE && swapStack)
+  const tuple = useOxideTuple(enabled && !SWAP_ROUTE_SHOWCASE && swapStack)
+  if (!enabled) return false
   if (SWAP_ROUTE_SHOWCASE) return true
   if (!swapStack) return false
   if (tuple === undefined) return undefined
@@ -70,7 +70,14 @@ export function useEtherfiAvailable(): boolean | undefined {
 export function useSavedEtherfiAddress(): Address | null | undefined {
   const [address, setAddress] = useState<Address | null>()
   useEffect(() => {
-    const store = ContactStorage.get()
+    // Before the storage is opened `get` throws; that reads as none kept.
+    let store: ReturnType<typeof ContactStorage.get>
+    try {
+      store = ContactStorage.get()
+    } catch {
+      setAddress(null)
+      return
+    }
     const read = () =>
       store
         .getEntries()

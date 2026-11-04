@@ -1,10 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { Outlet, useMatch, useNavigate } from "react-router-dom"
-import { ContactRow, GradientText, Icon, NumberedStepRow } from "@obsidion/web-ds"
-import walletIcon from "../../assets/deposit/wallet-line.svg"
-import spyIcon from "../../assets/withdraw/spy-line.svg"
+import { useLocation, useMatch, useNavigate } from "react-router-dom"
+import { ContactRow, Icon, NumberedStepRow } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { bridgeOutEnabled } from "../../config/features"
+import { WithdrawMockList, endWithdrawMock, mockWithdraw } from "../../dev/mockWithdraw"
+import { etherfiEntryShown } from "../../config/features"
 import { fireEvent } from "../../lib/analytics"
 import { ChainIcon, IconStack } from "../../ui/ChainIcon"
 import { MethodOption } from "../../ui/MethodOption"
@@ -12,13 +11,15 @@ import { shortL1Addr } from "../../ui/format"
 import { CoinIcon } from "../deposit/DepositAddressSheet"
 import { PrivacyBadge, PrivacyRatedModal } from "./PrivacyBadge"
 import { useWalletPrivacy } from "./useWalletPrivacy"
-import { useSavedL1Wallets } from "./WithdrawScreen"
+import { useSavedL1Wallets } from "./savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "./withdrawAssets"
-import { BridgeOutModal } from "./BridgeOutModal"
 import { bridgeOutChains } from "./bridgeOut"
+import { preferredBridgeChain } from "../deposit/bridgeChains"
 import { useOxideTuple } from "./useOxideTuple"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
-import { ETHERFI_ASSETS_COPY, useEtherfiAvailable } from "./etherfi"
+import { ETHERFI_ASSETS_COPY, isEtherfiContact, useEtherfiAvailable } from "./etherfi"
+import { WithdrawFlow } from "./WithdrawFlow/WithdrawFlow"
+import type { WithdrawFlowEntry } from "./WithdrawFlow/WithdrawFlow"
 
 /** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
@@ -100,104 +101,79 @@ function FreshAddressHowTo() {
   )
 }
 
-/** The branches report their own open; the picker reports once it shows on its own. */
+/** Reports the landing's open once, when it shows without an entry's sheet over it. */
 function useReportPickerOpened() {
   const atPicker = useMatch("/withdraw") !== null
-  const pickerReported = useRef(false)
+  const reported = useRef(false)
   useEffect(() => {
-    if (!atPicker || pickerReported.current) return
-    pickerReported.current = true
+    if (!atPicker || reported.current) return
+    reported.current = true
     fireEvent("withdraw_opened", { method: "picker" })
   }, [atPicker])
 }
 
+/** Router state that opens `/withdraw` on the flow, preselected. */
+export interface WithdrawLocationState {
+  withdraw: WithdrawFlowEntry
+}
+
 /**
- * The method step of `/withdraw`, and the panel the existing-address and ether.fi sheets open over.
- * Each card opens its branch. A deployment without the swap stack offers the existing address alone.
+ * `/withdraw`: the entry banners over the saved wallets, each opening `WithdrawFlow`.
+ * `/withdraw/fresh`, `/withdraw/bridge` and `/withdraw/etherfi` open it on that entry, and a
+ * navigation carrying {@link WithdrawLocationState} opens it at once.
  */
 export function WithdrawMethodScreen() {
-  return bridgeOutEnabled ? <WithdrawLanding /> : <WithdrawMethodPicker />
+  // Each dev mock mounts its own landing, so its seeded state starts over.
+  const mockKey = import.meta.env.DEV ? useLocation().search : undefined
+  const mock = import.meta.env.DEV ? mockWithdraw() : undefined
+  // Dev `/withdraw?mock=list`: links to every mocked view. Production drops it.
+  if (import.meta.env.DEV && mock?.name === "list") return <WithdrawMockList />
+  return <WithdrawLanding key={mockKey} />
 }
 
-function WithdrawMethodPicker() {
-  const available = useFreshAddressAvailable()
-  const etherfi = useEtherfiAvailable()
-  const navigate = useNavigate()
-  useReportPickerOpened()
-
-  return (
-    <div className="ww-panel ww-withdraw">
-      <h2 className="ww-chat__head ww-invite-modal-title">
-        <GradientText weight={700}>Select withdrawal method</GradientText>
-      </h2>
-      {available !== undefined && etherfi !== undefined && (
-        <div className="ww-panel__scroll">
-          <div className="ww-paymethods" style={{ gap: 24 }}>
-            {available && (
-              <div className="ww-contacts__section">
-                <MethodOption
-                  icon={<img src={spyIcon} alt="" width={24} height={24} />}
-                  title="Withdraw to a fresh address"
-                  body="Withdraw to a new address and add gas simultaneously. No onchain history connects it back to you."
-                  recommended
-                  testId="withdraw-fresh"
-                  onOpen={() => navigate("/withdraw/fresh")}
-                >
-                  <span className="ww-withdraw__tags">
-                    <span className="ww-withdraw__tag ww-withdraw__tag--private">
-                      Fully private
-                    </span>
-                    <span className="ww-withdraw__tag ww-withdraw__tag--recommended">
-                      <GradientText gradient="brand" size={11} weight={600}>
-                        Recommended
-                      </GradientText>
-                    </span>
-                  </span>
-                </MethodOption>
-                <FreshAddressHowTo />
-              </div>
-            )}
-            <MethodOption
-              icon={<img src={walletIcon} alt="" width={19} height={17} />}
-              title="Withdraw to an existing address"
-              body="The destination address may have transaction history on the blockchain."
-              testId="withdraw-new-address"
-              onOpen={() => navigate("/withdraw/existing")}
-            />
-            {etherfi && (
-              <MethodOption
-                icon={<Icon name="bank" size={22} color="#fff" />}
-                title="Withdraw to ether.fi"
-                body="Fund your ether.fi Cash balance from the address it gives you."
-                onOpen={() => navigate("/withdraw/etherfi")}
-              >
-                <span className="ww-withdraw__tags">
-                  <span className="ww-withdraw__tag" data-tone="warning">
-                    {ETHERFI_ASSETS_COPY}
-                  </span>
-                </span>
-              </MethodOption>
-            )}
-          </div>
-        </div>
-      )}
-      <Outlet />
-    </div>
-  )
-}
-
-/** The landing behind `bridgeOutEnabled`: entry banners over the saved wallets. */
 function WithdrawLanding() {
-  const available = useFreshAddressAvailable()
-  const etherfi = useEtherfiAvailable()
-  const navigate = useNavigate()
+  // Dev `/withdraw?mock=<view>` (src/dev/mockWithdraw.tsx). Production drops it.
+  const mock = import.meta.env.DEV ? mockWithdraw() : undefined
+  const freshAvailable = useFreshAddressAvailable()
+  const available = mock ? true : freshAvailable
   const config = getConfig()
-  const saved = useSavedL1Wallets(Infinity)
-  const rated = useWalletPrivacy(saved)
+  const savedWallets = useSavedL1Wallets(Infinity)
+  const saved = mock?.saved ?? savedWallets
+  const ratings = useWalletPrivacy(savedWallets)
+  const rated = mock?.rated ?? ratings
   const [ratedOpen, setRatedOpen] = useState(false)
+  const etherfiAvailable = useEtherfiAvailable(etherfiEntryShown && !mock)
+  const etherfi = etherfiEntryShown && (mock ? true : etherfiAvailable)
   const tuple = useOxideTuple()
-  const routes = tuple ? bridgeOutChains(tuple) : []
-  const [bridgingOut, setBridgingOut] = useState(false)
+  const routes = mock?.routes ?? (tuple ? bridgeOutChains(tuple) : [])
+  const routesKnown = !!mock || tuple !== undefined
+  const bridgeStart = preferredBridgeChain(routes.map((route) => route.chain))
+  const location = useLocation()
+  const navigate = useNavigate()
+  const requested = (location.state as WithdrawLocationState | null)?.withdraw
+  const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(mock?.seed?.entry ?? requested)
+  const segment = useMatch("/withdraw/:entry")?.params.entry
+  // The bridge entry waits for the routes, so it starts on the first bridge chain.
+  const routed: WithdrawFlowEntry | undefined =
+    segment === "fresh"
+      ? {}
+      : segment === "bridge" && routesKnown
+      ? bridgeStart
+        ? { startChainId: bridgeStart.chainId }
+        : {}
+      : segment === "etherfi"
+      ? { start: "etherfi" }
+      : undefined
+  const entry = routed ?? flow
+  // A mock keeps its fakes on `/withdraw` only, so its banners open the flow in place.
+  const open = (path: string, next: WithdrawFlowEntry) =>
+    mock ? setFlow(next) : navigate(`/withdraw/${path}`)
+  // Open on a request that arrives while mounted, and drop it so a reload does not reopen the flow.
+  useEffect(() => {
+    if (!requested) return
+    setFlow(requested)
+    navigate(location.pathname + location.search, { replace: true, state: null })
+  }, [requested, navigate, location.pathname, location.search])
   useReportPickerOpened()
 
   return (
@@ -214,7 +190,7 @@ function WithdrawLanding() {
                     title="Withdraw to a fresh address"
                     body="Exit to a new Ethereum address with no history. Add gas simultaneously."
                     testId="withdraw-fresh"
-                    onOpen={() => navigate("/withdraw/fresh")}
+                    onOpen={() => open("fresh", {})}
                   >
                     <IconStack>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
@@ -229,7 +205,7 @@ function WithdrawLanding() {
                     title="Bridge out privately"
                     body="Exit to another chain. Choose the token and the network it lands on."
                     testId="withdraw-bridge-out"
-                    onOpen={() => setBridgingOut(true)}
+                    onOpen={() => open("bridge", { startChainId: bridgeStart!.chainId })}
                   >
                     <IconStack>
                       <ChainIcon chainId={config.l1ChainId} name="Ethereum" size={26} />
@@ -248,18 +224,17 @@ function WithdrawLanding() {
               {available && <FreshAddressHowTo />}
             </div>
           )}
-          {bridgingOut && (
-            <BridgeOutModal
+          {entry && (
+            <WithdrawFlow
+              key={routed ? segment : "flow"}
+              entry={entry}
               routes={routes}
               l1ChainId={config.l1ChainId}
-              onEthereum={(recipient) => {
-                setBridgingOut(false)
-                navigate("/withdraw/existing", {
-                  state: recipient ? { recipient, go: true } : undefined,
-                })
+              onClose={() => {
+                if (import.meta.env.DEV) endWithdrawMock()
+                setFlow(undefined)
+                if (routed) navigate("/withdraw", { replace: true })
               }}
-              onFresh={available ? () => navigate("/withdraw/fresh") : undefined}
-              onClose={() => setBridgingOut(false)}
             />
           )}
           <section className="ww-move-landing__wallets">
@@ -270,7 +245,7 @@ function WithdrawLanding() {
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new"
               data-testid="withdraw-new-address"
-              onClick={() => navigate("/withdraw/existing")}
+              onClick={() => setFlow({})}
             >
               <span className="ww-move-landing__plus">
                 <Icon name="plus" size={24} color="#fff" />
@@ -305,8 +280,11 @@ function WithdrawLanding() {
                       tag={shortL1Addr(wallet.address)}
                       isL1
                       onClick={() =>
-                        navigate("/withdraw/existing", {
-                          state: { recipient: wallet.address, alias: wallet.name, go: true },
+                        setFlow({
+                          recipient: wallet.address,
+                          name: wallet.name,
+                          etherfi: isEtherfiContact(wallet.entry),
+                          atAmount: true,
                         })
                       }
                       trailing={
@@ -314,7 +292,7 @@ function WithdrawLanding() {
                           <PrivacyBadge
                             privacy={privacy}
                             onRated={() => setRatedOpen(true)}
-                            onFresh={available ? () => navigate("/withdraw/fresh") : undefined}
+                            onFresh={available ? () => setFlow({}) : undefined}
                           />
                         )
                       }
@@ -328,7 +306,7 @@ function WithdrawLanding() {
                 icon={<Icon name="bank" size={22} color="#fff" />}
                 title="Withdraw to ether.fi"
                 body="Fund your ether.fi Cash balance from the address it gives you."
-                onOpen={() => navigate("/withdraw/etherfi")}
+                onOpen={() => open("etherfi", { start: "etherfi" })}
               >
                 <span className="ww-withdraw__tags">
                   <span className="ww-withdraw__tag" data-tone="warning">
@@ -341,7 +319,6 @@ function WithdrawLanding() {
         </>
       )}
       {ratedOpen && <PrivacyRatedModal onClose={() => setRatedOpen(false)} />}
-      <Outlet />
     </div>
   )
 }
