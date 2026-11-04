@@ -190,6 +190,28 @@ test("a Chrome that hands its launch to another and exits never turns the entry 
   assert.equal(h.closed, 1)
 })
 
+test("a close sends Browser.close and ends the session at Chrome's exit, starting nothing", async () => {
+  const h = harness()
+  const first = await started(h)
+
+  const reply = h.session.close()
+  assert.equal(h.menu, false)
+  assert.deepEqual(first.pipe.writes, [GET_VERSION, BROWSER_CLOSE])
+  first.pipe.callbacks[1]()
+  assert.equal(await reply, "accepted")
+  assert.equal(await h.session.relaunch(), "already-relaunching")
+  assert.equal(await h.session.close(), "already-relaunching")
+  h.session.openSettings()
+  assert.equal(h.helpers.length, 0)
+
+  first.emit("exit", 0, null)
+  await settle()
+  assert.equal(h.closed, 1)
+  assert.equal(h.probes.length, 0)
+  assert.equal(h.chromes.length, 1)
+  assert.deepEqual(first.kills, [])
+})
+
 test("a probe the pipe refuses leaves the entry off; a relaunch is still possible", async () => {
   const h = harness()
   h.session.launch("/")

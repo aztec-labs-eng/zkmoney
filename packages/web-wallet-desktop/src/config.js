@@ -49,9 +49,12 @@ function validateHostname(hostname) {
 //
 // The oxide manifest URL stays non-editable — it rides inside the profile
 // version, where the enclave URL, portal and measurement are bound together.
+//
+// `torEnabled` is read once, at launch: Tor starts before the local server listens.
 const SETTING_KEYS = Object.freeze({
   configProfileUrl: { envName: "OBSIDION_CONFIG_PROFILE_URL", kind: "url" },
   bootFromBakedProfile: { envName: "OBSIDION_BOOT_FROM_BAKED_PROFILE", kind: "flag" },
+  torEnabled: { envName: "OBSIDION_TOR_ENABLED", kind: "flag" },
 })
 
 // Returns the input verbatim (trimmed by callers) — URL.toString() would append a
@@ -189,6 +192,31 @@ function saveEndpoints(endpointsFilePath, values, rules = {}) {
   return toWrite
 }
 
+// Sets the given keys and keeps the other saved values, dropping any the launcher could not use.
+function updateEndpoints(endpointsFilePath, patch, rules = {}) {
+  let saved = {}
+  try {
+    saved = readJson(endpointsFilePath)
+  } catch {
+    // Missing or unreadable: the patch alone is written.
+  }
+  const values = {}
+  for (const key of Object.keys(SETTING_KEYS)) {
+    try {
+      if (normalizeSetting(key, saved?.[key], rules) !== undefined) values[key] = saved[key]
+    } catch {
+      // Already reported, and ignored, at launch.
+    }
+  }
+  return saveEndpoints(endpointsFilePath, { ...values, ...patch }, rules)
+}
+
+// The Tor setting in force: the environment when it says anything, else the saved value. Off by
+// default.
+function torEnabled(config, endpointState) {
+  return endpointState.endpoints.torEnabled === true
+}
+
 // The wallet's __ZKMONEY_ENDPOINTS__. The switch wins over a URL: it boots without fetching.
 function injectedEndpoints(endpoints) {
   if (endpoints.bootFromBakedProfile) return { bootFromBakedProfile: true }
@@ -197,7 +225,8 @@ function injectedEndpoints(endpoints) {
 }
 
 // The settings page's __ZKMONEY_DESKTOP_SETTINGS__.
-function settingsPageState({ token, endpointState, builtAt, profile, profileProbe }) {
+// `tor.saved` is the setting the next launch uses; `tor.running` and `tor.state` are this launch's.
+function settingsPageState({ token, endpointState, builtAt, profile, profileProbe, tor }) {
   return {
     token,
     values: endpointState.endpoints,
@@ -206,6 +235,7 @@ function settingsPageState({ token, endpointState, builtAt, profile, profileProb
     builtAt,
     profile,
     profileProbe,
+    tor,
   }
 }
 
@@ -278,9 +308,8 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   }
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
-  // Tor is off unless OBSIDION_TOR_ENABLED turns it on. OBSIDION_TOR_PROXY sets the proxy address.
+  // The Tor proxy address. Whether Tor is on is the user's setting (torEnabled).
   config.tor = Object.freeze({
-    enabled: parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED) === true,
     proxy: parseProxyAddress(process.env.OBSIDION_TOR_PROXY?.trim() || DEFAULT_TOR_PROXY),
   })
 
@@ -310,6 +339,8 @@ module.exports = {
   normalizeStartPath,
   saveEndpoints,
   settingsPageState,
+  torEnabled,
+  updateEndpoints,
   validateEndpointUrl,
   validateHostname,
   validateProxies,
