@@ -73,6 +73,7 @@ export async function buildPositionMove(
   const move = routes.build(route, {
     direction,
     minOut: quote.minOut,
+    conversionMinOut: quote.conversionMinOut,
     recipientCommitment,
     from: account.address,
     amount,

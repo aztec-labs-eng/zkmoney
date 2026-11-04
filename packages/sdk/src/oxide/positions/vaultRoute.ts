@@ -28,6 +28,8 @@ export interface VaultMoveRouteArgs {
   direction: VaultMoveDirection
   /** The least the vault step may return: shares moving in, its asset moving out. */
   minOut: bigint
+  /** The least the conversion may return: the vault's asset moving in, Main's token moving out. */
+  conversionMinOut: bigint
   /** Opens to the account that claims the deposit at the destination portal. */
   recipientCommitment: Hex
 }
@@ -80,12 +82,12 @@ export function vaultMoveRoute(
       portalDeposit: { address: deployment.portalDepositAdapter },
     },
   })
-  const { direction, minOut, recipientCommitment } = args
+  const { direction, minOut, conversionMinOut, recipientCommitment } = args
   const vault = { asset: deployment.vault.asset, share: deployment.vault.address }
   const { source, destination } = vaultMoveEnds(deployment, direction)
   const steps = {
-    in: () => [...conversion.steps.in, erc4626.deposit({ vault, minOut })],
-    out: () => [erc4626.redeem({ vault, minOut }), ...conversion.steps.out],
+    in: () => [...conversion.steps("in", conversionMinOut), erc4626.deposit({ vault, minOut })],
+    out: () => [erc4626.redeem({ vault, minOut }), ...conversion.steps("out", conversionMinOut)],
   }[direction]()
   const end = portalDeposit.deposit({
     portal: { address: destination.portal, asset: destination.token },

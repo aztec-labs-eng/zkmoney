@@ -61,6 +61,7 @@ const move = (
   buildVaultMove(deployment, conversion, {
     direction,
     minOut: MIN_OUT,
+    conversionMinOut: MIN_OUT,
     recipientCommitment: COMMITMENT,
     from: FROM,
     amount: AMOUNT,
@@ -155,6 +156,7 @@ describe("buildVaultMove", () => {
       vaultMoveRoute(DAI_VAULT, NONE, {
         direction: "in",
         minOut: 0n,
+        conversionMinOut: 0n,
         recipientCommitment: COMMITMENT,
       }),
     ).toThrow("must have a bound")

@@ -149,6 +149,7 @@ it.each(positions.map((p) => p.id))(
         const built = buildVaultMove(route, conversion, {
           direction,
           minOut: quoted.minOut,
+          conversionMinOut: quoted.conversionMinOut,
           recipientCommitment,
           from: account.getAddress(),
           amount,

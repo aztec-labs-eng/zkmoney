@@ -69,6 +69,7 @@ describe("planPayout of a vault move", () => {
   const { operation } = buildVaultMove(USDS_VAULT, DAI_USDS, {
     direction: "in",
     minOut: 1n,
+    conversionMinOut: 1n,
     recipientCommitment: `0x${"01".repeat(32)}`,
     from,
     amount: burn.amount,

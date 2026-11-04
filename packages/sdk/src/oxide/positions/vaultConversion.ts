@@ -8,13 +8,30 @@ import type { VaultMoveDirection } from "./vaultRoute.js"
 
 export type ConversionClient = Pick<PublicClient, "readContract">
 
+/** What a conversion of an amount returns now, and the least its steps are built to accept. */
+export interface ConversionQuote {
+  out: bigint
+  /** What the conversion takes, in the token it converts. */
+  fee: bigint
+  minOut: bigint
+}
+
 /** A conversion on one deployment's adapters. */
 export interface BoundConversion {
-  /** The steps beside the vault step: before it moving in, after it moving out. */
-  steps: Record<VaultMoveDirection, Step[]>
-  /** What `amount` converts to, and what the conversion takes of it. */
-  quote(direction: VaultMoveDirection, amount: bigint): Promise<{ out: bigint; fee: bigint }>
+  /**
+   * The steps beside the vault step, before it moving in and after it moving out. They return
+   * `minOut` or more.
+   */
+  steps(direction: VaultMoveDirection, minOut: bigint): Step[]
+  quote(direction: VaultMoveDirection, amount: bigint): Promise<ConversionQuote>
 }
+
+/** A conversion that returns what it takes. */
+export const atPar = async (_direction: VaultMoveDirection, amount: bigint) => ({
+  out: amount,
+  fee: 0n,
+  minOut: amount,
+})
 
 export interface ConversionAdapter {
   readonly kind: PositionConversion
