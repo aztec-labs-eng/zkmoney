@@ -1,11 +1,13 @@
 /**
  * The `MultiStepExecutor` and the adapters its routes step through, shared by every route of the sandbox deployment.
  * The Sky converter adapter converts through the Sky bring-up's DaiUsds. On a mainnet fork it also deploys the
- * Maker PSM adapter (a route's step names the PSM) and the Uniswap v3 adapter over mainnet's router.
+ * Maker PSM and Curve adapters (a route's step names the PSM or pool) and the Uniswap v3 adapter over mainnet's router.
  */
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import {
+  CurveAdapterAbi,
+  CurveAdapterBytecode,
   ERC4626AdapterAbi,
   ERC4626AdapterBytecode,
   MakerPsmAdapterAbi,
@@ -28,6 +30,7 @@ export interface MultiStepContracts {
   skyConverterAdapter: Address
   makerPsmAdapter?: Address
   uniswapV3Adapter?: Address
+  curveAdapter?: Address
 }
 
 export async function deployMultiStep(params: {
@@ -52,6 +55,7 @@ export async function deployMultiStep(params: {
       uniswapV3Adapter: await deploy(UniswapV3AdapterAbi, UniswapV3AdapterBytecode, [
         params.uniswapRouter,
       ]),
+      curveAdapter: await deploy(CurveAdapterAbi, CurveAdapterBytecode),
     }),
   }
 }
