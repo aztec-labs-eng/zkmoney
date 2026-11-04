@@ -118,7 +118,9 @@ else
   fi
   # SANDBOX_L1_FORK_URL forks Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set. The chain id stays 31337.
   if [ -n "${SANDBOX_L1_FORK_URL:-}" ]; then
-    say "forking ${SANDBOX_L1_FORK_URL%%\?*} at block ${SANDBOX_L1_FORK_BLOCK:-latest}"
+    # The host only: an RPC key may sit in the path or the query.
+    fork_host=$(printf '%s' "$SANDBOX_L1_FORK_URL" | sed -E 's#^([a-z]+://[^/?]+).*#\1#')
+    say "forking $fork_host at block ${SANDBOX_L1_FORK_BLOCK:-latest}"
     ANVIL_FLAGS="$ANVIL_FLAGS --fork-url $SANDBOX_L1_FORK_URL"
     [ -z "${SANDBOX_L1_FORK_BLOCK:-}" ] || ANVIL_FLAGS="$ANVIL_FLAGS --fork-block-number $SANDBOX_L1_FORK_BLOCK"
   fi

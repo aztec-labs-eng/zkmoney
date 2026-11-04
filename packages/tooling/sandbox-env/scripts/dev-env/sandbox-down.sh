@@ -73,6 +73,8 @@ if [ "$WIPE" = "1" ]; then
   # sandbox — a fresh chain reuses the dir and anchors on dead block hashes
   # ("Block hash not found ... possibly a reorg").
   rm -rf "$REPO_ROOT/packages/sdk"/pxe-0x*
+  # The positions CLI's accounts, PXEs and move records belong to the dead chain.
+  rm -rf "$SANDBOX_ENV_DIR/.positions"
   rm -f "$AZTEC_LOG"
   rm -rf "$LOG_DIR"
 fi
