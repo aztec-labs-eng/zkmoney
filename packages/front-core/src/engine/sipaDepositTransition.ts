@@ -15,6 +15,9 @@ import type {
 /** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
 export const SIPA_DEPOSIT_RECORD_VERSION = 2
 
+/** A record's id: its lowercase address. */
+export const sipaDepositId = (address: string) => address.toLowerCase()
+
 /** A new record, whole: `phase` is the one it starts in. */
 export type SipaDepositFields = OnNetwork<SipaDeposit>
 

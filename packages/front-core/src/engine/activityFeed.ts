@@ -44,7 +44,7 @@ import {
   resolveContactForTx,
   type TxContactDirectory,
 } from "../core/txContactResolution"
-import type { ContactRow } from "../hooks/useContactsDirectory"
+import type { ContactRow } from "./contacts"
 import type {
   FaucetTransaction,
   PaylinkTransaction,

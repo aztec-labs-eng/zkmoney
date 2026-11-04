@@ -5,11 +5,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import {
-  SavingsMoveStorage,
   SkyFactoryMismatchError,
+  createSavingsMoves,
+  memoryBackend,
+  openDatabase,
   type SavingsQuote,
 } from "@obsidion/front-core"
-import { InMemoryStorageAdapter } from "../../support/memoryStorage"
 import {
   executorSubsidyAt,
   withdrawalExecutorAt,
@@ -28,7 +29,7 @@ const h = vi.hoisted(() => ({
   factoryPortals: vi.fn(),
   exit: vi.fn(),
 }))
-const moves = new SavingsMoveStorage(new InMemoryStorageAdapter())
+const moves = createSavingsMoves({ db: openDatabase(memoryBackend()) })
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const TUPLE = {
   portal: `0x${"71".repeat(20)}`,
@@ -117,9 +118,6 @@ vi.mock("../../../src/features/withdraw/withdrawGateway", () => ({
   withdrawalOptions: () => ({}),
 }))
 const fakeAuth = () => ({ getSecretKey: async () => ({}) })
-vi.mock("../../../src/features/savings/savingsMoveStore", () => ({
-  getSavingsMoveStore: () => moves,
-}))
 
 const { createSavingsSource, savingsFinalizeDeployment } = await import(
   "../../../src/features/savings/savingsGateway"
@@ -159,12 +157,13 @@ const source = () =>
         fetchTokenInformation: async () => ({ symbol: "DAI" }),
         exitToL1PrivateSponsored: h.exit,
       },
+      moves,
     } as never,
     TUPLE as never,
   )
 
 beforeEach(async () => {
-  await moves.load()
+  await moves.ready
   for (const fn of Object.values(h)) fn.mockReset()
   h.factoryPortals.mockResolvedValue({ daiPortal: TUPLE.portal, sUsdsPortal: TUPLE.portal })
   h.runBurn.mockResolvedValue({

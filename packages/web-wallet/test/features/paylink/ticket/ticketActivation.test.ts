@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { ticketActivation } from "../../../../src/features/paylink/ticketContinuation"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
+import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
@@ -50,7 +51,7 @@ describe("a ticket-funded registration's activation", () => {
   })
 
   it("is blocked while the last renewal quoted terms the link cannot pay", () => {
-    stashClaimLink(PAYLINK_FRAGMENT)
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
     expect(activation(ticket({ paylinkBlocked: true }))).toMatchObject({ state: "blocked" })
   })
 
@@ -63,7 +64,7 @@ describe("a ticket-funded registration's activation", () => {
 
   it("misses the link until it is stashed on this tab, then is ready on the signed schedule", () => {
     expect(activation(ticket())).toEqual({ state: "missing_link" })
-    stashClaimLink(PAYLINK_FRAGMENT)
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
     expect(activation(ticket())).toMatchObject({
       state: "ready",
       stash: { fragment: PAYLINK_FRAGMENT },

@@ -136,7 +136,7 @@ vi.mock("../../../src/lib/analytics", () => ({
 }))
 
 const { DepositFromWalletModal } = await import(
-  "../../../src/features/deposit/DepositFromWalletModal"
+  "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")

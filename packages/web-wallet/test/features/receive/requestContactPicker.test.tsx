@@ -1,14 +1,12 @@
 /** New request → A contact: who the request can go to. */
 import { act } from "react"
-import { testPage, testCore } from "../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ContactStorage } from "@obsidion/front-core"
 import { RequestContactPicker } from "../../../src/features/receive/RequestContactPicker/RequestContactPicker"
 import { setIdentity } from "../../support/identity"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
-import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { InMemoryStorageAdapter } from "../../support/memoryStorage"
+import { closeSession } from "../../../src/session/session"
+import { testContacts } from "../../support/contacts"
+import { openTestSession } from "../../support/session"
 
 describe("RequestContactPicker", () => {
   let container: HTMLDivElement
@@ -26,8 +24,7 @@ describe("RequestContactPicker", () => {
     })
 
   beforeEach(async () => {
-    ContactStorage.resetForTests()
-    const contacts = ContactStorage.get(new InMemoryStorageAdapter())
+    const contacts = testContacts()
     await contacts.addEntry({ name: "sam", tag: "sam", address: `0x${"1a".repeat(32)}` })
     await contacts.addEntry({
       name: "Bank",
@@ -35,7 +32,7 @@ describe("RequestContactPicker", () => {
       addressKind: "ethereum-l1",
     })
     await setIdentity({ handle: "river", address: `0x${"2c".repeat(32)}`, claimedAt: 0 })
-    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    openTestSession({ contacts })
     onRequest.mockClear()
     container = document.createElement("div")
     document.body.appendChild(container)

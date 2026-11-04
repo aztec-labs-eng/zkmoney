@@ -23,7 +23,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
   useStore,
@@ -50,6 +49,7 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
@@ -229,7 +229,7 @@ export function ActivityDetailHost({
   const pauseForMove = useBalanceMovingPause()
   const tokenService = useResource(useSession().token)
   const obsidionWallet = useResource(useSession().wallet)
-  const { contacts } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsSource = useSavingsSource()

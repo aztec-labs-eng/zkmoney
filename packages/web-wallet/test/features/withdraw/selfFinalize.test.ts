@@ -5,6 +5,7 @@
  * the recipient.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Config } from "wagmi"
 import { testPage, testCore } from "../../support/page"
 import type { Address, Hex } from "viem"
 import {
@@ -86,6 +87,8 @@ beforeEach(
   () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
 )
 afterEach(closeSession)
+
+const WAGMI = {} as Config
 
 describe("selfFinalizeWithdrawal", () => {
   const channel = {
@@ -191,10 +194,11 @@ describe("selfFinalizeWithdrawal", () => {
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
-    await expect(selfFinalize(record({ source: "paylink" }), null)).rejects.toThrow(
+    const opts = { wagmi: WAGMI }
+    await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toThrow(
       "A relayer releases a link's withdrawal.",
     )
-    await expect(selfFinalize(record(), null)).rejects.toThrow(/Unlock your wallet/)
+    await expect(selfFinalize(record(), null, opts)).rejects.toThrow(/Unlock your wallet/)
   })
 
   describe("the executor the release goes through", () => {
@@ -215,7 +219,10 @@ describe("selfFinalize", () => {
 
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
       await expect(
-        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, { from: WALLET }),
+        selfFinalize(record({ withdrawalId: undefined, ...patch }), wallet, {
+          wagmi: WAGMI,
+          from: WALLET,
+        }),
       ).rejects.toThrow("stop at the builder")
       return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
     }
@@ -251,7 +258,7 @@ describe("selfFinalize", () => {
         selfFinalize(
           record({ withdrawalId: undefined, deployment: { portal: retired, l2Token: "0x2a" } }),
           wallet,
-          { from: WALLET },
+          { wagmi: WAGMI, from: WALLET },
         ),
       ).rejects.toThrow("made on an earlier deployment")
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
@@ -276,7 +283,7 @@ describe("finalizeChannel", () => {
       config,
       record: record(),
       publicClient: { waitForTransactionReceipt } as never,
-      opts: {},
+      opts: { wagmi: WAGMI },
     })
 
     // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
@@ -300,7 +307,7 @@ describe("finalizeChannel", () => {
       config,
       record: record({ swapOutput: "USDC", swapEscrow: escrow }),
       publicClient: {} as never,
-      opts: {},
+      opts: { wagmi: WAGMI },
     })
     expect(channel.target).toBe(RECIPIENT)
   })

@@ -47,13 +47,34 @@ const records = (backend: MemoryBackend) =>
   [...backend.entries].filter(([key]) => key.startsWith(`${NS}acct/zkJwtProofs/`))
 
 describe("createZkJwtProofs", () => {
-  it("opens empty and leaves the older build's proof cache unread", async () => {
+  it("opens empty and removes the dead stores' keys, once", async () => {
     const backend = memoryBackend()
-    backend.entries.set(`${NS}@obsidion/zkjwt/proof-cache`, "sealed-by-an-older-build")
+    const dead = [
+      "@obsidion/zkjwt/state",
+      "@obsidion/zkjwt/proof-cache",
+      "obsidion_issued_connects",
+      "obsidion_pending_connect_backs",
+    ].map((key) => `${NS}${key}`)
+    for (const key of dead) backend.entries.set(key, "kept-by-an-older-build")
     const proofs = open(backend)
     await proofs.ready
     expect(await proofs.find(KEY, "0xcaller", "0xcommit", NOW)).toBeUndefined()
-    expect(backend.entries.get(`${NS}@obsidion/zkjwt/proof-cache`)).toBe("sealed-by-an-older-build")
+    expect(dead.filter((key) => backend.entries.has(key))).toEqual([])
+
+    // A store already at version 2 reads none of them again.
+    backend.entries.set(dead[0], "written-later")
+    await open(backend).ready
+    expect(backend.entries.get(dead[0])).toBe("written-later")
+  })
+
+  it("carries a version 1 store's proofs into version 2", async () => {
+    const backend = memoryBackend()
+    await open(backend).save(KEY, proof())
+    backend.entries.set(`${NS}acct/meta/zkJwtProofs`, "1")
+    backend.entries.set(`${NS}obsidion_issued_connects`, "[]")
+    const proofs = open(backend)
+    expect(await proofs.find(KEY, "0xcaller", "0xcommit", NOW)).toEqual(proof())
+    expect(backend.entries.has(`${NS}obsidion_issued_connects`)).toBe(false)
   })
 
   it("returns a saved proof for its caller and commitment, sealed at rest under a random id", async () => {

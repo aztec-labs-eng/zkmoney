@@ -54,8 +54,10 @@ function start() {
     catchUp,
     custody: custody.readonly,
     stamps: createFundingStamps(store),
+    contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
     wakeBroadcasts: () => {},
+    upgrades: { directBatches: async () => [] },
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
   stops.push(

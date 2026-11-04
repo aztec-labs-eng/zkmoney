@@ -34,7 +34,7 @@ import {
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
 import { session, useSession } from "../../session/session"
-import type { ReceiveCode } from "../receive/receiveCode"
+import type { ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<ReceiveCode, "requestId" | "url" | "amount">

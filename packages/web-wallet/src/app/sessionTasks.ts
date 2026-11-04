@@ -10,6 +10,7 @@ import {
   createTagForwardResolver,
   derived,
   memoryStore,
+  nameL1ContactsByEns,
   oldVersionWithdrawalTask,
   resource,
   reorg,
@@ -18,6 +19,10 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
+  type BalanceStore,
+  type Contacts,
+  type Loaded,
+  type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -84,8 +89,8 @@ import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDep
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
@@ -97,12 +102,16 @@ import {
   feedBase,
   feedSources,
   mergedRows,
-  oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
+import { watchWithdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
+const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
+  records: [],
+  hydrated: true,
+}).readonly
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
@@ -121,9 +130,24 @@ function views(core: SessionCore) {
         failed: rows.failed || sipa.failed,
       }),
     ),
-    legacyUnlisted,
+    legacy: core.deps.database,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)
+  const base = feedBase(
+    requests,
+    withdrawals,
+    sipaDeposits,
+    processing,
+    paylinks,
+    core.operations,
+    core.savingsMoves,
+    {
+      upgrades: core.rollup.upgrades,
+      // A visitor's read would load the page-wide store under no account.
+      oldVersionWithdrawals: core.deps.signIn
+        ? core.rollup.oldVersionWithdrawals()
+        : NO_OLD_VERSION_WITHDRAWALS,
+    },
+  )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
@@ -150,25 +174,29 @@ function views(core: SessionCore) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "claims" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<
+    Page,
+    "signup" | "pastUser" | "claims" | "wagmi" | "onboardingMock" | "demoDepositAddress"
+  >,
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake } = core
+  const { account, token, wake, contacts, balanceStore } = core
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
     built = views(core)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
-    if (signIn) {
-      // The payer of each paid request becomes a full contact.
+    if (contacts) {
       stops.push(
+        // The payer of each paid request becomes a full contact.
         watchPayerApprovals({
           requests: built.requests,
           rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => signIn.contacts.approveAutoAdded(address),
+          approve: (address) => contacts.approveAutoAdded(address),
         }),
+        nameL1ContactsByEns(contacts, ensClient),
       )
     }
     return built
@@ -179,6 +207,8 @@ export function sessionTasks(
     signIn: SignInDeps,
     account: Resource<ObsidionAccount>,
     token: Resource<TokenService>,
+    contacts: Contacts,
+    balanceStore: BalanceStore,
   ) => {
     const scan = transferScan({
       wallet,
@@ -203,10 +233,10 @@ export function sessionTasks(
           operations: core.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
-          contacts: createContactsByL2(signIn.contacts),
+          contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
-            store: signIn.balances,
+            store: balanceStore,
             scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
             tokenAddress: token.metadata.address,
           },
@@ -226,6 +256,7 @@ export function sessionTasks(
           network: deps.network,
           contractService,
           refreshBalance: () => scan.refreshBalance(),
+          moves: core.savingsMoves,
         }),
     )
     const paylinks = paylinkSweep(
@@ -256,11 +287,11 @@ export function sessionTasks(
       }),
       oldVersionWithdrawalTask({
         wallet,
-        records: oldVersionWithdrawalRecords(),
+        records: core.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
+          settleOldVersionWithdrawal(core.savingsMoves, id, (hash) => broadcastState(wallet, hash)),
       }),
-      ...historicImports(wallet, signIn, deps),
+      ...historicImports(wallet, { storageId: signIn.storageId, contacts }, deps),
       paylinks.task,
       ticketClaim(
         { wallet, account, tokenService: token, teeSigner: core.teeSigner, contractService },
@@ -271,12 +302,18 @@ export function sessionTasks(
           withdrawals,
           registrations: core.registrations,
           operations: core.operations,
+          backupRotations: core.backupRotations,
+          owedClaims: core.owedClaims,
+          burnDurations: core.burnDurations,
         },
       ),
     ]
     return { scan, savings, paylinks, tasks }
   }
-  const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const work =
+    signIn && account && token && contacts && balanceStore
+      ? accountWork(signIn, account, token, contacts, balanceStore)
+      : null
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
@@ -285,7 +322,7 @@ export function sessionTasks(
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
-    work && account && token && sipaKeys && resolverDeployments
+    work && account && token && contacts && sipaKeys && resolverDeployments
       ? sipaPipeline({
           store: sipaDeposits,
           registrations: core.registrations,
@@ -301,6 +338,8 @@ export function sessionTasks(
           catchUp: deps.catchUp,
           custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
+          contacts,
+          upgrades: core.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
         })
@@ -371,7 +410,7 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet),
+      ...broadcasting.executors(wallet, core.backupRotations),
       registration: registrationExecutor(
         wallet,
         getConfig(),
@@ -437,6 +476,11 @@ export function sessionTasks(
       stops.push(
         onIdle(() => void wake(broadcasts.task)),
         followProving(core.operations),
+        watchWithdrawReports({
+          withdrawals,
+          funnel: core.withdrawFunnel,
+          claims: core.owedClaims,
+        }),
       )
     },
     views: open,
@@ -490,7 +534,7 @@ export function sessionTasks(
           tokenMetadata: (token) => tokenMetadata(config, token),
           displayFacts: loadDepositDisplayFacts,
           balance: readL1DepositTokenBalance,
-          l1Clients: getL1Clients,
+          l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },

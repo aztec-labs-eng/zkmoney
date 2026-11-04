@@ -1,3 +1,4 @@
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { useCallback, useEffect, useState } from "react"
 import { erc20Abi, formatUnits, type Address } from "viem"
 import { MAINNET_CHAIN_ID } from "@oxide/l1-contracts"
@@ -64,8 +65,8 @@ export function tokenMetadata(
       client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
     ]).then(([symbol, decimals]) => ({ symbol, decimals }))
     metadata.set(key, read)
-    read.catch(() => {
-      if (metadata.get(key) === read) metadata.delete(key)
+    void bestEffort("unknown", read).then((value) => {
+      if (value === undefined && metadata.get(key) === read) metadata.delete(key)
     })
   }
   return read
@@ -91,7 +92,10 @@ export async function loadDepositTokens(
   ])
   const routes = depositTokenRoutes(table, swapChainId(config), intent)
   if (routes.length === 0) {
-    throw new Error(`The forwarding table routes no ${intent} sweep of any token`)
+    throw new WalletError(
+      "config.invalid",
+      `The forwarding table routes no ${intent} sweep of any token`,
+    )
   }
   const rank = (row: OxideTableRow) => {
     const listed = config.assets.findIndex((asset) => sameAddress(asset.portal, row.bridge.portal))
@@ -278,7 +282,7 @@ export async function loadDepositDisplayFacts(
   const settlesIn = (token?.settlesIn ?? pinned.underlying) as Address
   const bridge = bridgeByToken(deployment, settlesIn)
   if (!bridge || !deployment.forwardingTable) {
-    throw new Error(`The deployment has no ${intent} row for ${settlesIn}`)
+    throw new WalletError("config.invalid", `The deployment has no ${intent} row for ${settlesIn}`)
   }
   const [terms, { decimals }] = await Promise.all([
     readSipaPortalTerms(l1PublicClient(config), {
@@ -289,7 +293,10 @@ export async function loadDepositDisplayFacts(
     tokenMetadata(config, settlesIn),
   ])
   if (!sameAddress(terms.portal, bridge.portal)) {
-    throw new Error(`The forwarding table routes ${settlesIn} to ${terms.portal}, not its bridge`)
+    throw new WalletError(
+      "config.invalid",
+      `The forwarding table routes ${settlesIn} to ${terms.portal}, not its bridge`,
+    )
   }
   return {
     fee: formatUnits(terms.depositFee, decimals),

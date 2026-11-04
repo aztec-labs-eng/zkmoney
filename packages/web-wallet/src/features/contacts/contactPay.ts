@@ -15,12 +15,12 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
-  ContactStorage,
   RequestBroadcaster,
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
   WalletError,
+  type Contacts,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
@@ -44,6 +44,7 @@ export interface ContactPayDeps {
   account: ObsidionAccount
   tokenService: TokenService
   contractService: ContractService
+  contacts: Pick<Contacts, "addEntry" | "addOrMergeContact" | "approveAutoAdded" | "removeEntry">
 }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
@@ -141,13 +142,12 @@ async function sendToContactFlow(
   let added = false
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
-    added =
-      (await ContactStorage.get().addOrMergeContact(unapproved).catch(console.warn)) === unapproved
+    added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
-      await ContactStorage.get().removeEntry({ address: contact.address }).catch(console.warn)
+      await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
     }
     throw err
   })
@@ -227,8 +227,8 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
-  if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
-  else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)
+  if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
+  else void deps.contacts.approveAutoAdded(l2Address).catch(console.warn)
   return { txHash }
 }
 

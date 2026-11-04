@@ -52,6 +52,7 @@ import {
 } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
@@ -426,7 +427,8 @@ export async function redeemLinkedGoldenTicket(
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
   })
-  if (outcome.amount !== undefined) updateTicketSignup({ amount: outcome.amount.toString() })
+  if (outcome.amount !== undefined)
+    updateTicketSignup(tabStash, { amount: outcome.amount.toString() })
   switch (outcome.status) {
     case "unavailable":
       return "unavailable"

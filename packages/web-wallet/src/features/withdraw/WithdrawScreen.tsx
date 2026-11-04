@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
-  ContactStorage,
   L1_PLACEHOLDER_NAME,
   contactRowFromEntry,
   useEnsAddress,
+  useStore,
   type Contact,
+  type RecordSet,
 } from "@obsidion/front-core"
 import { Card, GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -18,7 +19,9 @@ import { useBack } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { Warning } from "../../ui/Warning"
+import { contactBook } from "../../session/contacts"
 import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { WithdrawToWalletModal } from "./WithdrawToWalletModal/WithdrawToWalletModal"
 import { useFreshAddressAvailable } from "./freshAddressAvailability"
@@ -48,25 +51,20 @@ export interface SavedL1Wallet {
 
 /** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 export function useSavedL1Wallets(limit = 3): SavedL1Wallet[] {
-  const [wallets, setWallets] = useState<SavedL1Wallet[]>([])
-  useEffect(() => {
-    ContactStorage.get()
-      .getEntries()
-      .then((entries) => {
-        const rows = entries
-          .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
-          .filter((e) => {
-            const w = e.l1Wallet!
-            return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
-          })
-          .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
-          .slice(0, limit)
-          .map((e) => ({ address: e.address as Address, name: e.name, entry: e }))
-        setWallets(rows)
-      })
-      .catch(() => {})
-  }, [limit])
-  return wallets
+  const select = useCallback(
+    ({ records }: RecordSet<Contact>) =>
+      records
+        .filter((e) => e.addressKind === "ethereum-l1" && !!e.l1Wallet)
+        .filter((e) => {
+          const w = e.l1Wallet!
+          return !w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt
+        })
+        .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+        .slice(0, limit)
+        .map((e) => ({ address: e.address as Address, name: e.name, entry: e })),
+    [limit],
+  )
+  return useStore(contactBook(useSession()), select)
 }
 
 const TAGS = { "linked-deposit": "Has history", "withdrew-before": "Used before" } as const
