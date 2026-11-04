@@ -224,6 +224,8 @@ pub contract Pot {
         transfer_nonce: Field,
     ) {
         assert(!account.is_zero(), "account required");
+        // The pot's transfer to itself needs no authwit and moves no funds.
+        assert(account != self.address, "the pot cannot be a member");
         let config = self.storage.config.get_note();
         assert(anchor_timestamp(self.context) < config.refund_at, "refund date has passed");
         self.context.set_expiration_timestamp(config.refund_at - 1);
@@ -309,7 +311,7 @@ pub contract Pot {
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn propose(member: AztecAddress, proposal: Proposal, authwit_nonce: Field) {
-        check_proposal(proposal);
+        check_proposal(proposal, self.address);
         assert(anchor_timestamp(self.context) < proposal.valid_until, "proposal has expired");
         let proposal_hash = proposal.hash();
         self.internal.record_approval(member, proposal_hash);
@@ -401,7 +403,7 @@ pub contract Pot {
     /// payment.
     #[external("private")]
     fn execute(proposal: Proposal, approvers: [AztecAddress; MAX_MEMBERS]) {
-        check_proposal(proposal);
+        check_proposal(proposal, self.address);
         let config = self.storage.config.get_note();
         let now = anchor_timestamp(self.context);
         assert(now < proposal.valid_until, "proposal has expired");

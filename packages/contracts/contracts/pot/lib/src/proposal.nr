@@ -44,8 +44,9 @@ impl Proposal {
 }
 
 /// A proposal never creates or destroys balance, lists each changed member once, padding last,
-/// and pairs each payment's recipient with its amount. Sums are fields, so no input overflows them.
-pub fn check_proposal(proposal: Proposal) {
+/// and pairs each payment's recipient with its amount. A payment to `pot` itself would strand the
+/// debited funds in no balance. Sums are fields, so no input overflows them.
+pub fn check_proposal(proposal: Proposal, pot: AztecAddress) {
     let mut credited: Field = 0;
     let mut debited: Field = 0;
     for i in 0..MAX_MEMBERS {
@@ -76,6 +77,7 @@ pub fn check_proposal(proposal: Proposal) {
             proposal.recipients[i].is_zero() == (proposal.amounts[i] == 0),
             "a payment needs a recipient and an amount",
         );
+        assert(proposal.recipients[i] != pot, "the pot cannot pay itself");
         paid += proposal.amounts[i] as Field;
     }
 
@@ -86,6 +88,8 @@ mod test {
     use crate::{DOM_SEP__POT_PROPOSAL, MAX_MEMBERS, MAX_PAYMENTS};
     use super::{check_proposal, Proposal};
     use aztec::protocol::{address::AztecAddress, traits::FromField};
+
+    global POT: AztecAddress = AztecAddress { inner: 0x907 };
 
     fn addr(n: Field) -> AztecAddress {
         AztecAddress::from_field(n)
@@ -123,12 +127,12 @@ mod test {
 
     #[test]
     fn accepts_a_settlement() {
-        check_proposal(settlement());
+        check_proposal(settlement(), POT);
     }
 
     #[test]
     fn accepts_refund_everyone() {
-        check_proposal(empty(true));
+        check_proposal(empty(true), POT);
     }
 
     #[test]
@@ -140,7 +144,7 @@ mod test {
         p.debits[1] = 15;
         p.recipients[1] = addr(0xba5);
         p.amounts[1] = 30;
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test]
@@ -154,7 +158,7 @@ mod test {
                 p.debits[i] = 1;
             }
         }
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "proposal must preserve the sum of balances")]
@@ -162,7 +166,7 @@ mod test {
         let mut p = settlement();
         p.debits[2] = 0;
         p.accounts[2] = AztecAddress::zero();
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "proposal must preserve the sum of balances")]
@@ -172,7 +176,7 @@ mod test {
         p.debits[0] = 20;
         p.recipients[0] = addr(0xba5);
         p.amounts[0] = 30;
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "changed accounts must be strictly increasing")]
@@ -180,14 +184,14 @@ mod test {
         let mut p = settlement();
         p.accounts[0] = addr(0xb);
         p.accounts[1] = addr(0xa);
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "changed accounts must be strictly increasing")]
     fn rejects_a_repeated_account() {
         let mut p = settlement();
         p.accounts[1] = addr(0xa);
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "changes come before padding")]
@@ -196,7 +200,7 @@ mod test {
         p.accounts[1] = AztecAddress::zero();
         p.debits[1] = 0;
         p.credits[0] = 20;
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "padding carries no change")]
@@ -204,7 +208,7 @@ mod test {
         let mut p = settlement();
         p.credits[5] = 1;
         p.credits[0] = 24;
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "a payment needs a recipient and an amount")]
@@ -213,14 +217,24 @@ mod test {
         p.accounts[0] = addr(0xa);
         p.debits[0] = 30;
         p.amounts[0] = 30;
-        check_proposal(p);
+        check_proposal(p, POT);
+    }
+
+    #[test(should_fail_with = "the pot cannot pay itself")]
+    fn rejects_a_payment_to_the_pot() {
+        let mut p = empty(false);
+        p.accounts[0] = addr(0xa);
+        p.debits[0] = 30;
+        p.recipients[0] = POT;
+        p.amounts[0] = 30;
+        check_proposal(p, POT);
     }
 
     #[test(should_fail_with = "a payment needs a recipient and an amount")]
     fn rejects_a_recipient_without_amount() {
         let mut p = empty(false);
         p.recipients[0] = addr(0xba5);
-        check_proposal(p);
+        check_proposal(p, POT);
     }
 
     #[test]

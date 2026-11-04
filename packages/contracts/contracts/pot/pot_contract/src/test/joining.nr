@@ -83,3 +83,15 @@ unconstrained fn closed_pot_refuses_joins() {
     execute(w, c.pot, w.bob, p, [w.alice, w.bob]);
     join(w, c.pot, w.dave, 0, MIN);
 }
+
+#[test(should_fail_with = "the pot cannot be a member")]
+unconstrained fn pot_cannot_take_a_row() {
+    let c = cast();
+    let w = c.w;
+    // With Frank's link, Eve tries to seat the pot itself: its transfer to itself needs no authwit.
+    let _ = w.env.call_private_opts(
+        w.eve,
+        CallPrivateOptions::new().with_additional_scopes([c.pot]),
+        Pot::at(c.pot).join(c.pot, FRANK_SECRET, TAG, MIN, META, 0),
+    );
+}

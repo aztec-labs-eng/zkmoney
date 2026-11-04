@@ -39,3 +39,11 @@ unconstrained fn payment_needs_matching_debits() {
     let p = pay(change(proposal(w), w.alice, 0, 20), w.bar, 30);
     propose(w, c.pot, w.alice, p);
 }
+
+#[test(should_fail_with = "the pot cannot pay itself")]
+unconstrained fn pot_cannot_pay_itself() {
+    let c = cast();
+    let w = c.w;
+    let p = pay(change(proposal(w), w.alice, 0, 20), c.pot, 20);
+    propose(w, c.pot, w.alice, p);
+}
