@@ -12,6 +12,7 @@ const NODE_JITTER_MS = 2_000
  * circuit; otherwise one plain client, since split requests from one IP only add load.
  */
 export function walletNode(url: string, apiKey?: string): AztecNode {
+  // config/isolation.ts groupsIsolated(), inline: platform/ imports only platform/.
   const desktopBuild = import.meta.env.VITE_DESKTOP_BUILD === "true"
   if (!desktopBuild || !desktopTorEnabled() || !desktopNodeProxyActive())
     return createNode(url, apiKey)
