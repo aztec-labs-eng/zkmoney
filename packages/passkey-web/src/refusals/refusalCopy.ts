@@ -289,6 +289,7 @@ export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
   "gpm": "Google Password Manager",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
+  "proton": "Proton Pass",
 }
 
 /** The "Supported passkeys" tip: its label, heading, the names listed, and what is refused. */
