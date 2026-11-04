@@ -357,6 +357,9 @@ export const sipaDepositId = (address: string) => address.toLowerCase()
 export const sipaCursorKey = (portal: string, recipient: string) =>
   `acct/sipaCursor/${portal.toLowerCase()}/${recipient.toLowerCase()}`
 
+/** The earlier SIPA sets the recipient's cursors were read with. */
+export const sipaSetsKey = (recipient: string) => `acct/sipaSets/${recipient.toLowerCase()}`
+
 /** Fields older builds wrote that nothing reads. */
 const DEAD_FIELDS = ["lastScannedBlock", "unresolvedSweepBlocks", "historyScanned", "lastScanAt"]
 

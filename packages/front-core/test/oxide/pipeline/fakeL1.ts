@@ -51,6 +51,15 @@ interface Log {
   index: number
 }
 
+/** What an extra factory or table answers. */
+export interface ContractState {
+  implementations: Map<number, Address>
+  intentOf: Map<string, number>
+  cloneImplementation: Map<string, Address>
+  rows: Map<string, TableRow>
+  row(token: Address, intent: number, row: TableRow): void
+}
+
 export interface TableRow {
   portal: Address
   beneficiary?: Address
@@ -88,6 +97,7 @@ export class FakeL1 {
   private readonly logs: Log[] = []
   private readonly balances = new Map<string, bigint>()
   private readonly abis = new Map<string, Abi>([[MULTICALL3, multicall3Abi as Abi]])
+  private readonly own = new Map<string, ContractState>()
   private txs = 0
 
   constructor(readonly contracts: { factory: Address; table: Address; portals: Address[] }) {
@@ -101,9 +111,21 @@ export class FakeL1 {
     }) as PublicClient
   }
 
-  /** Answers reads of another SIPA factory or forwarding table, an earlier SIPA set's. */
-  contract(address: Address, kind: "factory" | "table"): void {
+  /**
+   * Another SIPA factory or forwarding table, an earlier SIPA set's. It answers from its own state,
+   * which starts empty.
+   */
+  contract(address: Address, kind: "factory" | "table"): ContractState {
     this.abis.set(lower(address), (kind === "factory" ? SIPAFactoryAbi : ForwardingTableAbi) as Abi)
+    const state: ContractState = {
+      implementations: new Map(),
+      intentOf: new Map(),
+      cloneImplementation: new Map(),
+      rows: new Map(),
+      row: (token, intent, row) => state.rows.set(`${lower(token)}:${intent}`, row),
+    }
+    this.own.set(lower(address), state)
+    return state
   }
 
   /** A block's timestamp, seconds. */
@@ -265,6 +287,7 @@ export class FakeL1 {
 
   private read(target: string, fn: string, args: readonly unknown[]): unknown {
     if (this.reverts(target, fn, args)) throw new Reverted(fn)
+    const state = this.own.get(target) ?? this
     switch (fn) {
       case "balanceOf":
         return this.balanceOf(args[0] as Address, target as Address)
@@ -277,13 +300,13 @@ export class FakeL1 {
       case "getCurrentBlockTimestamp":
         return this.timeOf(this.head)
       case "implementationFor":
-        return this.implementations.get(Number(args[0])) ?? zeroAddress
+        return state.implementations.get(Number(args[0])) ?? zeroAddress
       case "sipaIntentOf":
-        return this.intentOf.get(lower(args[0] as string)) ?? 0
+        return state.intentOf.get(lower(args[0] as string)) ?? 0
       case "cloneImplementation":
-        return this.cloneImplementation.get(lower(args[0] as string)) ?? zeroAddress
+        return state.cloneImplementation.get(lower(args[0] as string)) ?? zeroAddress
       case "rowFor": {
-        const row = this.rows.get(`${lower(args[0] as string)}:${Number(args[1])}`)
+        const row = state.rows.get(`${lower(args[0] as string)}:${Number(args[1])}`)
         if (!row) throw new Reverted("no row")
         return [
           row.portal,

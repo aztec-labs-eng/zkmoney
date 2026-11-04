@@ -76,12 +76,12 @@ function undo(
 export function parsePriorSipaGenerations(
   entry: Record<string, unknown>,
   updatedMs: number,
-): SipaGeneration[] {
+): readonly SipaGeneration[] {
   const revisions = entry.revisions
-  if (revisions === undefined) return []
+  if (revisions === undefined) return Object.freeze([])
   if (!Array.isArray(revisions)) {
     console.warn("[oxide] manifest revisions is not an array; earlier SIPA sets are unknown")
-    return []
+    return Object.freeze([])
   }
   const bridgeId = typeof entry.bridgeId === "string" ? entry.bridgeId : undefined
   let state: State = {}
@@ -103,9 +103,9 @@ export function parsePriorSipaGenerations(
     const generation = generationOf(state)
     if (!generation || seen.has(generationKey(generation))) continue
     seen.add(generationKey(generation))
-    prior.push(generation)
+    prior.push(Object.freeze(generation))
   }
-  return prior
+  return Object.freeze(prior)
 }
 
 /** Every SIPA set of the tuple's deployment: the current one first, then earlier ones, newest first. */

@@ -99,6 +99,7 @@ import {
   isUnfundedSipaDeposit,
   maybeMisfiled,
   sipaCursorKey,
+  sipaSetsKey,
   sipaDepositId,
   sipaDepositTransition,
   sipaSweepFields,
@@ -500,16 +501,23 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     // Every row's portal is observed in one pass, so the pass is read through the earliest of their
     // cursors. A portal with none, such as a row the table added, has unread history on every SIPA,
     // so the pass backfills them all, and the portal gets a cursor only once that backfill is whole.
+    // An earlier SIPA set the cursors were not read with adds addresses with unread history the
+    // same way.
     const portals = [...new Set(deps.rows.map((row) => row.portal.toLowerCase()))] as Address[]
-    const cursors = await Promise.all(
-      portals.map(async (portal) => {
-        const saved = await deps.db.get(sipaCursorKey(portal, recipient))
-        return saved === undefined ? undefined : BigInt(saved)
-      }),
-    )
-    const cursor = cursors.some((c) => c === undefined)
-      ? undefined
-      : cursors.reduce((min, c) => (c! < min! ? c : min))
+    const [cursors, readSets] = await Promise.all([
+      Promise.all(
+        portals.map(async (portal) => {
+          const saved = await deps.db.get(sipaCursorKey(portal, recipient))
+          return saved === undefined ? undefined : BigInt(saved)
+        }),
+      ),
+      deps.db.get(sipaSetsKey(recipient)),
+    ])
+    const sets = priorSetsKey(tuple)
+    const cursor =
+      cursors.some((c) => c === undefined) || (readSets ?? "") !== sets
+        ? undefined
+        : cursors.reduce((min, c) => (c! < min! ? c : min))
     for (const address of unplanned) {
       const start = windowStart(deps.store.get(address), cursor)
       if (start !== undefined) run.record(markForRescan(deps, address, start))
@@ -608,6 +616,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         await deps.saved.applyAll(deps.store.events, w)
         live()
         for (const portal of advanced) w.put(sipaCursorKey(portal, recipient), head.toString())
+        if (!historyFailed && (readSets ?? "") !== sets) w.put(sipaSetsKey(recipient), sets)
       })
       result.found = foundCount(startRecords, deps.store.list())
     } catch (err) {
@@ -682,6 +691,21 @@ async function directAnnouncementOf(
   return BigInt(event.intentHash) === BigInt(directAnnouncementIntentHash(commitment))
     ? (commitment.toLowerCase() as Hex)
     : undefined
+}
+
+/** The earlier SIPA sets of `tuple` as one value. */
+function priorSetsKey(tuple: OxideEnvTuple): string {
+  return (tuple.priorSipaGenerations ?? [])
+    .map((g) =>
+      [
+        g.sipaFactory,
+        g.forwardingTable,
+        g.depositSIPAImplementation,
+        g.registrationSIPAImplementation,
+      ].join(":"),
+    )
+    .join(",")
+    .toLowerCase()
 }
 
 /**
