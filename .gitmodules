@@ -1,4 +1,0 @@
-[submodule "vendor/oxide"]
-	path = vendor/oxide
-	url = git@github.com:aztec-labs-eng/oxide.git
-	ignore = dirty

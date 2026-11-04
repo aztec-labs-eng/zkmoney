@@ -1,5 +1,0 @@
--- 017's predicate plus the wallet's in-app browser card events; must match PASSKEY_ROWS exactly.
--- Pre-create it CONCURRENTLY by hand before deploying if the build's insert lock would hurt, with
--- EXACTLY this name, columns and WHERE clause. 017's index stays: every run re-applies 017.
-CREATE INDEX IF NOT EXISTS events_in_app_card_forward_idx ON events (created_at)
-  WHERE event IN ('passkey_ceremony', 'onboarding_started', 'onboarding_create_attempted', 'onboarding_tag_drawn', 'onboarding_account_created', 'onboarding_oxide_stage', 'golden_ticket_proof', 'onboarding_failed', 'wallet_entered', 'registration_deposit_opened', 'name_sheet_opened', 'onboarding_handle_checked', 'name_route_chosen', 'registration_deposit_shown', 'registration_deposit_funded', 'registration_deposit_swept', 'onboarding_tag_custody', 'onboarding_tag_claimed', 'onboarding_completed', 'registration_lapsed', 'tag_change_opened', 'tag_change_route_chosen', 'tag_change_confirmed', 'tag_change_funded', 'tag_change_registered', 'tag_change_abandoned', 'handoff_received', 'handoff_adopted', 'onboarding_in_app_shown', 'onboarding_in_app_exit') AND platform IS DISTINCT FROM 'web';

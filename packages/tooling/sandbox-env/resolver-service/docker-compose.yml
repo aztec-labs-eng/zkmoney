@@ -1,8 +1,0 @@
-# The oxide resolver's rate limit is fleet-wide by design: it refuses to start in any mode but
-# `watcher` without a shared store, so a local sandbox needs one too. Unpersisted — a rate-limit
-# bucket is disposable, and a fresh sandbox wants a fresh one.
-services:
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"

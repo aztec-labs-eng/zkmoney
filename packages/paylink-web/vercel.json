@@ -1,6 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/claim", "destination": "/index.html" },
-    { "source": "/request", "destination": "/index.html" }
-  ]
-}

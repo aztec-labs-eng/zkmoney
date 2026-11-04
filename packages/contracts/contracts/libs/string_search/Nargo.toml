@@ -1,7 +1,0 @@
-[package]
-name = "noir_string_search"
-type = "lib"
-authors = [""]
-compiler_version = ">=1.0.0"
-
-[dependencies]
