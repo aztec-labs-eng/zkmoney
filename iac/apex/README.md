@@ -17,6 +17,17 @@ The zone apex and `www`: one CloudFront distribution answered by its viewer-requ
 
 The certificate covers every host. Prod's apex validation record is published by the prod tier's `*.zk.money` certificate (`iac/modules/app-tier/dns.tf`), so this root creates only `www`'s.
 
+## Publish the site
+
+`serve_site` tiers publish `apex/bucket` and `apex/distribution-id` facts. Build, then publish:
+
+```sh
+pnpm --filter @obsidion/marketing-web build
+AWS_PROFILE=zkmoney-<env> .github/scripts/marketing-web-publish.sh <env>
+```
+
+A tier without the facts is refused.
+
 ## Apply
 
 ```sh

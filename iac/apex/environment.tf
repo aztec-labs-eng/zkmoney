@@ -19,7 +19,8 @@ data "aws_caller_identity" "current" {
 }
 
 locals {
-  domain = var.environment == "prod" ? "zk.money" : "staging.zk.money"
+  domain     = var.environment == "prod" ? "zk.money" : "staging.zk.money"
+  serve_site = var.environment == "staging"
 }
 
 data "aws_route53_zone" "apex" {
@@ -41,7 +42,7 @@ module "apex_tier" {
   skip_validation_names = var.environment == "prod" ? [local.domain] : []
   # Staging's apex stays on the wallet distribution until zkmoney-app releases it.
   hosts_live = var.environment == "prod"
-  serve_site = var.environment == "staging"
+  serve_site = local.serve_site
   # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the
   # Android POC's debug signing key. Mirrors web_wallet_android_apps in iac/zkmoney-app.
   android_apps = var.environment == "staging" ? [
