@@ -1,6 +1,7 @@
-# A zone apex (plus any sibling hosts) on one distribution. Short links redirect to the wallet's
-# pages. With serve_site, everything else is the site in the bucket (function/apex-site.js);
-# without it, everything else redirects to the wallet's root and the origin is a placeholder.
+# A zone apex (plus any sibling hosts) on one distribution, with the site's bucket. Short links
+# redirect to the wallet's pages. With serve_site, everything else is the site in the bucket
+# (function/apex-site.js); without it, everything else redirects to the wallet's root and the
+# origin is a placeholder.
 
 terraform {
   required_version = ">= 1.10"
@@ -93,11 +94,11 @@ resource "aws_cloudfront_distribution" "apex" {
   }
 
   dynamic "origin" {
-    for_each = aws_s3_bucket.site
+    for_each = var.serve_site ? [1] : []
     content {
       origin_id                = local.origin_id
-      domain_name              = origin.value.bucket_regional_domain_name
-      origin_access_control_id = aws_cloudfront_origin_access_control.site[0].id
+      domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
+      origin_access_control_id = aws_cloudfront_origin_access_control.site.id
     }
   }
 
@@ -145,17 +146,16 @@ resource "aws_route53_record" "apex" {
   }
 }
 
-# ─── Site bucket (serve_site) ────────────────────────────────────────────────
-# Populated by the publish script, not Terraform.
+# ─── Site bucket ─────────────────────────────────────────────────────────────
+# Populated by the publish script, not Terraform. Exists before serve_site so the site can be
+# published before it goes live.
 
 resource "aws_s3_bucket" "site" {
-  count  = var.serve_site ? 1 : 0
   bucket = "${replace(local.apex, ".", "-")}-apex-site"
 }
 
 resource "aws_s3_bucket_public_access_block" "site" {
-  count                   = var.serve_site ? 1 : 0
-  bucket                  = aws_s3_bucket.site[0].id
+  bucket                  = aws_s3_bucket.site.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -163,7 +163,6 @@ resource "aws_s3_bucket_public_access_block" "site" {
 }
 
 resource "aws_cloudfront_origin_access_control" "site" {
-  count                             = var.serve_site ? 1 : 0
   name                              = "${replace(local.apex, ".", "-")}-apex-site-oac"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -172,11 +171,10 @@ resource "aws_cloudfront_origin_access_control" "site" {
 
 # ListBucket makes a missing key a 404 instead of a 403.
 data "aws_iam_policy_document" "site" {
-  count = var.serve_site ? 1 : 0
 
   statement {
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.site[0].arn}/*"]
+    resources = ["${aws_s3_bucket.site.arn}/*"]
     principals {
       type        = "Service"
       identifiers = ["cloudfront.amazonaws.com"]
@@ -190,7 +188,7 @@ data "aws_iam_policy_document" "site" {
 
   statement {
     actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.site[0].arn]
+    resources = [aws_s3_bucket.site.arn]
     principals {
       type        = "Service"
       identifiers = ["cloudfront.amazonaws.com"]
@@ -204,7 +202,6 @@ data "aws_iam_policy_document" "site" {
 }
 
 resource "aws_s3_bucket_policy" "site" {
-  count  = var.serve_site ? 1 : 0
-  bucket = aws_s3_bucket.site[0].id
-  policy = data.aws_iam_policy_document.site[0].json
+  bucket = aws_s3_bucket.site.id
+  policy = data.aws_iam_policy_document.site.json
 }

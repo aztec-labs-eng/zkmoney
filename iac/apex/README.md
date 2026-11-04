@@ -19,14 +19,14 @@ The certificate covers every host. A name and its wildcard share one ACM validat
 
 ## Publish the site
 
-`serve_site` tiers publish `apex/bucket` and `apex/distribution-id` facts. Build, then publish:
+Every tier publishes `apex/bucket` and `apex/distribution-id` facts. Build, then publish (a tier without `serve_site` keeps the site out of view):
 
 ```sh
 pnpm --filter @obsidion/marketing-web build
 AWS_PROFILE=zkmoney-<env> .github/scripts/marketing-web-publish.sh <env>
 ```
 
-A tier without the facts is refused.
+A tier that has not been applied since the bucket was added is refused.
 
 ## Apply
 
