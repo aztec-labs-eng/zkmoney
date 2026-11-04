@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: each slice deletes more app source than it adds (see "Slice size"), and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: each slice deletes more app source than it adds (see "Slice scope and size"), and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -21,6 +21,7 @@ Stop, and report back without implementing, when any of these applies:
 - An invariant below seems to block the refactor. Do not work around it.
 - You would need to copy, port or patch `@oxide/*` or `@aztec/*` logic. Upstream it instead (CLAUDE.md rule).
 - An environment failure (build outputs, sandbox, OPFS) is not caused by your change. Report it; do not repair it.
+- You would leave part of the slice's scope as a new issue. Solve it in the slice, or report it. A new issue needs the deferral cap below.
 
 ## Architecture rules for new and converted code
 
@@ -218,9 +219,13 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 - PRs are drafts (`gh pr create --draft`).
 - Rewrite the CLAUDE.md sections your change invalidates, in the same PR.
 
-**Slice size**
+**Slice scope and size**
+- A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
+- The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
-- App source is net-negative over each slice, measured with `scripts/slice-loc.mjs`. A slice that grows needs the owner's sign-off first, and the slice plan records the reason.
+- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count, the open issues in the refactor's Linear project, and app source without `migrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
+- Code that reads or moves an older build's data lives under a `migrations/` directory in its package. Each file there states its removal condition, and `slice-loc` counts the directory apart from app source.
+- A slice opens a new issue only if it closes at least as many existing ones.
 
 **Before a PR opens**
 - Audit its diff against this preamble twice: one Claude pass and one read-only Codex pass. Fix each real finding, or record in the PR why it stands.
@@ -233,7 +238,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 ## Report back with
 
 1. What changed, per PR.
-2. LOC delta for source and tests separately, from `scripts/slice-loc.mjs`.
+2. LOC delta for source, `migrations/` and tests separately, from `scripts/slice-loc.mjs`, and the legacy store count and open issue count at the slice's start and end.
 3. Every invariant above your change touched, and how it is preserved.
 4. Any behavior change. It must match one the task approves; otherwise you should have stopped.
 5. What failed or was not run, with the output.
