@@ -13,6 +13,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { validateHostname } = require("../src/config")
+const { binaryName } = require("../src/tor")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -139,11 +140,46 @@ function assertPackagingInputs(root) {
   return { pageHostname: metadata.pageHostname, passkeyRpId: metadata.passkeyRpId }
 }
 
-// __dirname, not electron-builder's context: the package root is known here and
-// does not depend on the hook's argument shape.
-module.exports = () => {
-  const { pageHostname, passkeyRpId } = assertPackagingInputs(path.resolve(__dirname, ".."))
-  console.log(`preflight: packaging ${pageHostname} (RP ${passkeyRpId})`)
+// electron-builder's Arch enum.
+const ARCH_NAMES = ["ia32", "x64", "armv7l", "arm64", "universal"]
+
+// Every package carries the Tor client for its target, unpacked by scripts/fetch-tor.js from the
+// bundle package.json pins. The setting decides at runtime whether it runs.
+function assertTorBundle(root, platform, arch) {
+  const target = `${platform}-${arch}`
+  const pin = readJson(path.join(root, "package.json")).torBundle
+  const dir = path.join(root, "tor", target)
+  const fetchHint = `run node scripts/fetch-tor.js ${target}`
+  let problem = null
+  if (!pin?.sha256?.[target]) {
+    problem = `package.json torBundle pins no Tor bundle for ${target}`
+  } else if (!fs.existsSync(path.join(dir, binaryName(platform)))) {
+    problem = `tor/${target}/${binaryName(platform)} is missing — ${fetchHint}`
+  } else {
+    let stamp = null
+    try {
+      stamp = readJson(path.join(dir, ".bundle.json"))
+    } catch {
+      // A missing or unreadable stamp is a foreign tree.
+    }
+    if (stamp?.version !== pin.version || stamp?.sha256 !== pin.sha256[target]) {
+      problem = `tor/${target} is not the pinned Tor bundle ${pin.version} — ${fetchHint}`
+    }
+  }
+  if (problem) throw new Error(`Refusing to package — ${problem}`)
+}
+
+// The package root comes from __dirname; the hook's context supplies only the target.
+module.exports = (context) => {
+  const root = path.resolve(__dirname, "..")
+  const { pageHostname, passkeyRpId } = assertPackagingInputs(root)
+  const arch = ARCH_NAMES[context.arch] ?? String(context.arch)
+  assertTorBundle(root, context.electronPlatformName, arch)
+  console.log(
+    `preflight: packaging ${pageHostname} (RP ${passkeyRpId}) with Tor for ` +
+      `${context.electronPlatformName}-${arch}`,
+  )
 }
 module.exports.assertPackagingInputs = assertPackagingInputs
+module.exports.assertTorBundle = assertTorBundle
 module.exports.desktopBuildProblem = desktopBuildProblem

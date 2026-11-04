@@ -4,7 +4,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { assertPackagingInputs } = require("./preflight-package")
+const { assertPackagingInputs, assertTorBundle } = require("./preflight-package")
 
 // RFC 2606 reserved domains: this suite exercises the plumbing, not any real target.
 const NODE_URL = "https://node.example.invalid"
@@ -118,3 +118,65 @@ test("refuses a missing wallet bundle", () => {
     assert.throws(() => assertPackagingInputs(root), /web\/index\.html is missing/)
   })
 })
+
+const TOR_PIN = { version: "16.0", sha256: { "linux-x64": "a".repeat(64) } }
+const TOR_STAMP = { version: TOR_PIN.version, sha256: TOR_PIN.sha256["linux-x64"] }
+
+// A linux-x64 tree carrying the pinned Tor bundle, broken by `change`.
+function withTorFixture(change, body) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-preflight-tor-"))
+  const dir = path.join(root, "tor", "linux-x64")
+  try {
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ torBundle: TOR_PIN }))
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, "tor"), "")
+    fs.writeFileSync(path.join(dir, ".bundle.json"), JSON.stringify(TOR_STAMP))
+    change(dir)
+    body(root)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test("accepts the pinned Tor bundle for the target", () => {
+  withTorFixture(
+    () => {},
+    (root) => assertTorBundle(root, "linux", "x64"),
+  )
+})
+
+test("refuses a target the pin does not cover", () => {
+  withTorFixture(
+    () => {},
+    (root) => {
+      assert.throws(() => assertTorBundle(root, "linux", "arm64"), /pins no Tor bundle/)
+    },
+  )
+})
+
+test("refuses a package without the Tor binary", () => {
+  withTorFixture(
+    (dir) => fs.rmSync(path.join(dir, "tor")),
+    (root) => {
+      assert.throws(() => assertTorBundle(root, "linux", "x64"), /tor\/linux-x64\/tor is missing/)
+    },
+  )
+})
+
+for (const [label, change] of [
+  ["an unstamped Tor bundle", (dir) => fs.rmSync(path.join(dir, ".bundle.json"))],
+  [
+    "another Tor bundle version",
+    (dir) =>
+      fs.writeFileSync(
+        path.join(dir, ".bundle.json"),
+        JSON.stringify({ ...TOR_STAMP, version: "15.0" }),
+      ),
+  ],
+]) {
+  test(`refuses ${label}`, () => {
+    withTorFixture(change, (root) => {
+      assert.throws(() => assertTorBundle(root, "linux", "x64"), /not the pinned Tor bundle 16\.0/)
+    })
+  })
+}
