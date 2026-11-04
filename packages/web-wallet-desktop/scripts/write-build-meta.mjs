@@ -13,6 +13,8 @@ writeFileSync(
     {
       builtAt: new Date().toISOString(),
       bakedNodeUrl: process.env.VITE_NODE_URL,
+      // The /svc/l1 proxy's `default` upstream; the same keyed URL the bundle carries.
+      bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
       pageHostname,
       passkeyRpId,
     },

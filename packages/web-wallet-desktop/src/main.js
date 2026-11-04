@@ -27,6 +27,7 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
+const { createIsolatingProxy } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const {
   BOOTSTRAP_TIMEOUT_MS,
@@ -40,6 +41,7 @@ const { createWalletSession } = require("./walletSession")
 
 let localServer = null
 let l1SubmitServer = null
+let l1Proxy = null
 let walletSession = null
 let tor = null
 let quitting = false
@@ -92,6 +94,8 @@ async function stopEverything() {
   if (l1SubmitServer) {
     await new Promise((resolve) => l1SubmitServer.close(resolve))
   }
+
+  l1Proxy?.destroy()
 }
 
 function readJsonResource(filePath) {
@@ -235,6 +239,10 @@ async function start() {
     console.warn("settings entry point unavailable:", error.message)
   }
 
+  // "off", "starting", "connected" or "restarting"; injected into the page with the bridge.
+  let torState = config.tor.enabled ? "starting" : "off"
+  let torSocksPort = null
+
   // Tor status on the tray tooltip, or the Dock badge on macOS.
   const showTorStatus = (status) => {
     tray?.setToolTip(status ? `zk.money Desktop — Tor ${status}` : "zk.money Desktop")
@@ -259,10 +267,12 @@ async function start() {
       socksPort: await freeLoopbackPort(),
       onProgress: (percent) => showTorStatus(`${percent}%`),
       onExit: () => {
+        torState = "restarting"
         showTorStatus("restarting")
         return restarter.exited()
       },
     }
+    torSocksPort = torOptions.socksPort
     const runTor = async () => {
       showTorStatus("0%")
       const started = await startTorUntilReady(torOptions)
@@ -271,6 +281,7 @@ async function start() {
         return false
       }
       restarter.ready()
+      torState = "connected"
       showTorStatus("connected")
       return true
     }
@@ -317,6 +328,14 @@ async function start() {
   })
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
+  // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
+  l1Proxy = createIsolatingProxy({
+    socksPort: torSocksPort,
+    password: crypto.randomBytes(16).toString("hex"),
+    defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
+    torUp: () => torState === "connected" && Boolean(tor?.running()),
+  })
+
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
     webRoot: servedRoot,
@@ -327,11 +346,14 @@ async function start() {
     proxies: config.proxies,
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
+    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck"],
+      capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
+      tor: { state: torState },
     }),
+    l1Proxy,
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),

@@ -26,6 +26,7 @@ function fixture(overrides = {}) {
   const metadata = {
     builtAt: "2026-09-25T16:25:19.291Z",
     bakedNodeUrl: NODE_URL,
+    bakedL1RpcUrl: "https://l1.example.invalid/v2/key",
     pageHostname: PAGE_HOSTNAME,
     passkeyRpId: PASSKEY_RP_ID,
     ...overrides.metadata,

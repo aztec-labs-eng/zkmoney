@@ -6,7 +6,7 @@ const https = require("node:https")
 const path = require("node:path")
 const { pipeline } = require("node:stream")
 const { isLiveSubmission } = require("./l1SubmitBridge")
-const { matchProxy, proxyRequest } = require("./proxy")
+const { L1_PROXY_PREFIX, matchProxy, proxyRequest } = require("./proxy")
 
 const SETTINGS_PATH = "/desktop-settings"
 const L1_SUBMIT_PATH = "/desktop/l1-submit"
@@ -376,6 +376,8 @@ function createLocalHttpsServer({
   settings = null,
   // { create, get, resolveCheck, openSubmitPage } — enables the /desktop/l1-submit routes.
   l1Submit = null,
+  // createIsolatingProxy's handler — enables /svc/l1/<group>.
+  l1Proxy = null,
   // Launcher-shipped static files (the favicon): urlPath -> { filePath, contentType }. A same-path
   // file in the web root wins.
   launcherAssets = {},
@@ -429,6 +431,11 @@ function createLocalHttpsServer({
     }
 
     if (l1Submit && handleL1SubmitRoute(request, response, requestUrl.pathname, l1Submit)) {
+      return
+    }
+
+    if (l1Proxy && requestUrl.pathname.startsWith(L1_PROXY_PREFIX)) {
+      if (!refuseCrossSite(request, response)) l1Proxy(request, response, requestUrl.pathname)
       return
     }
 
