@@ -6,7 +6,7 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { once } = require("node:events")
-const { freeLoopbackPort, startTor, torrcText } = require("../src/tor")
+const { createTorRestarter, freeLoopbackPort, startTor, torrcText } = require("../src/tor")
 
 // Stands in for tor: checks it was given a torrc, then prints what FAKE_TOR_MODE asks for.
 const FAKE_TOR = `
@@ -190,4 +190,94 @@ test("refuses a missing binary and an invalid port", async () => {
 test("freeLoopbackPort returns a usable port", async () => {
   const port = await freeLoopbackPort()
   assert.ok(Number.isInteger(port) && port > 0 && port < 65536)
+})
+
+// A restarter on a fake clock; `sleep` records its delays and advances the clock.
+function fakeRestarter({ retry = true } = {}) {
+  const log = []
+  let clock = 0
+  let quitting = false
+  const restarter = createTorRestarter({
+    restart: async () => log.push("restart"),
+    askToRetry: async (error) => {
+      log.push(`ask: ${error.message}`)
+      return retry
+    },
+    quit: async () => log.push("quit"),
+    isQuitting: () => quitting,
+    now: () => clock,
+    sleep: async (ms) => {
+      log.push(`sleep ${ms}`)
+      clock += ms
+    },
+  })
+  return {
+    log,
+    restarter,
+    advance: (ms) => (clock += ms),
+    quitNow: () => (quitting = true),
+  }
+}
+
+test("a Tor that exits soon after connecting restarts with backoff, then asks", async () => {
+  const { log, restarter } = fakeRestarter()
+  for (let i = 0; i < 3; i++) {
+    restarter.ready()
+    await restarter.exited()
+  }
+  assert.deepEqual(log, [
+    "sleep 2000",
+    "restart",
+    "sleep 4000",
+    "restart",
+    "ask: Tor stopped 3 times within 30 s of connecting",
+    "restart",
+  ])
+})
+
+test("a stable run resets the fast-exit count", async () => {
+  const { log, restarter, advance } = fakeRestarter()
+  restarter.ready()
+  await restarter.exited()
+  restarter.ready()
+  advance(30_000)
+  await restarter.exited()
+  assert.deepEqual(log, ["sleep 2000", "restart", "sleep 1000", "restart"])
+})
+
+test("quitting at the dialog quits instead of restarting", async () => {
+  const { log, restarter } = fakeRestarter({ retry: false })
+  for (let i = 0; i < 3; i++) {
+    restarter.ready()
+    await restarter.exited()
+  }
+  assert.deepEqual(log.slice(-2), ["ask: Tor stopped 3 times within 30 s of connecting", "quit"])
+})
+
+test("a launcher quitting during the backoff does not restart Tor", async () => {
+  const { log, restarter, quitNow } = fakeRestarter()
+  restarter.ready()
+  const exited = restarter.exited()
+  quitNow()
+  await exited
+  assert.deepEqual(log, ["sleep 2000"])
+})
+
+test("timeout messages give whole seconds without a decimal", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-"))
+  try {
+    const binaryPath = path.join(root, "fake-tor.js")
+    fs.writeFileSync(binaryPath, "setInterval(() => {}, 1000)")
+    const tor = startTor({
+      binaryPath,
+      dataDirectory: path.join(root, "Tor"),
+      socksPort: 9150,
+      bootstrapTimeoutMs: 1000,
+      spawn: (file, args, options) => childProcess.spawn(process.execPath, [file], options),
+    })
+    await assert.rejects(tor.ready(), /within 1 s \(stuck at 0%\)/)
+    await tor.stop()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

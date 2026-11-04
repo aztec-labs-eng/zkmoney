@@ -102,18 +102,23 @@ function download(url, destination, { redirects = 5, idleTimeoutMs = IDLE_TIMEOU
         reject(new Error(`GET ${url}: HTTP ${res.statusCode}`))
         return
       }
-      const out = fs.createWriteStream(destination)
+      out = fs.createWriteStream(destination)
       res.pipe(out)
       out.on("finish", () => out.close(resolve))
-      out.on("error", reject)
-      res.on("error", reject)
-      res.on("aborted", () => reject(new Error(`GET ${url}: connection closed mid-download`)))
+      out.on("error", fail)
+      res.on("error", fail)
+      res.on("aborted", () => fail(new Error(`GET ${url}: connection closed mid-download`)))
     })
+    let out = null
+    const fail = (error) => {
+      out?.destroy()
+      reject(error)
+    }
     // Socket idle time: covers the connect, the wait for headers and any stall in the body.
     req.setTimeout(idleTimeoutMs, () => {
       req.destroy(new Error(`GET ${url}: no data for ${idleTimeoutMs / 1000} s`))
     })
-    req.on("error", reject)
+    req.on("error", fail)
   })
 }
 
@@ -147,9 +152,11 @@ function installBundle(extractedDir, outDir, target) {
   }
   fs.rmSync(outDir, { recursive: true, force: true })
   fs.mkdirSync(path.join(outDir, "licenses"), { recursive: true })
+  const executables = []
   for (const entry of fs.readdirSync(torDir, { withFileTypes: true })) {
     if (!entry.isFile() || entry.name.startsWith("tor-gencert")) continue
     fs.copyFileSync(path.join(torDir, entry.name), path.join(outDir, entry.name))
+    executables.push(entry.name)
   }
   for (const file of bundleFiles(platform)) {
     if (fs.existsSync(path.join(outDir, file))) continue
@@ -163,7 +170,7 @@ function installBundle(extractedDir, outDir, target) {
   }
   // The archive's owner-only modes would lock out other users of an installed app.
   if (platform !== "win32") {
-    for (const file of bundleFiles(platform)) {
+    for (const file of new Set([...bundleFiles(platform), ...executables])) {
       const data = file.startsWith("geoip") || file.startsWith("licenses/")
       fs.chmodSync(path.join(outDir, file), data ? 0o644 : 0o755)
     }

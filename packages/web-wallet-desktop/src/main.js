@@ -28,11 +28,15 @@ const {
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
 const { loadOrCreateCertificate } = require("./tls")
-const { BOOTSTRAP_TIMEOUT_MS, binaryName, bundleKey, freeLoopbackPort, startTor } = require("./tor")
+const {
+  BOOTSTRAP_TIMEOUT_MS,
+  binaryName,
+  bundleKey,
+  createTorRestarter,
+  freeLoopbackPort,
+  startTor,
+} = require("./tor")
 const { createWalletSession } = require("./walletSession")
-
-const TOR_FAST_EXIT_MS = 30_000
-const TOR_MAX_FAST_EXITS = 3
 
 let localServer = null
 let l1SubmitServer = null
@@ -153,7 +157,7 @@ async function askToRetryTor(error) {
     type: "error",
     title: "Tor could not connect",
     message: "zk.money Desktop could not connect to the Tor network.",
-    detail: `${error.message}\n\nTor is turned on in the settings. Retry, or quit and try later.`,
+    detail: `${error.message}\n\nRetry, or quit and try later.`,
     buttons: ["Retry", "Quit"],
     defaultId: 0,
     cancelId: 1,
@@ -240,31 +244,23 @@ async function start() {
   // Before any listener: the wallet never runs with Tor on and not bootstrapped. One SOCKS port
   // per launch, so a restarted Tor keeps the port its consumers hold.
   if (config.tor.enabled) {
-    // A Tor that keeps dying soon after it connects restarts with backoff, then asks.
-    let readyAt = 0
-    let fastExits = 0
     const quit = async () => {
       await stopEverything()
       app.quit()
     }
+    const restarter = createTorRestarter({
+      restart: () => runTor(),
+      askToRetry: askToRetryTor,
+      quit,
+      isQuitting: () => quitting,
+    })
     const torOptions = {
       dataDirectory: path.join(userDataPath, "Tor"),
       socksPort: await freeLoopbackPort(),
       onProgress: (percent) => showTorStatus(`${percent}%`),
-      onExit: async () => {
-        fastExits = Date.now() - readyAt < TOR_FAST_EXIT_MS ? fastExits + 1 : 0
+      onExit: () => {
         showTorStatus("restarting")
-        if (fastExits >= TOR_MAX_FAST_EXITS) {
-          fastExits = 0
-          const error = new Error(
-            `Tor stopped ${TOR_MAX_FAST_EXITS} times within ` +
-              `${TOR_FAST_EXIT_MS / 1000} s of connecting`,
-          )
-          if (!(await askToRetryTor(error))) return quit()
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** fastExits))
-        }
-        if (!quitting) void runTor()
+        return restarter.exited()
       },
     }
     const runTor = async () => {
@@ -274,7 +270,7 @@ async function start() {
         await quit()
         return false
       }
-      readyAt = Date.now()
+      restarter.ready()
       showTorStatus("connected")
       return true
     }
