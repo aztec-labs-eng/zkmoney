@@ -6,11 +6,13 @@ import {
   savingsMoveEta,
   savingsPaybackYears,
   useStore,
-  type SavingsDirection,
-  type SavingsMoveStage,
-  type SavingsMoveTiming,
-  type SavingsPosition,
   WalletError,
+} from "@obsidion/front-core"
+import type {
+  SavingsDirection,
+  SavingsMoveStage,
+  SavingsMoveTiming,
+  SavingsPosition,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -55,7 +57,8 @@ import { apyPercent } from "../EarningsCalculator"
 import { SavingsQuoteChangedError } from "../quoteChanged"
 import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { useSavingsMover, type MoveQuote } from "../savingsMover"
+import { useSavingsMover } from "../savingsMover"
+import type { MoveQuote } from "../savingsMover"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"

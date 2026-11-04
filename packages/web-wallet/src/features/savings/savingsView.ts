@@ -2,21 +2,16 @@
  * What the Savings surfaces show. A deployment with vault positions reads them from the positions
  * engine's stores; one with only Sky's escrow feature reads the escrow source, until D7 retires it.
  */
-import {
-  useSavings,
-  useStore,
-  type Feed,
-  type PositionMoveItem,
-  type PositionsRegistry,
-  type SavingsItem,
-  type SavingsPosition,
+import { useSavings, useStore } from "@obsidion/front-core"
+import type {
+  Feed,
+  PositionMoveItem,
+  PositionsRegistry,
+  SavingsItem,
+  SavingsPosition,
 } from "@obsidion/front-core"
-import {
-  USD_DECIMALS,
-  toUsd,
-  type PositionHolding,
-  type PositionHoldings,
-} from "@obsidion/front-core/positions"
+import { USD_DECIMALS, toUsd } from "@obsidion/front-core/positions"
+import type { PositionHolding, PositionHoldings } from "@obsidion/front-core/positions"
 import { useSession } from "../../session/session"
 
 /** Whether the registry shows a vault position: the Savings surfaces then run on the engine. */

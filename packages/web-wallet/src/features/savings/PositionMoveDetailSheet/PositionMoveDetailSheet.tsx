@@ -1,13 +1,9 @@
 import { useState } from "react"
-import {
-  WalletError,
-  savingsMoveLabel,
-  useResource,
-  useStore,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { WalletError, savingsMoveLabel, useResource, useStore } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { PositionMoveRecord } from "@obsidion/front-core/positions"
-import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import type { StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"

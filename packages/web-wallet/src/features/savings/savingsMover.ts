@@ -12,11 +12,10 @@ import {
   useResource,
   useSavings,
   useStore,
-  type SavingsDirection,
-  type SavingsMoveStage,
-  type SavingsQuote,
 } from "@obsidion/front-core"
-import { positionQuoteFigures, type PositionHolding } from "@obsidion/front-core/positions"
+import type { SavingsDirection, SavingsMoveStage, SavingsQuote } from "@obsidion/front-core"
+import { positionQuoteFigures } from "@obsidion/front-core/positions"
+import type { PositionHolding } from "@obsidion/front-core/positions"
 import { VaultTipExceedsAmountError } from "@obsidion/sdk"
 import { useSession } from "../../session/session"
 import { getConfig } from "../../config/env"

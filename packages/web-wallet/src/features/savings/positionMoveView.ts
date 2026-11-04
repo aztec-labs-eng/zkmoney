@@ -1,13 +1,13 @@
 /** How a vault move reads on a row and its sheet: its state, figure and the position it names. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { savingsMoveLabel, type WithdrawalRecord } from "@obsidion/front-core"
-import {
-  selectPositionMoveState,
-  toUsd,
-  type PositionFigure,
-  type PositionHoldings,
-  type PositionMoveRecord,
-  type PositionMoveState,
+import { savingsMoveLabel } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
+import { selectPositionMoveState, toUsd } from "@obsidion/front-core/positions"
+import type {
+  PositionFigure,
+  PositionHoldings,
+  PositionMoveRecord,
+  PositionMoveState,
 } from "@obsidion/front-core/positions"
 import type { StatusLabel } from "@obsidion/web-ds"
 

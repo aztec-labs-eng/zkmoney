@@ -16,11 +16,13 @@ import {
   useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
-  type FeedItem,
-  type PositionMoveItem,
-  type SavingsItem,
-  type WithdrawalExit,
-  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import type {
+  FeedItem,
+  PositionMoveItem,
+  SavingsItem,
+  WithdrawalExit,
+  WithdrawalRecord,
 } from "@obsidion/front-core"
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"

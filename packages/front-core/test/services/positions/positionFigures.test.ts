@@ -46,8 +46,9 @@ describe("openPositions figures", () => {
     const positions = open(h)
     await positions.readFigures()
     const kept = positions.figures.get()
-    h.deps.routes.assetsOf = () => Promise.reject(new Error("rpc down"))
-    await expect(positions.readFigures()).rejects.toThrow("rpc down")
+    const down = new Error("down")
+    h.deps.routes.assetsOf = () => Promise.reject(down)
+    await expect(positions.readFigures()).rejects.toBe(down)
     expect(positions.figures.get()).toEqual(kept)
   })
 

@@ -70,7 +70,8 @@ import {
   type WithdrawalExit,
 } from "./feedRules"
 import type { Loaded } from "./recordSource"
-import { isPositionMoveSettled, type PositionMoveRecord } from "./positionMoveTransition"
+import { isPositionMoveSettled } from "./positionMoveTransition"
+import type { PositionMoveRecord } from "./positionMoveTransition"
 import type { RecordSet } from "./persistentStore"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 

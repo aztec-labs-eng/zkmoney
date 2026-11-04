@@ -55,7 +55,8 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { selectPositionHoldings, type PositionHoldings } from "@obsidion/front-core/positions"
+import { selectPositionHoldings } from "@obsidion/front-core/positions"
+import type { PositionHoldings } from "@obsidion/front-core/positions"
 import type {
   AlphaAuthService,
   CommitSecretInput,

@@ -1,5 +1,6 @@
 import { ActivityListRow } from "@obsidion/web-ds"
-import { useStore, type WithdrawalRecord } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import type { PositionMoveRecord } from "@obsidion/front-core/positions"
 import { fmt } from "../../../lib/fmt"
 import { wallClock } from "../../../lib/clock"

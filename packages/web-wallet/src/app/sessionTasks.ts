@@ -19,17 +19,16 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
-  type OxideResumeDeps,
-  type PendingRegistrationRecord,
-  type ReadonlyStore,
-  type Resource,
-  type SipaProcessingState,
 } from "@obsidion/front-core"
-import {
-  positionsServiceTasks,
-  type PositionFigures,
-  type PositionMoves,
-} from "@obsidion/front-core/positions"
+import type {
+  OxideResumeDeps,
+  PendingRegistrationRecord,
+  ReadonlyStore,
+  Resource,
+  SipaProcessingState,
+} from "@obsidion/front-core"
+import { positionsServiceTasks } from "@obsidion/front-core/positions"
+import type { PositionFigures, PositionMoves } from "@obsidion/front-core/positions"
 import {
   createWalletSyncSource,
   type ObsidionAccount,

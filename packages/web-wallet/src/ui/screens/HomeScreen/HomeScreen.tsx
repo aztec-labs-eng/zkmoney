@@ -7,8 +7,6 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import {
-  type SavingsDirection,
-  type SavingsPosition,
   savingsEarned,
   savingsEarningsPending,
   selectHome,
@@ -16,6 +14,7 @@ import {
   useStore,
   useResource,
 } from "@obsidion/front-core"
+import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../HighGasNotice"

@@ -12,7 +12,11 @@ import { readPositionFigure } from "./positionFigures"
 import type { PositionFigures, PositionYields } from "./positionFigures"
 import { buildPositionMove, runPositionMove } from "./positionMoveFlows"
 import type { PositionsDeps } from "./positionMoveFlows"
-import { POSITIONS_SETTLE_EVERY_MS, positionsTasks, settlePositionMoves } from "./settlePositionMoves"
+import {
+  POSITIONS_SETTLE_EVERY_MS,
+  positionsTasks,
+  settlePositionMoves,
+} from "./settlePositionMoves"
 import type { Positions } from "./types"
 
 export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed"> {
@@ -64,7 +68,10 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
   const unlisted = catalog.all
     .filter((p) => !shown.has(p.featureId))
     .map((p) => ({ ...p, exitOnly: true }))
-  const listed = listPositions({ ...catalog, listed: [...catalog.listed, ...unlisted] }, rest.conversions)
+  const listed = listPositions(
+    { ...catalog, listed: [...catalog.listed, ...unlisted] },
+    rest.conversions,
+  )
   const deps: PositionsDeps = { ...rest, listed }
   const { routes, account, conversions } = deps
   const now = deps.now ?? Date.now
