@@ -12,9 +12,7 @@ import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  BalanceStorage,
   WalletError,
-  TokenStorage,
   fundingOf,
   readIdentity,
   recordOf,
@@ -30,7 +28,7 @@ import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
-import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
+import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
 import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
@@ -107,20 +105,19 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  const open = session()
   // The fixture has no sync: a balance written once the session's balances start is its read.
-  void session().balances
-  const adapter = new WebStorageAdapter()
-  await TokenStorage.get(adapter).addToken({
+  void open.balances
+  const { balanceStore, tokenRows } = open
+  if (!balanceStore || !tokenRows)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  await tokenRows.put({
     address: DEMO_L2_TOKEN,
     name: WALLET_TOKEN_SYMBOL,
     symbol: WALLET_TOKEN_SYMBOL,
     decimals: 18,
   })
-  await BalanceStorage.get(adapter).updateBalance(
-    `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
-    DEMO_L2_TOKEN,
-    balance,
-  )
+  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
 }
 
 async function seedDeposits(records: SipaDeposit[]): Promise<void> {

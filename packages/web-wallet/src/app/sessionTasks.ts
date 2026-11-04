@@ -19,6 +19,7 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
+  type BalanceStore,
   type Contacts,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
@@ -160,7 +161,7 @@ export function sessionTasks(
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake, contacts } = core
+  const { account, token, wake, contacts, balanceStore } = core
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
@@ -187,6 +188,7 @@ export function sessionTasks(
     account: Resource<ObsidionAccount>,
     token: Resource<TokenService>,
     contacts: Contacts,
+    balanceStore: BalanceStore,
   ) => {
     const scan = transferScan({
       wallet,
@@ -214,7 +216,7 @@ export function sessionTasks(
           contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
-            store: signIn.balances,
+            store: balanceStore,
             scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
             tokenAddress: token.metadata.address,
           },
@@ -285,7 +287,9 @@ export function sessionTasks(
     return { scan, savings, paylinks, tasks }
   }
   const work =
-    signIn && account && token && contacts ? accountWork(signIn, account, token, contacts) : null
+    signIn && account && token && contacts && balanceStore
+      ? accountWork(signIn, account, token, contacts, balanceStore)
+      : null
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())

@@ -9,6 +9,7 @@ import {
   WalletError,
   accountResource,
   createAccountRecord,
+  createBalanceStore,
   createContacts,
   createIdentity,
   type AccountRecord,
@@ -16,6 +17,7 @@ import {
   createOperations,
   createPaylinks,
   createBalances,
+  createTokenRows,
   createMilestones,
   createNotifications,
   createNameClaims,
@@ -33,10 +35,9 @@ import {
   withdrawalTracker,
   type AccountResource,
   type Balances,
-  type BalanceSource,
-  type BalanceStorage,
   type CatchUp,
   type Database,
+  type PersistentStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -50,7 +51,6 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type TokenStorage,
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -61,6 +61,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  Token,
   TokenService,
 } from "@obsidion/sdk"
 import { useEffect } from "react"
@@ -86,10 +87,13 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
-  balances: BalanceStorage
-  tokens: TokenStorage
   auth(wallet: ObsidionWallet): AlphaAuthService
-  createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
+  /** Seeds the wallet token's row in `rows`. */
+  createToken(
+    wallet: ObsidionWallet,
+    account: ObsidionAccount,
+    rows: PersistentStore<Token>,
+  ): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
 }
@@ -160,13 +164,12 @@ export type BroadcastDeps = Pick<
   onIdle(listener: () => void): () => void
 }
 
-const NO_BALANCES: BalanceSource = {
-  load: async () => {},
-  list: () => [],
-  onListChanged: () => () => {},
-}
+const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
-const NO_ROWS = memoryStore({ value: [], loaded: true }).readonly
 
 /**
  * What a session builds before its features: its stores, resources and milestones. `detect` wakes
@@ -176,6 +179,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const { namespace, wallet, contractService, signIn } = deps
   const ended = new AbortController()
   const db = deps.database.scoped(namespace.prefix, ended.signal)
+  // First, so their opens queue before the other stores' migrations: the balance is read first.
+  const balanceStore = signIn ? createBalanceStore({ db }) : null
+  const tokenRows = signIn ? createTokenRows({ db }) : null
   const withdrawals = createWithdrawals({ db })
   const sipaDeposits = createSipaDeposits({
     db,
@@ -231,8 +237,14 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
         })
       : null
   const token: Resource<TokenService> | null =
-    signIn && account
-      ? tokenResource({ wallet, account, contractService, teeSigner, create: signIn.createToken })
+    signIn && account && tokenRows
+      ? tokenResource({
+          wallet,
+          account,
+          contractService,
+          teeSigner,
+          create: (wallet, account) => signIn.createToken(wallet, account, tokenRows),
+        })
       : null
   return {
     deps,
@@ -259,6 +271,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     teeSigner,
     accountRecord,
     contacts,
+    balanceStore,
+    tokenRows,
     account,
     token,
     withdrawalTracker: withdrawalTracker({
@@ -275,7 +289,7 @@ export type SessionCore = ReturnType<typeof openCore>
 
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps) {
-  const { namespace, wallet, contractService, signIn } = deps
+  const { namespace, wallet, contractService } = deps
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -341,6 +355,10 @@ export function openSession(deps: SessionDeps) {
     accountRecord,
     /** The account's contact book; a visitor has none. */
     contacts: core.contacts,
+    /** The account's last balance reads; a visitor has none. */
+    balanceStore: core.balanceStore,
+    /** The account's token rows; a visitor has none. */
+    tokenRows: core.tokenRows,
     /** Null for a visitor. */
     account,
     /** Null for a visitor; built once a route that needs assets demands it. */
@@ -349,11 +367,11 @@ export function openSession(deps: SessionDeps) {
     /** Main's balance: cached until the token is built, then live. */
     get balances() {
       return (balances ??= createBalances(
-        signIn?.balances ?? NO_BALANCES,
+        core.balanceStore?.view ?? NO_RECORDS,
         {
           network: deps.network,
           account: accountRecord?.view ?? NOTHING_STORED,
-          tokens: signIn?.tokens.rows ?? NO_ROWS,
+          tokens: core.tokenRows?.view ?? NO_RECORDS,
           activeToken: token
             ? derived([token], (s) =>
                 s.status === "ready" ? s.value.tokenAddressOrNull?.toString() ?? null : null,

@@ -1,14 +1,13 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
-  BalanceStorage,
   contractServiceResource,
   createOxideTeeSignerSource,
   BroadcastDeferred,
-  TokenStorage,
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
+  type PersistentStore,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -19,6 +18,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
   type ContractService,
+  type Token,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -63,7 +63,6 @@ import {
   type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
@@ -79,24 +78,23 @@ const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
-async function createToken(wallet: ObsidionWallet, account: ObsidionAccount) {
+async function createToken(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  rows: PersistentStore<Token>,
+) {
   const token = await TokenService.create(wallet, account)
-  await seedTokenRow(token)
+  await seedTokenRow(token, rows)
   return token
 }
 
 /** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(token: TokenService) {
+async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
   const address = token.tokenAddressOrNull?.toString()
   const entry = resolveAssetConstants(getConfig().network)[WALLET_TOKEN_SYMBOL]
-  const rows = TokenStorage.get(webStorage)
-  if (!address || !entry || (await rows.getTokens()).some((t) => t.address === address)) return
-  await rows.addToken({
-    address,
-    name: entry.name,
-    symbol: entry.symbol,
-    decimals: entry.decimals,
-  })
+  if (!address || !entry) return
+  const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
+  await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
 /**
@@ -270,8 +268,6 @@ export const pageSessionDeps =
             sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
-              balances: BalanceStorage.get(webStorage),
-              tokens: TokenStorage.get(webStorage),
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken,
               handoff,
