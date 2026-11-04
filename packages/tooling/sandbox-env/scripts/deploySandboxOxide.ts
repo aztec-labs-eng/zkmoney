@@ -59,7 +59,13 @@ import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
 import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
 import { deployMultiStep } from "./lib/sandboxMultiStep.js"
 import { deployVaultPositions, readSandboxVaults } from "./lib/sandboxVaults.js"
-import { MAINNET_SKY, devAccounts, onMainnetFork, wardMainnetTokens } from "./lib/sandboxFork.js"
+import {
+  MAINNET_SKY,
+  MAINNET_UNIVERSAL_ROUTER,
+  devAccounts,
+  onMainnetFork,
+  wardMainnetTokens,
+} from "./lib/sandboxFork.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
   MOCK_TEE_ENV_PATH,
@@ -1415,7 +1421,14 @@ export async function deployLocalOxideSandbox(params: {
         })
       : undefined
     const multiStep =
-      sky && (await deployMultiStep({ client: extendedClient, daiUsds: sky.daiUsds }))
+      sky &&
+      (await deployMultiStep({
+        client: extendedClient,
+        daiUsds: sky.daiUsds,
+        ...((await onMainnetFork(publicClient)) && {
+          mainnet: { universalRouter: MAINNET_UNIVERSAL_ROUTER },
+        }),
+      }))
     // A vault position's moves route through the multi_step executor.
     const vaults = multiStep
       ? await deployVaultPositions({

@@ -65,7 +65,10 @@ A share Portal comes from the deployment's factory, with its own plain executor 
 
 - `svdai`, the Sandbox Vault, a MetaMorpho stand-in: `contracts/src/MockVault.sol`, OpenZeppelin's ERC-4626 over the sandbox DAI, with a liquidity knob (`maxRedeem` and `maxWithdraw` report what can leave now, and a redeem past it reverts with MetaMorpho's `NotEnoughLiquidity()`), a deposit cap (`maxDeposit` is 0 once the vault holds it) and a share price that rises when DAI is sent to it. The package's `build` compiles it with Foundry into `contracts/out`, which the deploy reads, and fails when `forge` is not on `PATH`; `test:native` runs its forge tests.
 - `sky`, Sky savings through the route (`DaiUsds`) over the sUSDS bridge, so the profile lists Sky's position as `fea-vault-sky-<label>`, not `fea-sky-<label>`. On a plain sandbox the sUSDS is `MockSUsds`, which has no `maxDeposit` or `maxRedeem`; oxide's `ERC4626Adapter` calls only `deposit` and `redeem`.
-- `spark-dai`, Spark's `spDAI` (`0x73e65DBD630f90604062f6E02fAb9138e713edD9`), on a mainnet fork.
+- `gauntlet-dai`, Gauntlet DAI Core (`0x500331c9fF24D9d11aee6B07734Aa72343EA74a5`), a Morpho vault, on a mainnet fork.
+- `steakhouse-prime-usdc`, Steakhouse Prime USDC (`0xbeef088055857739C12CD3765F20b7679Def0f51`), a Morpho Vault V2 over USDC, on a mainnet fork. Its moves convert DAI through the LitePSM (`Psm`). Like every Vault V2, it reports `maxDeposit`, `maxRedeem` and `maxWithdraw` as 0, though deposits and redeems work.
+
+Mainnet DAI vaults are thin. Most ERC-4626 depth is in USDC, which needs the `Psm` conversion that the move engine does not build yet.
 
 Turn a mock vault's knobs on the running sandbox with (`--vault <tag>` picks one; the first by default):
 
@@ -80,16 +83,18 @@ pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the sha
 
 ## Mainnet fork
 
-`SANDBOX_L1_FORK_URL=<rpc> SANDBOX_L1_FORK_BLOCK=<n> pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at block `n`, so the real tokens and vaults (DAI, USDC, the LitePSM, Morpho and Aave) are on the sandbox's L1. The rest of the bring-up is unchanged: the Aztec local network, the Oxide stack and the services deploy onto the fork. Start from `pnpm sandbox:down --wipe`, because the relayer keeps its state per sandbox.
+`SANDBOX_L1_FORK_URL=<your mainnet archive RPC> SANDBOX_L1_FORK_BLOCK=26299400 pnpm sandbox:up` starts anvil as a fork of Ethereum mainnet at the pinned block, so the real tokens and vaults (DAI, USDC, the LitePSM, Morpho and Aave) are on the sandbox's L1. The rest of the bring-up is unchanged: the Aztec local network, the Oxide stack and the services deploy onto the fork. Start from `pnpm sandbox:down --wipe`, because the relayer keeps its state per sandbox.
 
-- **RPC.** It must serve state at the pinned block for the whole session, since anvil reads accounts and slots lazily. A block more than 128 behind the head needs an archive node. `https://eth.drpc.org`'s free tier worked, with no rate-limit errors.
+- **RPC.** It must serve state at the pinned block for the whole session, since anvil reads accounts and slots lazily, so it needs an archive node. Pass it only through the environment.
+- **Pinned block.** At 26299400 Gauntlet DAI Core and Steakhouse Prime USDC take deposits. From about block 26303000 the Morpho markets of Gauntlet DAI Core are at their caps, and its `maxDeposit` is 0.
 - **Block time.** After forking, the bring-up mines one block at wall-clock time, because the Aztec node refuses an L1 whose newest block is old. A pinned block of any age works.
 - **Cost.** A fresh bring-up took 173 s, about as long as a plain one. Anvil used 214 MB, and the whole stack about 6 GB.
 - **Chain id.** It stays 31337, so the profile's `sandbox` network and every service work as they do on a plain anvil. Signatures over a mainnet token's cached chain-1 domain separator do not verify.
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, and the bring-up clears that code. Their mainnet nonces stay, so the contract addresses differ from a plain sandbox's.
 - **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1.
 - **Fee token and Sky.** The fee token is mainnet DAI, and Sky savings is mainnet's: USDS, sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`), which the Sky executors and the `multi_step` converter adapter bind. No Sky mock is deployed. The deploy makes each dev account a DAI and USDS ward, so every funding path mints real DAI and USDS with the same `mint(address,uint256)` as on a plain sandbox. DAI's `permit` does not verify, because its domain separator is chain 1's.
-- **Vaults.** The deploy bridges the `address` entries of `vaults.json`, such as `spark-dai`. Gauntlet's `gtDAIcore` is not listed, because its Morpho markets are at their caps (`maxDeposit` 0) at recent blocks.
+- **Vaults.** The deploy bridges the `address` entries of `vaults.json`, such as `gauntlet-dai`.
+- **Adapters.** `fea-multistep-<label>` also carries `makerPsmAdapter` and `uniswapV3Adapter`, the latter over Uniswap's Universal Router (`0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af`). A plain sandbox has neither, since it has no PSM or router.
 
 ## The Obsidion contracts
 

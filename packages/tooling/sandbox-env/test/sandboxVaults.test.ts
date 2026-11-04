@@ -19,13 +19,18 @@ const listFile = (list: unknown): string => {
 }
 
 describe("readSandboxVaults", () => {
-  it("reads the package's list: the mock, Sky over its sUSDS bridge, and Spark DAI on a fork", () => {
+  it("reads the package's list: the mock, Sky over its sUSDS bridge, and two Morpho vaults on a fork", () => {
     expect(
       readSandboxVaults().map(({ tag, conversion, share }) => [tag, conversion, share]),
     ).toEqual([
       ["svdai", "None", { mock: "svDAI" }],
       ["sky", "DaiUsds", { bridge: "susds" }],
-      ["spark-dai", "None", { address: "0x73e65DBD630f90604062f6E02fAb9138e713edD9" }],
+      ["gauntlet-dai", "None", { address: "0x500331c9fF24D9d11aee6B07734Aa72343EA74a5" }],
+      [
+        "steakhouse-prime-usdc",
+        "Psm",
+        { address: "0xbeef088055857739C12CD3765F20b7679Def0f51" },
+      ],
     ])
   })
 

@@ -1,18 +1,23 @@
 /**
  * The `MultiStepExecutor` and the adapters its routes step through, shared by every route of the sandbox deployment.
- * The Sky converter adapter converts through the Sky bring-up's DaiUsds.
+ * The Sky converter adapter converts through the Sky bring-up's DaiUsds. Only a mainnet fork gets the
+ * PSM and Uniswap V3 adapters, which need mainnet's LitePSM and Universal Router.
  */
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import {
   ERC4626AdapterAbi,
   ERC4626AdapterBytecode,
+  MakerPsmAdapterAbi,
+  MakerPsmAdapterBytecode,
   MultiStepExecutorAbi,
   MultiStepExecutorBytecode,
   PortalDepositAdapterAbi,
   PortalDepositAdapterBytecode,
   SkyConverterAdapterAbi,
   SkyConverterAdapterBytecode,
+  UniswapV3AdapterAbi,
+  UniswapV3AdapterBytecode,
 } from "@oxide/l1-contracts/artifacts.js"
 import type { Abi, Address, Hex } from "viem"
 
@@ -21,11 +26,14 @@ export interface MultiStepContracts {
   erc4626Adapter: Address
   portalDepositAdapter: Address
   skyConverterAdapter: Address
+  makerPsmAdapter?: Address
+  uniswapV3Adapter?: Address
 }
 
 export async function deployMultiStep(params: {
   client: ExtendedViemWalletClient
   daiUsds: Address
+  mainnet?: { universalRouter: Address }
 }): Promise<MultiStepContracts> {
   const deploy = async (abi: Abi, bytecode: Hex, args: readonly unknown[] = []): Promise<Address> =>
     (await deployL1Contract(params.client, abi, bytecode, args)).address.toString() as Address
@@ -38,5 +46,11 @@ export async function deployMultiStep(params: {
     skyConverterAdapter: await deploy(SkyConverterAdapterAbi, SkyConverterAdapterBytecode, [
       params.daiUsds,
     ]),
+    ...(params.mainnet && {
+      makerPsmAdapter: await deploy(MakerPsmAdapterAbi, MakerPsmAdapterBytecode),
+      uniswapV3Adapter: await deploy(UniswapV3AdapterAbi, UniswapV3AdapterBytecode, [
+        params.mainnet.universalRouter,
+      ]),
+    }),
   }
 }
