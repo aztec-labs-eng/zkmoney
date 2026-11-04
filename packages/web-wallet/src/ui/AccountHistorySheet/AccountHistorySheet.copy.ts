@@ -14,6 +14,8 @@ export default {
   checking: "Checking the earlier address…",
   incomplete: "Couldn't check this address",
   tryAgain: "Try again",
+  unclaimed: "Funds may be waiting here",
+  unclaimedNote: "Sign in with your first passkey to check it.",
   nothing: "No funds found",
   checkAgain: "Check again",
   foundCaption: "found at the earlier address",

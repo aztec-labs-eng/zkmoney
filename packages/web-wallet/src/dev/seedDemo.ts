@@ -106,6 +106,8 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  // The fixture has no sync: a balance written once the session's balances start is its read.
+  void session().balances
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
     address: DEMO_L2_TOKEN,

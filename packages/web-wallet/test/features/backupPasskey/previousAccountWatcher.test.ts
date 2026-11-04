@@ -111,6 +111,11 @@ vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
 vi.mock("../../../src/features/token/l2TokenService", () => ({ l2TokenService: h.l2TokenService }))
 vi.mock("../../../src/features/token/oxideToken", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/token/oxideToken")>()),
+  bridgeOfToken: async (token: string) => {
+    const bridge = [h.feeTuple, h.savingsTuple].find((tuple) => tuple?.l2Token === token)
+    if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
+    return bridge
+  },
   txAmountCap: async (_client: unknown, portal: string) => h.caps[portal] ?? 10n ** 19n,
   teeSignerOfToken: async () => ({ signer: true }),
 }))
@@ -364,6 +369,17 @@ describe("finding and registering the previous account", () => {
     expect(h.saved).toBe(PREVIOUS_KEY)
   })
 
+  it("finds and saves the account for the session's opening task, registering nothing", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+
+    expect(await watcher.locate(pxe.wallet)).toBe(PREVIOUS_KEY)
+    expect(h.saved).toBe(PREVIOUS_KEY)
+    expect(pxe.created).toHaveLength(0)
+    expect(h.pipeline.passFor).not.toHaveBeenCalled()
+  })
+
   it("names the previous account to its history scan once registered, and none without a session", async () => {
     const pxe = fakeWallet()
     signIn(ROOT)
@@ -506,6 +522,7 @@ describe("the check", () => {
     expect(watcher.state.get()).toMatchObject({
       address: PREVIOUS_KEY,
       holdings: [main(2n * ONE)],
+      claimsIncomplete: false,
       signs: true,
     })
   })
@@ -518,7 +535,11 @@ describe("the check", () => {
     const watcher = getPreviousAccountWatcher()
 
     expect(await watcher.check(pxe.wallet)).toBe(false)
-    expect(watcher.state.get()).toMatchObject({ holdings: [main(ONE)], check: "incomplete" })
+    expect(watcher.state.get()).toMatchObject({
+      holdings: [main(ONE)],
+      check: "incomplete",
+      claimsIncomplete: true,
+    })
   })
 
   it("publishes a check while it runs, and joins a second one to it", async () => {

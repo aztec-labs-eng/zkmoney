@@ -124,6 +124,22 @@ function Status({
           />
         </>
       )
+    case "unclaimed":
+      return (
+        <>
+          <div className={styles.status}>
+            <Icon name="alert-circle" size={40} color="var(--accent-pink)" />
+            <span className={styles.statusTitle}>{copy.unclaimed}</span>
+          </div>
+          <p className={`ww-sheet__note ${styles.note}`}>{copy.unclaimedNote}</p>
+          <PrimaryGradientButton
+            buttonStyle="dark"
+            title={copy.checkAgain}
+            isDisabled={!check}
+            onClick={check}
+          />
+        </>
+      )
     case "empty":
       return (
         <>

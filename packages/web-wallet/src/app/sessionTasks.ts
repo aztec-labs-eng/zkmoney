@@ -13,6 +13,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
   rebuildPaylinks,
@@ -262,6 +263,7 @@ export function sessionTasks(
     if (previous) {
       stops.push(() => previous.stop())
       tasks.push(
+        previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
         previousAccountHistory({ wallet, account, read: () => previous.readHistory() }),
         previousAccountScan({
           wallet,

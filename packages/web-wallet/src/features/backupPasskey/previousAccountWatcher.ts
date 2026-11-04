@@ -6,7 +6,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { Address } from "viem"
 import {
   bestEffort,
   deriveBootstrapKey,
@@ -30,7 +29,6 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
-import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { openedSession, session as current } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
@@ -40,9 +38,8 @@ import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { singleKeyAccount } from "../registration/sponsorAccounts"
-import { getSavingsTuple } from "../savings/savingsGateway"
 import { l2TokenService } from "../token/l2TokenService"
-import { txAmountCap } from "../token/oxideToken"
+import { backupMoveTokens, moveCap } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime"
 
 /** How a move ended, or the error that ended it. */
@@ -64,6 +61,8 @@ export interface PreviousAccountState {
   address?: string
   /** What the last complete read found, Main first; absent before one. */
   holdings?: readonly PreviousHolding[]
+  /** The last check's claims pass fell short, so deposits may still wait there unclaimed. */
+  claimsIncomplete?: boolean
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   /** The last check: running, read in full, or cut short; absent before one. */
@@ -106,8 +105,6 @@ interface Previous {
 interface HeldToken {
   kind: PreviousHolding["kind"]
   l2Token: string
-  /** Its portal, which caps one transfer of it. */
-  portal: Address
 }
 
 /** One session signer on a wallet, and the previous account it found. */
@@ -142,6 +139,11 @@ export class PreviousAccountWatcher {
     const { address, refusals, cap } = this.store.get()
     if (address) this.kept = { address, refusals, cap }
     this.store.set(NONE)
+  }
+
+  /** The previous account of the session signed in on `wallet`, saved for the feed and the bell. */
+  async locate(wallet: ObsidionWallet): Promise<string | undefined> {
+    return (await (await this.current(wallet)).found)?.address.toString()
   }
 
   /**
@@ -215,7 +217,10 @@ export class PreviousAccountWatcher {
       ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
         l2TokenService(wallet, account, l2Token),
       )
-    return (await this.read(life, previous, account)) && !!claims?.completed
+    const claimed = !!claims?.completed
+    const read = await this.read(life, previous, account)
+    if (life === this.life) this.patch({ claimsIncomplete: !claimed })
+    return read && claimed
   }
 
   /**
@@ -324,8 +329,8 @@ export class PreviousAccountWatcher {
       const state = this.state.get()
       const same = state.address === key
       const { refusals, cap }: Streak = same ? state : this.kept?.address === key ? this.kept : NONE
-      const holdings = same ? state.holdings : undefined
-      this.patch({ holdings, address: key, signs: previous.signs, refusals, cap })
+      const { holdings, claimsIncomplete } = same ? state : NONE
+      this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs, refusals, cap })
     }
     return previous
   }
@@ -422,27 +427,16 @@ function saveFound(address: string | undefined): void {
   if (saved) void bestEffort("unknown", saved.save(address))
 }
 
-/** Main's token, then Savings' shares where the deployment has Savings. */
+/** The tokens a backup add moves, Main's first: the ones the previous account can hold. */
 function tokensOf(previous: Previous): Promise<HeldToken[]> {
-  previous.tokens ??= heldTokens().catch((err: unknown) => {
-    previous.tokens = undefined
-    throw err
-  })
+  previous.tokens ??= backupMoveTokens().then(
+    (tokens) => tokens.map((l2Token, i) => ({ kind: i === 0 ? "main" : "savings", l2Token })),
+    (err: unknown) => {
+      previous.tokens = undefined
+      throw err
+    },
+  )
   return previous.tokens
-}
-
-async function heldTokens(): Promise<HeldToken[]> {
-  const config = getConfig()
-  const [main, savings] = await Promise.all([
-    getFeeTokenBridgeTuple(config),
-    getSavingsTuple(config),
-  ])
-  const token = (kind: HeldToken["kind"], tuple: typeof main): HeldToken => ({
-    kind,
-    l2Token: requireTupleField(tuple, "l2Token"),
-    portal: requireTupleField(tuple, "portal") as Address,
-  })
-  return savings ? [token("main", main), token("savings", savings)] : [token("main", main)]
 }
 
 /** `token`'s dust floor, read once per account. */
@@ -499,7 +493,7 @@ async function moveDeps(
         await getWebOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
-    cap: cap ?? (await txAmountCap(l1PublicClient(getConfig()), token.portal)),
+    cap: cap ?? (await moveCap(token.l2Token)),
     dust: await dustOf(previous, account, token),
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
