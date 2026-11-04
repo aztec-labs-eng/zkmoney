@@ -1,7 +1,7 @@
-# Blocks the merge while the PR description's "Required before merging" checklist has an open
-# item. Make the "Merge checklist" job a required status check in the branch's protection rules or
+# Blocks the merge while the PR description's "Required before merging" section has an open item.
+# Make the "Merge requirements" job a required status check in the branch's protection rules or
 # ruleset.
-name: Merge checklist
+name: Merge requirements
 
 on:
   pull_request:
@@ -14,18 +14,18 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: merge-checklist-${{ github.event.pull_request.number }}
+  group: merge-requirements-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  merge-checklist:
-    name: Merge checklist
+  merge-requirements:
+    name: Merge requirements
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: node .github/scripts/merge-checklist.mjs sync
+      - run: node .github/scripts/merge-requirements.mjs sync
         env:
           GITHUB_TOKEN: ${{ github.token }}

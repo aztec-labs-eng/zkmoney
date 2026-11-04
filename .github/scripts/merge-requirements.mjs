@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// merge-checklist: fails while the PR description's "Required before merging" checklist has an
+// merge-requirements: fails while the PR description's "Required before merging" section has an
 // open item, so a required status check can block the merge. Standalone and dependency-free
 // (Node 18+): a repository copies this one file into its tree and runs it from CI. The sf plugin's
-// merge-checklist skill installs it.
+// merge-requirements skill installs it.
 //
-// The checklist is the part of the PR body between these two lines:
+// The section is the part of the PR body between these two lines:
 //
-//   <!-- merge-checklist:start -->
-//   <!-- merge-checklist:end -->
+//   <!-- merge-requirements:start -->
+//   <!-- merge-requirements:end -->
 //
 // Each `- [ ]` or `- [x]` line between them is an item. An item may end with a condition, checked
 // against the PR's files, that then alone decides whether the item is resolved:
@@ -18,9 +18,9 @@
 // tracked file those git pathspecs match. An item with no condition is resolved when its box is
 // ticked.
 //
-// Usage: node merge-checklist.mjs [check|sync] [--body-file <path|->] [--repo <dir>]
+// Usage: node merge-requirements.mjs [check|sync] [--body-file <path|->] [--repo <dir>]
 //
-//   check  (default) Exit 1 if any item is open, else 0. A body with no checklist passes.
+//   check  (default) Exit 1 if any item is open, else 0. A body with no section passes.
 //   sync   Set each conditioned item's box to match its condition, then check. On a pull_request
 //          event it writes a changed body back to the PR; with --body-file it prints the synced
 //          body on stdout and the report on stderr.
@@ -29,13 +29,13 @@
 // fresh from the API when GITHUB_TOKEN is set. --repo is the git checkout of the PR head that
 // conditions are checked against (default: the working directory).
 //
-// Exit codes: 0 every item resolved, 1 an item is open or the checklist is malformed, 2 bad usage.
+// Exit codes: 0 every item resolved, 1 an item is open or the section is malformed, 2 bad usage.
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const START = '<!-- merge-checklist:start -->';
-const END = '<!-- merge-checklist:end -->';
+const START = '<!-- merge-requirements:start -->';
+const END = '<!-- merge-requirements:end -->';
 const ITEM = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$/;
 const CONDITION = /<!--\s*resolved-when:\s*(.*?)\s*-->/;
 const ABSENT = /^absent\s+"([^"]+)"(?:\s+in\s+(.+))?$/;
@@ -59,8 +59,8 @@ function parseArgs(argv) {
   return opts;
 }
 
-// The checklist's items, each with the index of its line. Null when the body has no checklist.
-function parseChecklist(body) {
+// The section's items, each with the index of its line. Null when the body has no section.
+function parseRequirements(body) {
   const lines = body.split('\n');
   const start = lines.findIndex((line) => line.trim() === START);
   if (start === -1) return null;
@@ -165,7 +165,7 @@ let log = console.log;
 const escapeData = (s) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 
 function warn(message) {
-  if (inActions()) log(`::warning title=Merge checklist::${escapeData(message)}`);
+  if (inActions()) log(`::warning title=Merge requirements::${escapeData(message)}`);
   else log(`warning: ${message}`);
 }
 
@@ -177,17 +177,17 @@ function report(items, first) {
     else if (item.condition) note = ` (resolved when ${item.condition})`;
     log(`${item.resolved ? '[x]' : '[ ]'} ${item.label}${note}`);
     if (!item.resolved && inActions()) {
-      log(`::error title=Merge checklist::${escapeData(item.label)}`);
+      log(`::error title=Merge requirements::${escapeData(item.label)}`);
     }
   }
-  if (!first) warn('the merge checklist is not the first section of the PR description');
+  if (!first) warn('the merge requirements are not the first section of the PR description');
   const summary = open.length
     ? `${open.length} of ${items.length} item(s) must be resolved before merging`
     : `all ${items.length} item(s) resolved`;
   log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const rows = items.map((item) => `- [${item.resolved ? 'x' : ' '}] ${item.label}`).join('\n');
-    const markdown = `### Merge checklist\n\n${summary}.\n\n${rows}\n`;
+    const markdown = `### Merge requirements\n\n${summary}.\n\n${rows}\n`;
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
   }
   return open.length ? 1 : 0;
@@ -202,35 +202,35 @@ async function main() {
     ? await currentBody(pr)
     : readFileSync(opts.bodyFile === '-' ? 0 : opts.bodyFile, 'utf8');
   const body = raw.replace(/\r\n/g, '\n');
-  const checklist = parseChecklist(body);
-  if (!checklist) {
+  const requirements = parseRequirements(body);
+  if (!requirements) {
     if (printBody) process.stdout.write(body);
-    log('no merge checklist in the PR description');
+    log('no merge requirements in the PR description');
     return 0;
   }
-  const items = resolveItems(checklist.items, opts.repo);
+  const items = resolveItems(requirements.items, opts.repo);
   if (opts.mode === 'sync') {
-    const next = syncedBody(checklist.lines, items);
+    const next = syncedBody(requirements.lines, items);
     if (printBody) process.stdout.write(next);
     else if (next !== body && pr.token) {
       try {
         await api(pr, 'PATCH', { body: next });
-        log('updated the checklist in the PR description');
+        log('updated the merge requirements in the PR description');
       } catch (error) {
         warn(`could not update the PR description (${error.message}); conditions still decide`);
       }
     } else if (next !== body) {
-      warn('the checklist boxes are out of date and there is no GITHUB_TOKEN to update them');
+      warn('the boxes are out of date and there is no GITHUB_TOKEN to update them');
     }
   }
-  return report(items, checklist.first);
+  return report(items, requirements.first);
 }
 
 main().then(
   (code) => process.exit(code),
   (error) => {
-    console.error(`merge-checklist: ${error.message}`);
-    if (inActions()) console.log(`::error title=Merge checklist::${escapeData(error.message)}`);
+    console.error(`merge-requirements: ${error.message}`);
+    if (inActions()) console.log(`::error title=Merge requirements::${escapeData(error.message)}`);
     process.exit(error instanceof UsageError ? 2 : 1);
   },
 );
