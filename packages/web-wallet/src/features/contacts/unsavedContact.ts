@@ -51,7 +51,7 @@ export async function lookUpUnsavedContact(
     // This device's own sends are their operations, beside the chain's rows.
     const rows = [
       ...(await loadRecords(transfers.query("peer", tag))),
-      ...reads.transfers.get().records,
+      ...(await loadRecords(reads.transfers)),
     ]
     const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)
     return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
