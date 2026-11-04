@@ -145,3 +145,10 @@ test("a SIPA's set is found by factory and table, and by implementation among se
   )
   assert.equal(of({ sipaFactory: a("c1"), forwardingTable: a("a2") }), undefined)
 })
+
+test("earlier sets are frozen with the tuple", () => {
+  const doc = manifest([{ updatedAt: "2026-10-01T00:00:00.000Z", ...set("a") }])
+  const { priorSipaGenerations } = tupleOf(doc)
+  assert.ok(Object.isFrozen(priorSipaGenerations))
+  assert.ok(Object.isFrozen(priorSipaGenerations[0]))
+})
