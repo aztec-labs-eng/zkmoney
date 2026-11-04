@@ -10,8 +10,7 @@ import {
   retiredSipaDeposit,
   SavingsMoveStorage,
   TRANSACTIONS_STORAGE_KEY,
-  TRANSFER_SCAN_CURSOR_PREFIX,
-  transferScanNetworkOf,
+  scannedNetworks,
   type RetiredDatabase,
   type SavingsMoveRecord,
   type WithdrawalRecord,
@@ -79,7 +78,7 @@ const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
     ...overrides,
   } as WithdrawalRecord)
 
-const cursorKey = (networkId: string) => `${TRANSFER_SCAN_CURSOR_PREFIX}${networkId}/${ACCOUNT}`
+const cursorKey = (networkId: string) => `@obsidion/transfer-scan/cursor/v1/${networkId}/${ACCOUNT}`
 
 const retired = retiredDatabaseOf
 
@@ -547,13 +546,14 @@ describe("retiredSipaDeposit", () => {
   })
 })
 
-describe("transferScanNetworkOf", () => {
-  it("reads the network off a cursor key, with or without an endpoint scope", () => {
-    expect(transferScanNetworkOf(cursorKey(OLD))).toBe(OLD)
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}${OLD}/abc123/${ACCOUNT}`)).toBe(
-      OLD,
-    )
-    expect(transferScanNetworkOf(`${TRANSFER_SCAN_CURSOR_PREFIX}/${ACCOUNT}`)).toBeUndefined()
-    expect(transferScanNetworkOf("@obsidion/transfer-scan/joined/v1/0xold/0xacc")).toBeUndefined()
+describe("scannedNetworks", () => {
+  it("reads the networks off cursor keys in both layouts, with or without an endpoint scope", () => {
+    const db = retired("7", {
+      [cursorKey(OLD)]: "1",
+      [`acct/transferScanCursor/0xnew/abc123/${ACCOUNT}`]: "2",
+      [`acct/transferScanCursor//${ACCOUNT}`]: "3",
+      "@obsidion/transfer-scan/joined/v1/0xother/0xacc": "4",
+    })
+    expect([...scannedNetworks(db)].sort()).toEqual(["0xnew", OLD].sort())
   })
 })

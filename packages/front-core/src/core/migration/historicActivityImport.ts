@@ -23,10 +23,7 @@ import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalRecord } from "../services/b
 import { storedWithdrawals, type Withdrawals } from "../../engine/withdrawals"
 import { KEY_SAVINGS_MOVES, type SavingsMoveStorage } from "../services/savings/SavingsMoveStorage"
 import type { SavingsMoveRecord } from "../services/savings/types"
-import {
-  TRANSFER_SCAN_CURSOR_PREFIX,
-  transferScanNetworkOf,
-} from "../services/transactions/TransferEventScanner"
+import { scannedNetworks } from "../services/transactions/TransferEventScanner"
 import { logger } from "../../utils/logger"
 
 export const HISTORIC_ACTIVITY_IMPORTED_KEY = "@obsidion/historic-activity/imported/v2"
@@ -183,11 +180,7 @@ function snapshotOf(db: RetiredDatabase): Snapshot {
   const savingsMoves = parseRecords<SavingsMoveRecord>(db.get(KEY_SAVINGS_MOVES), label).filter(
     (r) => typeof r.withdrawalLocalId === "string",
   )
-  const networks = new Set<string>()
-  for (const key of db.keys(TRANSFER_SCAN_CURSOR_PREFIX)) {
-    const id = transferScanNetworkOf(key)
-    if (id) networks.add(id)
-  }
+  const networks = scannedNetworks(db)
   for (const r of [...rows, ...deposits, ...withdrawals]) if (r.networkId) networks.add(r.networkId)
   if (networks.size > 1) {
     logger.warn(
