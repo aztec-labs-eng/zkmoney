@@ -12,6 +12,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { recoveryChunkCount } from "@oxide/oxide-client/submitted_withdrawal.js"
 import { encodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_executor.js"
 
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
@@ -101,8 +102,15 @@ describe("buildSponsoredTeeOperation batch layout", () => {
     ])
     // Riders match by address or ByAny — no class witness.
     expect(assembled.classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
-    // The declared fee prices the rider and the publish_da the finalized batch appends.
-    expect(feeSpy.mock.calls[0]![1]).toEqual([...assembled.innerCalls, { name: "publish_da" }])
+    // The declared fee prices the burn at its own recovery chunks, the rider, and the publish_da
+    // the finalized batch appends.
+    const [auth, withdraw, ...riders] = assembled.innerCalls
+    expect(feeSpy.mock.calls[0]![1]).toEqual([
+      auth,
+      { ...withdraw, recoveryChunks: recoveryChunkCount(withdrawOp() as never) },
+      ...riders,
+      { name: "publish_da" },
+    ])
   })
 
   it("counts riders against MAX_SPONSORED_CALLS", async () => {
