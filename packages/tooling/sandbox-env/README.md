@@ -65,7 +65,7 @@ A share Portal comes from the deployment's factory, with its own plain executor 
 
 - `svdai`, the Sandbox Vault, a MetaMorpho stand-in: `contracts/src/MockVault.sol`, OpenZeppelin's ERC-4626 over the sandbox DAI, with a liquidity knob (`maxRedeem` and `maxWithdraw` report what can leave now, and a redeem past it reverts with MetaMorpho's `NotEnoughLiquidity()`), a deposit cap (`maxDeposit` is 0 once the vault holds it) and a share price that rises when DAI is sent to it. The package's `build` compiles it with Foundry into `contracts/out`, which the deploy reads, and fails when `forge` is not on `PATH`; `test:native` runs its forge tests.
 - `sky`, Sky savings through the route (`DaiUsds`) over the sUSDS bridge, so the profile lists Sky's position as `fea-vault-sky-<label>`, not `fea-sky-<label>`. On a plain sandbox the sUSDS is `MockSUsds`, which has no `maxDeposit` or `maxRedeem`; oxide's `ERC4626Adapter` calls only `deposit` and `redeem`.
-- On a mainnet fork, real vaults: `gauntlet-dai-core` and `aave-dai` (`None`), and USDC vaults that list as `no route` until a `Psm` conversion exists. Mainnet DAI vaults are thin; the depth is in USDC.
+- On a mainnet fork, real vaults: `gauntlet-dai-core` and `aave-dai` (`None`), and USDC vaults through `Psm` (the LitePSM in, Uniswap v3 out, over the fork's Maker PSM and Uniswap v3 adapters on `fea-multistep-<label>`). Mainnet DAI vaults are thin; the depth is in USDC.
 
 Turn a mock vault's knobs on the running sandbox with (`--vault <tag>` picks one; the first by default):
 
@@ -89,7 +89,7 @@ pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the sha
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, and the bring-up clears that code. Their mainnet nonces stay, so the contract addresses differ from a plain sandbox's.
 - **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1.
 - **Fee token and Sky.** The fee token is mainnet DAI, and Sky savings is mainnet's: USDS, sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`), which the Sky executors and the `multi_step` converter adapter bind. No Sky mock is deployed. The deploy makes each dev account a DAI and USDS ward, so every funding path mints real DAI and USDS with the same `mint(address,uint256)` as on a plain sandbox. DAI's `permit` does not verify, because its domain separator is chain 1's.
-- **Vaults.** The deploy bridges the `address` entries of `vaults.json` that have code on the fork. Gauntlet DAI Core (`gtDAIcore`) takes deposits up to block 26300957 and is full (`maxDeposit` 0) from 26300958 to at least 26343000, so the runbook pins 26300000. Morpho Vaults V2, such as Steakhouse Prime USDC, answer 0 to every `max*` read, which the move quote takes as a full vault.
+- **Vaults.** The deploy bridges the `address` entries of `vaults.json` that have code on the fork. Gauntlet DAI Core (`gtDAIcore`) takes deposits up to block 26300957 and is full (`maxDeposit` 0) from 26300958 to at least 26343000, so the runbook pins 26300000. Morpho Vaults V2, such as Steakhouse Prime USDC, answer 0 to every `max*` read, so the route simulation decides whether a vault takes a move.
 
 ### Runbook: DAI into a real vault and back
 
