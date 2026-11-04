@@ -40,6 +40,9 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { backupRotationRecords } from "../features/backupPasskey/backupRotationStore"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -110,6 +113,23 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
   new Map(),
 ).readonly
 
+const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
+  kind: "none",
+}).readonly
+
+/** Settings → Account history: a session with no previous-account watcher has no event. */
+function accountHistory(core: SessionCore): ReadonlyStore<AccountHistory> {
+  if (!core.deps.signIn?.previousAccount) return NO_HISTORY
+  return derived(
+    [
+      getPreviousAccountWatcher().state,
+      core.savedPreviousAccount.address,
+      backupRotationRecords(),
+    ] as const,
+    (state, saved, rotations) => selectAccountHistory(state, saved, rotations.value),
+  )
+}
+
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
   const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
@@ -137,6 +157,7 @@ function views(core: SessionCore) {
   )
   // Home: the window, with every pending row, escrowed link and request payment.
   const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
+  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     reads,
@@ -146,6 +167,10 @@ function views(core: SessionCore) {
     contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
+    /** Only Settings reads it, so it is built on first read. */
+    get accountHistory() {
+      return (history ??= accountHistory(core))
+    },
   }
 }
 

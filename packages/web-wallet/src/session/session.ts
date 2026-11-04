@@ -391,6 +391,10 @@ export function openSession(deps: SessionDeps) {
     get bell() {
       return features.views().bell
     },
+    /** Settings → Account history. */
+    get accountHistory() {
+      return features.views().accountHistory
+    },
     /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
     close: () => {
       runtime.stop()

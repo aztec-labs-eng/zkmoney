@@ -91,6 +91,12 @@ function checkStatus(
   return found(undefined, "move")
 }
 
+/** What the Settings row shows: no event, one, or one whose check found funds. */
+export function selectHistoryRow(history: AccountHistory): "none" | "one" | "found" {
+  if (history.kind === "none") return "none"
+  return history.status.kind === "found" ? "found" : "one"
+}
+
 /** What the found funds are worth in Main's unit; undefined while Savings' shares have no price. */
 export function selectHeldTotal(held: readonly PreviousHolding[]): bigint | undefined {
   let total = 0n

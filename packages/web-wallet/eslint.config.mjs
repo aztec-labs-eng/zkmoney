@@ -242,5 +242,6 @@ export default migrated({
     "test/platform/auth/retiredSession.test.ts",
     "test/features/backupPasskey/backupReminderLine.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
+    "test/features/backupPasskey/backupRotationRecords.test.ts",
   ],
 })

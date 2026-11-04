@@ -12,23 +12,10 @@ import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { useHideBalances } from "../../../ui/prefs"
-import {
-  selectAccountHistory,
-  selectHeldTotal,
-  type AccountHistory,
-  type CheckStatus,
-} from "../accountHistory"
-import { useBackupRotations } from "../backupRotationStore"
+import { selectHeldTotal, type CheckStatus } from "../accountHistory"
 import { getPreviousAccountWatcher } from "../previousAccountWatcher"
 import copy from "./AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
-
-/** Account history as the session knows it now. */
-export function useAccountHistory(): AccountHistory {
-  const state = useStore(getPreviousAccountWatcher().state)
-  const saved = useStore(useSession().savedPreviousAccount.address)
-  return selectAccountHistory(state, saved, useBackupRotations())
-}
 
 /**
  * Settings → Account history: each change that moved the account to a new address, with an
@@ -36,9 +23,10 @@ export function useAccountHistory(): AccountHistory {
  * prompt.
  */
 export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
-  const history = useAccountHistory()
+  const session = useSession()
+  const history = useStore(session.accountHistory)
   const watcher = getPreviousAccountWatcher()
-  const wallet = useResource(useSession().wallet)
+  const wallet = useResource(session.wallet)
   const [hideBal] = useHideBalances()
   const leave = useRef<AbortController | undefined>(undefined)
   useEffect(() => {

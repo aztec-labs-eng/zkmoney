@@ -35,10 +35,8 @@ import { ConfigProfileModal } from "../../dev/ConfigProfileModal"
 import { useRegistrationTagChangeable } from "../../features/registration/openRegistration"
 import { ChooseNameSheet } from "../../features/deposit/ChooseNameSheet/ChooseNameSheet"
 import { claimChosenName } from "../../features/onboarding/oxideOnboarding"
-import {
-  AccountHistorySheet,
-  useAccountHistory,
-} from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
+import { selectHistoryRow } from "../../features/backupPasskey/accountHistory"
+import { AccountHistorySheet } from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet"
 import historyCopy from "../../features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 
 // ponytail: hoist to config once a FAQ page exists.
@@ -97,7 +95,7 @@ export function SettingsScreen() {
   const tagChangeable = useRegistrationTagChangeable()
   const allowance = useSponsoredAllowance()
   const backupRotation = useBackupRotation()
-  const history = useAccountHistory()
+  const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
   useEffect(() => {
     // Uses change with every sponsored batch, so each visit reads again.
     allowance.refresh()
@@ -201,12 +199,10 @@ export function SettingsScreen() {
             onClick={() => setModal("history")}
             trailing={
               <>
-                {history.kind === "rotation" && history.status.kind === "found" ? (
+                {historyRow === "found" ? (
                   <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
                 ) : (
-                  <Trailing>
-                    {history.kind === "none" ? historyCopy.row.none : historyCopy.row.one}
-                  </Trailing>
+                  <Trailing>{historyCopy.row[historyRow]}</Trailing>
                 )}
                 <RowChevron />
               </>

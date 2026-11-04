@@ -8,6 +8,7 @@ import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-
 import {
   selectAccountHistory,
   selectHeldTotal,
+  selectHistoryRow,
 } from "../../../src/features/backupPasskey/accountHistory"
 import type {
   PreviousAccountState,
@@ -119,6 +120,14 @@ describe("selectAccountHistory", () => {
       note: "failed",
     })
     expect(status({ lastResult: { kind: "stopped" } })).toMatchObject({ action: "move" })
+  })
+})
+
+describe("selectHistoryRow", () => {
+  it("names no event, one, or one whose check found funds", () => {
+    expect(selectHistoryRow(selectAccountHistory(NOTHING, undefined, []))).toBe("none")
+    expect(selectHistoryRow(selectAccountHistory(NOTHING, PREVIOUS, []))).toBe("one")
+    expect(selectHistoryRow(selectAccountHistory(FOUND, undefined, []))).toBe("found")
   })
 })
 
