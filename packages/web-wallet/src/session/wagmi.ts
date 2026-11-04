@@ -12,10 +12,10 @@ import {
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
-import { getConfig, l1ChainFor, l1Transport } from "../config/env"
+import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
-import { createConfig } from "wagmi"
+import { createConfig, type Config } from "wagmi"
 
 const base = darkTheme({
   accentColor: "#a000ff",
@@ -61,25 +61,20 @@ const projectId =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined) ||
   "119816ec622bbdb56824439b1e72e824"
 
-let cached: ReturnType<typeof getDefaultConfig> | undefined
-
 /** wagmi config for RainbowKit: the active network's L1 chain only, over the shared transport. */
-export function wagmiConfig() {
-  if (cached) return cached
-  const config = getConfig()
+export function wagmiConfig(config: WebWalletConfig): Config {
   const chain = l1ChainFor(config.l1ChainId)
   // Capture fixtures do not initialize wallet connectors or their remote configuration clients.
   if (import.meta.env.DEV && isDemoMode()) {
-    cached = createConfig({
+    return createConfig({
       chains: [chain],
       connectors: [],
       multiInjectedProviderDiscovery: false,
       transports: { [chain.id]: l1Transport(config) },
       storage: null,
     })
-    return cached
   }
-  cached = getDefaultConfig({
+  return getDefaultConfig({
     appName: "zk.money",
     appDescription: "Private payments on Ethereum",
     appUrl: window.location.origin,
@@ -125,5 +120,4 @@ export function wagmiConfig() {
     // rk-recent key, so nothing about reconnecting gets harder.
     storage: null,
   })
-  return cached
 }

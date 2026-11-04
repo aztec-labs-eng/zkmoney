@@ -70,6 +70,7 @@ import {
   RECEIVE_TO_ACCOUNT,
   type TicketSignupStash,
 } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
@@ -263,8 +264,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
   let own = deps.own
 
-  const fromPaylink = inputs.ticketSignup && Boolean(peekTicketSignup()) && !routeHandle
-  const ticketFragment = fromPaylink ? peekTicketSignup()?.fragment : undefined
+  const fromPaylink = inputs.ticketSignup && Boolean(peekTicketSignup(tabStash)) && !routeHandle
+  const ticketFragment = fromPaylink ? peekTicketSignup(tabStash)?.fragment : undefined
   const readTicketAttempt = () =>
     ticketFragment ? loadTicketSignupAttempt(own, config.rpId, linkIdentity(ticketFragment)) : null
   const ticketAttempt = (() => {
@@ -405,7 +406,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const go = (to: string) =>
     live().navigate(to, { replace: true, ...(live().next ? { state: { next: live().next } } : {}) })
   // A leftover inbound stash still claims on Home, unless a signup's own claim is spending it.
-  const intoWallet = () => go(peekClaimStash() ? "/" : live().next ?? "/")
+  const intoWallet = () => go(peekClaimStash(tabStash) ? "/" : live().next ?? "/")
   /** Every signup exit into the wallet; the entry is reported for the account's first one only. */
   const enterWallet = () => {
     const report = () =>
@@ -765,7 +766,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const namelessAddress = identity && !identity.handle ? identity.address : undefined
     const { handle } = s()
     return acquireAndClaim(async (signal) => {
-      const ticket = fromPaylink ? peekTicketSignup() : null
+      const ticket = fromPaylink ? peekTicketSignup(tabStash) : null
       if (fromPaylink && !ticket) throw new WalletError("onboarding.linkMissing")
       const ticketId = ticket ? linkIdentity(ticket.fragment) : undefined
       const adopt = async (address: string, hints: Parameters<typeof reusePasskeyAccount>[3]) => {
@@ -900,7 +901,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   ) => {
     const wallet = valueOf(own.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
-    const ticketMarker = fromPaylink ? peekTicketSignup() : null
+    const ticketMarker = fromPaylink ? peekTicketSignup(tabStash) : null
     const elapsed = lapTimer()
     const lap = lapTimer()
     dispatch({ type: "stage" })
@@ -945,17 +946,17 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     dispatch({ type: "claimed", account: outcome.oxideAccount })
     if (outcome.kind === "custody") return enter(s().handle, true)
-    const ticket = fromPaylink ? peekTicketSignup() : null
+    const ticket = fromPaylink ? peekTicketSignup(tabStash) : null
     if (ticket?.paid) {
       // A link that cannot cover the name's own price is claimed on Home as any other.
-      if (!outcome.depositLink) clearTicketSignup()
+      if (!outcome.depositLink) clearTicketSignup(tabStash)
     } else if (ticket && !wireTermsFundTicket(outcome.claim.terms)) {
       if (!outcome.ticketUnavailable) {
         await abandonPendingRegistration(own)
         throw new WalletError("registration.ticketRefused")
       }
       // Tickets paused: the signed price stands, and Home claims the link as any other.
-      clearTicketSignup()
+      clearTicketSignup(tabStash)
       io.fire("paylink_ticket_paused")
       dispatch({ type: "note", note: { kind: "ticketPaused" } })
     }
@@ -1211,12 +1212,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
-      if (err instanceof TxInFlightError) clearClaimStash(fragment)
+      if (err instanceof TxInFlightError) clearClaimStash(tabStash, fragment)
       throw err
     } finally {
       claims.end(fragment)
     }
-    clearClaimStash(fragment)
+    clearClaimStash(tabStash, fragment)
   }
 
   /** Resolves once no claim of `fragment` runs, or `signal` aborts. */
@@ -1561,7 +1562,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       if (fromPaylink && ticketFragment && !mock && (step === "tag" || step === "terms")) {
         const warm = async () => {
           const wallet = await readyValue(own.wallet, signal)
-          if (!peekTicketSignup()?.paid) prewarmGoldenTicket(wallet, ticketFragment)
+          if (!peekTicketSignup(tabStash)?.paid) prewarmGoldenTicket(wallet, ticketFragment)
           await oxideEnvFor(config)
         }
         void bestEffort("unknown", warm())

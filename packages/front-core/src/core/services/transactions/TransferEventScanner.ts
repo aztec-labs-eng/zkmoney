@@ -67,6 +67,10 @@ import type { Database, Write } from "../../../engine/database"
 import type { Operations } from "../../../engine/operations"
 import { within } from "../../../engine/runtime"
 import { logger } from "../../../utils/logger"
+import {
+  LEGACY_TRANSFER_SCAN_CURSOR,
+  carriedScanCursor,
+} from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
 
 export type { ScannedTransferEvent, TransferEventSource }
@@ -79,7 +83,7 @@ export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
 export const TRANSFER_SCAN_CATCH_UP_BLOCKS = 1_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
-const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+const CURSOR_PREFIX = "acct/transferScanCursor/"
 /** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
 /** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
@@ -87,22 +91,27 @@ const IDLE_TICKS_PER_FULL_PASS = 12
 
 type ScanScope = Pick<TransferScanContext, "accountAddress" | "networkId">
 
-function cursorKey(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
+/** A cursor's key after its prefix: `<network>[/<endpoint scope>]/<account>`. */
+function cursorSuffix(ctx: ScanScope & Pick<TransferScanContext, "endpointScope">): string {
   const scope = ctx.endpointScope ? `/${ctx.endpointScope}` : ""
-  return `${CURSOR_STORAGE_KEY}/${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
+  return `${ctx.networkId}${scope}/${ctx.accountAddress.toLowerCase()}`
 }
 
-/** Every cursor an account's scans kept starts with this; `transferScanNetworkOf` reads the network off one. */
-export const TRANSFER_SCAN_CURSOR_PREFIX = `${CURSOR_STORAGE_KEY}/`
+const cursorKey = (ctx: TransferScanContext) => CURSOR_PREFIX + cursorSuffix(ctx)
 
-/** The network a stored scan cursor's key names, or undefined for any other key. */
-export function transferScanNetworkOf(key: string): string | undefined {
-  if (!key.startsWith(TRANSFER_SCAN_CURSOR_PREFIX)) return undefined
-  return key.slice(TRANSFER_SCAN_CURSOR_PREFIX.length).split("/")[0] || undefined
+/** The networks a retired database's scan cursors name, in this build's layout and older ones'. */
+export function scannedNetworks(db: { keys(prefix: string): string[] }): Set<string> {
+  const networks = new Set<string>()
+  for (const prefix of [CURSOR_PREFIX, LEGACY_TRANSFER_SCAN_CURSOR]) {
+    for (const key of db.keys(prefix)) {
+      const network = key.slice(prefix.length).split("/")[0]
+      if (network) networks.add(network)
+    }
+  }
+  return networks
 }
 
-async function loadBlock(db: Pick<Database, "get">, key: string): Promise<number | undefined> {
-  const raw = await db.get(key)
+function block(raw: string | undefined): number | undefined {
   const n = raw === undefined ? NaN : Number(raw)
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
@@ -574,8 +583,9 @@ export class TransferEventScanner {
     return true
   }
 
-  private loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
-    return loadBlock(this.opts.db, cursorKey(ctx))
+  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    const older = LEGACY_TRANSFER_SCAN_CURSOR + cursorSuffix(ctx)
+    return block(await carriedScanCursor(this.opts.db, cursorKey(ctx), older))
   }
 
   /** A rewind covers no rows, so it saves alone. */

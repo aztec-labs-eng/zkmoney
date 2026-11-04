@@ -3,9 +3,8 @@ import { useResource, useStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
-import { useHideBalances } from "../../../ui/prefs"
 import { panelCopy } from "../backupPasskeyCopy"
-import { useBackupRotations } from "../backupRotationStore"
+import { useBackupRotations } from "../backupRotations"
 import { heldHoldings, previousAccountView, type PreviousAccountView } from "../previousAccountView"
 import { getPreviousAccountWatcher, type PreviousHolding } from "../previousAccountWatcher"
 import copy from "./PreviousAccountCheckRow.copy"
@@ -22,7 +21,7 @@ export function PreviousAccountCheckRow() {
   const saved = useStore(session.savedPreviousAccount.address)
   const wallet = useResource(session.wallet)
   const rotations = useBackupRotations()
-  const [hideBal] = useHideBalances()
+  const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     const controller = new AbortController()

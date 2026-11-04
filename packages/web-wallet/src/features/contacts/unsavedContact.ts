@@ -1,9 +1,10 @@
 import {
-  ContactStorage,
   loadRecords,
   normalizeTag,
   TagValidationError,
+  WalletError,
   type Contact,
+  type Contacts,
   type Transaction,
 } from "@obsidion/front-core"
 import { session } from "../../session/session"
@@ -65,15 +66,18 @@ export async function lookUpUnsavedContact(
  * Save an unsaved contact, but only the address the page showed and a fresh manifest still
  * confirms. "changed" means the registry moved on since the page resolved it.
  */
-export async function saveUnsavedContact(contact: Contact): Promise<"added" | "changed"> {
+export async function saveUnsavedContact(
+  contacts: Pick<Contacts, "all" | "addEntry">,
+  contact: Contact,
+): Promise<"added" | "changed"> {
   const tag = contact.tag
   if (!tag) return "changed"
   const fresh = await resolveTagForCommit(tag)
   if (fresh.status !== "resolved" || fresh.l2Address !== contact.address) return "changed"
-  const entries = await ContactStorage.get().getEntries()
+  const entries = await contacts.all()
   // A row the wallet added is approved by the add below.
   if (entries.some((e) => e.tag === tag && !e.autoAdded)) return "added"
-  const saved = await addContact(tag, contact.address, undefined, undefined, tag)
-  if (!saved.success) throw new Error(saved.errors ?? "Could not add contact")
+  const saved = await addContact(contacts, tag, contact.address, undefined, undefined, tag)
+  if (!saved.success) throw new WalletError("unknown", saved.errors)
   return "added"
 }

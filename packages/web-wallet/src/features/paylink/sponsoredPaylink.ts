@@ -27,6 +27,9 @@ import {
   linkIdOf,
   loadRecords,
   paylinkIdentity,
+  type BurnDurations,
+  type Contacts,
+  type OwedClaims,
   type PaylinkRecord,
   type Write,
 } from "@obsidion/front-core"
@@ -96,7 +99,6 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session, type Session } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
@@ -186,6 +188,12 @@ export interface SponsoredPaylinkDeps {
   teeSigner: RegisteredTeeSigner
   /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
   rollupAddress: string
+  /** Where a claim to Ethereum saves its recipient; a visitor has no book. */
+  contacts?: Pick<Contacts, "upsertL1WalletContact">
+  /** The session's owed claim events. */
+  owedClaims: OwedClaims
+  /** How long this device's burns take to mine. */
+  burnDurations: BurnDurations
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -1360,7 +1368,7 @@ async function seedRegistrationBurn(
             rawAmount: slice.amount.toString(),
             relayerTip: slice.relayerTip.toString(),
           })
-          void recordBurnDuration(durationMs)
+          void recordBurnDuration(deps.burnDurations, durationMs)
         } else {
           await store.apply(localId, {
             type: "patch",
@@ -1506,7 +1514,7 @@ async function claimLinkToL1Flow(
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
-  await owePaylinkClaim(webStorage, paylinkId, {
+  await owePaylinkClaim(deps.owedClaims, paylinkId, {
     rollupAddress: deps.rollupAddress,
     secret: params.secret,
     flavor,
@@ -1557,10 +1565,10 @@ async function claimLinkToL1Flow(
     "unknown",
     session()
       .withdrawals.all()
-      .then((burns) => reportPaylinkClaims(burns, webStorage)),
+      .then((burns) => reportPaylinkClaims(burns, deps.owedClaims)),
   )
   if (!result) return record
-  void recordBurnDuration(Date.now() - startedAt)
+  void recordBurnDuration(deps.burnDurations, Date.now() - startedAt)
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
   let mined = record
@@ -1574,7 +1582,8 @@ async function claimLinkToL1Flow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     await markLinkClaimed(session(), params, deps.account.getAddress().toString())
-    void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
+    if (deps.contacts)
+      void upsertSavedL1WalletContact(deps.contacts, { address: recipient, name: recipientAlias })
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
   }

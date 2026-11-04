@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createTransfers } from "@obsidion/front-core/dist/engine/transfers.js"
+import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
+import { LEGACY_XMTP_CURSORS_KEY } from "@obsidion/front-core/dist/storageMigrations/xmtpCursors.js"
 import { scannedRow } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { backendContract } from "../../../front-core/test/engine/backendContract.ts"
@@ -35,6 +37,21 @@ describe("bot activity", () => {
       }),
     )
     expect(await open().hasTxHash("0xab")).toBe(true)
+  })
+})
+
+describe("bot inbox cursors", () => {
+  it("carries an older build's cursors once, and keeps the saved ones across a restart", async () => {
+    const file = join(dir, "cursors.json")
+    const map = { installationId: "install-A", cursors: { convA: 100 } }
+    writeFileSync(file, JSON.stringify({ [LEGACY_XMTP_CURSORS_KEY]: JSON.stringify(map) }))
+    const open = () => createXmtpCursors({ db: new FileStorageAdapter(file).db })
+    expect((await open().load()).cursors).toEqual({ convA: 100n })
+    await open().save({ installationId: "install-A", cursors: { convA: 200n } })
+    expect(await open().load()).toMatchObject({
+      installationId: "install-A",
+      cursors: { convA: 200n },
+    })
   })
 })
 

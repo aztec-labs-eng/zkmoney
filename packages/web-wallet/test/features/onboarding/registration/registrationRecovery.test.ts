@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
@@ -104,13 +105,17 @@ beforeEach(() => {
   h.run.mockResolvedValue(nameHash)
 })
 
+const WAGMI = {} as Config
+
 describe("registration recovery derivation", () => {
   it.each(["12345678901234567890", "0"])(
     "uses the stored fee %s and beneficiary for the original address",
     async (fee) => {
       h.readDeployed.mockResolvedValueOnce(false)
       h.pending!.fee = fee
-      await expect(recoverDeposit(deposit, { destination: owner })).resolves.toBe(nameHash)
+      await expect(recoverDeposit(deposit, { wagmi: WAGMI, destination: owner })).resolves.toBe(
+        nameHash,
+      )
       expect(h.derive).toHaveBeenCalledTimes(1)
       expect(h.derive).toHaveBeenCalledWith({
         owner,
@@ -130,7 +135,7 @@ describe("registration recovery derivation", () => {
     "does not invent a registration candidate when the stored %s is absent",
     async (field) => {
       delete h.pending![field]
-      await recoverDeposit(deposit, { destination: owner })
+      await recoverDeposit(deposit, { wagmi: WAGMI, destination: owner })
       expect(h.makeDeriver).not.toHaveBeenCalled()
       expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
       // A deployed legacy address can still use the existing direct-recovery path.

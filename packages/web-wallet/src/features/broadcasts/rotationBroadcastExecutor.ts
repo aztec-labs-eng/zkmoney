@@ -22,6 +22,7 @@ import {
   recordPublishSend,
   RotationStrippedError,
   type BackupRotationRecord,
+  type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
 } from "@obsidion/front-core"
@@ -40,7 +41,6 @@ import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { getBackupRotationStore } from "../backupPasskey/backupRotationStore"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -70,9 +70,18 @@ export async function oweRotationBroadcast(
 
 const ended = () => new WalletError("deposit.addressRetired", "backup passkey attempt ended")
 
-/** The record whose deposit address the job publishes, or null once it is gone or moved. */
-async function recordOf(job: BroadcastJobOf<"rotation">): Promise<BackupRotationRecord | null> {
-  const record = await getBackupRotationStore().get(job.source.owner)
+/**
+ * The record whose deposit address the job publishes, or null once it is gone or moved. Records
+ * that do not read defer the job until a reload reads them: it never fails or ends over them.
+ */
+async function recordOf(
+  rotations: BackupRotations,
+  job: BroadcastJobOf<"rotation">,
+): Promise<BackupRotationRecord | null> {
+  const record = await rotations.get(job.source.owner).catch((err: unknown) => {
+    if (rotations.view.get().failed) throw new BroadcastDeferred(Date.now() + BROADCAST_WAIT_MS)
+    throw err
+  })
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
 }
 
@@ -85,18 +94,24 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
   }
 }
 
+/** `rotations` is the session's; a visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
+  rotations: BackupRotations | null,
 ): BroadcastExecutor<BroadcastJobOf<"rotation">> {
-  const bookkeeping = () => ({ store: getBackupRotationStore(), now: Date.now })
+  const store = () => {
+    if (!rotations) throw new WalletError("wallet.notReady", "no account session")
+    return rotations
+  }
+  const bookkeeping = () => ({ store: store(), now: Date.now })
   return {
     landed: async (job) => {
-      const record = await recordOf(job)
+      const record = await recordOf(store(), job)
       return record ? publishLanded(record, job.republishSince ?? 0) : false
     },
     send: async (job, attempt) => {
-      const record = await recordOf(job)
+      const record = await recordOf(store(), job)
       if (!record?.plan) throw ended()
       // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
@@ -173,7 +188,7 @@ export function rotationExecutor(
     // The landing's block is what a republish is judged against; a receipt that no longer shows the
     // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job) => {
-      const record = await recordOf(job)
+      const record = await recordOf(store(), job)
       if (!record || !job.txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))

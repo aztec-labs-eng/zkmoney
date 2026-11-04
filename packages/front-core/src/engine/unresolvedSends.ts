@@ -1,9 +1,10 @@
-import type { Database, Write } from "./database"
+import type { Database } from "./database"
 import { WalletError } from "./errors"
-import { decodeRecord, encodeRecord, persistentStore, type RecordSet } from "./persistentStore"
+import { persistentStore, type RecordSet } from "./persistentStore"
 import { isUnfundedSipaDeposit } from "./sipaDepositTransition"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
+import { migrateUnresolvedSends } from "../storageMigrations/unresolvedSends"
 
 /**
  * A desktop deposit whose send was approved with no known hash. The browser wallet may still send
@@ -83,30 +84,7 @@ export function holdArrival(
   return deposits.find((r) => same(r.sipaAddress, send.address) && !isUnfundedSipaDeposit(r))
 }
 
-/**
- * The legacy marker an older build saved under the page's root, as this store keeps it; undefined
- * for one that does not read as a hold.
- */
-function carried(raw: string): UnresolvedSend | undefined {
-  let parsed: Partial<UnresolvedSend> | null
-  try {
-    parsed = decodeRecord(raw) as Partial<UnresolvedSend> | null
-  } catch {
-    return undefined // the decode boundary: an unreadable marker reads as no hold
-  }
-  if (!parsed || typeof parsed.address !== "string" || typeof parsed.at !== "number")
-    return undefined
-  const send: UnresolvedSend = { id: HOLD, address: parsed.address, at: parsed.at }
-  if (typeof parsed.submission === "string") send.submission = parsed.submission
-  return send
-}
-
-/**
- * The account's hold, in its namespace. Version 1 carries the marker older builds saved under the
- * page's root for this network and account, and removes it in the same write: the chain cannot say
- * that a desktop approval may still send. A marker that does not read as a hold is dropped, so the
- * open never fails on it.
- */
+/** The account's hold, in its namespace. */
 export function createUnresolvedSends({
   page,
   namespace,
@@ -118,22 +96,13 @@ export function createUnresolvedSends({
   /** The legacy marker's key, read at the first open; undefined when no address is known. */
   legacyKey?: () => string | undefined
 }): UnresolvedSends {
+  const prefix = `${namespace}acct/unresolved-send`
   const store = persistentStore<UnresolvedSend>(page, {
-    prefix: `${namespace}acct/unresolved-send`,
+    prefix,
     version: 1,
     id: (r) => r.id,
     load: "all",
-    async migrate(from, w: Write) {
-      if (from !== undefined)
-        throw new WalletError("invariant", `unresolvedSends: unknown version ${from}`)
-      const key = legacyKey?.()
-      if (!key) return
-      const raw = await w.get(key)
-      if (raw === undefined) return
-      const send = carried(raw)
-      if (send) w.put(`${namespace}acct/unresolved-send/${HOLD}`, encodeRecord(send))
-      w.remove(key)
-    },
+    migrate: (from, w) => migrateUnresolvedSends(from, w, { prefix, hold: HOLD, legacyKey }),
   })
   return {
     ready: store.ready,

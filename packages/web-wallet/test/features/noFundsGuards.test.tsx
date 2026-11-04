@@ -12,6 +12,7 @@ import { seedOnboarded } from "../support/identity"
 import { liveBalances } from "../support/balances"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 import { openTestSession } from "../support/session"
+import { testContacts } from "../support/contacts"
 
 const balance = { walletAsset: null as { balanceAtomic: bigint } | null }
 let assetsLoaded = true
@@ -33,11 +34,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
-  ContactStorage: {
-    get: () => ({
-      getEntries: async () => [{ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` }],
-    }),
-  },
 }))
 vi.mock("../../src/features/paylink/sponsoredPaylink", () => ({
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
@@ -205,7 +201,7 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
+    // The contact book's read resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         await Promise.resolve()
@@ -271,8 +267,12 @@ describe.each([
  * The Number balance rounds 1.999999999999999999 to 2; the escrow is funded from the exact string,
  * so MAX must fill the base-unit-exact value and the gate must compare base units.
  */
-beforeEach(() => {
+beforeEach(async () => {
+  const contacts = testContacts()
+  await contacts.addEntry({ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` })
+  await contacts.all()
   openTestSession({
+    contacts,
     wallet: {},
     account: {},
     token: { metadata: { decimals: 18 } },

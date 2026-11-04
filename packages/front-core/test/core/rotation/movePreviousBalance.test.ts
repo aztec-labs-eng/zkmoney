@@ -1,7 +1,7 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { SpendShape, TxHashCallback } from "@obsidion/sdk"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { txOutcome, type TxOutcome } from "../../../src/core/rotation/backupRotationFlow"
 import {
   movePreviousBalance,
@@ -9,6 +9,7 @@ import {
   type PreviousMoveDeps,
 } from "../../../src/core/rotation/movePreviousBalance"
 import { openDatabase } from "../../../src/engine/database"
+import { WalletError } from "../../../src/engine/errors"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import {
   createSavedPreviousAccount,
@@ -288,7 +289,7 @@ describe("movePreviousBalance", () => {
     const run = harness({ shape: notes(1n * DAI) })
     await stored(run)
     run.backend.failing.commits = true
-    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toThrow()
+    await expect(movePreviousBalance(run.deps, run.controller.signal)).rejects.toBeInstanceOf(WalletError)
     expect(run.world.log).toEqual(["sign 1"])
     run.backend.failing.commits = false
     run.world.waits = [

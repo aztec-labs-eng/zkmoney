@@ -11,9 +11,6 @@ const boot = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/ui/PxeBoot", () => ({ usePxeBoot: () => ({ bootStatus: boot.status }) }))
-vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
-  getBackupRotationStore: () => boot.made.store,
-}))
 vi.mock("../../../src/features/backupPasskey/backupPasskeyRuntime", () => ({
   buildBackupFlowDeps: vi.fn(async () => boot.made.deps),
 }))
@@ -62,6 +59,7 @@ beforeEach(async () => {
   boot.status = "booting"
   await setIdentity({ address: ONE_KEY })
   boot.made = makeFlowDeps()
+  openTestSession({ wallet: { tag: "wallet" }, backupRotations: boot.made.store })
   container = document.createElement("div")
   document.body.appendChild(container)
   root = createRoot(container)
@@ -90,6 +88,7 @@ describe("BackupRotationMount", () => {
       wallet: { tag: "wallet" },
       owner: OWNER,
       switchAccount: handOffAccount,
+      rotations: boot.made.store,
     })
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
 

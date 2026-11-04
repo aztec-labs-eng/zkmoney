@@ -738,7 +738,7 @@ describe("DepositScreen — a target", () => {
     await render(target())
     await press("Continue")
     await act(async () =>
-      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
     expect(row("deposit-fee")).toContain("0.50 TEST")
   })

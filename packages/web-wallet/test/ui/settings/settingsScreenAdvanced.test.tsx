@@ -45,10 +45,6 @@ vi.mock("../../../src/features/registration/openRegistration", async (importOrig
 }))
 vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
-vi.mock("../../../src/features/backupPasskey/backupRotationStore", () => ({
-  useBackupRotation: () => null,
-}))
 vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => ({ requests: [], allowed: true, setAllowed: vi.fn() }),
 }))
@@ -88,7 +84,7 @@ vi.mock("../../../src/ui/EndpointsModal", async (original) => ({
 }))
 
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
+vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
 

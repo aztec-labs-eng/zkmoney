@@ -12,9 +12,7 @@ import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  BalanceStorage,
-  ContactStorage,
-  TokenStorage,
+  WalletError,
   fundingOf,
   readIdentity,
   recordOf,
@@ -29,9 +27,8 @@ import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { deviceStorage } from "../platform/storage/rollupStorage"
+import { writeDeviceKeys } from "../platform/storage/deviceKeys"
+import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
 import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
@@ -77,8 +74,6 @@ async function resetWalletStorage(): Promise<void> {
   // session are written directly.
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
-  // A hidden-balance pref left behind would blank the seeded figure.
-  deviceStorage.removeItem("webwallet.hide-balances")
 }
 
 /**
@@ -110,20 +105,19 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  const open = session()
   // The fixture has no sync: a balance written once the session's balances start is its read.
-  void session().balances
-  const adapter = new WebStorageAdapter()
-  await TokenStorage.get(adapter).addToken({
+  void open.balances
+  const { balanceStore, tokenRows } = open
+  if (!balanceStore || !tokenRows)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  await tokenRows.put({
     address: DEMO_L2_TOKEN,
     name: WALLET_TOKEN_SYMBOL,
     symbol: WALLET_TOKEN_SYMBOL,
     decimals: 18,
   })
-  await BalanceStorage.get(adapter).updateBalance(
-    `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
-    DEMO_L2_TOKEN,
-    balance,
-  )
+  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
 }
 
 async function seedDeposits(records: SipaDeposit[]): Promise<void> {
@@ -174,13 +168,9 @@ async function seedContactsAndRequests(
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const adapter = new WebStorageAdapter()
-  // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
-  // rather than one that silently lost the cross-tab mutex.
-  const contacts = ContactStorage.get(adapter, contactsWriteLock)
-  await contacts.initialize()
+  const { contacts, requests } = session()
+  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
@@ -248,6 +238,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
 
   await resetWalletStorage()
   await page.device.load()
+  // A hidden-balance pref the load carried in would blank the seeded figure.
+  await writeDeviceKeys(page.database, { hideBalances: "false" })
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await followSavedSession(page.device, pageSessionDeps(page))

@@ -20,7 +20,7 @@ export type ScanResult =
 interface ScanIdentity {
   ownTag?: string
   ownL2Address?: string
-  contacts: Contact[]
+  contacts: readonly Contact[]
 }
 
 /** Camera and manual paste share this route adapter; destination screens own confirmation. */

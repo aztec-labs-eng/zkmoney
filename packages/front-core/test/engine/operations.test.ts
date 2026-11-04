@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createOperations, OPERATIONS_STORAGE_KEY } from "../../src/engine/operations"
+import { createOperations } from "../../src/engine/operations"
+import { OPERATIONS_STORAGE_KEY } from "../../src/storageMigrations/operations"
 import { loadRecords } from "../../src/engine/persistentStore"
 import {
   operationTransition,
