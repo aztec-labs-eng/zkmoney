@@ -97,6 +97,7 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
 import { attributeInboundInvite } from "../invite/inboundInvite"
+import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type ClaimStatus = "reserved" | "claimed"
 
@@ -406,6 +407,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
  * tab never reaches this signup.
  */
 export async function redeemLinkedGoldenTicket(
+  device: TicketDevice,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   wallet: ObsidionWallet | undefined,
@@ -419,6 +421,7 @@ export async function redeemLinkedGoldenTicket(
     accountService: accountServiceFor(config, keys),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
+    device,
     covers: async (amount, advertised) =>
       linkCoversTicketBurn(amount, advertised, await activeWithdrawalFee()),
     onProving,
@@ -520,6 +523,8 @@ export type ClaimSession = Pick<
   | "registrationPayloads"
   | "accountRecord"
   | "signup"
+  | "database"
+  | "device"
 >
 
 /** `claimWith` over this browser's account service, chain reads and ticket. */
@@ -547,7 +552,8 @@ export function claimTag(
       await attributeInboundInvite(accountServiceFor(config, keys))
       return registrationSessionDeps(handle, keys, config, wallet.networkId, own, stage)
     },
-    redeemTicket: (onProving) => redeemLinkedGoldenTicket(keys, config, wallet, ticket, onProving),
+    redeemTicket: (onProving) =>
+      redeemLinkedGoldenTicket(own, keys, config, wallet, ticket, onProving),
     withdrawalFee: activeWithdrawalFee,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }

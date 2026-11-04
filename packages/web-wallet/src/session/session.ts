@@ -18,6 +18,7 @@ import {
   createMilestones,
   createNotifications,
   createNameClaims,
+  createUnresolvedSends,
   createZkJwtProofs,
   createRegistrations,
   createSipaDeposits,
@@ -200,13 +201,20 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const nameClaims = createNameClaims({ db })
   const transfers = createTransfers({ db })
   const zkJwtProofs = createZkJwtProofs({ db })
-  const identity = createIdentity({
-    db,
-    legacy: deps.database,
-    opened: () => {
-      const { storageId, passkeyMap, credentialId } = deps.device.get()
-      if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
-      return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  /** The account's address as this browser's passkey map records it, at the session's open. */
+  const opened = () => {
+    const { storageId, passkeyMap, credentialId } = deps.device.get()
+    if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  }
+  const identity = createIdentity({ db, legacy: deps.database, opened })
+  const unresolvedSends = createUnresolvedSends({
+    page: deps.database,
+    namespace: namespace.prefix,
+    // Older builds kept the hold under the page's root, by network and account.
+    legacyKey: () => {
+      const address = opened()?.toLowerCase()
+      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
   let observer: SipaProcessingObserver | undefined
@@ -243,6 +251,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     nameClaims,
     zkJwtProofs,
     identity,
+    unresolvedSends,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -311,6 +320,8 @@ export function openSession(deps: SessionDeps) {
     nameClaims: core.nameClaims,
     /** The account's sealed zkJWT proofs for email-locked links. */
     zkJwtProofs: core.zkJwtProofs,
+    /** The account's desktop deposit approved with no known hash, if one is held. */
+    unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     ...features.services,

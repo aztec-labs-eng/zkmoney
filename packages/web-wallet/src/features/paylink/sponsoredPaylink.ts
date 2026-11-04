@@ -98,7 +98,7 @@ import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session, type Session } from "../../session/session"
-import { walletStorage } from "../../platform/storage/walletStorage"
+import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import {
   firePaylinkEvent,
@@ -151,7 +151,6 @@ import { loadedRegistrations } from "../registration/webRegistration"
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
-const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 /** Cap on `viewLink`'s escrow-note read; see the call site. */
 const NOTE_READ_TIMEOUT_MS = 20_000
 const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
@@ -216,9 +215,9 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
 }
 
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
-function readPendingDeposits(): PendingDeposit[] {
+function readPendingDeposits(device: DeviceState): PendingDeposit[] {
   try {
-    const parsed = JSON.parse(walletStorage.getItem(PENDING_DEPOSITS_KEY) ?? "[]")
+    const parsed = JSON.parse(device.pendingDeposits ?? "[]")
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
@@ -231,8 +230,8 @@ function readPendingDeposits(): PendingDeposit[] {
  * this way creates links fine while `assets` still reads zero — the overspend gate has to stand
  * down rather than block a create that would have worked.
  */
-export function hasPendingDeposits(): boolean {
-  return readPendingDeposits().length > 0
+export function hasPendingDeposits(device: DeviceState): boolean {
+  return readPendingDeposits(device).length > 0
 }
 
 /**
@@ -240,8 +239,11 @@ export function hasPendingDeposits(): boolean {
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
-async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
-  const pending = readPendingDeposits()
+async function redeemPendingDeposits(
+  own: Pick<Session, "database" | "device">,
+  deps: SponsoredPaylinkDeps,
+): Promise<void> {
+  const pending = readPendingDeposits(own.device.get())
   if (pending.length === 0) return
   const token = await deps.tokenService.getTokenContract()
   const user = deps.account.getAddress()
@@ -259,7 +261,7 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
       if (!/already|dedup/i.test(msg)) remaining.push(dep)
     }
   }
-  walletStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
+  await writeDeviceKeys(own.database, { pendingDeposits: JSON.stringify(remaining) })
 }
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
@@ -700,7 +702,7 @@ async function createSponsoredLinkFlow(
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
-  await redeemPendingDeposits(deps)
+  await redeemPendingDeposits(session(), deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
   if (email) {

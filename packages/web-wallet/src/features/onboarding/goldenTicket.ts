@@ -18,11 +18,13 @@ import {
 } from "@obsidion/sdk"
 import {
   AccountServiceError,
+  bestEffort,
   deriveBootstrapKey,
   type AccountServiceClient,
 } from "@obsidion/front-core"
 import { proveGoldenTicketInBrowser, warmGoldenTicketProver } from "../paylink/goldenTicketProver"
 import { rememberTicketSpent } from "../paylink/ticketSpent"
+import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type GoldenTicketOutcome =
   | "created"
@@ -121,6 +123,8 @@ export async function redeemGoldenTicketForLink(args: {
   accountService: AccountServiceClient
   secretKey: Fr
   fragment: string
+  /** Where a ticket the service refused as spent is remembered. */
+  device: TicketDevice
   covers?: (
     amount: bigint,
     advertised: RegistrationSchedule | undefined,
@@ -169,7 +173,7 @@ export async function redeemGoldenTicketForLink(args: {
     forgetPrepared(args.wallet, args.fragment)
     if (ticketsPaused(err)) return { status: "unavailable", amount }
     if (err instanceof AccountServiceError && err.message.includes("ticket_spent"))
-      rememberTicketSpent(args.fragment)
+      void bestEffort("unknown", rememberTicketSpent(args.device, args.fragment))
     throw err
   }
 }

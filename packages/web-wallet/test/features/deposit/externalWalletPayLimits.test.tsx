@@ -359,6 +359,8 @@ describe("ExternalWalletPayModal limits", () => {
         fixedAmount: "100",
         fee: "0.25",
       })
+      // The modal saves the hold before the wallet's prompt, then reports the send.
+      await act(async () => walletSend.props!.onApproving("browser:1"))
       await act(async () =>
         walletSend.props!.onSent({
           address: SIPA,
