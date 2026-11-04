@@ -19,7 +19,8 @@
     "build": "pnpm run check"
   },
   "dependencies": {
-    "selfsigned": "^2.4.1"
+    "selfsigned": "^2.4.1",
+    "socks": "2.8.10"
   },
   "devDependencies": {
     "electron": "43.2.0",

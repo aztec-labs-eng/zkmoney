@@ -102,7 +102,11 @@ it ever does, the web-root file wins.
 
 The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy. `OBSIDION_TOR_ENABLED=1` turns Tor on and `OBSIDION_TOR_PROXY` sets the address; Tor is off by default.
 
-With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. No wallet traffic uses the proxy yet.
+With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. Only L1 RPC uses the proxy; Chrome gets no proxy flags, and Aztec node traffic goes direct.
+
+### The `/svc/l1` proxy
+
+The wallet sends each L1 RPC request to `POST /svc/l1/<group>`, its isolation group (`shared`, `account`, `deposits`, `deposit:<address>`, `withdrawal:<id>`), with the RPC URL in `X-Obsidion-L1-Upstream`: an absolute https URL, plain http on loopback (the sandbox), or `default`, the `VITE_L1_RPC_URL` the bundle was built with, which `scripts/write-build-meta.mjs` records as `bakedL1RpcUrl`. `createIsolatingProxy` (`src/proxy.js`) keeps one keep-alive agent per group (at most 256, least recently used evicted), so two groups never share a connection or TLS session. With Tor on, each agent dials through the SOCKS port with the group as its username and a per-launch random password, so Tor gives each group its own circuit, and every request answers 503 while Tor is not connected. With Tor off, each group still dials on its own connection. The body passes unchanged; only the content type, length, accept and origin headers go upstream, and the answer carries `Cache-Control: no-store`. The launcher never logs group names or upstream URLs. The bridge global lists `l1-proxy` in `capabilities`, plus `tor` when the setting is on, and carries `tor.state`.
 
 ## Outage resilience (endpoints and configuration)
 

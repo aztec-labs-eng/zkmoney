@@ -27,12 +27,14 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
+const { createIsolatingProxy } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const { checkProxy, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
 let l1SubmitServer = null
+let l1Proxy = null
 let walletSession = null
 let torProxy = null
 let quitting = false
@@ -81,6 +83,8 @@ async function stopEverything() {
   if (l1SubmitServer) {
     await new Promise((resolve) => l1SubmitServer.close(resolve))
   }
+
+  l1Proxy?.destroy()
 }
 
 function readJsonResource(filePath) {
@@ -183,6 +187,10 @@ async function start() {
     torProxy = watchProxy(config.tor.proxy)
   }
 
+  // "off" or "connected"; injected into the page with the bridge.
+  const torState = config.tor.enabled ? "connected" : "off"
+  const torSocksPort = config.tor.enabled ? config.tor.proxy.port : null
+
   const settingsToken = crypto.randomBytes(16).toString("hex")
   let localPort = null
   // { state, detail, overridden, bakedExpired } from the startup profile probe; null when no URL
@@ -223,6 +231,14 @@ async function start() {
   })
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
+  // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
+  l1Proxy = createIsolatingProxy({
+    socksPort: torSocksPort,
+    password: crypto.randomBytes(16).toString("hex"),
+    defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
+    torUp: () => Boolean(torProxy?.reachable()),
+  })
+
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
     webRoot: servedRoot,
@@ -233,11 +249,14 @@ async function start() {
     proxies: config.proxies,
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
+    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck"],
+      capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
+      tor: { state: torState },
     }),
+    l1Proxy,
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),
