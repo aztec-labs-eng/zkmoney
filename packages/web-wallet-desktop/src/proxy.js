@@ -119,6 +119,13 @@ const L1_SERVICE = {
   requestHeaders: REQUEST_HEADERS,
 }
 
+// Node groups nest one level deeper: `leaf:<tree>:<bucket>`. The node's API key rides as `x-api-key`.
+const NODE_SERVICE = {
+  upstreamHeader: "x-obsidion-node-upstream",
+  groupPattern: /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/,
+  requestHeaders: [...REQUEST_HEADERS, "x-api-key"],
+}
+
 // An absolute https URL, or plain http on loopback (the sandbox's anvil). Null when neither.
 function parseUpstream(value) {
   if (typeof value !== "string" || !/^https?:\/\//i.test(value)) return null
@@ -556,6 +563,7 @@ function createServiceProxy({
 
 module.exports = {
   L1_SERVICE,
+  NODE_SERVICE,
   createServiceProxy,
   createTorRoute,
   torFetch,

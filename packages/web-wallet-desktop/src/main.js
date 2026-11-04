@@ -30,7 +30,7 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { PROBE_TOR_TIMEOUT_MS, probeConfigProfile } = require("./probe")
-const { L1_SERVICE, createServiceProxy, createTorRoute, torFetch } = require("./proxy")
+const { L1_SERVICE, NODE_SERVICE, createServiceProxy, createTorRoute, torFetch } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const { checkProxy, createTorStatus, parseProxyAddress, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
@@ -296,8 +296,12 @@ async function start() {
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
   serviceProxy = createServiceProxy({
-    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
-    services: { l1: { ...L1_SERVICE, defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null } },
+    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with. The page always
+    // names its node.
+    services: {
+      l1: { ...L1_SERVICE, defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null },
+      node: NODE_SERVICE,
+    },
     socksPort: torSocksPort,
     password: crypto.randomBytes(16).toString("hex"),
     torUp: torStatus.up,
@@ -315,11 +319,12 @@ async function start() {
     proxies: config.proxies,
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
-    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `tor`: the Tor setting is on.
+    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `node-proxy`: Aztec node RPC can go through
+    // /svc/node/<group>. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck", "l1-proxy", ...(torOn ? ["tor"] : [])],
+      capabilities: ["recheck", "l1-proxy", "node-proxy", ...(torOn ? ["tor"] : [])],
       tor: { state: torStatus.state() },
     }),
     serviceProxy,
