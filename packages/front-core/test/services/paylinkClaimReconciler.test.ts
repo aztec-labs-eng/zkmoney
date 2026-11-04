@@ -50,7 +50,11 @@ const spentCheck = (spent: string[]) =>
       new Map(rows.map((r) => [r.txHash, spent.includes(r.txHash)])),
   )
 
-const sweep = (storage: ReturnType<typeof makeStorage>, checkSpent: CheckSpent) =>
+const sweep = (
+  storage: ReturnType<typeof makeStorage>,
+  checkSpent: CheckSpent,
+  signal?: AbortSignal,
+) =>
   sweepLinks(
     {
       checkSpent,
@@ -59,6 +63,7 @@ const sweep = (storage: ReturnType<typeof makeStorage>, checkSpent: CheckSpent) 
       activity: storage,
     },
     NET,
+    signal,
   )
 
 describe("PaylinkClaimReconciler", () => {
@@ -75,7 +80,7 @@ describe("PaylinkClaimReconciler", () => {
       pass.abort()
       return new Map(rows.map((r) => [r.txHash, r.txHash === "0xrow"]))
     })
-    await new PaylinkClaimReconciler({ checkSpent, storage }).reconcile(NET, pass.signal)
+    await sweep(storage, checkSpent, pass.signal)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
     expect((await at(storage, 1)).isClaimed).toBe(true)
   })
