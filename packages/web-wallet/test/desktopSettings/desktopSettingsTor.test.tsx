@@ -89,8 +89,8 @@ describe("the Tor setting", () => {
       "/desktop-settings/relaunch",
     ])
     expect(calls[0].body.torEnabled).toBe(true)
-    // slice-check-ignore: the screen's status lines have no copy module yet
-    expect(byId("dsettings-status")!.textContent).toContain("Restarting zk.money Desktop")
+    const restarting = byId("dsettings-status")!.textContent
+    expect(restarting).toContain("Restarting zk.money Desktop") // slice-check-ignore: unmigrated screen
   })
 
   it("an unchanged box sends no Tor value, so the launcher keeps the file's", async () => {
