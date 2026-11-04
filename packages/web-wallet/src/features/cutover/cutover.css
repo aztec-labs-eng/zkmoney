@@ -676,7 +676,7 @@ button.ww-cutover__account {
 .ww-cutover__next--collapsible .ww-cutover__next-steps {
   padding: 0 16px 16px;
 }
-.ww-cutover__next-head {
+.zkm-btn-reset.ww-cutover__next-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
