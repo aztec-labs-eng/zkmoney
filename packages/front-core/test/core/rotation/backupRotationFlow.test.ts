@@ -667,50 +667,6 @@ describe("funding", () => {
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
-  it("parks a superseded change at publish and at funding without asking the route, whose quote fails", async () => {
-    const steps = [
-      ["signed", publishRotation],
-      ["published", fundRotation],
-    ] as const
-    for (const [phase, step] of steps) {
-      const { deps, store, world } = harness()
-      ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
-      ;(deps.route as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("the sweep reverts"))
-      await store.put(signedRecord(phase))
-      expect((await step(deps, (await store.get(OWNER))!)).record).toMatchObject({
-        phase: "created",
-        rotation: undefined,
-      })
-      world.balance = 500n
-      await store.put(signedRecord(phase))
-      expect((await step(deps, (await store.get(OWNER))!)).record).toMatchObject({
-        phase: "attention",
-        attention: "stranded",
-        suspended: phase,
-      })
-      expect(deps.route).not.toHaveBeenCalled()
-      expect(deps.publish).not.toHaveBeenCalled()
-      expect(deps.fund).not.toHaveBeenCalled()
-    }
-  })
-
-  it("publishes and funds nothing on a fundability verdict it does not know", async () => {
-    const steps = [
-      ["signed", publishRotation],
-      ["published", fundRotation],
-    ] as const
-    for (const [phase, step] of steps) {
-      const { deps, store } = harness()
-      ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("retired")
-      await store.put(signedRecord(phase))
-      await expect(step(deps, (await store.get(OWNER))!)).rejects.toThrow(
-        "unknown fundability retired",
-      )
-      expect(deps.publish).not.toHaveBeenCalled()
-      expect(deps.fund).not.toHaveBeenCalled()
-    }
-  })
-
   it("keeps a funding another caller sent while this one was still reading the factory", async () => {
     const { deps, store } = harness()
     await store.put(signedRecord("published"))

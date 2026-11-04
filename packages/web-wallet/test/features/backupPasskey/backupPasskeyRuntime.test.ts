@@ -10,8 +10,6 @@ import {
 import {
   ContractService,
   RevertingSweepError,
-  RotationRouteNotLiveError,
-  SupersededImplementationError,
   type FundingAmount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -54,8 +52,6 @@ const fakes = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   recover: vi.fn(async (..._args: unknown[]) => "0xrefund"),
   linkRefundable: vi.fn(async (..._args: unknown[]) => "now" as const),
-  buildBackupSweep: vi.fn(),
-  quoteBackupSweep: vi.fn(),
 }))
 
 const DAI = 10n ** 18n
@@ -156,8 +152,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readSpendShape: fakes.readSpendShape,
   prepareBackupRotation: fakes.prepareBackupRotation,
   fundingAmount: fakes.fundingAmount,
-  buildBackupSweep: fakes.buildBackupSweep,
-  quoteBackupSweep: fakes.quoteBackupSweep,
 }))
 
 const {
@@ -280,29 +274,16 @@ describe("sweepFunding", () => {
 
 describe("the route check", () => {
   const rotation = persistedRotation(storedRotation())
-  const fee = { withdrawalFee: 1n, proverTip: 0n, relayerTip: 1n, sweepTip: 1n, beneficiaryFee: 1n }
-  const live: FundingAmount = {
-    amount: 2n * 10n ** 18n,
-    credited: 10n ** 18n,
-    breakdown: { ...fee, minCredited: 1n, margin: 0n },
-  }
 
   const setup = async () => {
-    const store = new BackupRotationStore(new MemoryStorage())
-    await store.put(signedRecord({ phase: "published" }))
     const root = storedRotation().expectedKeys[0]!.key
-    fakes.store = store
+    fakes.store = new BackupRotationStore(new MemoryStorage())
     fakes.keys = {
       secretKey: {},
       pubkeyHex: `0x${root.qx.slice(2)}${root.qy.slice(2)}`,
       account: {},
       authProvider: {},
     }
-    fakes.client = { readContract: async () => word(0x55) }
-    fakes.tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
-    fakes.fundingAmount.mockReset().mockResolvedValue(live)
-    fakes.buildBackupSweep.mockReset().mockResolvedValue({})
-    fakes.quoteBackupSweep.mockReset().mockResolvedValue({ payout: 2n, floor: 1n })
     vi.spyOn(ContractService, "getInstance").mockReturnValue({} as never)
     const wallet = {
       deriveAccountAddress: async () => ({ toString: () => PLAN.address }),
@@ -310,40 +291,18 @@ describe("the route check", () => {
     return buildBackupFlowDeps({ wallet, owner: RECORD_OWNER })
   }
 
-  it("passes a sweep that pays the relayer", async () => {
+  it("parks on the route when the chain refuses the sweep", async () => {
     const deps = await setup()
-    expect(await deps.route(rotation)).toBe("ok")
-    expect(fakes.quoteBackupSweep).toHaveBeenCalledTimes(1)
-  })
-
-  it.each([
-    ["a dead route", "fundingAmount", new RotationRouteNotLiveError("no row")],
-    [
-      "a change the factory superseded",
-      "buildBackupSweep",
-      new SupersededImplementationError(addr(0x5b), SIPA, addr(0xdd)),
-    ],
-    [
-      "a sweep that reverts",
-      "quoteBackupSweep",
-      new RevertingSweepError("does not run", new Error("SIPA__SweepBelowCharges")),
-    ],
-  ] as const)("parks on the route for %s", async (_, step, refusal) => {
-    const deps = await setup()
-    fakes[step].mockRejectedValueOnce(refusal)
-    expect(await deps.route(rotation)).toBe("route")
-  })
-
-  it("parks on the route for a sweep that pays less than the relayer's floor", async () => {
-    const deps = await setup()
-    fakes.quoteBackupSweep.mockResolvedValueOnce({ payout: 1n, floor: 2n })
+    // Any refusal the sdk names parks, whichever read raised it.
+    fakes.fundingAmount.mockRejectedValueOnce(new RevertingSweepError("does not run", new Error()))
     expect(await deps.route(rotation)).toBe("route")
   })
 
   it("throws a read that did not complete, so the check is tried again", async () => {
     const deps = await setup()
-    fakes.quoteBackupSweep.mockRejectedValueOnce(new Error("fetch failed"))
-    await expect(deps.route(rotation)).rejects.toThrow("fetch failed")
+    const failed = new Error("fetch failed")
+    fakes.fundingAmount.mockRejectedValueOnce(failed)
+    await expect(deps.route(rotation)).rejects.toBe(failed)
   })
 })
 

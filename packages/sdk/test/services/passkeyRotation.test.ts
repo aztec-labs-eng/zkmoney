@@ -59,7 +59,10 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import { RevertingSweepError, UnprofitableSweepError } from "../../src/oxide/tip/l1OperationQuote.js"
+import {
+  RevertingSweepError,
+  UnprofitableSweepError,
+} from "../../src/oxide/tip/l1OperationQuote.js"
 import { SupersededImplementationError } from "../../src/services/sipa/sipaIntents.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"

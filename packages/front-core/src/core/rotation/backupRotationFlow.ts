@@ -18,6 +18,7 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
+import { WalletError } from "../../engine/errors"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
   fundingLanding,
@@ -469,7 +470,7 @@ async function preconditions(
     default: {
       // Returning nothing would publish or fund, so a verdict this switch does not know stops it.
       const unknown: never = verdict
-      throw new Error(`backup rotation: unknown fundability ${String(unknown)}`)
+      throw new WalletError("invariant", `backup rotation: unknown fundability ${String(unknown)}`)
     }
   }
 }
