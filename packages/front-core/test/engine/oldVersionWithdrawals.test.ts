@@ -8,6 +8,7 @@ import {
   REFUND_CHECK_TIMEOUT_MS,
 } from "../../src/engine/oldVersionWithdrawals"
 import type { Loaded } from "../../src/engine/recordSource"
+import type { Spread } from "../../src/engine/spread"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
 import { memoryStore } from "../../src/engine/store"
@@ -38,6 +39,7 @@ describe("oldVersionWithdrawals task", () => {
       records?: OldVersionWithdrawal[]
       settle?: (id: string) => Promise<unknown>
       stage?: Promise<void>
+      spread?: Spread
     } = {},
   ) {
     const visible = memoryStore(true)
@@ -48,7 +50,12 @@ describe("oldVersionWithdrawals task", () => {
     const checked: string[] = []
     const settle = opts.settle ?? (async (id: string) => void checked.push(id))
     const wallet = fixed("wallet", "w")
-    const task = oldVersionWithdrawalTask({ wallet, records: records.readonly, settle })
+    const task = oldVersionWithdrawalTask({
+      wallet,
+      records: records.readonly,
+      settle,
+      spread: opts.spread,
+    })
     const runtime = startRuntime([task], {
       db: openDatabase(memoryBackend()),
       milestones: { after: async () => (await opts.stage, true), reached: () => false },
@@ -135,6 +142,23 @@ describe("oldVersionWithdrawals task", () => {
     visible.set(true)
     await flush()
     expect(checked).toEqual(["a", "a"])
+  })
+
+  it("starts the sending records' checks through its spread, under the run's signal", async () => {
+    const calls: { ids: string[]; signal?: AbortSignal }[] = []
+    const spread: Spread = (items, _run, signal) => {
+      calls.push({ ids: items.map((r) => (r as OldVersionWithdrawal).id), signal })
+      return new Promise(() => {})
+    }
+    const { visible } = start({
+      records: [record("a", "sending"), record("b", "done"), record("c", "sending")],
+      spread,
+    })
+    await flush()
+    expect(calls.map((c) => c.ids)).toEqual([["a", "c"]])
+    expect(calls[0]!.signal?.aborted).toBe(false)
+    visible.set(false)
+    expect(calls[0]!.signal?.aborted).toBe(true)
   })
 
   it("runs nothing once stopped, and a restart checks at once past the stopped run's hang", async () => {

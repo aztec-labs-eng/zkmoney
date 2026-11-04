@@ -238,7 +238,7 @@ export function withdrawalStepper(
   store: Withdrawals,
   wiring: TrackerWiring,
   now: () => number = Date.now,
-): () => Promise<void> {
+): (signal?: AbortSignal) => Promise<void> {
   const { node, deployment, withdrawalIds = fetchWithdrawalIds, spread = allAtOnce } = wiring
   /** Per-portal readers built from each rails' `readerForDeployment`. */
   const deploymentReaders = new WeakMap<TrackerRails, Map<string, WithdrawalFinalizationReader>>()
@@ -461,18 +461,21 @@ export function withdrawalStepper(
     }
   }
 
-  return async () => {
+  return async (signal) => {
     await store.ready
     const limit = makeLimiter(STEP_CONCURRENCY)
-    await spread(store.list.get().records.filter(tracked), (record) =>
-      limit(async () => {
-        await backfillPhaseEnteredAt(record)
-        await step(record)
-      }).catch((err) => {
-        // Fail loud, stay non-terminal, retry next pass. A mined burn is
-        // never failed by a transient read error.
-        logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
-      }),
+    await spread(
+      store.list.get().records.filter(tracked),
+      (record) =>
+        limit(async () => {
+          await backfillPhaseEnteredAt(record)
+          await step(record)
+        }).catch((err) => {
+          // Fail loud, stay non-terminal, retry next pass. A mined burn is
+          // never failed by a transient read error.
+          logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
+        }),
+      signal,
     )
   }
 }
@@ -501,7 +504,11 @@ export function withdrawalTracker({
   spread,
 }: WithdrawalTrackerDeps): Task {
   let built:
-    | { rails: TrackerRails; node: WithdrawalTrackerNode; pass: () => Promise<void> }
+    | {
+        rails: TrackerRails
+        node: WithdrawalTrackerNode
+        pass: (signal?: AbortSignal) => Promise<void>
+      }
     | undefined
   return task("withdrawalTracker", {
     needs: { wallet },
@@ -518,7 +525,7 @@ export function withdrawalTracker({
         const pass = withdrawalStepper(store, { ...wired, node: wallet.node, spread }, now)
         built = { rails: wired, node: wallet.node, pass }
       }
-      await within(built.pass(), "withdrawal pass", { signal })
+      await within(built.pass(signal), "withdrawal pass", { signal })
     },
   })
 }

@@ -27,6 +27,7 @@ import {
   type TrackerWiring,
   type WithdrawalTrackerNode,
 } from "../../src/engine/withdrawalTracker"
+import type { Spread } from "../../src/engine/spread"
 import {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
@@ -1239,7 +1240,11 @@ describe("withdrawalTracker task", () => {
     vi.useRealTimers()
   })
 
-  function harness(rails: () => Promise<TrackerRails | null>, store?: Withdrawals) {
+  function harness(
+    rails: () => Promise<TrackerRails | null>,
+    store?: Withdrawals,
+    spread?: Spread,
+  ) {
     const wallet = memoryStore<ResourceState<{ node: WithdrawalTrackerNode }>>({
       status: "pending",
     })
@@ -1249,6 +1254,7 @@ describe("withdrawalTracker task", () => {
       wallet: { ...wallet.readonly, name: "wallet", demand() {}, retry() {}, close() {} },
       store: store ?? createWithdrawals({ db }),
       rails,
+      spread,
     })
     let runtime: Runtime | undefined
     const start = () => {
@@ -1296,6 +1302,27 @@ describe("withdrawalTracker task", () => {
     h.ready()
     await runtime.wake(h.tracker)
     expect(rails).not.toHaveBeenCalled()
+  })
+
+  it("hands the pass's spread the run's signal, which a stop aborts", async () => {
+    const store = await seedStore()
+    await store.create({ ...submittingRecord("w1"), l2TxHash: L2TX_1 })
+    const signals: (AbortSignal | undefined)[] = []
+    const spread: Spread = (_items, _run, signal) => {
+      signals.push(signal)
+      return new Promise(() => {})
+    }
+    const rails = async (): Promise<TrackerRails> => ({
+      finalizationReader: makeReader(),
+      deployment: DEPLOYMENT,
+    })
+    const h = harness(rails, store, spread)
+    h.start()
+    h.ready()
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    expect(signals[0]?.aborted).toBe(false)
+    h.stop()
+    expect(signals[0]?.aborted).toBe(true)
   })
 
   it("steps over the wallet's node; a wake during a pass runs again for records created meanwhile", async () => {
