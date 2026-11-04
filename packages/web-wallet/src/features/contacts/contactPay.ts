@@ -15,10 +15,8 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
-  bestEffort,
   ContactStorage,
   RequestBroadcaster,
-  toFailure,
   trackSubmission,
   TxInFlightError,
   resolveAssetConstants,
@@ -26,7 +24,7 @@ import {
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
-import { isFlowCancelled, runOperation } from "../operations/operations"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import { session } from "../../session/session"
 import {
   getXmtpSender,
@@ -81,10 +79,10 @@ async function resolveContact(tag: string) {
  * recipient discovers it from the chain — the send carries the sender tag / memo / request id in
  * `Transfer.meta`.
  *
- * The transaction row is written before the proof rather than after the mine, and advanced in
- * place, because the screen can close mid-flight and the contact chat is where the user lands. Its
- * three states are the tx's own: no hash while proving, the real hash, saved before the node takes
- * the tx, then `success`. The chat draws them as a spinner, one tick, two ticks.
+ * The operation is the send's record: it takes what the row shows before the proof, because the
+ * screen can close mid-flight and the contact chat is where the user lands. Its three states are
+ * the tx's own: no hash while proving, the real hash, saved before the node takes the tx, then
+ * settled. The chat draws them as a spinner, one tick, two ticks.
  */
 export function sendToContact(
   deps: ContactPayDeps,
@@ -97,25 +95,25 @@ export function sendToContact(
     /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     /**
-     * Save the resolved tag as a contact. It is saved as `autoAdded` before the row is written, so
+     * Save the resolved tag as a contact. It is saved as `autoAdded` before the send's row shows, so
      * the send shows its name, and becomes a contact for requests only once the send lands.
      */
     saveContact?: boolean
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
-  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the row
-  // this send advances (there is no txHash to key it by until the wallet reaches Mining).
+  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
+  // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
-    () => sendToContactFlow(operationId, deps, args, onStage),
+    (op) => sendToContactFlow(op, deps, args, onStage),
     (r) => r.txHash,
   )
 }
 
 async function sendToContactFlow(
-  operationId: string,
+  op: OperationHandle,
   deps: ContactPayDeps,
   args: {
     tag: string
@@ -146,7 +144,7 @@ async function sendToContactFlow(
     added =
       (await ContactStorage.get().addOrMergeContact(unapproved).catch(console.warn)) === unapproved
   }
-  return sendResolved(operationId, deps, args, resolved.l2Address, onStage).catch(async (err) => {
+  return sendResolved(op, deps, args, resolved.l2Address, onStage).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
       await ContactStorage.get().removeEntry({ address: contact.address }).catch(console.warn)
@@ -156,7 +154,7 @@ async function sendToContactFlow(
 }
 
 async function sendResolved(
-  operationId: string,
+  op: OperationHandle,
   deps: ContactPayDeps,
   args: Parameters<typeof sendToContactFlow>[2],
   l2Address: string,
@@ -170,31 +168,28 @@ async function sendResolved(
   ])
 
   onStage("proving")
-  const { activity } = session()
+  const { operationId } = op
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
-  await activity.insertPending({
-    id: operationId,
-    operationId,
-    networkId: deps.wallet.networkId,
-    action: "send",
-    token: {
-      address: token.address,
-      name: token.name,
-      symbol: token.symbol,
-      decimals: token.decimals,
-      logo: walletAsset.logo,
-      price: walletAsset.price,
-      amount: Number(args.amountDisplay),
+  await op.transfer({
+    kind: "send",
+    payload: {
+      networkId: deps.wallet.networkId.toLowerCase(),
+      token: {
+        address: token.address,
+        name: token.name,
+        symbol: token.symbol,
+        decimals: token.decimals,
+        logo: walletAsset.logo,
+        price: walletAsset.price,
+        amount: Number(args.amountDisplay),
+      },
+      amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
+      to: l2Address,
+      toTag: args.tag,
+      ...(args.note ? { memo: args.note } : {}),
+      // Lets the feed hide the request this send pays while it is pending.
+      ...(args.requestId ? { requestId: args.requestId } : {}),
     },
-    amountAtomic: parseUnits(args.amountDisplay, token.decimals),
-    timestamp: Date.now(),
-    status: "pending",
-    txHash: "",
-    to: l2Address,
-    toTag: args.tag,
-    ...(args.note ? { memo: args.note } : {}),
-    // Lets the feed hide the request this send pays while the row is pending.
-    ...(args.requestId ? { requestId: args.requestId } : {}),
   })
   const submission = trackSubmission(operationId)
 
@@ -214,25 +209,15 @@ async function sendResolved(
         senderTag: args.senderTag,
         recipientTag: args.tag,
         memo: args.note,
-        // A missing row saved nothing, so the send must not go out.
-        onTxHash: async (txHash) => {
-          if (!(await activity.setHash(operationId, txHash)))
-            throw new WalletError("invariant", "send row missing")
-        },
+        // The operation is the send's record: one that did not save the hash sends nothing.
+        onTxHash: op.sent,
       },
     )
   } catch (err) {
     // Failed only if the send never reached the node or a receipt says so; past the submit boundary
-    // the row stays at MINING for ReorgMonitor to settle from the chain.
+    // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
     if (inFlight) throw new TxInFlightError(inFlight, err)
-    // A closed passkey prompt sent nothing: drop the row rather than leave a failed send behind.
-    await bestEffort<unknown>(
-      "unknown",
-      isFlowCancelled(err)
-        ? activity.remove(operationId)
-        : activity.fail(operationId, toFailure(err, "tx.failed")),
-    )
     throw err
   } finally {
     submission.stop()
@@ -241,8 +226,6 @@ async function sendResolved(
   maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
   const txHash = result.txHash
   onStage("submitting")
-
-  await bestEffort("unknown", activity.settle(operationId, txHash))
   // Paying someone makes them a contact whose requests show as a contact's.
   if (args.saveContact) void ContactStorage.get().addEntry(contact).catch(console.warn)
   else void ContactStorage.get().approveAutoAdded(l2Address).catch(console.warn)

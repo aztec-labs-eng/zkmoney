@@ -41,7 +41,8 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
-  txRowView,
+  rowView,
+  type RowItem,
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
@@ -141,10 +142,10 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
   )
 }
 
-function TxRow({ item }: { item: Of<"tx"> }) {
+function TxRow({ item }: { item: RowItem }) {
   const host = useActivityHost()
   const phone = usePhoneLayout()
-  const row = txRowView(item)
+  const row = rowView(item)
   const figure = row.amount.replace(/^[+-]/, "")
   return (
     <ActivityListRow
@@ -422,6 +423,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
         />
       )
     case "tx":
+    case "link":
       return <TxRow item={item} />
     case "upgrade":
       return <UpgradeRow item={item} />

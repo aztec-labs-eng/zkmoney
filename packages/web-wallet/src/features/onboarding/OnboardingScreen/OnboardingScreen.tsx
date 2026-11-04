@@ -88,6 +88,7 @@ import {
   registrationQuote,
   reservedUntil,
   commitRegistrationProverTip,
+  feeField,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
@@ -373,10 +374,10 @@ export function OnboardingScreen({
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
-    onCommit: (tip, speed) => {
-      updateTicketSignup({ proverTip: tip.toString(), speed })
+    onCommit: (tip, speed, fee) => {
+      updateTicketSignup({ proverTip: tip.toString(), speed, ...feeField(fee) })
       return record
-        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed)
+        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed, fee)
         : undefined
     },
     commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,

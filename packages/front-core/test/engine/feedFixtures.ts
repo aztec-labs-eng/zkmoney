@@ -5,6 +5,8 @@ import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { BackupRotationRecord } from "../../src/core/storages/BackupRotationStore"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
+import type { OperationRecord } from "../../src/engine/operationTransition"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import { selectFeed, type FeedContext, type FeedSources } from "../../src/engine/activityFeed"
 import type { PaymentRequest } from "../../src/engine/requests"
 import type { Transaction } from "../../src/types/transactions"
@@ -13,7 +15,7 @@ export const NOW = 1_800_000_000_000
 export const HOUR = 3_600_000
 export const E18 = 10n ** 18n
 export const addr = (byte: string) => `0x${byte.repeat(20)}`
-const token = {
+export const token = {
   address: "0xt",
   name: "DAI",
   symbol: "DAI",
@@ -33,6 +35,16 @@ export const tx = (over: Partial<Transaction> & { action: string }): Transaction
     txHash: "0xaa",
     ...over,
   } as Transaction)
+
+export const link = (over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
+  id: over.txHash ?? "link",
+  flavor: "direct",
+  token,
+  amountAtomic: 5n * E18,
+  timestamp: NOW - HOUR,
+  payToEmailSecret: "0xs",
+  ...over,
+})
 
 export const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
   id: "req",
@@ -82,6 +94,8 @@ export const ada: ContactRow = {
 export function feedOf(
   over: Partial<{
     rows: Transaction[]
+    links: PaylinkRecord[]
+    operations: OperationRecord[]
     requests: PaymentRequest[]
     deposits: SipaDeposit[]
     withdrawals: WithdrawalRecord[]
@@ -95,6 +109,8 @@ export function feedOf(
 ) {
   const sources: FeedSources = {
     rows: { records: over.rows ?? [], loaded: true, failed: false },
+    links: { records: over.links ?? [], loaded: true, failed: false },
+    operations: { records: over.operations ?? [], loaded: true, failed: false },
     requests: over.requests ?? [],
     deposits: { records: over.deposits ?? [], loaded: true, failed: false },
     withdrawals: { records: over.withdrawals ?? [], hydrated: true },
@@ -106,7 +122,6 @@ export function feedOf(
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
-    refunding: new Set(),
     rotations: over.rotations ?? [],
     catchingUp: over.catchingUp ?? false,
     now: NOW,

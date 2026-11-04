@@ -91,11 +91,11 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
           ? null
           : Object.assign(Object.create(actual.session()), {
               milestones: { after: () => h.boot.then(() => true) },
-              activity: {
-                query: () => ({
+              paylinks: {
+                view: {
                   get: () => ({ records: h.rows, loaded: true, failed: false }),
                   subscribe: () => () => {},
-                }),
+                },
               },
             }),
       subscribe: () => () => {},

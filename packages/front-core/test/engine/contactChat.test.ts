@@ -59,6 +59,8 @@ function feedAt(
   return selectFeed(
     {
       rows: { records: sources.rows ?? [], loaded: true, failed: false },
+      links: { records: [], loaded: true, failed: false },
+      operations: { records: [], loaded: true, failed: false },
       requests,
       deposits: { records: sources.deposits ?? [], loaded: true, failed: false },
       withdrawals: { records: sources.withdrawals ?? [], hydrated: true },

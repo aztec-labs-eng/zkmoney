@@ -10,7 +10,7 @@
  * tries again.
  */
 import type { IStorageAdapter } from "../storages/adapter"
-import { storedActivity, type Activity } from "../../engine/activity"
+import { storedTransfers, type Transfers } from "../../engine/transfers"
 import type { Transaction } from "../../types/transactions"
 import {
   isSettledSipaPhase,
@@ -66,7 +66,7 @@ export interface HistoricActivityImportDeps {
   key?: string
   /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
-  transactions: Pick<Activity, "importHistoricRows">
+  transactions: Pick<Transfers, "importHistoricRows">
   sipaDeposits: Pick<SipaDeposits, "adopt">
   withdrawals: Pick<Withdrawals, "ready" | "adopt">
   savingsMoves: Pick<SavingsMoveStorage, "load" | "get" | "put">
@@ -177,7 +177,7 @@ export async function importHistoricActivity(
 
 function snapshotOf(db: RetiredDatabase): Snapshot {
   const label = `wallet_${db.version}`
-  const rows = storedActivity(db) as Transaction[]
+  const rows = storedTransfers(db) as Transaction[]
   const deposits = storedSipaDeposits(db)
   const withdrawals = storedWithdrawals(db)
   const savingsMoves = parseRecords<SavingsMoveRecord>(db.get(KEY_SAVINGS_MOVES), label).filter(

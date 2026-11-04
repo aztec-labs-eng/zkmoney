@@ -50,7 +50,7 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
-import { TxDetailModal } from "../../../ui/screens/TxDetailModal"
+import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
 import {
@@ -119,8 +119,8 @@ function ContactDetail() {
       ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
       : ""
   const chatRows = useMemo(
-    () => peerRows(session.activity, peers ? peers.split(",") : []),
-    [session.activity, peers],
+    () => peerRows(session.transfers, session.operations, peers ? peers.split(",") : []),
+    [session.transfers, session.operations, peers],
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.

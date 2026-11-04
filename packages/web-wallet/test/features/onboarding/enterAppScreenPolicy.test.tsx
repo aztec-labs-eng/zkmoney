@@ -559,7 +559,7 @@ describe("EnterAppScreen refusals", () => {
       "../../../src/features/paylink/ticketSignupAccount"
     )
     h.claimStash = "paylink-frag"
-    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+    await saveTicketSignupAccount((await import("../../support/page")).testCore(), "localhost", "id:paylink-frag", {
       credentialId: "cred",
       l2Address: L2,
       tag: "river",
@@ -577,7 +577,7 @@ describe("EnterAppScreen refusals", () => {
       "../../../src/features/paylink/ticketSignupAccount"
     )
     h.claimStash = "paylink-frag"
-    saveTicketSignupAccount("localhost", "id:paylink-frag", {
+    await saveTicketSignupAccount((await import("../../support/page")).testCore(), "localhost", "id:paylink-frag", {
       credentialId: "cred",
       l2Address: `0x${"bd".repeat(32)}`,
       tag: "river",

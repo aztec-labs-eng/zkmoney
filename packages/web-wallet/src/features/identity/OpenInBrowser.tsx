@@ -14,6 +14,7 @@ import words from "./OpenInBrowser.copy"
 import { hasConnectStash } from "../contacts/connectReceive"
 import { peekClaimStash } from "../paylink/claimStash"
 import { useSession } from "../../session/session"
+import { stampLandingSource, withLandingSource } from "../../lib/trafficSource"
 import { inAppCardShown, inAppCardTapped, type InAppCardContext } from "./inAppCardTelemetry"
 
 const REOPEN = "Open the link you were sent again, in your phone's browser."
@@ -32,7 +33,7 @@ type WayOut =
  */
 function wayOut(path: string | undefined, routerState: unknown, grant: string | undefined): WayOut {
   const { origin, pathname, search, hash } = window.location
-  const url = `${origin}${path ?? `${pathname}${search}`}`
+  const url = withLandingSource(`${origin}${path ?? `${pathname}${search}`}`)
   const href = currentOpenInBrowserHref(url)
   if (!href) return { kind: "none" }
   if (hash || new URLSearchParams(search).get("next")?.includes("#")) return { kind: "hint" }
@@ -70,6 +71,10 @@ export function OpenInBrowser({
   /** Bumped per copy: any copy that lands clears the failure, only the latest can report one. */
   const latestCopy = useRef(0)
   const counted = telemetry && way.kind !== "none" ? telemetry : undefined
+  // Routing may have dropped the landing's stamp; the app's own menu opens the address bar.
+  useEffect(() => {
+    if (way.kind !== "none") stampLandingSource()
+  }, [way.kind])
   useEffect(() => {
     if (counted) inAppCardShown(counted)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per card and screen

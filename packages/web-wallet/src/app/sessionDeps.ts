@@ -28,11 +28,11 @@ import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import { createClaims, type Claims } from "../features/paylink/claims"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
@@ -61,7 +61,7 @@ import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
-import { opfsBackend } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
 
 const documentVisible: ReadonlyStore<boolean> = {
@@ -143,6 +143,7 @@ export interface Page {
   /** This tab's signup before its passkey. */
   signup: SignupStash
   pastUser: PastUser
+  claims: Claims
   teeSignerSource: TeeSignerSource
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -159,8 +160,8 @@ export function openPage(
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
+  bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
-  followOperationScope(core.device)
   const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
@@ -182,6 +183,7 @@ export function openPage(
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
+    claims: createClaims(),
     teeSignerSource: {
       get label() {
         return oxideSigner().label
@@ -239,7 +241,6 @@ export const pageSessionDeps =
       },
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      operations: getOperationStore(),
       get activeSince() {
         return activeTabSince()
       },

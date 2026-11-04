@@ -11,7 +11,6 @@ import { provingProgress } from "@obsidion/proving-progress"
 import { WebAuthnAlphaAuthProvider } from "@obsidion/sdk"
 import { PayWorking } from "../../src/features/contacts/PayWorking"
 import { OperationHandOff } from "../../src/features/operations/OperationHandOff"
-import { getOperationStore } from "../../src/features/operations/operations"
 import { WebAlphaAuthService } from "../../src/platform/auth/WebAlphaAuthService"
 import { WebPasskeyIdentityMap } from "../../src/platform/auth/WebPasskeyIdentityMap"
 import { deviceStorage } from "../../src/platform/storage/rollupStorage"
@@ -24,6 +23,7 @@ import {
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { committed, pageOver, testPage } from "../support/page"
 import { openTestSession } from "../support/session"
+import { testOperations } from "../support/operations"
 
 const deviceDb = testPage().database
 
@@ -274,13 +274,13 @@ describe("the working beat", () => {
   })
   afterEach(async () => {
     await act(async () => root.unmount())
-    for (const id of ids) await getOperationStore().remove(id)
+    for (const id of ids) await testOperations().remove(id)
   })
 
   async function begin(operationId: string) {
     ids.push(operationId)
     await act(async () => {
-      await getOperationStore().begin({ operationId, flow: "send", summary: "$25", scope: null })
+      await testOperations().begin({ operationId, flow: "send", summary: "$25" })
     })
   }
 
@@ -300,7 +300,7 @@ describe("the working beat", () => {
     await act(async () => provingProgress.emitSigningEnd())
     expect(container.textContent).toContain("Proving privately")
     expect(container.textContent).not.toContain(LINE)
-    await act(async () => getOperationStore().markSent("op-a", hash))
+    await act(async () => testOperations().apply("op-a", { type: "sent", txHash: hash }))
   })
 
   it("an attempt that fails and is retried on the same beat counts twice", async () => {

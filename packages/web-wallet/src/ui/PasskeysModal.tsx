@@ -64,6 +64,7 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
+import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
 import {
   rereadBackupRotation,
   useBackupRotation,
@@ -554,7 +555,9 @@ export function PasskeysModal({
       identity.get().value?.address,
     ).then(
       (read) => {
-        if (!cancelled) setKeys(read)
+        if (cancelled) return
+        setKeys(read)
+        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")

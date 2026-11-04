@@ -63,6 +63,7 @@ import type {
 import { syncCatchUp, type CatchUp } from "../../../engine/catchUp"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import type { Database, Write } from "../../../engine/database"
+import type { Operations } from "../../../engine/operations"
 import { within } from "../../../engine/runtime"
 import { logger } from "../../../utils/logger"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
@@ -122,6 +123,11 @@ export interface TransferEventScannerOptions {
   /** The account's database: the cursor saves in one transaction with the rows it covers. */
   db: Database
   transactionStore: TransactionStoreWrites
+  /**
+   * This device's operations: a transfer one holds the hash of is its record, so the chain's copy
+   * settles it and files no row.
+   */
+  operations?: Pick<Operations, "view" | "apply">
   /** The rows a chunk filed, once saved. */
   onFiled?: (rows: readonly Transaction[]) => void
   tags: ITagForwardResolver
@@ -364,6 +370,19 @@ export class TransferEventScanner {
     return within(promise, label, { ms, signal })
   }
 
+  /**
+   * The operation holding this hash. Operations that have not loaded could hold it, so the chunk
+   * waits for them.
+   */
+  private operationOf(txHash: string): string | undefined {
+    const view = this.opts.operations?.view.get()
+    if (!view) return undefined
+    if (!view.loaded || view.failed)
+      throw new WalletError("scan.incomplete", "operations not loaded")
+    const hash = txHash.toLowerCase()
+    return view.records.find((r) => r.txHash?.toLowerCase() === hash)?.operationId
+  }
+
   /** Self-transfers and events of other accounts are neither. */
   private direction(
     event: ScannedTransferEvent,
@@ -388,6 +407,16 @@ export class TransferEventScanner {
     signal: AbortSignal | undefined,
   ): Promise<Filing | undefined> {
     const store = this.opts.transactionStore
+    const op = this.operationOf(event.txHash)
+    if (op) {
+      const { operations } = this.opts
+      const { memo } = event
+      return async (w) => {
+        await operations?.apply(op, { type: "settled", at: Date.now() }, w)
+        if (memo) await operations?.apply(op, { type: "noted", memo }, w)
+        return undefined
+      }
+    }
     // A verified payout lane: the escrow paid this account's claim. No sender to attribute, and no
     // hash check: the write upgrades a plain receive filed before the lane was read and is a no-op
     // on any other row, so a claim row is never duplicated.
