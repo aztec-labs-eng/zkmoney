@@ -327,37 +327,22 @@ export const depositRowPayment = (item: { record: SipaDeposit; payment?: string 
   item.payment ?? sipaPaymentIndex(item.record)
 
 /**
- * The bridge row a notification asks to open. Its target lowercases the SIPA address, and names a
- * past payment's inbox index after it; records keep the address checksummed. A reorg notice carries
- * only the tx hash: the burn's or the claim's.
+ * The bridge row a notification asks to open: a deposit by its detail id, a withdrawal by its id. A
+ * reorg notice carries only the tx hash: the burn's or the claim's.
  */
 export function findBridgeItem(
   items: readonly ActivityItem[],
   target: { openWithdrawalId?: string; openDepositAddress?: string; openTxHash?: string },
 ): BridgeActivityItem | undefined {
-  const { openWithdrawalId } = target
-  const [deposit, payment] = target.openDepositAddress?.toLowerCase().split(":") ?? []
+  const { openWithdrawalId, openDepositAddress } = target
+  if (openDepositAddress) return depositDetailItem(items, openDepositAddress)
   const txHash = target.openTxHash?.toLowerCase()
-  if (!openWithdrawalId && !deposit && !txHash) return undefined
-  const paid = payment
-    ? items.find(
-        (item): item is DepositBridgeItem =>
-          item.kind === "bridge.sipaDeposit" &&
-          item.record.sipaAddress.toLowerCase() === deposit &&
-          depositRowPayment(item) === payment,
-      )
-    : undefined
-  return (
-    paid ??
-    items.find(
-      (item): item is BridgeActivityItem =>
-        (item.kind === "bridge.withdrawal" &&
-          (item.record.localId === openWithdrawalId ||
-            (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
-        (item.kind === "bridge.sipaDeposit" &&
-          !item.payment &&
-          item.record.sipaAddress.toLowerCase() === deposit),
-    )
+  if (!openWithdrawalId && !txHash) return undefined
+  return items.find(
+    (item): item is BridgeActivityItem =>
+      item.kind === "bridge.withdrawal" &&
+      (item.record.localId === openWithdrawalId ||
+        (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash)),
   )
 }
 
