@@ -5,6 +5,7 @@ import type { PositionMoveRecord } from "@obsidion/front-core/positions"
 import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { StatusBadgeStyle } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
+import { showReportableError } from "../../../errors/errorModal"
 import { l2TxUrl } from "../../../lib/explorer"
 import { fmt } from "../../../lib/fmt"
 import { wallClock } from "../../../lib/clock"
@@ -136,7 +137,12 @@ export function PositionMoveDetailSheet({
       {needsRecovery(state) && !unavailable && (
         <PrimaryGradientButton
           title={copy.recover}
-          onClick={() => void onRecover().then((ok) => setUnavailable(!ok))}
+          onClick={() =>
+            void onRecover().then(
+              (ok) => setUnavailable(!ok),
+              (err: unknown) => showReportableError(err, "savings:recover"),
+            )
+          }
         />
       )}
     </Modal>

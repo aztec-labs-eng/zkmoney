@@ -348,6 +348,11 @@ export function ActivityDetailHost({
       if (item) return settle({ kind: "tx", item })
     }
     const hit = findBridgeItem(feed.bridge, { openWithdrawalId, openDepositAddress, openTxHash })
+    if (
+      hit?.kind === "bridge.withdrawal" &&
+      feed.positions.items.some((i) => i.id === hit.record.localId)
+    )
+      return settle({ kind: "position", id: hit.record.localId })
     if (hit) return settle(bridgeDetailTarget(hit))
     if (openUpgradeRun && feed.upgradeRuns.some((run) => run.run === openUpgradeRun))
       return settle(

@@ -241,6 +241,7 @@ export function sessionTasks(
         token,
         contractService,
         figures: positionFigures,
+        secretKey: () => deps.auth.getSecretKey(),
         refreshBalance: () => scan.refreshBalance(),
         wakeTracker: () => void wake(core.withdrawalTracker),
       },

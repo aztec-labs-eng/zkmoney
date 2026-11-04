@@ -25,10 +25,10 @@ import type { Resource, Store, Withdrawals } from "@obsidion/front-core"
 import { VAULT_CONVERSIONS, nextOperationId, readExecutorSubsidy } from "@obsidion/sdk"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../session/session"
 import { runOperation } from "../operations/operations"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -53,6 +53,8 @@ export interface PositionsSessionDeps {
   contractService: Resource<ContractService>
   /** Where the figures task writes. */
   figures: Store<PositionFigures>
+  /** The account's master secret; undefined while the key is locked. */
+  secretKey(): Promise<Fr | undefined>
   /** Reads the balances again: a claim moves them with no `Transfer` event. */
   refreshBalance(): Promise<void>
   wakeTracker(): void
@@ -165,7 +167,7 @@ export function positionsResource(
       const [{ deployment }, pinned, secret] = await Promise.all([
         getOxideDeployment(config),
         getOxideTuple(config),
-        session().auth.getSecretKey(),
+        deps.secretKey(),
       ])
       if (!secret) throw new WalletError("account.locked", "positions need the unlocked key")
       const l1 = l1PublicClient(config)
