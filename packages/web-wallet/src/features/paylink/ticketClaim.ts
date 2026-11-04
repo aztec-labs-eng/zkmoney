@@ -126,7 +126,18 @@ export const TICKET_CLAIM_IO = {
   /** No upgrade or balance move holds a claim. */
   open: async (address: string) => (await claimVerdictNow(address)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
-    CLAIM_IO.claim(own, deps, fragment, link, () => undefined, true, Promise.resolve()),
+    CLAIM_IO.claim(
+      own,
+      deps,
+      fragment,
+      link,
+      () => undefined,
+      true,
+      Promise.resolve(),
+      undefined,
+      // Automatic: a retryable failure before its proof leaves no record.
+      true,
+    ),
   /** The link's note is spent, read now: this tab's earlier read never says so. */
   claimed: ((...a) => linkClaimed(...a)) as typeof linkClaimed,
   showFailure: showClaimFailure,

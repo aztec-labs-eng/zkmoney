@@ -153,6 +153,7 @@ async function runClaim(
   fundRegistration: boolean,
   saved: Promise<void>,
   signal?: AbortSignal,
+  automatic = false,
 ): Promise<string> {
   try {
     await saved
@@ -170,13 +171,10 @@ async function runClaim(
             signal,
           )
         : undefined
-    const txHash = await claimSponsoredLink(
-      deps,
-      fragment,
-      onStage,
-      zkProof,
-      fundRegistration ? { fundRegistration: true } : undefined,
-    )
+    const txHash = await claimSponsoredLink(deps, fragment, onStage, zkProof, {
+      fundRegistration,
+      dropRetryable: automatic,
+    })
     // A link that funds the name stays stashed: its review reports the claim and the registration
     // until the funds land.
     if (!fundRegistration) clearClaimStash(fragment)

@@ -840,6 +840,7 @@ export async function claimSponsoredLink(
         )
       },
       (txHash) => txHash,
+      { dropRetryable: opts?.dropRetryable },
     )
   } finally {
     release?.()
@@ -849,6 +850,8 @@ export async function claimSponsoredLink(
 export interface ClaimSponsoredLinkOptions {
   /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
   fundRegistration?: boolean
+  /** Home's automatic claim: a retryable failure before its proof leaves no record. */
+  dropRetryable?: boolean
   /** {@link CLAIM_BATCHES_REGISTRATION_BROADCAST} for this claim. */
   batchRegistrationBroadcast?: boolean
 }

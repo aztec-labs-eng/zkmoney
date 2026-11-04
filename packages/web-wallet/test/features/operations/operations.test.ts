@@ -16,6 +16,9 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
+  type OperationFlow,
+  type OperationHandle,
+  type RunOptions,
 } from "../../../src/features/operations/operations"
 import { userFlowActive } from "../../../src/features/provingGate"
 import { recoverInterrupted } from "../../../src/features/operations/operationsTasks"
@@ -160,27 +163,45 @@ describe("runOperation", () => {
     expect(operationRecord("op-cause")?.failure?.code).toBe("timeout")
   })
 
-  it("keeps a transfer that failed before its proof, unless a later try may get past it", async () => {
-    const payload = {
+  it("keeps a transfer that failed before its proof; only an automatic retry drops a retryable one", async () => {
+    const claim = {
       networkId: "0xnet",
       token: {} as never,
       amountAtomic: "1",
       flavor: "direct",
       linkId: "L",
     } as const
-    const fail = (operationId: string, err: Error) =>
+    const send = { networkId: "0xnet", token: {} as never, amountAtomic: "1", to: "0xbob" }
+    const fail = (
+      operationId: string,
+      transfer: Extract<Parameters<OperationHandle["transfer"]>[0], { kind: OperationFlow }>,
+      err: Error,
+      opts?: RunOptions,
+    ) =>
       expect(
-        runOperation({ operationId, flow: "paylink-claim", summary: "$1" }, async (op) => {
-          await op.transfer({ kind: "paylink-claim", payload })
-          throw err
-        }),
+        runOperation(
+          { operationId, flow: transfer.kind, summary: "$1" },
+          async (op) => {
+            await op.transfer(transfer)
+            throw err
+          },
+          undefined,
+          opts,
+        ),
       ).rejects.toBe(err)
-    await fail("op-final", new WalletError("registration.ticketRefused"))
-    await fail("op-retry", new WalletError("paylink.voucherUnread"))
-    expect(operationRecord("op-final")).toMatchObject({
-      state: "failed",
-      readAt: expect.any(Number),
-    })
+    const auto = { dropRetryable: true }
+    await fail("op-send", { kind: "send", payload: send }, new WalletError("timeout"))
+    await fail("op-tap", { kind: "paylink-claim", payload: claim }, new WalletError("timeout"))
+    const final = new WalletError("registration.ticketRefused")
+    await fail("op-final", { kind: "paylink-claim", payload: claim }, final, auto)
+    await fail(
+      "op-retry",
+      { kind: "paylink-claim", payload: claim },
+      new WalletError("paylink.voucherUnread"),
+      auto,
+    )
+    for (const id of ["op-send", "op-tap", "op-final"])
+      expect(operationRecord(id)).toMatchObject({ state: "failed", readAt: expect.any(Number) })
     expect(operationRecord("op-retry")).toBeUndefined()
   })
 
