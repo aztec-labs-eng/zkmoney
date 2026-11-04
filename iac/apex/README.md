@@ -4,7 +4,7 @@ The zone apex and `www`: one CloudFront distribution answered by its viewer-requ
 
 | | |
 | --- | --- |
-| Hosts | prod: `zk.money`, `www.zk.money`; staging: `staging.zk.money` (not yet aliased: the wallet distribution still holds it) |
+| Hosts | prod: `zk.money`, `www.zk.money`; staging: `staging.zk.money` |
 | State | `obsidion-tfstate-<env>` / `iac/envs/<env>/apex/terraform.tfstate` |
 | Applied by | A workstation. CI runs `fmt` and `validate` |
 

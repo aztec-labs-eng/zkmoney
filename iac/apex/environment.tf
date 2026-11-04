@@ -40,11 +40,10 @@ module "apex_tier" {
   comment     = var.environment == "prod" ? "zk.money + www: short links and everything else to the wallet" : "${local.domain}: short links and the site"
   # The prod tier's *.zk.money certificate publishes the apex's validation record.
   skip_validation_names = var.environment == "prod" ? [local.domain] : []
-  # Staging's apex stays on the wallet distribution until zkmoney-app releases it.
-  hosts_live = var.environment == "prod"
-  serve_site = local.serve_site
+  hosts_live            = true
+  serve_site            = local.serve_site
   # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the
-  # Android POC's debug signing key. Mirrors web_wallet_android_apps in iac/zkmoney-app.
+  # Android POC's debug signing key.
   android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"
