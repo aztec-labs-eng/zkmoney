@@ -613,8 +613,9 @@ describe("the stranded deposit's recovery", () => {
       new TransactionReceiptNotFoundError({ hash: word(1) }),
     )
     expect(await deps.l1.txBlock(word(1))).toBeUndefined()
-    getTransactionReceipt.mockRejectedValueOnce(new Error("rpc down"))
-    await expect(deps.l1.txBlock(word(1))).rejects.toThrow("rpc down")
+    const down = new Error()
+    getTransactionReceipt.mockRejectedValueOnce(down)
+    await expect(deps.l1.txBlock(word(1))).rejects.toBe(down)
   })
 
   it("gives an uncoded read the generic words, and passes an empty address through", async () => {

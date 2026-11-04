@@ -52,14 +52,8 @@ import {
   predictAccountAddressLocally,
   userOpOfIntent,
 } from "@oxide/l1-contracts"
-import {
-  bytesToHex,
-  formatUnits,
-  TransactionReceiptNotFoundError,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem"
+import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import {
