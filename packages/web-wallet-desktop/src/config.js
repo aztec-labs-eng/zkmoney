@@ -232,7 +232,16 @@ function validateProxies(proxies) {
   return proxies
 }
 
-function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-meta.json")) {
+// Takes effect on the next launch. Off when absent.
+function validateTor(tor) {
+  if (tor === undefined || tor === null) return Object.freeze({ enabled: false })
+  if (typeof tor !== "object" || Array.isArray(tor) || typeof tor.enabled !== "boolean") {
+    throw new Error("tor must be an object with a boolean `enabled`")
+  }
+  return Object.freeze({ enabled: tor.enabled })
+}
+
+function loadConfig(resourceRoot,metadataPath = path.join(resourceRoot, "build-meta.json")) {
   const defaultsPath = path.join(resourceRoot, "config", "default.json")
   const generatedPath = path.join(resourceRoot, "config", "generated.json")
   const config = readJson(fs.existsSync(generatedPath) ? generatedPath : defaultsPath)
@@ -277,6 +286,10 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   }
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
+  config.tor = validateTor(config.tor)
+  // Developer-only: a generated config is rebuilt from default.json only by build-web.sh.
+  const torFlag = parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED)
+  if (torFlag !== undefined) config.tor = Object.freeze({ enabled: torFlag })
 
   if (config.contentSecurityPolicy !== null && config.contentSecurityPolicy !== undefined) {
     if (

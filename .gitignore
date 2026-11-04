@@ -61,6 +61,8 @@ packages/wallet-web/public/*.wasm
 packages/web-wallet-desktop/web/
 packages/web-wallet-desktop/build-meta.json
 packages/web-wallet-desktop/config/generated.json
+# web-wallet-desktop: Tor client unpacked by scripts/fetch-tor.js
+packages/web-wallet-desktop/tor/
 
 coverage/
 
