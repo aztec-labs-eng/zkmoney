@@ -365,8 +365,7 @@ if [ "${ACTION}" = finalize ]; then
   echo "${doc}" | jq . > "${OUT_FILE}"
 
   # The store accepts only what the profile validator accepts — the same rulebook CI runs over
-  # committed profiles (schema plus current-resolution), so finalize can never publish a document
-  # no client could load.
+  # committed profiles.
   abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
   pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
     { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }

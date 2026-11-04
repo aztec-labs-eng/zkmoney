@@ -3,6 +3,7 @@ import { basename, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
 import { type ConfigProfile, formatProfileIssues, parseConfigProfile } from "@obsidion/config-client"
+import { claimFpcPolicyIssues } from "./claimFpcPolicy.ts"
 
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 export const DEFAULT_PROFILES_DIR = join(PACKAGE_ROOT, "profiles")
@@ -47,6 +48,13 @@ export function loadProfileFile(path: string, options: LoadProfileOptions = {}):
   } catch (e) {
     if (e instanceof z.ZodError) throw new ProfileLoadError(abs, `schema violations:\n${formatProfileIssues(e)}`)
     throw e
+  }
+  const policyIssues = claimFpcPolicyIssues(profile)
+  if (policyIssues.length > 0) {
+    throw new ProfileLoadError(
+      abs,
+      `ClaimFPC policy the wallet cannot read:\n${policyIssues.join("\n")}`,
+    )
   }
   if (options.requireCanonicalFilename !== false) {
     const expected = `${profile.profileId}.json`

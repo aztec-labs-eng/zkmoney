@@ -5,19 +5,22 @@ import { tmpdir } from "os"
 import { describe, expect, it } from "vitest"
 import { executePublish, planPublish } from "../src/publish.ts"
 import { parseConfigProfile } from "@obsidion/config-client"
-import {
-  STAGING_PROFILE_ID,
-  STAGING_PROFILE_PATH,
-  stagingDoc,
-  writeProfilesDir,
-} from "./helpers.ts"
+import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 const NOW = new Date("2026-08-08T12:00:00Z")
 const SHA = "a".repeat(40)
 
+/** The seed without its artifact pins, so a plan needs no artifact manifest unless a test adds
+ * one. */
+function unpinnedDoc(): any {
+  const doc = stagingDoc()
+  for (const version of Object.values<any>(doc.versions)) delete version.artifactManifestSha256
+  return doc
+}
+
 const plan = (overrides: Partial<Parameters<typeof planPublish>[0]> = {}) =>
   planPublish({
-    profilePath: STAGING_PROFILE_PATH,
+    profilePath: join(writeProfilesDir([unpinnedDoc()]), `${STAGING_PROFILE_ID}.json`),
     bucket: "b",
     generation: "v5",
     gitSha: SHA,
@@ -52,7 +55,7 @@ describe("planPublish", () => {
 
   // The migration path: a legacy multi-version document explodes into one self-naming object per version.
   it("explodes every version into its own document, each naming itself, with its commit as metadata", () => {
-    const doc = stagingDoc()
+    const doc = unpinnedDoc()
     const [liveId] = Object.keys(doc.versions)
     doc.versions["0.0.1"] = { ...doc.versions[liveId], gitSha: "c".repeat(40) }
     const p = plan({
