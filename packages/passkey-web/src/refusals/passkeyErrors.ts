@@ -239,6 +239,7 @@ export class NoPrfError extends PasskeyPolicyError {
  */
 export class UnsupportedProviderError extends PasskeyPolicyError {
   readonly providerName?: string
+  readonly advice?: string
 
   constructor(
     readonly kind: "manager" | "security-key",
@@ -246,6 +247,7 @@ export class UnsupportedProviderError extends PasskeyPolicyError {
   ) {
     super(withAdvice(unsupportedProviderMessage(kind, options), options.advice))
     this.providerName = options.providerName
+    this.advice = options.advice
     this.name = "UnsupportedProviderError"
   }
 }

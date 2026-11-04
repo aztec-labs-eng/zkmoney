@@ -12,6 +12,7 @@ import {
 import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
+  PHONE_MANAGERS,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
   SUPPORTED_KEYS,
@@ -123,7 +124,6 @@ const {
   "windows_hello": WINDOWS_HELLO,
   "1password": ONE_PASSWORD,
 } = SUPPORTED_NAMES
-const SAMSUNG_PASS = "Samsung Pass"
 const KEY = [SUPPORTED_KEYS]
 
 type Row = {
@@ -466,16 +466,9 @@ describe("signUpOptionsFor", () => {
     const linuxChrome = sheet(UA.linuxChrome, { extension: "1password" })
     expect(supported(linuxChrome, "computer")).toEqual([GPM])
     expect(supported(linuxChrome, "1password")).toEqual([ONE_PASSWORD])
-    // Samsung Pass is a phone's manager only: no row lists it on this computer.
-    expect(supported(linuxChrome, "phone")).toEqual([ICLOUD, GPM, ONE_PASSWORD, SAMSUNG_PASS])
+    expect(supported(linuxChrome, "phone")).toEqual(PHONE_MANAGERS)
     expect(supported(linuxChrome, "key")).toEqual(KEY)
-    expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([
-      ICLOUD,
-      GPM,
-      ONE_PASSWORD,
-      SAMSUNG_PASS,
-      ...KEY,
-    ])
+    expect(supported(sheet(UA.windowsFirefox), "phone-or-key")).toEqual([...PHONE_MANAGERS, ...KEY])
   })
 
   describe("the key with no phone", () => {

@@ -3,6 +3,7 @@ import type { LaptopCreation, LocalManager } from "../rules/laptopCreation.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import {
+  PHONE_MANAGERS,
   PHONE_STEPS_COPY,
   SIGN_UP_SHEET_COPY,
   SUPPORTED_KEYS,
@@ -100,8 +101,6 @@ const either = (xs: readonly string[]) =>
   xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`
 
 const ALL_SUPPORTED = PHONE_STEPS_COPY.supported.providers
-/** A phone creation admits every manager; a key is only the key. */
-const PHONE_SUPPORTED = ALL_SUPPORTED.filter((p) => p !== SUPPORTED_KEYS)
 const KEY_SUPPORTED = [SUPPORTED_KEYS]
 
 const lines = (...xs: (string | false | undefined)[]): string[] =>
@@ -181,7 +180,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       label: copy.phone.label,
       description: copy.phone.description,
       advice: lines(crossDevice),
-      supported: PHONE_SUPPORTED,
+      supported: PHONE_MANAGERS,
     })
   } else if (phone === "phone-or-key") {
     options.push({

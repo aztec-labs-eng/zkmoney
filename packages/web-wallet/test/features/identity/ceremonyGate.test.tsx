@@ -22,6 +22,7 @@ import type {
   UnheldPick,
 } from "../../../src/features/identity/ceremonyGate"
 import type { DevicePosture, LaptopCreation } from "@obsidion/passkey-web"
+import { PHONE_MANAGERS, SUPPORTED_KEYS } from "@obsidion/passkey-web"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -40,11 +41,8 @@ const MAC: LaptopCreation = {
 /** Picks as the ticket sheet hands them over, with the managers behind each. */
 const PICKS = {
   macComputer: { choice: "computer", supported: ["iCloud Keychain", "Google Password Manager"] },
-  phone: {
-    choice: "phone",
-    supported: ["iCloud Keychain", "Google Password Manager", "1Password", "Samsung Pass"],
-  },
-  key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
+  phone: { choice: "phone", supported: PHONE_MANAGERS },
+  key: { choice: "key", supported: [SUPPORTED_KEYS] },
   onePassword: { choice: "1password", supported: ["1Password"] },
 } satisfies Record<string, UnheldPick>
 /** Whether 1Password's script answers the page's passkey creation, or the browser's own method. */

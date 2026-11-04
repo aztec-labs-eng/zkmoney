@@ -246,7 +246,10 @@ export async function runPasskeyCreation(
       attachment: created.authenticatorAttachment,
       userAgent: options.userAgent,
     }
-    if (!windowsHello && !providerAllowed(created.aaguid, securityKey, options.extraProviders, route)) {
+    if (
+      !windowsHello &&
+      !providerAllowed(created.aaguid, securityKey, options.extraProviders, route)
+    ) {
       throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
         keyOfferable: true,

@@ -148,8 +148,15 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
 
-/** The tip's security-key entry, named so the sign-up sheet can tell it from the managers. */
+/** The tip's security-key entry; the sign-up sheet's key option lists it alone. */
 export const SUPPORTED_KEYS = "YubiKey 5, Trezor or Ledger security key"
+/** The managers a phone creation admits, in the tip's order; the sheet's phone option lists them. */
+export const PHONE_MANAGERS = [
+  "iCloud Keychain",
+  "Google Password Manager",
+  "1Password",
+  "Samsung Pass",
+] as const
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -177,13 +184,7 @@ export const PHONE_STEPS_COPY = {
   supported: {
     label: "Supported passkeys",
     title: "Works with",
-    providers: [
-      "iCloud Keychain",
-      "Google Password Manager",
-      "1Password",
-      "Samsung Pass",
-      SUPPORTED_KEYS,
-    ],
+    providers: [...PHONE_MANAGERS, SUPPORTED_KEYS],
     refused: "Other password managers aren't supported yet.",
   },
   /** A link to the passkeys docs page; each front supplies the URL. */
