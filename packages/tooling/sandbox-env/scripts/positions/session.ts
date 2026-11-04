@@ -33,9 +33,11 @@ import {
   VAULT_CONVERSIONS,
   nextOperationId,
   readExecutorSubsidy,
+  recoverVaultMoveBurns,
   waitForSandboxL1ToL2Message,
 } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
+import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { Address, Hex } from "viem"
 import { depositSandboxToken } from "../lib/sandboxTokenDeposit.js"
 import { sandboxPortal } from "../sandboxManifest.js"
@@ -121,6 +123,15 @@ export function sandboxAccount(session: PositionsSession): PositionsAccount {
         }),
       )
     },
+    async moveBurns(bridge) {
+      // Reading the token's events syncs it, which needs its immutables in this PXE.
+      await (await tokenService(bridge)).getTokenContract()
+      const portal = await new OxidePortalContract(
+        session.l1 as never,
+        bridge.portal as Address,
+      ).getPortalDomain()
+      return recoverVaultMoveBurns({ wallet: session.wallet, portal, owner: account.getAddress() })
+    },
   }
 }
 
@@ -139,19 +150,21 @@ export interface Opened {
 
 /**
  * The account's positions, with their tasks running until `close`. `wrap` decorates the account the
- * service gets, so a test can act between a move's quote and its burn.
+ * service gets, so a test can act between a move's quote and its burn. `device` opens it as another
+ * device would.
  */
 export async function openPositionsSession(
   alias: string,
   wrap: (account: PositionsAccount) => PositionsAccount = (account) => account,
+  device?: string,
 ): Promise<Opened> {
   const { deployment, pinned, listings } = await sandboxPositions()
   const main = deployment.bridges.find(
     (b) => b.portal.toLowerCase() === pinned.portal.toLowerCase(),
   )
   if (!main) throw new Error(`the manifest's pinned deployment has no bridge at ${pinned.portal}`)
-  const session = await openSession(alias, deployment.bridges)
-  const db = openDatabase(fileBackend(dbPath(alias)))
+  const session = await openSession(alias, deployment.bridges, device)
+  const db = openDatabase(fileBackend(dbPath(alias, device)))
   const withdrawals = createWithdrawals({ db })
   const moves = createPositionMoves({ db })
   const wallet = resource("wallet", { from: [], backoff: "manual" }, async () => ({

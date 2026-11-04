@@ -7,6 +7,7 @@ import type {
   ConversionAdapter,
   VaultConversions,
   VaultLimits,
+  VaultMoveBurn,
   VaultMoveDeposit,
   VaultMoveQuote,
 } from "@obsidion/sdk"
@@ -22,6 +23,7 @@ import type { PositionListing } from "../../../src/engine/positions"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
 import { listPositions } from "../../../src/core/services/positions/listPositions"
 import type { PositionsDeps } from "../../../src/core/services/positions/positionMoveFlows"
+import type { PositionDirection } from "../../../src/engine/positionMoveTransition"
 import type { PositionsAccount, VaultRoutes } from "../../../src/core/services/positions/types"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
@@ -129,6 +131,8 @@ export function fakeL1() {
   return {
     limits: UNBOUNDED,
     deposit: undefined as VaultMoveDeposit | undefined,
+    /** A deposit per direction, in place of `deposit`. */
+    deposits: {} as Partial<Record<PositionDirection, VaultMoveDeposit>>,
     head: 7n,
   }
 }
@@ -161,12 +165,16 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
           { target: EXECUTOR, call: "portalDeposit" },
         ],
       } as never),
-    findDeposit: async () => l1.deposit,
+    findDeposit: async (_route, args) => l1.deposits[args.direction] ?? l1.deposit,
     limits: async () => l1.limits,
     assetsOf: async (_route, shares) => shares * 2n,
     token: async () => ({ symbol: "DAI", decimals: 18 }),
     commitment: async () => `0x${"0c".repeat(32)}` as Hex,
     head: async () => l1.head,
+    blockAt: async (timeMs) => {
+      const block = BigInt(Math.floor(timeMs / 1000))
+      return block < l1.head ? block : l1.head
+    },
   }
 }
 
@@ -184,6 +192,8 @@ export function fakeAccount(): PositionsAccount & {
   claimed: Set<bigint>
   sent: string[]
   burnFails?: Error
+  /** The burns each bridge's recovery events carry, by portal. */
+  burns: Map<string, VaultMoveBurn[]>
 } {
   const balances = new Map<string, bigint>([
     [DAI_PORTAL, 500n],
@@ -198,6 +208,7 @@ export function fakeAccount(): PositionsAccount & {
     claimed,
     sent: [] as string[],
     burnFails: undefined as Error | undefined,
+    burns: new Map<string, VaultMoveBurn[]>(),
     salts: () => ({ recipient: new Fr(1n), recovery: new Fr(2n) }),
     balance: async (b: OxideBridge) => balances.get(b.portal) ?? 0n,
     async burn(
@@ -215,6 +226,7 @@ export function fakeAccount(): PositionsAccount & {
       claimed.add(deposit.inboxIndex)
       balances.set(b.portal, (balances.get(b.portal) ?? 0n) + deposit.amount)
     },
+    moveBurns: async (b: OxideBridge) => account.burns.get(b.portal) ?? [],
   }
   return account
 }

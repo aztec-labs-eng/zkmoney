@@ -11,6 +11,7 @@ import type { EthUsdSource } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Hex, PublicClient } from "viem"
+import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import type { VaultRoutes } from "./types"
 
 export type PositionsL1 = Pick<
@@ -53,5 +54,9 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
     commitment: async (secret, recipient) =>
       (await computeRecipientCommitment(secret, recipient)).toString() as Hex,
     head: () => l1.getBlockNumber(),
+    async blockAt(timeMs) {
+      const head = await l1.getBlockNumber()
+      return (await findBlockAtTime(l1, Math.floor(timeMs / 1000), head)) ?? head
+    },
   }
 }

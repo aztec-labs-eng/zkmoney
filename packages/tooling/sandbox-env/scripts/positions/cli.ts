@@ -184,10 +184,13 @@ async function printMove(opened: Opened, move: PositionMoveRecord): Promise<void
   log(`move ${move.direction} ${move.featureId}`)
   log(`  id            ${move.id}`)
   log(`  amount        ${shown(move.amount)}`)
-  log(`  relayer tip   ${shown(quote.relayerTip)}`)
-  log(`  vault step    takes ${shown(quote.routed)}`)
-  log(`  expected out  ${shown(quote.expectedOut)}`)
-  log(`  min out       ${shown(quote.minOut)}`)
+  if (quote) {
+    log(`  relayer tip   ${shown(quote.relayerTip)}`)
+    log(`  vault step    takes ${shown(quote.routed)}`)
+    log(`  expected out  ${shown(quote.expectedOut)}`)
+    log(`  min out       ${shown(quote.minOut)}`)
+  }
+  if (move.replayedFrom) log(`  replayed from ${move.replayedFrom}`)
   log(`  route         ${move.route.steps.join(" -> ")}`)
   log(`  payload       ${move.route.payloadBytes} bytes`)
   if (withdrawal?.l2TxHash) {

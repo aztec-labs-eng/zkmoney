@@ -103,7 +103,8 @@ describe("positionsSettle", () => {
       return open_()
     }
     const s = sessions(startRuntime)
-    s.tasks.push(...positions.tasks)
+    // The replay's one pass settles too; this counts the cadence alone.
+    s.tasks.push(...positions.tasks.filter((t) => t.name === "positionsSettle"))
     try {
       await table(
         periodicSteps(s, () => wallet.ready("w"), 10_000),
