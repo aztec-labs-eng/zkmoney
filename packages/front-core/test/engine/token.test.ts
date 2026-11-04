@@ -212,19 +212,18 @@ describe("tokenResource", () => {
     token.demand()
     await flush()
     const balances = createBalances(
-      {
-        load: async () => {},
-        list: () => [
-          { scope: "sandbox:0xacct", tokenAddress: TOKEN, balance: (5n * 10n ** 18n).toString() },
-        ],
-        onListChanged: () => () => {},
-      },
+      memoryStore({
+        records: [{ scope: "sandbox:0xacct", token: TOKEN, atomic: 5n * 10n ** 18n }],
+        loaded: true,
+        failed: false,
+      }),
       {
         network: "sandbox",
         account: memoryStore({ value: { completeAddress: "0xacct" }, loaded: true }),
         tokens: memoryStore({
-          value: [{ address: TOKEN, symbol: WALLET_TOKEN_SYMBOL, decimals: 6 }],
+          records: [{ address: TOKEN, symbol: WALLET_TOKEN_SYMBOL, decimals: 6 }],
           loaded: true,
+          failed: false,
         }),
         activeToken: derived([token], (s) => (s.status === "ready" ? TOKEN : null)),
       },

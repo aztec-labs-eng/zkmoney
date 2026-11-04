@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 
 /**
  * The read surface every `RecordStorage`-backed domain store already exposes
- * (`SavingsMoveStorage`, `BalanceStorage`, ...). `load()` must be memoized by
+ * (`SavingsMoveStorage`, ...). `load()` must be memoized by
  * the store so repeat calls are free.
  */
 export interface CachedRecordSource<T> {

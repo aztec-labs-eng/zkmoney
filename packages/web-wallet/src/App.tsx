@@ -2,11 +2,9 @@ import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import {
-  BalanceStorage,
   ObsidionCoreProvider,
   PredicateScreeningService,
   ScreeningProvider,
-  TokenStorage,
   passThroughScreener,
   setNodeApiKey,
   useContractServiceContext,
@@ -129,8 +127,6 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
   const storageAdapter = webStorage
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   setNodeApiKey(config.nodeApiKey)
-  BalanceStorage.get(storageAdapter)
-  TokenStorage.get(storageAdapter)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
   bindAnalyticsConsent(() => device.get().analyticsConsent)
   wireTxTimingAnalytics()

@@ -266,25 +266,31 @@ describe("seeded session", () => {
 
   it("seeds the token + balance pair the home figure hydrates from", async () => {
     await seed("fresh")
-    const { BalanceStorage, TokenStorage } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
       "../../src/dev/demoFixtures"
     )
     const { getConfig } = await import("../../src/config/env")
-    expect(await TokenStorage.get().getTokens()).toEqual([
+    const { tokenRows, balanceStore } = (await import("../../src/session/session")).session()
+    expect(await loadRecords(tokenRows!.view)).toEqual([
       { address: DEMO_L2_TOKEN, name: "DAI", symbol: "DAI", decimals: 18 },
     ])
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
-    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(DEMO_BALANCE_RAW)
+    await loadRecords(balanceStore!.view)
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(
+      DEMO_BALANCE_RAW,
+    )
   })
 
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
     await seed("empty")
-    const { BalanceStorage } = await import("@obsidion/front-core")
+    const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/dev/demoFixtures")
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
-    expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
+    const { balanceStore } = (await import("../../src/session/session")).session()
+    await loadRecords(balanceStore!.view)
+    expect(selectEntry(balanceStore!.view.get(), scope, DEMO_L2_TOKEN)?.atomic).toBe(0n)
     expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 

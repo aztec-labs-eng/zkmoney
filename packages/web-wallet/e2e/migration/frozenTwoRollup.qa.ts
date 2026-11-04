@@ -32,8 +32,9 @@ import {
   forwardBrowserProblems,
   raceErrorModal,
   bellEntries,
-  readAccountStorage,
   readAccountRecords,
+  readWalletKey,
+  storedRecords,
   unlockIfLocked,
   walletEntries,
 } from "../support/browser"
@@ -862,13 +863,16 @@ async function runRecords(page: Page): Promise<Record<string, RunRecord>> {
 
 /** The account's balance of `token` on this version, in base units, as the wallet records it. */
 async function recordedBalance(page: Page, token: string): Promise<bigint | undefined> {
-  const records = await readAccountStorage<
-    Record<string, { scope: string; tokenAddress: string; balance: string }>
-  >(page, "@obsidion/balances/records")
-  const record = Object.values(records ?? {}).find(
-    (r) => !r.scope.includes("/old/") && r.tokenAddress.toLowerCase() === token.toLowerCase(),
+  const id = await readWalletKey(page, "webwallet.storageId")
+  if (!id) return undefined
+  const records = storedRecords<{ scope: string; token: string; atomic: { $bigint: string } }>(
+    await walletEntries(page, `obsidion.${id}.`),
+    "balances",
   )
-  return record && BigInt(record.balance)
+  const record = records.find(
+    (r) => !r.scope.includes("/old/") && r.token.toLowerCase() === token.toLowerCase(),
+  )
+  return record && BigInt(record.atomic.$bigint)
 }
 
 interface QaWindow {

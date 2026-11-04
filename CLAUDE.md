@@ -255,7 +255,8 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
-read by the views as bigint through `useAssetContext().balances`; `transfers`, every transfer the
+the account's last balance reads, written by the sync coordinator and fenced by anchor in
+`balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
 chain shows that this device did not start; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
