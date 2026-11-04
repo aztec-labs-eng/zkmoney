@@ -57,6 +57,7 @@ function start() {
     contacts: { upsertL1WalletContact: async (input) => input as never },
     refreshBalance: async () => {},
     republish: async () => false,
+    upgrades: { directBatches: async () => [] },
   })
   const runtime = startRuntime([pipeline.check, pipeline.scan], { db, milestones, visible })
   stops.push(

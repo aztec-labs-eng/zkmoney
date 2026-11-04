@@ -56,9 +56,6 @@ function memStorage(): IStorageAdapter {
     removeItem: async (k) => {
       m.delete(k)
     },
-    clear: async () => {
-      m.clear()
-    },
   }
 }
 

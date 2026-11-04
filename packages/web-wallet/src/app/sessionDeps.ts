@@ -53,6 +53,8 @@ import {
   userFlowActive,
 } from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
+import { getOldVersionWithdrawalStore } from "../features/withdraw/oldVersionWithdrawals"
+import { upgradeActivity } from "../features/migration/upgradeLock"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -263,6 +265,10 @@ export const pageSessionDeps =
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: (core) => sessionTasks(core, page),
       page: pageSessionDeps(page),
+      rollup: {
+        upgrades: upgradeActivity(),
+        oldVersionWithdrawals: getOldVersionWithdrawalStore(),
+      },
       ...(namespace.id
         ? {
             sipaProcessingObserver,

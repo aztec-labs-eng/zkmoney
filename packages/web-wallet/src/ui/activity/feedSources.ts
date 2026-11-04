@@ -3,12 +3,10 @@
  * yet moved onto persistent stores, and the shared clock.
  */
 import {
-  UpgradeActivity,
   bestEffort,
   derived,
   OPEN,
   PENDING,
-  legacyRecords,
   legacyStore,
   newestMovesFirst,
   operationRows,
@@ -30,17 +28,15 @@ import {
   type Sourced,
   type Transaction,
   type TransferOperation,
+  type UpgradeActivity,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
 /** The account's upgrade runs: each session's feed loads its own account's. */
-function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
-  const upgrades = UpgradeActivity.get(webStorage)
+function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   void bestEffort("unknown", upgrades.changed())
   return legacyStore(
     {
@@ -54,12 +50,6 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
     NO_UPGRADES,
   )
 }
-
-// A record source mirrors its list for the page's life, so each is built once per page.
-let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
-
-export const oldVersionWithdrawalRecords = () =>
-  (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
 /**
  * What Home reads beside its window: every pending row, every row that pays a request, the links
@@ -115,6 +105,10 @@ export function feedBase(
   paylinks: Pick<Paylinks, "view">,
   operations: Pick<Operations, "view">,
   savingsMoves: Pick<SavingsMoves, "view">,
+  rollup: {
+    upgrades: UpgradeActivity
+    oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
+  },
 ): ReadonlyStore<FeedBase> {
   return derived(
     [
@@ -124,9 +118,9 @@ export function feedBase(
       requests.loaded,
       sipaDeposits.view,
       withdrawals.list,
-      upgradesStore(),
+      upgradesStore(rollup.upgrades),
       savingsMoves.view,
-      oldVersionWithdrawalRecords(),
+      rollup.oldVersionWithdrawals,
       processing,
       syncCatchUp.status,
       wallClock,

@@ -100,7 +100,6 @@ import {
   feedBase,
   feedSources,
   mergedRows,
-  oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
 import { watchWithdrawReports } from "./withdrawReports"
 
@@ -135,6 +134,7 @@ function views(core: SessionCore) {
     paylinks,
     core.operations,
     core.savingsMoves,
+    core,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
@@ -275,7 +275,7 @@ export function sessionTasks(
       }),
       oldVersionWithdrawalTask({
         wallet,
-        records: oldVersionWithdrawalRecords(),
+        records: core.oldVersionWithdrawals,
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(core.savingsMoves, id, (hash) => broadcastState(wallet, hash)),
       }),
@@ -327,6 +327,7 @@ export function sessionTasks(
           custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
           contacts,
+          upgrades: core.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {
             const at = Date.now()

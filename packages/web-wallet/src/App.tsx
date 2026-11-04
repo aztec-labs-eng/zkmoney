@@ -66,7 +66,6 @@ import { CutoverLogoutMount } from "./features/cutover/account"
 import { useAssetDemand, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { PreviousAccountWatchMount } from "./features/backupPasskey/PreviousAccountWatchMount"
-import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
@@ -124,7 +123,6 @@ export interface ActiveTabBoot {
  */
 function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) {
   const config = getConfig()
-  const storageAdapter = webStorage
   TokenService.setImmutablesSource(oxideTokenImmutablesOf)
   setNodeApiKey(config.nodeApiKey)
   // Bound before first render so even pre-route events (PXE boot) are consent-gated.
@@ -133,7 +131,6 @@ function createAppServices(node: AztecNode, device: ReadonlyStore<DeviceState>) 
   setPerfLogFlag(proveTxPerfLogsEnabled)
   return {
     config,
-    storageAdapter,
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
