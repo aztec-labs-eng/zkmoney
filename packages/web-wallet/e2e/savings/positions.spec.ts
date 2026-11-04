@@ -57,15 +57,12 @@ async function moved(page: Page, direction: Direction, typed: string, vault: str
   const start = Date.now()
   expect(await sendMove(page, direction, typed, vault)).toBe(vault)
   const mine = pacedMiner()
-  await expect
-    .poll(
-      async () => {
-        await mine()
-        return (await claimedMoves(page, direction)).length
-      },
-      { timeout: CLAIM_TIMEOUT_MS, intervals: [2_000] },
-    )
-    .toBeGreaterThan(before)
+  while ((await claimedMoves(page, direction)).length <= before) {
+    if (Date.now() - start > CLAIM_TIMEOUT_MS)
+      throw new Error(`the move through ${vault} never claimed`)
+    await mine()
+    await page.waitForTimeout(2_000)
+  }
   console.log(
     `--- move ${direction} ${typed} via ${vault}: claimed after ${Math.round(
       (Date.now() - start) / 1000,

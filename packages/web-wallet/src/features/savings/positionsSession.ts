@@ -62,7 +62,13 @@ export interface PositionsSessionDeps {
 
 /** The account's L2 side: sponsored burns as user operations, and claims of the route's deposits. */
 function browserAccount(
-  ready: { wallet: ObsidionWallet; account: ObsidionAccount; contractService: ContractService },
+  ready: {
+    wallet: ObsidionWallet
+    account: ObsidionAccount
+    contractService: ContractService
+    /** The session's Main token, wired with its co-signer. */
+    main: TokenService
+  },
   keys: {
     secret: Parameters<typeof derivePositionMoveSalts>[0]
     recoveryAccount: Address
@@ -70,10 +76,12 @@ function browserAccount(
   },
   refreshBalance: () => Promise<void>,
 ): PositionsAccount {
-  const { wallet, account } = ready
+  const { wallet, account, main } = ready
+  const mainToken = main.tokenAddressOrNull?.toString().toLowerCase()
   const tokens = new Map<string, Promise<TokenService>>()
   const tokenOf = (l2Token: string) => {
     const key = l2Token.toLowerCase()
+    if (key === mainToken) return Promise.resolve(main)
     let token = tokens.get(key)
     if (!token) {
       token = l2TokenService(wallet, account, l2Token)
@@ -161,7 +169,7 @@ export function positionsResource(
   return resource(
     "positions",
     { from: [wallet, account, token, contractService, catalog], backoff: RETRY },
-    async ([wallet, account, , contractService, catalog]) => {
+    async ([wallet, account, main, contractService, catalog]) => {
       if (!hasVaultPositions(catalog)) return null
       const config = getConfig()
       const [{ deployment }, pinned, secret] = await Promise.all([
@@ -182,7 +190,7 @@ export function positionsResource(
         yields: positionYields(l1, { l1ChainId: config.l1ChainId }),
         figures: deps.figures,
         account: browserAccount(
-          { wallet, account, contractService },
+          { wallet, account, contractService, main },
           { secret, recoveryAccount, mainPortal: pinned.portal },
           deps.refreshBalance,
         ),

@@ -9,14 +9,19 @@ export interface StoredPositionMove {
   featureId: string
   direction: Direction
   phase: string
+  failure?: unknown
 }
 
 export const positionMoves = (page: Page) =>
   readAccountRecords<StoredPositionMove>(page, "positionMoves")
 
-/** The account's claimed moves in `direction`. */
-export const claimedMoves = async (page: Page, direction: Direction) =>
-  (await positionMoves(page)).filter((m) => m.direction === direction && m.phase === "claimed")
+/** The account's claimed moves in `direction`; throws on a failed move, with its failure. */
+export async function claimedMoves(page: Page, direction: Direction) {
+  const moves = await positionMoves(page)
+  const failed = moves.find((m) => m.phase === "failed")
+  if (failed) throw new Error(`move ${failed.id} failed: ${JSON.stringify(failed.failure)}`)
+  return moves.filter((m) => m.direction === direction && m.phase === "claimed")
+}
 
 /**
  * Sends a move from the Savings view's sheet, into or out of `vault` (a selector option's name;
