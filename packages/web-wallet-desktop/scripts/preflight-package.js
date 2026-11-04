@@ -13,7 +13,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { validateHostname } = require("../src/config")
-const { binaryName } = require("../src/tor")
+const { bundleFiles } = require("./fetch-tor")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -153,9 +153,13 @@ function assertTorBundle(root, platform, arch) {
   let problem = null
   if (!pin?.sha256?.[target]) {
     problem = `package.json torBundle pins no Tor bundle for ${target}`
-  } else if (!fs.existsSync(path.join(dir, binaryName(platform)))) {
-    problem = `tor/${target}/${binaryName(platform)} is missing — ${fetchHint}`
   } else {
+    const missing = bundleFiles(platform).filter((file) => !fs.existsSync(path.join(dir, file)))
+    if (missing.length) {
+      problem = `tor/${target} lacks ${missing.join(", ")} — ${fetchHint}`
+    }
+  }
+  if (!problem) {
     let stamp = null
     try {
       stamp = readJson(path.join(dir, ".bundle.json"))
@@ -170,16 +174,23 @@ function assertTorBundle(root, platform, arch) {
 }
 
 // The package root comes from __dirname; the hook's context supplies only the target.
+function packagingTarget(context) {
+  return {
+    platform: context.electronPlatformName,
+    arch: ARCH_NAMES[context.arch] ?? String(context.arch),
+  }
+}
+
 module.exports = (context) => {
   const root = path.resolve(__dirname, "..")
   const { pageHostname, passkeyRpId } = assertPackagingInputs(root)
-  const arch = ARCH_NAMES[context.arch] ?? String(context.arch)
-  assertTorBundle(root, context.electronPlatformName, arch)
+  const { platform, arch } = packagingTarget(context)
+  assertTorBundle(root, platform, arch)
   console.log(
-    `preflight: packaging ${pageHostname} (RP ${passkeyRpId}) with Tor for ` +
-      `${context.electronPlatformName}-${arch}`,
+    `preflight: packaging ${pageHostname} (RP ${passkeyRpId}) with Tor for ${platform}-${arch}`,
   )
 }
 module.exports.assertPackagingInputs = assertPackagingInputs
 module.exports.assertTorBundle = assertTorBundle
 module.exports.desktopBuildProblem = desktopBuildProblem
+module.exports.packagingTarget = packagingTarget
