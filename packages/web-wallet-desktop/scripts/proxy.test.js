@@ -8,7 +8,7 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const selfsigned = require("selfsigned")
-const { createIsolatingProxy, createTorRoute, torFetch } = require("../src/proxy")
+const { createIsolatingProxy, createNodeProxy, createTorRoute, torFetch } = require("../src/proxy")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
 const { createTorStatus } = require("../src/tor")
 
@@ -122,8 +122,8 @@ async function startSocks() {
   return { port, usernames }
 }
 
-async function startProxy(options) {
-  const handle = createIsolatingProxy({ agentOptions: { rejectUnauthorized: false }, ...options })
+async function startProxy(options, create = createIsolatingProxy) {
+  const handle = create({ agentOptions: { rejectUnauthorized: false }, ...options })
   const server = http.createServer((request, response) => {
     if (!handle(request, response, new URL(request.url, "http://local").pathname)) {
       response.writeHead(404)
@@ -138,7 +138,16 @@ async function startProxy(options) {
   return port
 }
 
-function post(port, pathname, upstream, body = '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}') {
+function post(
+  port,
+  pathname,
+  upstream,
+  body = '{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}',
+  extraHeaders = {},
+) {
+  const upstreamHeader = pathname.startsWith("/svc/node/")
+    ? "X-Obsidion-Node-Upstream"
+    : "X-Obsidion-L1-Upstream"
   return new Promise((resolve, reject) => {
     const request = http.request(
       {
@@ -149,7 +158,8 @@ function post(port, pathname, upstream, body = '{"jsonrpc":"2.0","id":1,"method"
         agent: false,
         headers: {
           "Content-Type": "application/json",
-          ...(upstream === undefined ? {} : { "X-Obsidion-L1-Upstream": upstream }),
+          ...extraHeaders,
+          ...(upstream === undefined ? {} : { [upstreamHeader]: upstream }),
         },
       },
       (response) => {
@@ -467,4 +477,86 @@ test("the probe's fetch over Tor follows https redirects only, at most three, an
   await assert.rejects(fetchTor(`${origin}/plain`), /redirected off https/)
   await assert.rejects(fetchTor(`${origin}/big`), /too large/)
   assert.ok(socks.usernames.every((name) => name === null))
+})
+
+test("/svc/node gives each node group its own SOCKS username and connection", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  const port = await startProxy({ socksPort: socks.port, password: "p" }, createNodeProxy)
+  const groups = ["tx:0xab12", "leaf:note-hash:3", "leaf:nullifier:3", `tags:${"f".repeat(40)}`]
+  const responses = await Promise.all(
+    groups.map((group) =>
+      post(port, `/svc/node/${group}`, `${upstream.url}/node`, "{}", { "X-Api-Key": "k" }),
+    ),
+  )
+  assert.deepEqual(
+    responses.map((r) => r.status),
+    [200, 200, 200, 200],
+  )
+  assert.deepEqual(socks.usernames.sort(), [...groups].sort())
+  assert.equal(upstream.seen.connections, 4)
+  const [seen] = upstream.seen.requests
+  assert.equal(seen.path, "/node")
+  assert.equal(seen.headers["x-api-key"], "k")
+  assert.equal(seen.headers["x-obsidion-node-upstream"], undefined)
+})
+
+test("/svc/node fails closed, refuses bad groups and upstreams, and leaves /svc/l1 alone", async () => {
+  const port = await startProxy({ socksPort: 1, torUp: () => false }, createNodeProxy)
+  assert.equal((await post(port, "/svc/node/shared", "https://node.example.invalid")).status, 503)
+  for (const group of ["", "Shared", "leaf:a:b:c", `tx:${"x".repeat(81)}`]) {
+    const response = await post(port, `/svc/node/${group}`, "https://node.example.invalid")
+    assert.equal(response.status, 400, group)
+  }
+  assert.equal((await post(port, "/svc/node/shared", "http://node.example.invalid")).status, 400)
+  assert.equal((await post(port, "/svc/node/shared", "default")).status, 502)
+  assert.equal((await post(port, "/svc/l1/shared", "https://rpc.example.invalid")).status, 404)
+})
+
+test("the local server routes /svc/node/ to the node proxy, from the wallet alone", async () => {
+  const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-node-route-"))
+  after(() => fs.rmSync(webRoot, { recursive: true, force: true }))
+  const taken = []
+  const take = (name) => (request, response, pathname) => {
+    taken.push(`${name} ${pathname}`)
+    response.writeHead(204)
+    response.end()
+    return true
+  }
+  const server = createLocalHttpsServer({
+    hostname: "localhost",
+    webRoot,
+    certPem: cert,
+    keyPem: key,
+    proxies: { "/svc": "http://127.0.0.1:1" },
+    l1Proxy: take("l1"),
+    nodeProxy: take("node"),
+  })
+  const port = await listenOnLoopback(server)
+  after(() => server.close())
+  const send = (pathname, headers) =>
+    new Promise((resolve, reject) => {
+      const request = https.request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: pathname,
+          method: "POST",
+          rejectUnauthorized: false,
+          agent: false,
+          headers: { Host: "localhost", ...headers },
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode)
+        },
+      )
+      request.on("error", reject)
+      request.end("{}")
+    })
+
+  assert.equal(await send("/svc/node/leaf:nullifier:1", { "Sec-Fetch-Site": "same-origin" }), 204)
+  assert.equal(await send("/svc/node/shared", { "Sec-Fetch-Site": "cross-site" }), 403)
+  assert.equal(await send("/svc/l1/shared", { "Sec-Fetch-Site": "same-origin" }), 204)
+  assert.deepEqual(taken, ["node /svc/node/leaf:nullifier:1", "l1 /svc/l1/shared"])
 })

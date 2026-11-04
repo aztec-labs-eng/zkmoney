@@ -6,7 +6,7 @@ const https = require("node:https")
 const path = require("node:path")
 const { pipeline } = require("node:stream")
 const { isLiveSubmission } = require("./l1SubmitBridge")
-const { L1_PROXY_PREFIX, matchProxy, proxyRequest } = require("./proxy")
+const { L1_PROXY_PREFIX, NODE_PROXY_PREFIX, matchProxy, proxyRequest } = require("./proxy")
 
 const SETTINGS_PATH = "/desktop-settings"
 const L1_SUBMIT_PATH = "/desktop/l1-submit"
@@ -378,6 +378,8 @@ function createLocalHttpsServer({
   l1Submit = null,
   // createIsolatingProxy's handler — enables /svc/l1/<group>.
   l1Proxy = null,
+  // createNodeProxy's handler — enables /svc/node/<group>.
+  nodeProxy = null,
   // createTorRoute's route: the configured proxies go through Tor. Null with Tor off.
   torRoute = null,
   // Launcher-shipped static files (the favicon): urlPath -> { filePath, contentType }. A same-path
@@ -438,6 +440,11 @@ function createLocalHttpsServer({
 
     if (l1Proxy && requestUrl.pathname.startsWith(L1_PROXY_PREFIX)) {
       if (!refuseCrossSite(request, response)) l1Proxy(request, response, requestUrl.pathname)
+      return
+    }
+
+    if (nodeProxy && requestUrl.pathname.startsWith(NODE_PROXY_PREFIX)) {
+      if (!refuseCrossSite(request, response)) nodeProxy(request, response, requestUrl.pathname)
       return
     }
 

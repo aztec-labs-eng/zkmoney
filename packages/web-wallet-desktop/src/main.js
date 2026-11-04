@@ -31,7 +31,7 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { PROBE_TOR_TIMEOUT_MS, probeConfigProfile } = require("./probe")
-const { createIsolatingProxy, createTorRoute, torFetch } = require("./proxy")
+const { createIsolatingProxy, createNodeProxy, createTorRoute, torFetch } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const {
   BOOTSTRAP_TIMEOUT_MS,
@@ -47,6 +47,7 @@ const { createWalletSession } = require("./walletSession")
 let localServer = null
 let l1SubmitServer = null
 let l1Proxy = null
+let nodeProxy = null
 let torRoute = null
 let walletSession = null
 let tor = null
@@ -106,6 +107,7 @@ async function stopEverything() {
   }
 
   l1Proxy?.destroy()
+  nodeProxy?.destroy()
   torRoute?.destroy()
 }
 
@@ -398,6 +400,12 @@ async function start() {
     defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
     torUp: torStatus.up,
   })
+  // The page always names its node.
+  nodeProxy = createNodeProxy({
+    socksPort: torSocksPort,
+    password: crypto.randomBytes(16).toString("hex"),
+    torUp: torStatus.up,
+  })
   // The launcher's own requests: the configured proxies and the profile probe.
   torRoute = createTorRoute({ socksPort: torSocksPort, torUp: torStatus.up })
 
@@ -411,14 +419,16 @@ async function start() {
     proxies: config.proxies,
     injectEndpoints: () => injectedEndpoints(endpointState.endpoints),
     // `recheck`: this launcher asks the wallet page to approve each send (see l1SubmitBridge.js).
-    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `tor`: the Tor setting is on.
+    // `l1-proxy`: L1 RPC goes through /svc/l1/<group>. `node-proxy`: Aztec node RPC can go through
+    // /svc/node/<group>. `tor`: the Tor setting is on.
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck", "l1-proxy", ...(torOn ? ["tor"] : [])],
+      capabilities: ["recheck", "l1-proxy", "node-proxy", ...(torOn ? ["tor"] : [])],
       tor: { state: torStatus.state() },
     }),
     l1Proxy,
+    nodeProxy,
     torRoute,
     l1Submit: {
       create: (body) => l1Bridge.create(body),

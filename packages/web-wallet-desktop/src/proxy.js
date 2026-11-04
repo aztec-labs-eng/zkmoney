@@ -107,6 +107,18 @@ const L1_REQUEST_HEADERS = ["content-type", "content-length", "accept", "accept-
 // Relayed to the page; anything else (cookies, Clear-Site-Data, CSP) is the upstream's business.
 const L1_RESPONSE_HEADERS = ["content-type", "content-length", "content-encoding"]
 
+const NODE_PROXY_PREFIX = "/svc/node/"
+// Node groups nest one level deeper: `leaf:<tree>:<bucket>`.
+const NODE_GROUP_PATTERN = /^[a-z]+(?::[A-Za-z0-9_-]{1,80}){0,2}$/
+// The node's API key rides as `x-api-key`.
+const NODE_ROUTE = {
+  prefix: NODE_PROXY_PREFIX,
+  upstreamHeader: "x-obsidion-node-upstream",
+  groupPattern: NODE_GROUP_PATTERN,
+  requestHeaders: [...L1_REQUEST_HEADERS, "x-api-key"],
+  upstreamLabel: "node",
+}
+
 // An absolute https URL, or plain http on loopback (the sandbox's anvil). Null when neither.
 function parseL1Upstream(value) {
   if (typeof value !== "string" || !/^https?:\/\//i.test(value)) return null
@@ -274,6 +286,12 @@ function createIsolatingProxy({
   maxAgents = MAX_GROUP_AGENTS,
   deadlineMs = L1_DEADLINE_MS,
   bodyLimit = L1_BODY_LIMIT,
+  // The route this forwarder serves; `/svc/l1/<group>` unless given.
+  prefix = L1_PROXY_PREFIX,
+  upstreamHeader = L1_UPSTREAM_HEADER,
+  groupPattern = GROUP_PATTERN,
+  requestHeaders = L1_REQUEST_HEADERS,
+  upstreamLabel = "L1",
 }) {
   // key -> { agent, inFlight }. Insertion order is recency order: a use moves the entry to the end.
   const agents = new Map()
@@ -309,25 +327,25 @@ function createIsolatingProxy({
   }
 
   const handle = (request, response, pathname) => {
-    if (!pathname.startsWith(L1_PROXY_PREFIX)) return false
+    if (!pathname.startsWith(prefix)) return false
     if (request.method !== "POST") {
       response.writeHead(405, { "Allow": "POST", "Cache-Control": "no-store" })
       response.end()
       return true
     }
-    const group = pathname.slice(L1_PROXY_PREFIX.length)
-    if (!GROUP_PATTERN.test(group)) {
+    const group = pathname.slice(prefix.length)
+    if (!groupPattern.test(group)) {
       sendText(response, 400, "Bad isolation group")
       return true
     }
-    const header = request.headers[L1_UPSTREAM_HEADER]
+    const header = request.headers[upstreamHeader]
     if (header === "default" && !defaultUpstream) {
-      sendText(response, 502, "No default L1 RPC")
+      sendText(response, 502, `No default ${upstreamLabel} upstream`)
       return true
     }
     const url = parseL1Upstream(header === "default" ? defaultUpstream : header)
     if (!url) {
-      sendText(response, 400, "Bad L1 upstream")
+      sendText(response, 400, `Bad ${upstreamLabel} upstream`)
       return true
     }
     if (Number(request.headers["content-length"]) > bodyLimit) {
@@ -341,7 +359,7 @@ function createIsolatingProxy({
     }
 
     const headers = { host: url.host }
-    for (const name of L1_REQUEST_HEADERS) {
+    for (const name of requestHeaders) {
       if (request.headers[name] !== undefined) headers[name] = request.headers[name]
     }
     const entry = entryFor(group, url)
@@ -416,9 +434,19 @@ function createIsolatingProxy({
   return handle
 }
 
+/**
+ * The `POST /svc/node/<group>` forwarder for Aztec node JSON-RPC: the same per-group agents as
+ * `/svc/l1`, in a map of its own, with the node in `X-Obsidion-Node-Upstream`.
+ */
+function createNodeProxy(options) {
+  return createIsolatingProxy({ ...options, ...NODE_ROUTE })
+}
+
 module.exports = {
   L1_PROXY_PREFIX,
+  NODE_PROXY_PREFIX,
   createIsolatingProxy,
+  createNodeProxy,
   createTorRoute,
   torFetch,
   matchProxy,
