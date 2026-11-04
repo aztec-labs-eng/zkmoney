@@ -182,6 +182,24 @@ describe("the operations store: transfers", () => {
     ])
   })
 
+  it("carries the hash of a version 1 store's local record from its row or its burn", async () => {
+    const entries = new Map([
+      ["ns.acct/meta/operations", "1"],
+      ["ns.acct/operations/a", encodeRecord(op({ operationId: "a" }))],
+      ["ns.acct/operations/b", encodeRecord(op({ operationId: "b" }))],
+      ["ns.acct/operations/c", encodeRecord(op({ operationId: "c" }))],
+      ["ns.acct/transfers/a", encodeRecord({ id: "a", txHash: HASH })],
+      ["ns.acct/withdrawals/w", encodeRecord({ localId: "w", operationId: "b", l2TxHash: "0xb" })],
+    ])
+    const { operations } = open(entries)
+    const states = (await loadRecords(operations.view)).map((r) => [r.state, r.txHash])
+    expect(states).toEqual([
+      ["sent", HASH],
+      ["sent", "0xb"],
+      ["local", undefined],
+    ])
+  })
+
   it("carries a hash from a row activity's first open imports, once that open lands", async () => {
     const blob = { a: { ...op({ operationId: "a" }), scope: "acct" } }
     const row = {

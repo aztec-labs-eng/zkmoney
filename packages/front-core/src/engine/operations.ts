@@ -268,6 +268,7 @@ const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) 
 /**
  * One namespace's operations. Version 1 carries the namespace's records out of the page-wide blob:
  * the chain cannot say a transaction this page started, nor whether the user read its ending.
+ * Version 2 carries the hashes builds of version 1 saved only on a row or burn.
  */
 export function createOperations({
   db,
@@ -281,11 +282,21 @@ export function createOperations({
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
     prefix: PREFIX,
-    version: 1,
+    version: 2,
     id: (r) => r.operationId,
     load: "all",
     after: transfers?.ready,
     async migrate(from, w) {
+      if (from === 1) {
+        const saved = (await db.range(`${PREFIX}/`)).map(
+          ([, raw]) => decodeRecord(raw) as OperationRecord,
+        )
+        const next = await carried(db, w, saved)
+        next.forEach((record, i) => {
+          if (record !== saved[i]) w.put(`${PREFIX}/${record.operationId}`, encodeRecord(record))
+        })
+        return
+      }
       if (from !== undefined)
         throw new WalletError("invariant", `operations: unknown version ${from}`)
       if (!legacy) return
