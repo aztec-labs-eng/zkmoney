@@ -49,8 +49,9 @@ export function walletHref(href: string, pageHref: string, referrer: string): st
   params.forEach((value, key) => {
     if (key.startsWith("utm_")) url.searchParams.set(key, value)
   })
+  const utm = params.get("utm_source")
   const host = hostOf(referrer)
-  if (!params.has("utm_source") && host && !OWN_HOST.test(host)) url.searchParams.set("ref", host)
+  if ((!utm || utm === "direct") && host && !OWN_HOST.test(host)) url.searchParams.set("ref", host)
   return url.toString()
 }
 
