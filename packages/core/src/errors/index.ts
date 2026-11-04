@@ -130,6 +130,8 @@ export type ErrorCode =
   | "position.moveUnknown"
   /** A move's pending burn needs `MultiStepExecutor.recover`, which oxide has no client for. */
   | "position.recoveryUnavailable"
+  /** A move's route takes more recovery data than a sponsored withdrawal is budgeted for. */
+  | "position.routeTooLong"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

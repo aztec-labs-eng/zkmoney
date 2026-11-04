@@ -1,5 +1,5 @@
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import {
   adapters,
@@ -16,7 +16,10 @@ import type {
 import { buildMultiStepWithdrawal } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { MultiStepFee } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
-import type { Address, Hex } from "viem"
+import { recoveryChunkCount } from "@oxide/oxide-client/submitted_withdrawal.js"
+import { WalletError } from "@obsidion/core/errors"
+import { zeroHash, type Address, type Hex } from "viem"
+import { MAX_WITHDRAWAL_RECOVERY_CHUNKS } from "../../feePaymentMethod/claimFpc/gas/claimFpcGasModel.js"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import type { BoundConversion } from "./vaultConversion.js"
 import type { VaultRouteDeployment } from "./vaultDeployment.js"
@@ -100,11 +103,8 @@ export function vaultMoveRoute(
   return { route, calls }
 }
 
-/**
- * The recovery chunks a move's withdrawal may take. Its route alone takes four, over a plain
- * withdrawal's two; the nonce's memo fits in the fourth.
- */
-export const VAULT_MOVE_RECOVERY_CHUNKS = 4
+/** The recovery chunks a move's withdrawal may take: what the sponsored `withdraw` is budgeted at. */
+export const VAULT_MOVE_RECOVERY_CHUNKS = MAX_WITHDRAWAL_RECOVERY_CHUNKS
 
 /** Main charges no fee on a move. */
 export const VAULT_MOVE_FEE: MultiStepFee = { amount: 0n, beneficiary: EthAddress.ZERO }
@@ -129,8 +129,8 @@ export interface VaultMove {
 }
 
 /**
- * The withdrawal of a move. Throws when the tips leave the route nothing, or when its recovery data
- * takes more than {@link VAULT_MOVE_RECOVERY_CHUNKS}.
+ * The withdrawal of a move. Throws when the tips leave the route nothing, and `position.routeTooLong`
+ * when its recovery data takes more than {@link VAULT_MOVE_RECOVERY_CHUNKS}.
  */
 export function buildVaultMove(
   deployment: VaultRouteDeployment,
@@ -148,8 +148,37 @@ export function buildVaultMove(
     compiledRoute: route,
     recoveryAccount: EthAddress.fromString(args.recovery.account),
     recoverySalt: args.recovery.salt,
-    maxRecoveryChunks: VAULT_MOVE_RECOVERY_CHUNKS,
+    maxRecoveryChunks: Number.POSITIVE_INFINITY,
     recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
   })
+  const chunks = recoveryChunkCount(operation)
+  if (chunks > VAULT_MOVE_RECOVERY_CHUNKS) {
+    throw new WalletError(
+      "position.routeTooLong",
+      `the route's recovery data takes ${chunks} chunks, over ${VAULT_MOVE_RECOVERY_CHUNKS}`,
+    )
+  }
   return { operation, payload: decodeMultiStepPayload(operation.userPayload), calls }
+}
+
+/** Every field of a move is fixed-width, so any amounts and secrets size its recovery data. */
+const SIZING_MOVE = {
+  from: AztecAddress.ZERO,
+  amount: 1n,
+  proverTip: 0n,
+  relayerTip: 0n,
+  minOut: 1n,
+  conversionMinOut: 1n,
+  recipientCommitment: zeroHash,
+  recovery: { salt: Fr.ZERO, account: "0x0000000000000000000000000000000000000001" },
+  nonce: zeroHash,
+} as const satisfies Omit<VaultMoveArgs, "direction">
+
+/** Throws `position.routeTooLong` when a move in `direction` cannot fit its recovery data. */
+export function assertVaultMoveFits(
+  deployment: VaultRouteDeployment,
+  conversion: BoundConversion,
+  direction: VaultMoveDirection,
+): void {
+  buildVaultMove(deployment, conversion, { ...SIZING_MOVE, direction })
 }

@@ -37,6 +37,7 @@ import type { BoundConversion, ConversionQuote } from "./vaultConversion.js"
 import type { VaultRouteDeployment } from "./vaultDeployment.js"
 import {
   VAULT_MOVE_FEE,
+  assertVaultMoveFits,
   vaultMoveEnds,
   vaultMoveRoute,
   type VaultMoveDirection,
@@ -139,6 +140,7 @@ export async function quoteVaultMove(
   const bufferBps = args.bufferBps ?? VAULT_MOVE_BUFFER_BPS[direction]
   const executed = amount - proverTip
   if (executed <= 0n) throw new VaultTipExceedsAmountError(amount, proverTip)
+  assertVaultMoveFits(deployment, conversion, direction)
   // The relayer prices a share tip at the vault's rate.
   const token = (
     { in: PAR_TIP_TOKEN, out: { kind: "vaultShare", vault: deployment.vault.address } } as const

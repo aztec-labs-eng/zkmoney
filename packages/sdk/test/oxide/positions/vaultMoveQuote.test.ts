@@ -18,7 +18,16 @@ import {
   quoteVaultMove,
 } from "../../../src/oxide/positions/vaultMoveQuote.js"
 import { EXIT_BUFFER_BPS } from "../../../src/oxide/positions/conversions/psm.js"
-import { DAI_USDS, PSM, USDC, USDC_SCALE, USDC_VAULT, USDS, USDS_VAULT } from "./vaultFixtures.js"
+import {
+  DAI_USDS,
+  PSM,
+  TOO_LONG,
+  USDC,
+  USDC_SCALE,
+  USDC_VAULT,
+  USDS,
+  USDS_VAULT,
+} from "./vaultFixtures.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
 const NOW = 1_800_000_000n
@@ -184,6 +193,16 @@ describe("quoteVaultMove", () => {
     await expect(quote(fakeChain({ reverts: true }), "in")).rejects.toThrow(
       VaultRouteSimulationError,
     )
+  })
+
+  it("refuses a route whose recovery data a sponsored withdrawal cannot carry", async () => {
+    await expect(
+      quoteVaultMove(fakeChain(), USDC_VAULT, TOO_LONG, {
+        direction: "in",
+        amount: AMOUNT,
+        eth: { feed: FEED },
+      }),
+    ).rejects.toMatchObject({ code: "position.routeTooLong" })
   })
 
   it("names the vault's limit when the route reverts on it", async () => {
