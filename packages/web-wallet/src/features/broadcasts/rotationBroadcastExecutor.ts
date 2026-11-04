@@ -48,18 +48,22 @@ import { claimSponsorContext, noteSubscribed } from "../registration/claimSponso
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
-import { session, type ExecutorSession } from "../../session/session"
+import type { ExecutorSession, Session } from "../../session/session"
+
+/** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
+export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
  * `republishSince`, for an address paid again: only a landing at or past that block settles it.
  */
 export async function oweRotationBroadcast(
+  own: RotationSession,
   owner: string,
   sipaAddress: string,
   republishSince?: number,
 ): Promise<void> {
-  const { sipaDeposits, tasks, wake } = session()
+  const { sipaDeposits, tasks, wake } = own
   await sipaDeposits.oweBroadcast(sipaAddress, {
     kind: "deposit",
     source: { type: "rotation", owner },

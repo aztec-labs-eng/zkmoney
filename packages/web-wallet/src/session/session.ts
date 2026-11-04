@@ -59,7 +59,6 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
-  type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
   type Task,
@@ -169,23 +168,19 @@ export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) 
 export interface SessionParts {}
 type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 
-/**
- * The page's side of the broadcasts task: who sends each kind but a registration, which the
- * session sends over its own stores, and the one-proof gate.
- */
+/** The page's side of the broadcasts task: the one-proof gate. */
 export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  executors(wallet: ObsidionWallet, own: ExecutorSession): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
 
-/** The session's stores the page's executors send over: a visitor has no rotations. */
+/** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = Pick<
   SessionCore,
-  "backupRotations" | "auth" | "nameClaims" | "identity"
+  "backupRotations" | "auth" | "nameClaims" | "identity" | "sipaDeposits"
 >
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({

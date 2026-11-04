@@ -43,6 +43,8 @@ import {
   registrationExecutor,
   type RegistrationPayloads,
 } from "../features/broadcasts/registrationExecutor"
+import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
+import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import {
   createFundingStamps,
@@ -422,7 +424,8 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet, core),
+      rotation: rotationExecutor(wallet, getConfig(), core),
+      slot: slotExecutor(wallet, { ...core, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
         getConfig(),

@@ -34,8 +34,6 @@ import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
-import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
@@ -106,10 +104,6 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const pageBroadcasts: BroadcastDeps = {
-  executors: (wallet, own) => ({
-    rotation: rotationExecutor(wallet, getConfig(), own),
-    slot: slotExecutor(wallet, own),
-  }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {

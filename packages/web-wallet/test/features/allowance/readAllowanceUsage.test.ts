@@ -35,11 +35,13 @@ afterEach(closeSession)
 
 const acting = AztecAddress.fromNumberUnsafe(0x11)
 const payer = AztecAddress.fromNumberUnsafe(0x22)
-const deps = {
-  wallet: {},
-  account: { getAddress: () => acting },
-  contractService: { getArtifactForContract: async () => ({}) },
-} as never
+const deps = () =>
+  ({
+    own: openTestSession({ sipaDiscovery: {} }),
+    wallet: {},
+    account: { getAddress: () => acting },
+    contractService: { getArtifactForContract: async () => ({}) },
+  } as never)
 const note = (uses: number, txHash: string, blockNumber = 10) => ({
   uses,
   txHash,
@@ -62,7 +64,10 @@ describe("readAllowanceUsage", () => {
   it("reads the broadcasts of the one account that pays and acts", async () => {
     readClaimFpcSubscriptionNotes.mockResolvedValueOnce([note(99, "0xa"), note(98, "0xb")])
     broadcastTxHashes.mockResolvedValueOnce(new Set(["0xb"]))
-    expect(await readAllowanceUsage(deps, read(acting))).toEqual({ yours: 1, depositAddresses: 1 })
+    expect(await readAllowanceUsage(deps(), read(acting))).toEqual({
+      yours: 1,
+      depositAddresses: 1,
+    })
     expect(broadcastTxHashes).toHaveBeenCalledTimes(1)
     expect(broadcastTxHashes).toHaveBeenCalledWith({}, acting, 10)
   })
@@ -76,7 +81,7 @@ describe("readAllowanceUsage", () => {
     broadcastTxHashes.mockImplementation(async (_wallet: unknown, account: AztecAddress) =>
       account.equals(payer) ? new Set(["0xa"]) : new Set(["0xc"]),
     )
-    expect(await readAllowanceUsage(deps, read(payer))).toEqual({ yours: 1, depositAddresses: 2 })
+    expect(await readAllowanceUsage(deps(), read(payer))).toEqual({ yours: 1, depositAddresses: 2 })
     expect(broadcastTxHashes).toHaveBeenCalledTimes(2)
     expect(broadcastTxHashes).toHaveBeenCalledWith({}, payer, 5)
     expect(broadcastTxHashes).toHaveBeenCalledWith({}, acting, 5)

@@ -87,10 +87,10 @@ describe("BackupRotationMount", () => {
     await render()
     await flush(3)
     expect(buildBackupFlowDeps).toHaveBeenCalledWith({
+      own: expect.objectContaining({ backupRotations: boot.made.store }),
       wallet: { tag: "wallet" },
       owner: OWNER,
       switchAccount: expect.any(Function),
-      rotations: boot.made.store,
     })
     expect(getRotationDriver().drive(OWNER)?.resume).toEqual({ wait: "sweep" })
 

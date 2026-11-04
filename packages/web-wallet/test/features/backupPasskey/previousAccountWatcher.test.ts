@@ -26,6 +26,8 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
+import type { Session } from "../../../src/session/session"
+import type { SessionValues } from "../../support/session"
 
 const h = vi.hoisted(() => {
   return {
@@ -55,9 +57,9 @@ const h = vi.hoisted(() => {
     refuel: vi.fn(),
     l2TokenService: vi.fn(),
     feeTuple: {} as Record<string, string>,
-    /** The open session's activity rows; none open while `noSession`. */
+    /** The session's activity rows; unread while `rowsUnread`. */
     rows: [] as unknown[],
-    noSession: false,
+    rowsUnread: false,
     /** Manifest reads left to fail. */
     tupleFailures: 0,
     pinnedTuple: {} as Record<string, string>,
@@ -66,33 +68,10 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-vi.mock("../../../src/session/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/session/session")>()
-  const { fixed } = await import("@obsidion/front-core")
-  return {
-    ...actual,
-    // The page's wallet, as the mount reads it.
-    useSession: () => ({ wallet: fixed("wallet", h.wallet), previousAccountWatches: h.watches }),
-    // The real session, with the boot and the history this file drives.
-    openedSession: {
-      get: () =>
-        h.noSession
-          ? null
-          : Object.assign(Object.create(actual.session()), {
-              milestones: { after: () => h.boot.then(() => true) },
-              paylinks: {
-                view: {
-                  get: () => ({ records: h.rows, loaded: true, failed: false }),
-                  subscribe: () => () => {},
-                },
-              },
-            }),
-      subscribe: () => () => {},
-    },
-  }
-})
 vi.mock("../../../src/features/registration/registrationResume", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/registrationResume")>()),
+  ...(await importOriginal<
+    typeof import("../../../src/features/registration/registrationResume")
+  >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
@@ -154,6 +133,18 @@ const { PreviousAccountWatchMount } = await import(
 )
 const { openTestSession } = await import("../../support/session")
 const { patchSipaDeposit, seedSipaDeposit } = await import("../../support/sipaDeposits")
+
+/** The open session, booting and holding paylink rows as this file drives them. */
+const own = (values: SessionValues = {}): Session =>
+  Object.assign(openTestSession(values), {
+    milestones: { after: () => h.boot.then(() => true) },
+    paylinks: {
+      view: {
+        get: () => ({ records: h.rows, loaded: true, failed: h.rowsUnread }),
+        subscribe: () => () => {},
+      },
+    },
+  })
 
 const ROOT = "aa".repeat(64)
 const BACKUP = "bb".repeat(64)
@@ -303,7 +294,7 @@ beforeEach(() => {
   h.savingsBalance = 0n
   h.pinnedTuple = { ...h.feeTuple }
   h.rows = []
-  h.noSession = false
+  h.rowsUnread = false
   h.tupleFailures = 0
   h.auth = {
     sessionKeys: async () =>
@@ -386,7 +377,7 @@ describe("finding and registering the previous account", () => {
     const pxe = fakeWallet()
     signIn(BACKUP)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
 
     await vi.waitFor(() => expect(pxe.created).toHaveLength(1))
     expect(h.providerFor).not.toHaveBeenCalled()
@@ -399,7 +390,7 @@ describe("finding and registering the previous account", () => {
   it("finds nothing while the wallet is locked", async () => {
     const pxe = fakeWallet()
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await idle()
 
     expect(watcher.getSnapshot()).toEqual({ signs: false, open: false, moving: false })
@@ -418,7 +409,7 @@ describe("finding and registering the previous account", () => {
       const pxe = fakeWallet()
       signIn(ROOT)
       const watcher = getPreviousAccountWatcher()
-      watcher.start(pxe.wallet, watches)
+      watcher.start(pxe.wallet, own(), watches)
       await idle()
       expect(h.tupleFailures).toBe(0)
       expect(watcher.getSnapshot().address).toBeUndefined()
@@ -437,7 +428,7 @@ describe("finding and registering the previous account", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() =>
       expect(watcher.getSnapshot()).toMatchObject({ signs: true, amount: ONE }),
     )
@@ -459,7 +450,7 @@ describe("finding and registering the previous account", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().address).toBe(PREVIOUS_KEY))
 
     signIn(ROOT, rootRecord({ passkeySet: undefined }))
@@ -475,10 +466,10 @@ describe("finding and registering the previous account", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().address).toBe(PREVIOUS_KEY))
     watcher.stop()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().address).toBe(PREVIOUS_KEY))
 
     const bridgeWarnings = warn.mock.calls.filter(([line]) =>
@@ -497,7 +488,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await idle()
     expect(await watchOf()).not.toBeNull()
     expect(h.passFor).not.toHaveBeenCalled()
@@ -527,7 +518,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
 
     await vi.waitFor(() =>
       expect(watcher.getSnapshot()).toMatchObject({ amount: 3n * ONE, dust: DUST }),
@@ -543,7 +534,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
 
     await vi.waitFor(() =>
       expect(watcher.getSnapshot()).toMatchObject({ amount: 0n, savings: true, open: true }),
@@ -559,7 +550,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
 
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(0n))
     await idle()
@@ -571,7 +562,7 @@ describe("the previous account's passes", () => {
     h.passFor.mockResolvedValue({ completed: false })
     const pxe = fakeWallet()
     signIn(ROOT)
-    getPreviousAccountWatcher().start(pxe.wallet, watches)
+    getPreviousAccountWatcher().start(pxe.wallet, own(), watches)
 
     await vi.waitFor(() => expect(h.tokenService.getBalance).toHaveBeenCalled())
     await idle()
@@ -596,18 +587,31 @@ describe("the previous account's passes", () => {
     ]
     const pxe = fakeWallet()
     signIn(ROOT)
-    getPreviousAccountWatcher().start(pxe.wallet, watches)
+    getPreviousAccountWatcher().start(pxe.wallet, own(), watches)
 
     await vi.waitFor(async () => expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS))
     expect((await watchOf())?.closed).toBeUndefined()
   })
 
-  it("keeps the watch open past its window while no session's paylink rows can be read", async () => {
+  it("keeps the watch open past its window while the session's paylink rows cannot be read", async () => {
     await seed({ watchUntilMs: T0 - 1 })
-    h.noSession = true
+    h.rowsUnread = true
     const pxe = fakeWallet()
     signIn(ROOT)
-    getPreviousAccountWatcher().start(pxe.wallet, watches)
+    getPreviousAccountWatcher().start(pxe.wallet, own(), watches)
+
+    await vi.waitFor(() => expect(h.tokenService.getBalance).toHaveBeenCalled())
+    await idle()
+    expect((await watchOf())?.closed).toBeUndefined()
+  })
+
+  it("keeps the watch open past its window while the session's deposits cannot be read", async () => {
+    await seed({ watchUntilMs: T0 - 1 })
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const session = own()
+    vi.spyOn(session.sipaDeposits, "byRecipient").mockRejectedValue(new Error("unread"))
+    getPreviousAccountWatcher().start(pxe.wallet, session, watches)
 
     await vi.waitFor(() => expect(h.tokenService.getBalance).toHaveBeenCalled())
     await idle()
@@ -634,7 +638,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(async () => expect((await watchOf())?.watchUntilMs).toBe(T0 + WATCH_WINDOW_MS))
 
     await patchSipaDeposit(sipaAddress, { recipientL2Address: SESSION.toString() })
@@ -650,7 +654,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await idle()
     expect(h.passFor).not.toHaveBeenCalled()
 
@@ -671,7 +675,7 @@ describe("the previous account's passes", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(h.passFor).toHaveBeenCalledTimes(1))
 
     signIn(ROOT)
@@ -695,6 +699,7 @@ describe("settling and moving", () => {
     h.txStatus = TxStatus.FINALIZED
     fakeWallet()
     signIn(ROOT)
+    own({ wallet: h.wallet, previousAccountWatches: h.watches })
     const root = createRoot(document.createElement("div"))
     await act(async () => root.render(createElement(PreviousAccountWatchMount)))
     unmount = () => act(() => root.unmount())
@@ -712,7 +717,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
 
     const first = watcher.move()
@@ -765,7 +770,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().savings).toBe(true))
 
     expect(await watcher.move()).toEqual({ kind: "done" })
@@ -787,7 +792,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
     pxe.derive.mockClear()
 
@@ -806,7 +811,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
     const prompt = deferred()
     h.signGate = prompt.promise
@@ -814,7 +819,7 @@ describe("settling and moving", () => {
     const first = watcher.move()
     await vi.waitFor(() => expect(h.tokenService.sendTokenSponsored).toHaveBeenCalledTimes(1))
     watcher.stop()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     expect(watcher.move()).toBe(first)
     await vi.waitFor(() => expect(watcher.getSnapshot().moving).toBe(true))
 
@@ -829,7 +834,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
     const prompt = deferred()
     h.signGate = prompt.promise
@@ -854,7 +859,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
     const sponsor = deferred<unknown>()
     h.sponsor.mockReturnValueOnce(sponsor.promise)
@@ -874,7 +879,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
     const prompt = deferred()
     h.signGate = prompt.promise
@@ -896,7 +901,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
 
     expect(await watcher.move()).toEqual({
@@ -912,7 +917,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(ROOT)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
 
     await expect(watcher.move({ cap: 0n })).rejects.toBeInstanceOf(RangeError)
     expect(watcher.getSnapshot().moving).toBe(false)
@@ -924,7 +929,7 @@ describe("settling and moving", () => {
     const pxe = fakeWallet()
     signIn(BACKUP)
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await vi.waitFor(() => expect(watcher.getSnapshot().amount).toBe(5n * ONE))
 
     const outcome = await watcher.move()
@@ -944,7 +949,7 @@ describe("a saved watch that does not read", () => {
     signIn(ROOT)
     h.balance = 2n * ONE
     const watcher = getPreviousAccountWatcher()
-    watcher.start(pxe.wallet, watches)
+    watcher.start(pxe.wallet, own(), watches)
     await idle()
     expect(watcher.getSnapshot()).toMatchObject({ open: false, unreadable: true })
     const searches = vi.mocked(h.auth.accountRecord as () => Promise<unknown>).mock.calls.length

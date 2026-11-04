@@ -3,12 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { broadcastJob, type SipaDepositFields } from "@obsidion/front-core"
+import { broadcastJob, fixed, type SipaDepositFields } from "@obsidion/front-core"
 import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
-import { closeSession, session as openSession } from "../../../src/session/session"
+import { pageSessionDeps } from "../../../src/app/sessionDeps"
+import {
+  closeSession,
+  namespaceOf,
+  openSession as buildSession,
+  session as openSession,
+} from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
+import { testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
 
@@ -102,5 +109,22 @@ describe("a deposit address's broadcast", () => {
       await slotExecutor(wallet, openTestSession()).landed({ address: sipa(4) } as never),
     ).toBe(true)
     expect(String(getPrivateEvents.mock.calls[0]![1].scopes[0])).toBe(SESSION)
+  })
+
+  it("reads the deposits of the session it was built with, not the current one", async () => {
+    const other = buildSession(pageSessionDeps(testPage())(namespaceOf("other")))
+    await other.sipaDeposits.adopt({ sipaAddress: sipa(5), phase: "sweeping", ...recordFor() })
+    const own = Object.assign(Object.create(other), {
+      sipaKeys: fixed("sipaKeys", { recipient: AztecAddress.fromStringUnsafe(SESSION) }),
+      sipaDiscovery: fixed("sipaDiscovery", {}),
+    })
+    const { wallet } = walletWithEventsOf(SESSION)
+
+    try {
+      expect(await slotExecutor(wallet, own).landed({ address: sipa(5) } as never)).toBe(true)
+      expect(await openTestSession().sipaDeposits.get(sipa(5))).toBeUndefined()
+    } finally {
+      other.close()
+    }
   })
 })

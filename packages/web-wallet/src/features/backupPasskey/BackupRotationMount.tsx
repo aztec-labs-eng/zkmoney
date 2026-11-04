@@ -25,10 +25,10 @@ export function BackupRotationMount(): null {
       store: backupRotations,
       deps: (owner) =>
         buildBackupFlowDeps({
+          own,
           wallet: obsidionWallet,
           owner: owner as Address,
           switchAccount: (account) => handOffAccount(own, account),
-          rotations: backupRotations,
         }),
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,

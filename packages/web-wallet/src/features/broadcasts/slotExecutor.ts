@@ -31,6 +31,7 @@ import {
   BroadcastDeferred,
   readyValue,
   sipaDeployArgCandidates,
+  type Resource,
   WalletError,
   type BroadcastExecutor,
   type BroadcastJobOf,
@@ -40,12 +41,12 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { session, type ExecutorSession } from "../../session/session"
+import type { ExecutorSession } from "../../session/session"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
-import type { SipaKeys } from "../deposit/sipaRail"
+import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RegistrationPendingError } from "../registration/registrationRail"
@@ -115,11 +116,12 @@ async function recordedPublishInputs(
  * event its salt names, from `sinceBlock` on when the address is being published again.
  */
 async function broadcastLanded(
+  own: SlotSession,
   wallet: ObsidionWallet,
   address: string,
   sinceBlock?: number,
 ): Promise<boolean> {
-  const { sipaDeposits, sipaKeys, sipaDiscovery } = session()
+  const { sipaDeposits, sipaKeys, sipaDiscovery } = own
   const record = await sipaDeposits.get(address)
   const keys = sipaKeys?.get()
   const salt = record?.messageSecret
@@ -151,6 +153,7 @@ async function broadcastSipa(
   record: SipaDeposit,
   slot: { day: number; nonce: number },
   opts: {
+    discovery: SlotSession["sipaDiscovery"]
     sponsor: ClaimSponsorContext
     operationId?: string
     onTxHash?: (txHash: string) => Promise<void>
@@ -189,7 +192,7 @@ async function broadcastSipa(
   const scopes = sponsor.payer ? [payer, user] : [user]
   // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
   const token = await getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
-  const { broadcaster } = await readyValue(session().sipaDiscovery)
+  const { broadcaster } = await readyValue(opts.discovery)
   const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: user,
     sharedSecretSalt: messageSecret,
@@ -239,15 +242,21 @@ async function broadcastSipa(
   return receipt.txHash.toString()
 }
 
+/** The session's stores and SIPA resources: a visitor has no keys. */
+type SlotSession = ExecutorSession & {
+  sipaKeys: Resource<SipaKeys> | null
+  sipaDiscovery: Resource<SipaDiscovery>
+}
+
 /** What the broadcasts task runs for the account's own deposit addresses. */
 export function slotExecutor(
   wallet: ObsidionWallet,
-  own: ExecutorSession,
+  own: SlotSession,
 ): BroadcastExecutor<BroadcastJobOf<"slot">> {
   return {
-    landed: (job) => broadcastLanded(wallet, job.address, job.republishSince),
+    landed: (job) => broadcastLanded(own, wallet, job.address, job.republishSince),
     send: async (job, attempt) => {
-      const { sipaDeposits, sipaKeys } = session()
+      const { sipaDeposits, sipaKeys } = own
       const record = await sipaDeposits.get(job.address)
       if (!record?.slot) throw new WalletError("deposit.addressRetired", "not a deposit address")
       const keys = sipaKeys?.get()
@@ -272,6 +281,7 @@ export function slotExecutor(
       if (job.kind === "pool" && record.slot.deployment !== sipaPoolDeployment(tuple))
         throw new WalletError("deposit.addressRetired", "pool fill of a retired deployment")
       return broadcastSipa(wallet, tuple, keys.value, record, record.slot, {
+        discovery: own.sipaDiscovery,
         sponsor,
         operationId: attempt.operationId,
         onTxHash: attempt.onTxHash,
@@ -282,12 +292,13 @@ export function slotExecutor(
 
 /** Txs from `fromBlock` on that broadcast one of `user`'s deposit addresses. */
 export async function broadcastTxHashes(
+  own: Pick<SlotSession, "sipaDiscovery">,
   wallet: ObsidionWallet,
   user: AztecAddress,
   fromBlock: number,
 ): Promise<Set<string>> {
   const tuple = await getOxideTuple(getConfig())
-  await readyValue(session().sipaDiscovery)
+  await readyValue(own.sipaDiscovery)
   const token = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token"))
   return readSipaBroadcastTxHashes(wallet, token, user, fromBlock)
 }

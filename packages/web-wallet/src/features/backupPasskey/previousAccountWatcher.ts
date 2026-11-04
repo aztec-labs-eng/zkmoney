@@ -45,7 +45,7 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { openedSession, session as current } from "../../session/session"
+import type { Session } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -109,6 +109,7 @@ function warnOnSecondBridge(fee: OxideEnvTuple, pinned: OxideEnvTuple): void {
 /** The previous account as a session found it. */
 interface Previous {
   wallet: ObsidionWallet
+  own: Session
   /** The session signer it was found under. */
   signer: AlphaAuthProvider
   record: RecoveryMetadata
@@ -144,6 +145,7 @@ interface Found {
 /** One start of the watcher on a wallet, over the session's watches. */
 interface Life {
   wallet: ObsidionWallet
+  own: Session
   watches: PreviousAccountWatches
   found: Promise<Found>
 }
@@ -173,11 +175,11 @@ export class PreviousAccountWatcher {
 
   readonly getSnapshot = (): PreviousAccountState => this.state
 
-  /** Watches for `wallet`'s session; a start on the wallet and watches already watched does nothing. */
-  start(wallet: ObsidionWallet, watches: PreviousAccountWatches): void {
+  /** Watches for `own` on `wallet`; a start on the wallet and watches already watched does nothing. */
+  start(wallet: ObsidionWallet, own: Session, watches: PreviousAccountWatches): void {
     if (this.life?.wallet === wallet && this.life.watches === watches) return
     this.stop()
-    this.begin(wallet, watches)
+    this.begin(wallet, own, watches)
   }
 
   /** Stops watching. A running move stops before its next prompt and stays held until it settles. */
@@ -204,7 +206,7 @@ export class PreviousAccountWatcher {
       return
     }
     try {
-      const keys = await current().auth.sessionKeys()
+      const keys = await life.own.auth.sessionKeys()
       if (life !== this.life) return
       if (keys?.authProvider !== found.signer) return this.restart(life)
       if (found.previous) await this.check(life, found.previous)
@@ -272,12 +274,11 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  private begin(wallet: ObsidionWallet, watches: PreviousAccountWatches): void {
-    const life: Life = { wallet, watches, found: Promise.resolve({}) }
+  private begin(wallet: ObsidionWallet, own: Session, watches: PreviousAccountWatches): void {
+    const life: Life = { wallet, own, watches, found: Promise.resolve({}) }
     this.life = life
     this.seek(life)
-    const milestones = openedSession.get()?.milestones
-    void (milestones ? milestones.after(WATCH_AFTER) : Promise.resolve(true)).then((over) => {
+    void own.milestones.after(WATCH_AFTER).then((over) => {
       if (!over) return
       this.booted = true
       return this.tick()
@@ -297,7 +298,7 @@ export class PreviousAccountWatcher {
     if (life !== this.life) return
     this.stale = this.running
     this.abortRun?.abort()
-    this.begin(life.wallet, life.watches)
+    this.begin(life.wallet, life.own, life.watches)
   }
 
   /** Clears the line while `life` is the watcher's: its search failed or found no account. */
@@ -307,7 +308,7 @@ export class PreviousAccountWatcher {
 
   /** The previous account of the session's record, with its watch opened on first sight. */
   private async find(life: Life): Promise<Found> {
-    const own = current()
+    const { own } = life
     const keys = await unlockedSessionKeys(own, life.wallet)
     if (!keys) {
       this.clear(life)
@@ -331,6 +332,7 @@ export class PreviousAccountWatcher {
     warnOnSecondBridge(fee, pinned)
     const previous: Previous = {
       wallet: life.wallet,
+      own,
       signer,
       record,
       root,
@@ -403,11 +405,9 @@ export class PreviousAccountWatcher {
     this.passes.set(key, pass)
     try {
       const registered = await this.registered(previous)
-      const claims = openedSession
-        .get()
-        ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
-          l2TokenService(previous.wallet, registered.account, l2Token),
-        )
+      const claims = life.own.sipaPipeline?.passFor(previous.address, (l2Token) =>
+        l2TokenService(previous.wallet, registered.account, l2Token),
+      )
       const completed = !!(await bestEffort("unknown", claims ?? Promise.resolve(undefined)))
         ?.completed
       // A pass a new session cut short recorded nothing, so the next check comes early.
@@ -433,7 +433,7 @@ export class PreviousAccountWatcher {
 
   private async register(previous: Previous): Promise<Registered> {
     const account = await singleKeyAccount(
-      { wallet: previous.wallet, session: current().auth },
+      { wallet: previous.wallet, session: previous.own.auth },
       previous.record,
       previous.root,
       previous.signs ? "sign" : "held",
@@ -501,18 +501,13 @@ export class PreviousAccountWatcher {
     const { read, complete } = await this.balances(previous, registered)
     const holds = (r: Balance | undefined) => !!r && !isDust(r.balance, r.dust)
     const balance = read[0]?.balance
-    // With no session open, or a failed read, its deposits and paylink rows are unread: the check is
-    // incomplete.
-    const deposits = openedSession.get()?.sipaDeposits
-    const records = deposits && (await bestEffort("unknown", deposits.byRecipient(address)))
+    // A failed read leaves its deposits and paylink rows unread: the check is incomplete.
+    const records = await bestEffort("unknown", life.own.sipaDeposits.byRecipient(address))
     const recordHolds = !!records?.some((record) => recordHoldsMoney(record, previous.row, dust))
-    const paylinks = openedSession.get()?.paylinks
-    const links = paylinks
-      ? await loadRecords(paylinks.view).catch((err: unknown) => {
-          console.warn("[previousAccount] paylink rows unread", err)
-          return undefined
-        })
-      : undefined
+    const links = await loadRecords(life.own.paylinks.view).catch((err: unknown) => {
+      console.warn("[previousAccount] paylink rows unread", err)
+      return undefined
+    })
     const refunding = !!links?.some((link) => refundOnItsWay(link, address))
     const observation = {
       completed: passCompleted && complete && !!links && !!records,
@@ -595,8 +590,7 @@ async function moveDeps(
   cap: bigint | undefined,
   signal: AbortSignal,
 ): Promise<(token: string) => Promise<PreviousMoveDeps>> {
-  const { wallet } = previous
-  const own = current()
+  const { wallet, own } = previous
   const session = await unlockedSessionKeys(own, wallet)
   if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
   if (session.authProvider !== previous.signer) throw new SessionChangedError()
