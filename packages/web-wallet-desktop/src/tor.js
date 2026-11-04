@@ -120,7 +120,7 @@ function startTor({
   const timer = setTimeout(() => {
     settle(
       new Error(
-        `Tor did not connect within ${(bootstrapTimeoutMs / 1000).toFixed(1)} s ` +
+        `Tor did not connect within ${seconds(bootstrapTimeoutMs)} s ` +
           `(stuck at ${percent}%)${lastProblem ? `: ${lastProblem}` : ""}`,
       ),
     )
@@ -188,8 +188,50 @@ function startTor({
   return tor
 }
 
+// Restarts a bootstrapped Tor that exits, with backoff; after `maxFastExits` exits each within
+// `fastExitMs` of connecting it asks instead. Call ready() at each bootstrap and exited() at each
+// exit; exited() resolves once it has restarted, quit, or found the launcher quitting.
+function createTorRestarter({
+  restart,
+  askToRetry,
+  quit,
+  isQuitting,
+  fastExitMs = 30_000,
+  maxFastExits = 3,
+  baseDelayMs = 1_000,
+  now = Date.now,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  let readyAt = 0
+  let fastExits = 0
+  return {
+    ready() {
+      readyAt = now()
+    },
+    async exited() {
+      fastExits = now() - readyAt < fastExitMs ? fastExits + 1 : 0
+      if (fastExits >= maxFastExits) {
+        fastExits = 0
+        const error = new Error(
+          `Tor stopped ${maxFastExits} times within ${seconds(fastExitMs)} s of connecting`,
+        )
+        if (!(await askToRetry(error))) return quit()
+      } else {
+        await sleep(baseDelayMs * 2 ** fastExits)
+      }
+      if (!isQuitting()) await restart()
+    },
+  }
+}
+
+function seconds(ms) {
+  const value = ms / 1000
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
 module.exports = {
   BOOTSTRAP_TIMEOUT_MS,
+  createTorRestarter,
   binaryName,
   bundleKey,
   freeLoopbackPort,

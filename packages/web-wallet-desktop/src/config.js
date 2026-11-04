@@ -287,7 +287,7 @@ function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
   config.tor = validateTor(config.tor)
-  // Developer-only: switches Tor without rebuilding config/generated.json.
+  // Switches Tor without rebuilding config/generated.json.
   const torFlag = parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED)
   if (torFlag !== undefined) config.tor = Object.freeze({ enabled: torFlag })
 

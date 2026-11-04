@@ -94,6 +94,20 @@ test("installs the client, GeoIP and licenses, without transports", () => {
   })
 })
 
+test("opens up every file copied from tor/", { skip: process.platform === "win32" }, () => {
+  withDir((root) => {
+    const extracted = windowsBundle(root)
+    fs.renameSync(path.join(extracted, "tor", "tor.exe"), path.join(extracted, "tor", "tor"))
+    for (const name of ["libevent-2.1.so.7", "libssl.so.3", "libcrypto.so.3", "libextra.so"]) {
+      fs.writeFileSync(path.join(extracted, "tor", name), "", { mode: 0o700 })
+    }
+    const outDir = path.join(root, "out")
+    installBundle(extracted, outDir, "linux-x64")
+    assert.equal(fs.statSync(path.join(outDir, "libextra.so")).mode & 0o777, 0o755)
+    assert.equal(fs.statSync(path.join(outDir, "licenses", "tor.txt")).mode & 0o777, 0o644)
+  })
+})
+
 test("refuses a bundle without a license or a platform library", () => {
   withDir((root) => {
     const extracted = windowsBundle(root)
