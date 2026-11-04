@@ -362,6 +362,17 @@ export const SIGN_UP_SHEET_COPY = {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
   },
+  proton: {
+    label: "Proton Pass",
+    description: "Saved by the Proton Pass extension in this browser",
+    /** Its iPhone app returns no key, so the synced passkey opens the wallet off an iPhone only. */
+    warning: {
+      label: "About Proton Pass",
+      note:
+        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
+        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+    },
+  },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
   extensionWarning:
     "Unsupported browser extension detected! If it opens its own pop-up, close it and use the " +
