@@ -37,8 +37,13 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
       ])
       return { deployment, conversion }
     },
-    quote: (route, direction, amount) =>
-      quoteVaultMove(l1, route.deployment, route.conversion, { direction, amount, eth }),
+    quote: (route, direction, amount, options) =>
+      quoteVaultMove(l1, route.deployment, route.conversion, {
+        direction,
+        amount,
+        eth,
+        ...options,
+      }),
     build: (route, args) => buildVaultMove(route.deployment, route.conversion, args),
     findDeposit: (route, args) => findVaultMoveDeposit(l1, route.deployment, args),
     limits: (route) => readVaultLimits(l1, route.deployment),

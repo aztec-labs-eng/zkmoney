@@ -63,8 +63,8 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
         main,
       }
     },
-    quote: async (featureId, direction, amount) =>
-      routes.quote(await route(featureId), direction, amount),
+    quote: async (featureId, direction, amount, options) =>
+      routes.quote(await route(featureId), direction, amount, options),
     add: async (featureId, assets) =>
       runPositionMove(deps, await buildPositionMove(deps, featureId, "in", assets)),
     withdraw: async (featureId, shares) =>

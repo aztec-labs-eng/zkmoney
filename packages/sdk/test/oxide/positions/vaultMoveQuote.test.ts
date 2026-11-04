@@ -57,7 +57,10 @@ function fakeChain({
   reverts = false,
   asset = USDS,
   rate = RATE,
+  /** Each block read sees a base fee this much higher, as gas drifts between quotes. */
+  baseFeeStep = 0n,
 } = {}) {
+  let baseFee = BASE_FEE
   const readContract = async ({
     address,
     functionName,
@@ -105,7 +108,11 @@ function fakeChain({
   return {
     readContract,
     simulateBlocks,
-    getBlock: async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW }),
+    getBlock: async () => {
+      const block = { number: 7n, baseFeePerGas: baseFee, timestamp: NOW }
+      baseFee += baseFeeStep
+      return block
+    },
     estimateMaxPriorityFeePerGas: async () => PRIORITY_FEE,
   } as unknown as PublicClient
 }
@@ -126,7 +133,7 @@ function releaseTip(usdPerToken: bigint) {
 const quote = (
   client: PublicClient,
   direction: "in" | "out",
-  overrides: { amount?: bigint; proverTip?: bigint; bufferBps?: bigint } = {},
+  overrides: { amount?: bigint; proverTip?: bigint; bufferBps?: bigint; tipsOnTop?: boolean } = {},
 ) =>
   quoteVaultMove(client, USDS_VAULT, DAI_USDS, {
     direction,
@@ -165,6 +172,19 @@ describe("quoteVaultMove", () => {
       minOut: (routed * RATE) / ONE,
     })
   })
+
+  it.each(["in", "out"] as const)(
+    "with the tips on top, routes %s the whole amount while gas prices move between quotes",
+    async (direction) => {
+      const chain = fakeChain({ baseFeeStep: parseGwei("1") })
+      const onTop = await quote(chain, direction, { proverTip: ONE, tipsOnTop: true })
+      expect(onTop.routed).toBe(AMOUNT)
+      expect(onTop.amount).toBe(AMOUNT + ONE + onTop.relayerTip)
+      // Quoting that gross again prices a newer tip, so the route comes up short.
+      const again = await quote(chain, direction, { proverTip: ONE, amount: onTop.amount })
+      expect(again.routed).toBeLessThan(AMOUNT)
+    },
+  )
 
   it("takes a buffer the caller gives", async () => {
     const quoted = await quote(fakeChain(), "out", { bufferBps: 50n })
