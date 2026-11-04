@@ -154,6 +154,23 @@ describe("NewLinkScreen", () => {
     expect(button("Create paylink")).toBeDefined()
   }
 
+  describe("paying the claim fee for the recipient", () => {
+    const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')
+
+    it("is on when the modal opens and tracks the amount", async () => {
+      expect(toggle()?.getAttribute("aria-checked")).toBe("true")
+      await act(async () => setInput("5"))
+      expect(container.textContent).toContain("They get the full $5.00. You send $5.10.")
+    })
+
+    it("turned off, the recipient bears the fee", async () => {
+      await act(async () => setInput("5"))
+      await act(async () => toggle()?.click())
+      expect(toggle()?.getAttribute("aria-checked")).toBe("false")
+      expect(container.textContent).toContain("They get $4.90. You send $5.00.")
+    })
+  })
+
   describe("the creator's tag on the link", () => {
     const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')
     const sentTag = () => createSponsoredLink.mock.lastCall?.[3].senderTag

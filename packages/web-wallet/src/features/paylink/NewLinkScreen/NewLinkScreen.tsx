@@ -68,6 +68,8 @@ type Phase = "amount" | "options" | "confirm" | "working"
 const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confirm: "options" }
 const EXPIRY_DAYS = [1, 7, 30]
 const MIN_AMOUNT = 1
+// Placeholder until the claim fee quote is wired (OX-2379).
+const CLAIM_FEE = 0.1
 
 /**
  * Create a payment link as a modal over Send: amount → expiry/protect → review → passkey → share.
@@ -92,6 +94,7 @@ export function NewLinkScreen() {
   const [email, setEmail] = useState("")
   const [handle] = useState(() => loadWalletIdentity()?.handle)
   const [showTag, setShowTag] = useState(true)
+  const [coverFee, setCoverFee] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
@@ -217,9 +220,21 @@ export function NewLinkScreen() {
     }
   }
 
+  const entered = Number.isFinite(parsed) ? parsed : 0
   const feeRows = (
-    <div className="ww-pay__summary">
-      <ConfirmationSheetDetailRow label={copy.rows.fee} value={copy.rows.free} />
+    <div className={styles.coverFee}>
+      <div className={styles.coverFeeText}>
+        <span className={styles.coverFeeLabel}>{copy.coverFee.label}</span>
+        <span className={styles.coverFeeHelper}>
+          {coverFee
+            ? fmt(copy.coverFee.on, { amount: usd(entered), total: usd(entered + CLAIM_FEE) })
+            : fmt(copy.coverFee.off, {
+                amount: usd(Math.max(entered - CLAIM_FEE, 0)),
+                total: usd(entered),
+              })}
+        </span>
+      </div>
+      <GradientToggle isOn={coverFee} onChange={setCoverFee} />
     </div>
   )
 

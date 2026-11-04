@@ -34,3 +34,27 @@
   font-weight: 500;
   color: var(--text-primary);
 }
+.coverFee {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-card);
+}
+.coverFeeText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.coverFeeLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.coverFeeHelper {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

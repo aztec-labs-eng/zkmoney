@@ -17,6 +17,11 @@ export default {
   max: "MAX",
   note: "Add note (optional)",
   notePlaceholder: "e.g. dinner",
+  coverFee: {
+    label: "Pay the fee for them",
+    on: "They get the full {amount}. You send {total}.",
+    off: "They get {amount}. You send {total}.",
+  },
   next: "Next",
   expiryLabel: "Link expiry",
   expireIn: "Expire in {count} {unit}",
