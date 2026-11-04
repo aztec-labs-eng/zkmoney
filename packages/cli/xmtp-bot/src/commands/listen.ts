@@ -22,8 +22,7 @@ export interface ListenOptions {
 
 /**
  * Run the bot as a full counterparty: mount front-core's inbox pipeline
- * (verified transfer receive with spendable notes, connect-back contacts,
- * payment requests) over the node adapters, auto-pay capped requests, and
+ * (verified transfer receive with spendable notes, payment requests) over the node adapters, auto-pay capped requests, and
  * print every event as a JSON line.
  */
 export async function runListen(opts: ListenOptions): Promise<void> {

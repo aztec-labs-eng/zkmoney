@@ -533,7 +533,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
           // The stored hash is what the address was derived with.
           commitment: (plan.owner?.recipientHash || plan.recipientCommitment.toString()) as Hex,
           fromBlock: windowOf(plan).fromBlock,
-          inflows: !plan.owner?.fundingFromAddress && !plan.owner?.direct,
+          // Read for a claimed address too: a new payment there is dated by its transfer.
+          inflows:
+            (!plan.owner?.fundingFromAddress || (!!plan.owner && claimedBefore(plan.owner))) &&
+            !plan.owner?.direct,
           ...(plan.owner?.direct ? { direct: true } : {}),
         })),
       ),
@@ -1563,11 +1566,23 @@ async function scanOne(due: DueScan): Promise<void> {
     // A listed sweep the observation no longer shows is dropped here.
     const scanned = covered(due)
     const paidAgain = funding.balance > 0n && !!before && claimedBefore(before)
+    // A new payment to a claimed address: the claimed one stays in the ledger, and the record's
+    // own fields describe the new one, with no sweep yet. It is dated by its L1 transfer, the
+    // latest into the address, or by now when none was read.
+    const paidAt = paidAgain ? await latestInflowTime(deps.publicClient, observed) : undefined
+    const reopened = paidAgain
+      ? {
+          startTime: paidAt ?? run.now,
+          endTime: undefined,
+          netAmount: undefined,
+          sweepTxHash: undefined,
+        }
+      : {}
     const resweepable = (before?.origin ?? fallback.origin)?.resweepable !== false
     if (unsweepable && funding.balance > 0n) {
       // recoverERC20 is the only exit and it owes nothing to the fee reads, so this outranks an
       // unpriced pass — holding here would pin the record short of every recovery entry point.
-      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1
     } else if (undecided && funding.balance > 0n) {
       run.incomplete()
@@ -1576,22 +1591,15 @@ async function scanOne(due: DueScan): Promise<void> {
       // Outside the sweep window — the balance is at or below the sweep fee, or what clears it
       // exceeds the per-transaction cap — or a second payment to an address that refuses a second
       // sweep. No sweep moves it.
-      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned })
+      observe(deps, sipaAddress, { phase: "recoverable", ...funded, ...scanned, ...reopened })
       result.recoverable += 1
     } else if (paidAgain) {
       // The record keeps its claim until it can owe the broadcast again: the two commit together.
       const sinceBlock = await republishFrom(run)
       if (sinceBlock === undefined) return
-      // The record now tracks the new payment: the stuck clock starts now, with no sweep yet.
-      observe(deps, sipaAddress, {
-        phase: "sweeping",
-        ...funded,
-        ...scanned,
-        startTime: run.now,
-        endTime: undefined,
-        netAmount: undefined,
-        sweepTxHash: undefined,
-      })
+      observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned, ...reopened })
+      // This owe is the interval's ask: a payment dated an hour back is not overdue next pass.
+      deps.store.apply(sipaAddress, { type: "republishDue", at: run.now })
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
@@ -1840,6 +1848,18 @@ async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Add
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+}
+
+/** The L1 block time of the latest transfer into a SIPA, ms epoch. */
+async function latestInflowTime(
+  publicClient: PublicClient,
+  { inflows }: ObservedSipa,
+): Promise<number | undefined> {
+  const latest = inflows?.reduce<bigint | undefined>(
+    (max, flow) => (max === undefined || flow.blockNumber > max ? flow.blockNumber : max),
+    undefined,
+  )
+  return latest === undefined ? undefined : readBlockTimeMs(publicClient, latest)
 }
 
 /**

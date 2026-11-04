@@ -76,6 +76,7 @@ import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import copy from "./WithdrawFreshModal.copy"
+import balanceCopy from "../../../ui/balance.copy"
 import { fmt } from "../../../lib/fmt"
 
 /** Dollars of the wallet asset that land as ETH, on top of the funds. Each is at most `MAX_DAI_FOR_GAS`. */
@@ -230,7 +231,7 @@ export function WithdrawFreshModal({
       })
     : undefined
   const maxAmount =
-    max?.status === "available" && max.atomic >= minimum
+    wallet.live && max?.status === "available" && max.atomic >= minimum
       ? formatUnits(max.atomic, DEFAULT_DECIMALS)
       : undefined
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
@@ -364,7 +365,10 @@ export function WithdrawFreshModal({
           <div className="ww-fund__fields">
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>
-                {copy.available} <b>${fixedCents(wallet.main && { ...wallet.main, decimals })}</b>
+                {copy.available}{" "}
+                <b className="ww-available" aria-busy={!wallet.live}>
+                  ${fixedCents(wallet.main && { ...wallet.main, decimals })}
+                </b>
               </span>
             </span>
             <label className="ww-deposit__input ww-fund__amount">
@@ -387,6 +391,7 @@ export function WithdrawFreshModal({
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__paste"
+                  disabled={!wallet.live}
                   onClick={() => setMaxed(true)}
                 >
                   {copy.max}
@@ -475,8 +480,8 @@ export function WithdrawFreshModal({
             )}
           </div>
           <PrimaryGradientButton
-            title={copy.review}
-            isDisabled={!valid || overspent || !cleared}
+            title={wallet.live ? copy.review : balanceCopy.checking}
+            isDisabled={!wallet.live || !valid || overspent || !cleared}
             onClick={() => setPhase("confirm")}
             style={{ width: "100%", height: 48 }}
           />

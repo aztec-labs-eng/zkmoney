@@ -420,6 +420,7 @@ describe("createRegistrations writes", () => {
       paylinkDeposit: true,
       proverTip: "4",
       speed: "faster" as const,
+      withdrawalFee: "9",
       earnedExpected: true,
     }
     const backend = memoryBackend()
@@ -439,7 +440,13 @@ describe("createRegistrations writes", () => {
   ])(
     "drops a released link's binding and, for %s, owes the broadcast in that write",
     async (_, over, broadcast) => {
-      const terms = { deadline: 1, paylinkFunded: true, paylinkId: "l", paylinkDeposit: true }
+      const terms = {
+        deadline: 1,
+        paylinkFunded: true,
+        paylinkId: "l",
+        paylinkDeposit: true,
+        withdrawalFee: "9",
+      }
       const backend = memoryBackend()
       seed(backend, [legacyRecord({ terms, ...over })])
       const { store, deposits, byAddress } = open(backend)

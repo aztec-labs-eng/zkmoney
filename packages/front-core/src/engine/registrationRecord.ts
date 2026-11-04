@@ -174,6 +174,9 @@ export interface RegistrationTerms {
   proverTip?: string
   /** The speed the review committed; a later review starts from it. */
   speed?: "standard" | "faster"
+  /** The withdrawal fee the split was priced with when the tip was committed, base units: the
+   *  review of a claim at work or sent shows it. */
+  withdrawalFee?: string
   /** Campaign expectation, distinct from the signer's authoritative waiver. Survives reopening. */
   earnedExpected?: boolean
 }

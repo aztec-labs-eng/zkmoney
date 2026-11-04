@@ -41,6 +41,8 @@ export interface TicketSignupStash {
   proverTip?: string
   /** The speed the split committed to with it. */
   speed?: "standard" | "faster"
+  /** The withdrawal fee that split was priced with, base units. */
+  withdrawalFee?: string
 }
 
 /** sessionStorage-shaped seam. */

@@ -1,7 +1,7 @@
 /** A Receive code's request read paid: a failed read of its payment is tried again, never dropped. */
 import { describe, expect, it, vi } from "vitest"
 import {
-  createActivity,
+  createTransfers,
   createRequests,
   memoryBackend,
   memoryStore,
@@ -46,8 +46,8 @@ describe("watchRequestPayment", () => {
   it("reads the payment again on the next update after a failed read", async () => {
     const backend = memoryBackend()
     const db = openDatabase(backend)
-    const activity = createActivity({ db })
-    await activity.record({ ...receive, networkId: "0xnet" })
+    const transfers = createTransfers({ db })
+    await transfers.record({ ...receive, networkId: "0xnet" })
     const payments = memoryStore({ rows: [receive], deposits: [], loaded: true, failed: false })
     const requests = createRequests({ db, payments: payments.readonly })
     await requests.add(request)
@@ -58,7 +58,7 @@ describe("watchRequestPayment", () => {
     const onPaid = vi.fn()
     const stop = watchRequestPayment({ requestId: REQ } as ReceiveCode, {
       requests,
-      activity,
+      transfers,
       contacts: () => [],
       onPaid,
     })

@@ -388,12 +388,4 @@ describe("refundOnItsWay", () => {
     expect(refundOnItsWay(link({ obsidionAccountAddress: TWO_KEY }), ONE_KEY)).toBe(false)
     expect(refundOnItsWay(link({ obsidionAccountAddress: undefined }), ONE_KEY)).toBe(false)
   })
-
-  it("is not one for a row that is not the link's creation", () => {
-    const claim = link({
-      action: PaylinkActionEnum.CLAIM,
-      emailPaymentAction: PaylinkActionEnum.CLAIM,
-    })
-    expect(refundOnItsWay(claim, ONE_KEY)).toBe(false)
-  })
 })

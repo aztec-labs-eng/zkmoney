@@ -161,6 +161,13 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The v5 to v6 upgrade funnel (consented).
+  "migration_prompted",
+  "migration_started",
+  "migration_stage",
+  "migration_step_failed",
+  "migration_resumed",
+  "migration_completed",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -255,6 +262,12 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "sheet_open",
   "sheet_route",
   "close_answer",
+  "batches",
+  "gap_ms",
+  "legs",
+  "sessions",
+  "since_start_ms",
+  "step",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -2998,6 +3011,93 @@ from (
             label: "Funded to registered, median ms",
           }),
         ]),
+      },
+    ],
+  },
+  {
+    name: "Upgrade",
+    description:
+      "The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only.",
+    insights: [
+      {
+        name: "Upgrade funnel",
+        description:
+          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days, by old deployment.",
+        query: funnel(
+          [
+            ev("migration_prompted", {
+              label: "Prompt shown",
+              filters: [where("action", "shown")],
+            }),
+            ev("migration_started", { label: "Started" }),
+            ev("migration_completed", { label: "Completed" }),
+          ],
+          { breakdown: "source" },
+        ),
+      },
+      {
+        name: "Upgrade prompt answers",
+        description:
+          "What users do with the prompt: upgrade, withdraw instead, or close the approval sheet.",
+        query: trends(
+          [ev("migration_prompted", { label: "Answers", filters: [whereNot("action", "shown")] })],
+          { breakdown: ["action"] },
+        ),
+      },
+      {
+        name: "Time to upgrade",
+        description:
+          "The median and p90 time from the first start to the end, in this browser, across page loads.",
+        query: trends([
+          ev("migration_completed", {
+            math: "median",
+            mathProperty: "duration_ms",
+            label: "Start to end, median ms",
+          }),
+          ev("migration_completed", {
+            math: "p90",
+            mathProperty: "duration_ms",
+            label: "Start to end, p90 ms",
+          }),
+        ]),
+      },
+      {
+        name: "Time to each upgrade stage",
+        description:
+          "The median time from the start to the first entry into each stage of the run.",
+        query: trends(
+          [
+            ev("migration_stage", {
+              math: "median",
+              mathProperty: "since_start_ms",
+              label: "Start to stage, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
+      },
+      {
+        name: "Upgrade failures",
+        description:
+          "Stops and shown errors by the last stage reached, kind and code; check is a failed check.",
+        query: trends([ev("migration_step_failed", { label: "Failures" })], {
+          breakdown: ["step", "kind", "code"],
+        }),
+      },
+      {
+        name: "Upgrade restarts",
+        description: "Restarts after a stop, and the median time since the upgrade last moved.",
+        query: trends(
+          [
+            ev("migration_resumed", { label: "Restarts" }),
+            ev("migration_resumed", {
+              math: "median",
+              mathProperty: "gap_ms",
+              label: "Restart gap, median ms",
+            }),
+          ],
+          { breakdown: ["stage"] },
+        ),
       },
     ],
   },

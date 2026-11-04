@@ -228,6 +228,22 @@ describe("a second payment to a claimed address", () => {
     expect((await w.get(sipa.address))?.broadcast?.state).toBe("landed")
   })
 
+  it("owes a payment its transfer dates over an hour back its broadcast once", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1, { resweepable: true })
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 1_000n })
+    await w.pass()
+    w.l1.head += 10n
+    w.pay(sipa.address, ONE / 2n, DAI, w.l1.head - 5n)
+
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+    await w.store.apply(sipa.address, { type: "broadcastLanded" })
+    w.l1.head += 1n
+    expect(await w.scan()).toMatchObject({ republished: 0 })
+    expect((await w.get(sipa.address))?.broadcast?.state).toBe("landed")
+  })
+
   it("keeps the claim until the L2 head reads, then owes the broadcast", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1, { resweepable: true })

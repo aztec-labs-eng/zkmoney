@@ -20,8 +20,7 @@ export function isNetworkScoped(value: object): boolean {
 // ── Contracts catalog ─────────────────────────────────────────────────
 
 // The deployment slot: the deploy salt's preimage and every ContractService's local version
-// stamp. Each generation must resolve its own slot, so this MUST differ from the frozen v4
-// snapshot's baked "0.0.2".
+// stamp.
 export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {

@@ -46,7 +46,7 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 ## Dashboards
 
-Eleven dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, and wallet geography — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Twelve dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, wallet geography, and the v5 to v6 upgrade — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -485,6 +485,21 @@ The dashboard reads only consenting wallet devices. It does not count campaign v
 | Wallet events with a country, weekly | Line: share of `platform = web` events that carry a country — the coverage the other panels have | all wallet events |
 
 The tables hide groups under 5 devices, except `unknown`, and the entries, deposits and sends table also blanks each count under 5. That is a display choice for the dashboard, not anonymization: the events keep every value, and project members can query them.
+
+### 9. Upgrade (v5 to v6)
+
+Consenting browsers only (`features/migration/migrationFunnel.ts`); the L1 value left in each v5 portal is the total. `source` is the old deployments' labels joined with `+`. Times live in the wallet store per account, so they span page loads but not browsers.
+
+| Event | Props | Fires |
+| --- | --- | --- |
+| `migration_prompted` | `source`, `action`, `trigger`, `legs` | The offer shown (once per tab), then `upgrade`, `withdraw` or `closed` |
+| `migration_started` | `source`, `batches`, `legs` | The first start |
+| `migration_stage` | `stage`, `since_start_ms` | The first entry into each stage |
+| `migration_step_failed` | `source`, `step`, `kind`, `code` | A stop, a shown error, or a failed check (`step: check`, once per tab) |
+| `migration_resumed` | `stage`, `gap_ms` | A later start |
+| `migration_completed` | `duration_ms`, `legs`, `sessions` | The end |
+
+Panels: the funnel by `source`, prompt answers by `action`, median and p90 duration, median time to each stage, failures by `step`, `kind` and `code`, and restarts.
 
 ### Health (pinned to every dashboard)
 

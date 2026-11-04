@@ -41,7 +41,12 @@ import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
 import { BACKUP_ADD_ICONS, backupAddSheetOptions } from "../features/backupPasskey/backupAddOptions"
 import { startBackupAdd } from "../features/backupPasskey/backupPasskeyAdd"
-import { approveCopy, entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
+import {
+  approveCopy,
+  entryCopy,
+  linksCopy,
+  panelCopy,
+} from "../features/backupPasskey/backupPasskeyCopy"
 import {
   entryBlock,
   type EntryAction,
@@ -59,6 +64,7 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
+import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
 import {
   rereadBackupRotation,
   useBackupRotation,
@@ -162,11 +168,12 @@ const actionLabel: Record<EntryAction, string> = {
   sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
+  savings: "Savings",
 }
 
 type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
 
-/** The sponsored sends the whole flow takes besides the moves: the publish and the funding. */
+/** The sponsored sends the whole flow takes besides the refunds and moves: the publish and the funding. */
 const FIXED_USES = 2
 
 /**
@@ -250,7 +257,7 @@ function BackupEntry({
           sessionIsRoot,
           verified: keys !== "unverified",
           registered: snapshot.state.kind !== "not-subscribed",
-          usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.moves),
+          usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.links + facts.moves),
         },
         formatDai,
       ) ?? "ready"
@@ -326,6 +333,11 @@ function BackupEntry({
       {entry === "ready" && (
         <p className="ww-sheet__note" data-testid="backup-add-ahead">
           {approveCopy.ahead}
+        </p>
+      )}
+      {entry === "ready" && typeof facts === "object" && facts.links > 0 && (
+        <p className="ww-sheet__note" data-testid="backup-add-links">
+          {linksCopy(facts.links)}
         </p>
       )}
       <div className="ww-contacts__group">
@@ -494,8 +506,9 @@ const UNREGISTERED_FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 0,
+  savingsMoving: false,
   withdrawalInFlight: false,
-  openLink: false,
+  links: 0,
   historicBalance: false,
 }
 
@@ -542,7 +555,9 @@ export function PasskeysModal({
       identity.get().value?.address,
     ).then(
       (read) => {
-        if (!cancelled) setKeys(read)
+        if (cancelled) return
+        setKeys(read)
+        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")

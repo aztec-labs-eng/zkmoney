@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createActivity } from "@obsidion/front-core/dist/engine/activity.js"
+import { createTransfers } from "@obsidion/front-core/dist/engine/transfers.js"
 import { scannedRow } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { backendContract } from "../../../front-core/test/engine/backendContract.ts"
@@ -21,7 +21,7 @@ backendContract("bot file backend", () => new FileStorageAdapter((path = join(di
 describe("bot activity", () => {
   it("knows a stored hash after a restart, so the scan skips what it already filed", async () => {
     const file = join(dir, "activity.json")
-    const open = () => createActivity({ db: new FileStorageAdapter(file).db })
+    const open = () => createTransfers({ db: new FileStorageAdapter(file).db })
     await open().record(
       scannedRow({
         txHash: "0xAB",
