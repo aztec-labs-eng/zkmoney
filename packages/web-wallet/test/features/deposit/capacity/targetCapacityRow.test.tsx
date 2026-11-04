@@ -24,7 +24,7 @@ vi.mock("../../../../src/config/oxideTuple", async (original) => ({
   ...(await original<object>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts } = await import("../../../support/depositTokens")
   const dai = tokenOption("DAI", DAI)
   return mockLoadDepositFacts(importOriginal, () => ({
@@ -44,7 +44,7 @@ vi.mock("../../../../src/features/deposit/capacityStore", () => ({
 }))
 
 const { useTargetCapacity } = await import("../../../../src/features/deposit/targetCapacity")
-const { closeSession } = await import("../../../../src/platform/session")
+const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedSipaDeposit } = await import("../../../support/sipaDeposits")
 

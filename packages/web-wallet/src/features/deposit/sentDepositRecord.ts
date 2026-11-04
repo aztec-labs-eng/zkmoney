@@ -7,7 +7,7 @@
  */
 import type { SipaDeposit } from "@obsidion/front-core"
 import type { SentDeposit } from "./DepositFromWalletModal"
-import type { DepositDisplayFacts } from "./loadDepositFacts"
+import type { DepositDisplayFacts } from "../sipa/loadDepositFacts"
 
 /**
  * Display-only stand-in for the record event discovery has not created yet. It carries the quoted

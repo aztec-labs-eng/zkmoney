@@ -53,7 +53,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   getOxideTuple: async () => ({ token: L1_TOKEN }),
 }))
 // The sandbox's one-row table.
-vi.mock("../../../src/features/deposit/loadDepositFacts", (importOriginal) =>
+vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
   mockLoadDepositFacts(importOriginal, () =>
     capacity.mainnet
       ? mainnetTokens()
@@ -86,7 +86,7 @@ const l1 = vi.hoisted(() => ({
   pickerOpen: false,
   connect: undefined as unknown as () => Promise<void>,
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
 vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
@@ -100,7 +100,7 @@ const { ExternalWalletPayModal } = await import(
 )
 const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => void openTestSession())
 afterEach(closeSession)
