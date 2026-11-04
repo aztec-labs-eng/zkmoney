@@ -113,6 +113,8 @@ const burn = (phase: "submitting" | "done" | "failed") =>
     startTime: 1,
   })
 
+const noTick = () => {}
+
 /** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
   stashClaimLink(PAYLINK_FRAGMENT)
@@ -122,8 +124,9 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
   const reads: {
     answer: (link: PaymentLink) => void
     settle: (noteRead: boolean) => void
+    tick: (seconds: number) => void
     watches: number
-  } = { answer: () => {}, settle: () => {}, watches: 0 }
+  } = { answer: () => {}, settle: () => {}, tick: noTick, watches: 0 }
   const claim: { end: (e?: unknown) => void; calls: number } = { end: () => {}, calls: 0 }
   const released: string[] = []
   const inputs: ClaimInputs = {
@@ -149,6 +152,10 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
         claim.end = (e) => (e === undefined ? resolve("0xclaim") : reject(e))
       }),
     opened: () => {},
+    chainSeconds: (_node, notify) => {
+      reads.tick = notify
+      return () => {}
+    },
     release: (record) => void released.push(record.sipaAddress),
   })
   const ended = new AbortController()
@@ -315,6 +322,17 @@ describe("the claim sheet of a ticket signup's link", () => {
     expect(h.released).toEqual([])
     h.claim.end(new Error("refused"))
     await vi.waitFor(() => expect(h.released).toEqual([SIPA]))
+  })
+
+  it("hands back the deposit of a link whose window closes on a chain tick", async () => {
+    readEarlier()
+    const h = await sheet({}, ticket({ paylinkDeposit: true }))
+    h.reads.answer(fresh({ claimableUntil: 2_000 }))
+    await vi.waitFor(() => expect(h.reads.tick).not.toBe(noTick))
+    h.reads.tick(1_500)
+    expect(h.released).toEqual([])
+    h.reads.tick(2_500)
+    expect(h.released).toEqual([SIPA])
   })
 
   it("keeps a registration whose burn is on its way", async () => {

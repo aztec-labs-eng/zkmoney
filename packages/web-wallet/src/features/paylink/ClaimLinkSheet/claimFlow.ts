@@ -19,6 +19,7 @@ import type { Session } from "../../../session/session"
 import type { WithdrawStage } from "../../withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
+import { subscribeToChainSeconds } from "../chainTime"
 import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWindow"
 import { clearClaimStash } from "../claimStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
@@ -80,6 +81,7 @@ export interface ClaimInputs {
 /** What the flow calls out to, bound late for the suites that mock these modules. */
 export const CLAIM_IO = {
   watch: ((...a) => watchLink(...a)) as typeof watchLink,
+  chainSeconds: ((...a) => subscribeToChainSeconds(...a)) as typeof subscribeToChainSeconds,
   claim: runClaim,
   claimToL1: ((...a) => claimLinkToL1(...a)) as typeof claimLinkToL1,
   opened: ((...a) => emitLinkOpened(...a)) as typeof emitLinkOpened,
@@ -241,6 +243,10 @@ export function openClaimFlow(
     }, LINK_READ_BUDGET_MS)
   }
 
+  /** The chain time the flow follows itself, so a link that expires on a tick is acted on. */
+  let ticked: number | undefined
+  const chainNow = () => ticked ?? live().chainNow
+
   const statusDeps = (): ViewLinkDeps | undefined => {
     const wallet = valueOf(own.wallet)
     const contractService = valueOf(own.contractService)
@@ -295,7 +301,7 @@ export function openClaimFlow(
       return live().onDone()
     }
     const s = state.get()
-    const link = s.link && withExpiry(s.link, live().chainNow)
+    const link = s.link && withExpiry(s.link, chainNow())
     const closed = !s.seedOnly && link !== null && link.status !== "unclaimed" && !running()
     const { activation, record } = continuation
     if (closed && activation.state !== "submitted" && !released.has(record.sipaAddress)) {
@@ -317,13 +323,11 @@ export function openClaimFlow(
   /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
     const { seedOnly, noteMissed } = state.get()
-    return seedOnly || noteMissed
-      ? undefined
-      : claimWaitSeconds(link.claimableFrom, live().chainNow)
+    return seedOnly || noteMissed ? undefined : claimWaitSeconds(link.claimableFrom, chainNow())
   }
   const claimable = (link: PaymentLink | null): link is PaymentLink =>
     !!link &&
-    withExpiry(link, live().chainNow).status === "unclaimed" &&
+    withExpiry(link, chainNow()).status === "unclaimed" &&
     !running() &&
     offeredWait(link) === 0
 
@@ -334,6 +338,18 @@ export function openClaimFlow(
       void bestEffort(
         "unknown",
         readyValue(own.wallet, signal).then((wallet) => io.opened(wallet.networkId, fragment)),
+      )
+      // A link can close on a chain tick with no store moving: each tick reacts.
+      void bestEffort(
+        "unknown",
+        readyValue(own.wallet, signal).then((wallet) => {
+          if (signal.aborted) return
+          const stop = io.chainSeconds(wallet.node, (seconds) => {
+            ticked = seconds
+            react()
+          })
+          signal.addEventListener("abort", stop)
+        }),
       )
       let link: PaymentLink
       try {
