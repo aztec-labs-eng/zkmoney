@@ -7,10 +7,10 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  readAccountStorage,
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
+import { claimedMoves, sendMove, type Direction } from "../support/savings"
 import { depositIntoWallet, navigateTo } from "../support/wallet"
 
 /**
@@ -18,37 +18,26 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
  * leaves the funds on their way, so neither figure dips. A wallet with history on both accounts,
  * recovered in a browser with no storage, climbs to its balances and stays there: replayed deposits
  * and rebuilt moves may raise a figure while the balance shows as syncing, but neither figure may
- * drop or overshoot where it settles, nor change once the syncing ends. The last move is a move
- * out, so the recovered device holds an unspent deposit that only the replay of its moves finds.
+ * drop or overshoot where it settles, nor change once the syncing ends. The moves go through the
+ * sheet's default position.
  */
 const DEPOSIT_TOKENS = 40n
-const MOVES_KEY = "@obsidion/savings/moves"
 const SAMPLE_MS = 100
 const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
 const CLAIM_WATCH_MS = 15_000
 const CLAIM_TIMEOUT_MS = 900_000
-/** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
-const MAX_REQUOTES = 3
-
-type Direction = "in" | "out"
 /** What a figure is doing in a watch: funds landing in it, or leaving it. */
 type Role = "landing" | "leaving"
-
-interface StoredMove {
-  direction: Direction
-  deposit?: { claimed: boolean }
-}
 
 interface Sample {
   at: number
   main: string | null
   savings: string | null
-  earned: string | null
   /** The balance shows as syncing. */
   busy: boolean
 }
 
-type Figure = "main" | "savings" | "earned"
+type Figure = "main" | "savings"
 
 /** Page-clock times: Home's first figure of Main, whether it showed as syncing, and the settle. */
 type BootOrder = { figure?: { at: number; busy: boolean }; settled?: number }
@@ -68,9 +57,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   const atClaims = [
     ...(await move(page, "in", "10", log)),
     ...(await move(page, "out", "4", log)),
-    // The move out burned the first move's deposited shares, so its deposit is spent on L2.
     ...(await move(page, "in", "5", log)),
-    // Nothing spends this one's deposit: a recovered device must store it again.
     ...(await move(page, "out", "2", log)),
   ]
 
@@ -120,32 +107,11 @@ async function move(
   typed: string,
   log: string[],
 ): Promise<string[]> {
-  const claimed = async () =>
-    (await moves(page)).filter((m) => m.direction === direction && m.deposit?.claimed).length
+  const claimed = async () => (await claimedMoves(page, direction)).length
   const claimedBefore = await claimed()
-  await page
-    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
-    .first()
-    .click()
-  const sheet = page.getByRole("dialog", { name: "Move funds" })
-  await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
-  await sheet.getByRole("button", { name: "Review" }).click()
-  if (direction === "in")
-    await sheet.getByLabel("Confirm you have read and accept the terms").check()
-  const confirm = sheet.getByRole("button", { name: "Confirm move" })
-  await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
-  const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })
-  const requoted = sheet.locator(feesRose)
-  for (let requotes = 0; ; requotes++) {
-    // The click clears the last status, so a status seen after it is a new requote.
-    await confirm.click()
-    await expect(sheet.filter({ hasNot: feesRose })).toBeHidden({ timeout: 300_000 })
-    if (!(await requoted.isVisible())) break
-    expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
-  }
+  await sendMove(page, direction, typed)
 
-  // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
+  // The relayer releases the burn and runs the route; the settle pass claims the deposit.
   await page.getByRole("button", { name: "Select account" }).click()
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
@@ -163,9 +129,6 @@ async function move(
   log.length = 0
   return found
 }
-
-const moves = async (page: Page): Promise<StoredMove[]> =>
-  Object.values((await readAccountStorage<Record<string, StoredMove>>(page, MOVES_KEY)) ?? {})
 
 const text = async (page: Page, selector: string): Promise<string | null> => {
   const node = page.locator(selector).first()
@@ -188,19 +151,17 @@ async function watchFigures(
   while (Date.now() < end) {
     if (Date.now() > start + CLAIM_TIMEOUT_MS) throw new Error("the move was never claimed")
     const menu = page.getByRole("listbox", { name: "Accounts" })
-    const [main, savings, earned] = (await menu.count())
+    const [main, savings] = (await menu.count())
       ? await Promise.all([
           text(page, '[role="option"]:has-text("Main Account") strong'),
           text(page, '[role="option"]:has-text("Savings") strong'),
-          text(page, ".ww-home__earned b"),
         ])
       : await Promise.all([
           text(page, '[data-testid="wallet-balance"]'),
           text(page, '[data-testid="savings-balance"]'),
-          text(page, ".ww-home__earned b"),
         ])
     const busy = (await page.locator('.ww-home__balance-value[aria-busy="true"]').count()) > 0
-    samples.push({ at: Date.now() - start, main, savings, earned, busy })
+    samples.push({ at: Date.now() - start, main, savings, busy })
     if (until && end === Infinity && Date.now() - checked >= 1_000) {
       checked = Date.now()
       if (await until()) end = Date.now() + ms
@@ -309,7 +270,7 @@ function consoleLines(page: Page): string[] {
   page.on("console", (message) => {
     const line = message.text()
     if (
-      /\[savings|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[boot\]|\[sipa/.test(
+      /\[savings|\[positions|\[WalletSyncCoordinator\]|\[runtime\]|\[TransferEventScanner\]|\[boot\]|\[sipa/.test(
         line,
       )
     )
@@ -332,15 +293,10 @@ function report(
   // Ticking digits change every sample; only whole-cent changes are worth printing.
   const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null
   const shown = changes(
-    samples.map((s) => ({ ...s, savings: cents(s.savings), earned: cents(s.earned) })),
+    samples.map((s) => ({ ...s, savings: cents(s.savings) })),
     key,
   )
   for (const line of shown.slice(0, 80)) console.log(`  ${line}`)
-  for (const line of changes(
-    samples.map((s) => ({ ...s, earned: cents(s.earned) })),
-    "earned",
-  ).slice(0, 40))
-    console.log(`  ${line}`)
   console.log(`--- console during ${label}`)
   for (const line of log) console.log(line)
   return found.map((problem) => `${label}: ${problem}`)

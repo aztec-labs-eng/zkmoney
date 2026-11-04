@@ -1,0 +1,66 @@
+import { expect, type Page } from "@playwright/test"
+import { readAccountRecords } from "./browser"
+
+export type Direction = "in" | "out"
+
+/** The fields a spec reads off a stored vault move (`acct/positionMoves`). */
+export interface StoredPositionMove {
+  id: string
+  featureId: string
+  direction: Direction
+  phase: string
+}
+
+export const positionMoves = (page: Page) =>
+  readAccountRecords<StoredPositionMove>(page, "positionMoves")
+
+/** The account's claimed moves in `direction`. */
+export const claimedMoves = async (page: Page, direction: Direction) =>
+  (await positionMoves(page)).filter((m) => m.direction === direction && m.phase === "claimed")
+
+/**
+ * Sends a move from the Savings view's sheet, into or out of `vault` (a selector option's name;
+ * the sheet's default without one). Returns the position the sheet moved, or null when it listed
+ * only one and showed no selector.
+ */
+export async function sendMove(
+  page: Page,
+  direction: Direction,
+  typed: string,
+  vault?: string,
+): Promise<string | null> {
+  await page
+    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .first()
+    .click()
+  const sheet = page.getByRole("dialog", { name: "Move funds" })
+  const selector = sheet.getByLabel("Savings vault")
+  if (vault) await selector.selectOption({ label: vault })
+  const picked = (await selector.count())
+    ? await selector.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.text ?? null)
+    : null
+  await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
+  await sheet.getByRole("button", { name: "Review" }).click()
+  if (direction === "in")
+    await sheet.getByLabel("Confirm you have read and accept the terms").check()
+  const confirm = sheet.getByRole("button", { name: "Confirm move" })
+  await expect(confirm).toBeEnabled({ timeout: 120_000 })
+  await confirm.click()
+  await expect(sheet).toBeHidden({ timeout: 300_000 })
+  return picked
+}
+
+/** The options the sheet's selector lists for `direction`, the sheet closed again. */
+export async function listedVaults(page: Page, direction: Direction): Promise<string[]> {
+  await page
+    .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
+    .first()
+    .click()
+  const sheet = page.getByRole("dialog", { name: "Move funds" })
+  await expect(sheet).toBeVisible()
+  const selector = sheet.getByLabel("Savings vault")
+  const names = (await selector.count()) ? await selector.locator("option").allInnerTexts() : []
+  await sheet.getByRole("button", { name: "Close" }).click()
+  await expect(sheet).toBeHidden()
+  return names
+}

@@ -140,6 +140,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "savings-positions",
+    "runner": "playwright",
+    "path": "savings/positions.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "sdk-direct-relayer",
     "runner": "vitest",
     "path": "test/sandbox/paylinkSwap.relayer.test.ts",
