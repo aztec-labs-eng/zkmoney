@@ -171,7 +171,11 @@ async function main() {
     )
     const legacy = loadEndpoints(endpointsFile)
     assert.deepEqual(legacy.endpoints, { configProfileUrl: profileUrl })
-    assert.deepEqual(legacy.sources, { configProfileUrl: "file", bootFromBakedProfile: null })
+    assert.deepEqual(legacy.sources, {
+      configProfileUrl: "file",
+      bootFromBakedProfile: null,
+      torEnabled: null,
+    })
     assert.deepEqual(legacy.problems, [])
     // a save writes the two configuration keys and nothing else
     saveEndpoints(endpointsFile, {
@@ -222,7 +226,11 @@ async function main() {
     process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE = "0"
     const withEnv = loadEndpoints(endpointsFile)
     assert.deepEqual(withEnv.endpoints, { configProfileUrl: "https://env.example/p.json" })
-    assert.deepEqual(withEnv.sources, { configProfileUrl: "env", bootFromBakedProfile: "env" })
+    assert.deepEqual(withEnv.sources, {
+      configProfileUrl: "env",
+      bootFromBakedProfile: "env",
+      torEnabled: null,
+    })
     // nonsense is reported and skipped, and the saved values still apply
     process.env.OBSIDION_CONFIG_PROFILE_URL = "not a url"
     process.env.OBSIDION_BOOT_FROM_BAKED_PROFILE = "maybe"
@@ -509,7 +517,7 @@ async function main() {
     assert.deepEqual(servedState, {
       token: "test-token",
       values: { configProfileUrl: savedProfileUrl },
-      sources: { configProfileUrl: "file", bootFromBakedProfile: null },
+      sources: { configProfileUrl: "file", bootFromBakedProfile: null, torEnabled: null },
       problems: [
         {
           key: "bootFromBakedProfile",

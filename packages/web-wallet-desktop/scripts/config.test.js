@@ -8,7 +8,7 @@ const http = require("node:http")
 const https = require("node:https")
 const { once } = require("node:events")
 const { composeLauncherConfig, writeLauncherConfig } = require("./compose-config")
-const { loadConfig } = require("../src/config")
+const { loadConfig, loadEndpoints, torEnabled, updateEndpoints } = require("../src/config")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
 const { loadOrCreateCertificate } = require("../src/tls")
 const defaults = require("../config/default.json")
@@ -70,9 +70,6 @@ test("Tor is off by default, and the setting is validated", () => {
     assert.equal(loadConfig(root).tor.enabled, false)
     write({ ...defaults, tor: { enabled: true } })
     assert.equal(loadConfig(root).tor.enabled, true)
-    process.env.OBSIDION_TOR_ENABLED = "0"
-    assert.equal(loadConfig(root).tor.enabled, false)
-    delete process.env.OBSIDION_TOR_ENABLED
     for (const tor of [true, { enabled: "true" }, []]) {
       write({ ...defaults, tor })
       assert.throws(() => loadConfig(root), /tor must be an object/)
@@ -80,6 +77,56 @@ test("Tor is off by default, and the setting is validated", () => {
   } finally {
     if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
     else process.env.OBSIDION_TOR_ENABLED = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("the Tor setting: environment, then a saved on, then the build's default", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-setting-"))
+  const previous = process.env.OBSIDION_TOR_ENABLED
+  const file = path.join(root, "endpoints.json")
+  const off = { tor: { enabled: false } }
+  const on = { tor: { enabled: true } }
+  const inForce = (config) => torEnabled(config, loadEndpoints(file))
+  try {
+    delete process.env.OBSIDION_TOR_ENABLED
+    assert.equal(inForce(off), false)
+    assert.equal(inForce(on), true)
+    updateEndpoints(file, { torEnabled: true })
+    assert.equal(inForce(off), true)
+    assert.equal(loadEndpoints(file).sources.torEnabled, "file")
+    process.env.OBSIDION_TOR_ENABLED = "0"
+    assert.equal(inForce(off), false)
+    assert.equal(inForce(on), false)
+    process.env.OBSIDION_TOR_ENABLED = "1"
+    assert.equal(inForce(off), true)
+    assert.equal(loadEndpoints(file).sources.torEnabled, "env")
+  } finally {
+    if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
+    else process.env.OBSIDION_TOR_ENABLED = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("turning Tor off keeps the other saved settings and drops unusable ones", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-off-"))
+  const file = path.join(root, "endpoints.json")
+  const profileUrl = "https://config.example/profiles/v5/current.json"
+  try {
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        configProfileUrl: profileUrl,
+        bootFromBakedProfile: "maybe",
+        torEnabled: true,
+      }),
+    )
+    updateEndpoints(file, { torEnabled: false })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { configProfileUrl: profileUrl })
+    fs.writeFileSync(file, "{ not json")
+    updateEndpoints(file, { torEnabled: true })
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { torEnabled: true })
+  } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

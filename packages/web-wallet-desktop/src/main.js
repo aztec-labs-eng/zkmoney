@@ -16,6 +16,8 @@ const {
   loadEndpoints,
   saveEndpoints,
   settingsPageState,
+  torEnabled,
+  updateEndpoints,
 } = require("./config")
 const { createL1SubmitBridge } = require("./l1SubmitBridge")
 const { renderL1SubmitPage, renderL1SubmitGonePage } = require("./l1SubmitPage")
@@ -46,6 +48,10 @@ let l1Proxy = null
 let walletSession = null
 let tor = null
 let quitting = false
+// The launcher starts again once it has quit.
+let restartRequested = false
+// Set when the saved setting is what turned Tor on: saves it off. The Tor error dialog offers it.
+let turnTorOff = null
 // Module-scope so the tray isn't garbage-collected (a GC'd Tray vanishes from the bar).
 let tray = null
 
@@ -155,19 +161,40 @@ async function startTorUntilReady({ dataDirectory, socksPort, onProgress, onExit
   }
 }
 
-// True when the user picks Retry.
+// The next launch runs as this one was started, but opens the wallet, not the settings page.
+function requestRestart() {
+  if (restartRequested) return
+  restartRequested = true
+  app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== "--settings") })
+}
+
+// True when the user picks Retry. Turning Tor off saves the setting and asks for a restart, so the
+// caller's quit starts the launcher again without Tor.
 async function askToRetryTor(error) {
   if (quitting) return false
+  const buttons = turnTorOff ? ["Retry", "Turn off Tor and relaunch", "Quit"] : ["Retry", "Quit"]
   const { response } = await dialog.showMessageBox({
     type: "error",
     title: "Tor could not connect",
     message: "zk.money Desktop could not connect to the Tor network.",
-    detail: `${error.message}\n\nRetry, or quit and try later.`,
-    buttons: ["Retry", "Quit"],
+    detail: turnTorOff
+      ? `${error.message}\n\nRetry, turn Tor off and relaunch without it, or quit and try later.`
+      : `${error.message}\n\nRetry, or quit and try later. Tor was turned on outside the settings page (the OBSIDION_TOR_ENABLED environment variable or this build), so only that can turn it off.`,
+    buttons,
     defaultId: 0,
-    cancelId: 1,
+    cancelId: buttons.length - 1,
   })
-  return response === 0 && !quitting
+  if (quitting) return false
+  if (response === 0) return true
+  if (turnTorOff && response === 1) {
+    try {
+      turnTorOff()
+      requestRestart()
+    } catch (saveError) {
+      await showFatalError("Tor could not be turned off", saveError)
+    }
+  }
+  return false
 }
 
 async function start() {
@@ -218,6 +245,12 @@ async function start() {
   }
   let profile = profileState()
 
+  // This launch's Tor; a saved change applies at the next launch.
+  const torOn = torEnabled(config, endpointState)
+  if (torOn && endpointState.sources.torEnabled === "file") {
+    turnTorOff = () => updateEndpoints(endpointsFilePath, { torEnabled: false }, settingRules)
+  }
+
   const tls = loadOrCreateCertificate({
     hostname: config.hostname,
     certificateDays: config.certificateDays,
@@ -242,10 +275,9 @@ async function start() {
 
   // Injected into the page with the bridge; gates the L1 proxy.
   const torStatus = createTorStatus({
-    enabled: config.tor.enabled,
+    enabled: torOn,
     running: () => Boolean(tor?.running()),
   })
-  let torSocksPort = null
 
   // Tor status on the tray tooltip, or the Dock badge on macOS.
   const showTorStatus = (status) => {
@@ -255,7 +287,8 @@ async function start() {
 
   // Before any listener: the wallet never runs with Tor on and not bootstrapped. One SOCKS port
   // per launch, so a restarted Tor keeps the port its consumers hold.
-  if (config.tor.enabled) {
+  const torSocksPort = torOn ? await freeLoopbackPort() : null
+  if (torOn) {
     const quit = async () => {
       await stopEverything()
       app.quit()
@@ -268,7 +301,7 @@ async function start() {
     })
     const torOptions = {
       dataDirectory: path.join(userDataPath, "Tor"),
-      socksPort: await freeLoopbackPort(),
+      socksPort: torSocksPort,
       onProgress: (percent) => showTorStatus(`${percent}%`),
       onExit: () => {
         torStatus.restarting()
@@ -276,7 +309,6 @@ async function start() {
         return restarter.exited()
       },
     }
-    torSocksPort = torOptions.socksPort
     const runTor = async () => {
       showTorStatus("0%")
       const started = await startTorUntilReady(torOptions)
@@ -293,6 +325,8 @@ async function start() {
   }
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
+  // Set by a settings relaunch that changes Tor: the wallet's Chrome closes, then the launcher.
+  let restartOnClose = false
   let localPort = null
   // { state, detail, overridden, bakedExpired } from the startup profile probe; null when no URL
   // is known.
@@ -312,13 +346,25 @@ async function start() {
         builtAt: buildMeta?.builtAt,
         profile,
         profileProbe,
+        tor: { saved: torEnabled(config, endpointState), running: torOn, state: torStatus.state() },
       }),
     save: async (body) => {
       saveEndpoints(endpointsFilePath, body, settingRules)
       endpointState = loadEndpoints(endpointsFilePath, settingRules)
       profile = profileState()
     },
-    relaunch: () => walletSession.relaunch(),
+    // Tor starts before the local server listens, so a changed Tor setting restarts the launcher.
+    relaunch: async () => {
+      if (torEnabled(config, endpointState) === torOn) return walletSession.relaunch()
+      restartOnClose = true
+      try {
+        const status = await walletSession.close()
+        return status === "accepted" ? "restarting" : status
+      } catch (error) {
+        restartOnClose = false
+        throw error
+      }
+    },
   }
 
   // L1 submit bridge: the wallet prepares an L1 transaction; the helper page —
@@ -354,7 +400,7 @@ async function start() {
     injectBridge: () => ({
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
-      capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
+      capabilities: ["recheck", "l1-proxy", ...(torOn ? ["tor"] : [])],
       tor: { state: torStatus.state() },
     }),
     l1Proxy,
@@ -464,6 +510,7 @@ async function start() {
       app.quit()
     },
     onClosed: async () => {
+      if (restartOnClose) requestRestart()
       await stopEverything()
       app.quit()
     },
