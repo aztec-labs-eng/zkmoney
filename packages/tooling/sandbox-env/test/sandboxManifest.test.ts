@@ -555,6 +555,32 @@ describe("a deployment with two bridges", () => {
     ])
   })
 
+  it("publishes a fork's Maker PSM and Uniswap v3 adapters on the multi_step executor", () => {
+    const rows = twoRows()
+    rows.features!.multistep = {
+      project: "multi_step",
+      bridges: {},
+      contracts: {
+        multiStepExecutor: A("81"),
+        erc4626Adapter: A("82"),
+        portalDepositAdapter: A("83"),
+        skyConverterAdapter: A("84"),
+        makerPsmAdapter: A("85"),
+        uniswapV3Adapter: A("86"),
+      },
+      variables: {},
+    }
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(rows, META)))
+    const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
+    expect(multiStepFeature(deployment).executor?.adapters).toEqual({
+      erc4626: A("82"),
+      portalDeposit: A("83"),
+      skyConverter: A("84"),
+      makerPsm: A("85"),
+      uniswapV3: A("86"),
+    })
+  })
+
   it("publishes feature variables and sets a feature on every bridge of its deployment", () => {
     const rows = twoRows()
     rows.features!.sky!.variables = { mode: "stake" }

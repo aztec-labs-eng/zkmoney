@@ -105,6 +105,9 @@ async function list(): Promise<void> {
   ])
 }
 
+/** Main's L1 token, which every move in is denominated in. */
+const mainToken = (opened: Opened) => token(opened.session.l1, opened.main.underlying as Address)
+
 async function withPositions(run: (opened: Opened) => Promise<void>): Promise<void> {
   readStoredAccount(alias)
   const opened = await openPositionsSession(alias)
@@ -120,9 +123,12 @@ const featureOf = (opened: Opened, tag: string) => vaultFeatureId(opened.deploym
 
 async function printBalances(opened: Opened, tags: readonly string[]): Promise<void> {
   const { positions, session } = opened
-  const main = await (await session.tokenService(opened.main)).getBalance()
+  const [main, unit] = await Promise.all([
+    (await session.tokenService(opened.main)).getBalance(),
+    mainToken(opened),
+  ])
   log(`account ${alias} ${session.account.getAddress()}`)
-  log(`  DAI      ${formatUnits(main, 18)}`)
+  log(`  ${unit.symbol.padEnd(8)} ${formatUnits(main, unit.decimals)}`)
   for (const name of tags) {
     const b = await positions.balance(featureOf(opened, name))
     const [share, asset] = await Promise.all([
@@ -164,9 +170,11 @@ async function account(): Promise<void> {
     return
   }
   if (action !== "fund") throw new Error("usage: positions account create|fund")
-  const amount = parseUnits(required(values.amount, "--amount"), 18)
+  const amountArg = required(values.amount, "--amount")
   await withPositions(async (opened) => {
-    log(`depositing ${formatUnits(amount, 18)} DAI to ${opened.session.account.getAddress()}...`)
+    const { symbol, decimals } = await mainToken(opened)
+    const amount = parseUnits(amountArg, decimals)
+    log(`depositing ${amountArg} ${symbol} to ${opened.session.account.getAddress()}...`)
     await fundAccount(opened, amount)
     await printBalances(opened, [])
   })
@@ -225,7 +233,7 @@ async function startMove(direction: "in" | "out"): Promise<void> {
         ? amountArg === "all"
           ? held.shares
           : parseUnits(amountArg, (await token(opened.session.l1, held.vault)).decimals)
-        : parseUnits(amountArg, 18)
+        : parseUnits(amountArg, (await mainToken(opened)).decimals)
     let move: PositionMoveRecord
     try {
       move =

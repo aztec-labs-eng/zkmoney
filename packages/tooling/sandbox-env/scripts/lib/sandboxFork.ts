@@ -13,6 +13,9 @@ export const MAINNET_SKY = {
   daiUsds: "0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A",
 } as const satisfies Record<string, Address>
 
+/** Mainnet's Uniswap UniversalRouter, which the multi_step feature's Uniswap v3 adapter swaps through. */
+export const MAINNET_UNISWAP_ROUTER: Address = "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"
+
 /** DAI's and USDS's `wards` mapping. */
 const WARDS_SLOT = 0n
 

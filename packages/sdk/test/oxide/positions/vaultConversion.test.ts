@@ -21,17 +21,17 @@ const shape = (steps: { adapter: string; fn: string; in: string; out: string }[]
 describe("bindVaultConversion", () => {
   it("binds no conversion to no steps, at par", async () => {
     const none = await bind("None")
-    expect(none.steps).toEqual({ in: [], out: [] })
-    expect(await none.quote("in", 5n)).toEqual({ out: 5n, fee: 0n })
+    expect([none.steps("in", 5n), none.steps("out", 5n)]).toEqual([[], []])
+    expect(await none.quote("in", 5n)).toEqual({ out: 5n, fee: 0n, minOut: 5n })
   })
 
   it("binds DaiUsds to the feature's converter, both ways, at par", async () => {
     const { steps, quote } = await bind("DaiUsds")
-    expect({ in: shape(steps.in), out: shape(steps.out) }).toEqual({
+    expect({ in: shape(steps("in", 5n)), out: shape(steps("out", 5n)) }).toEqual({
       in: [[SKY_CONVERTER_ADAPTER, "daiToUsds", DAI, USDS]],
       out: [[SKY_CONVERTER_ADAPTER, "usdsToDai", USDS, DAI]],
     })
-    expect(await quote("out", 5n)).toEqual({ out: 5n, fee: 0n })
+    expect(await quote("out", 5n)).toEqual({ out: 5n, fee: 0n, minOut: 5n })
   })
 
   it("refuses a conversion with no implementation, or whose adapter the feature lacks", async () => {
@@ -40,7 +40,7 @@ describe("bindVaultConversion", () => {
       portalDeposit: FEATURE.adapters.portalDeposit,
     }
     for (const [refused, reason] of [
-      [bind("Psm"), "conversion Psm has no route"],
+      [bind("UniswapV3"), "conversion UniswapV3 has no route"],
       [bind("DaiUsds", { ...FEATURE, adapters }), "has no skyConverter adapter"],
     ] as const) {
       await expect(refused).rejects.toThrow(UnsupportedVaultPositionError)

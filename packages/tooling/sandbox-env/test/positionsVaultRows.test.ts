@@ -45,7 +45,7 @@ const { deployment } = pinnedOxideDeployment(
         features: {
           ...feature("svdai", "None"),
           ...feature("sky", "DaiUsds"),
-          ...feature("steakhouse-usdc", "Psm"),
+          ...feature("steakhouse-usdc", "UniswapV3"),
           "fea-multistep-sandbox": {
             project: "multi_step",
             bridges: {},
@@ -69,7 +69,7 @@ const vault = (tag: string, share: SandboxVault["share"], conversion = "None") =
 const VAULTS = [
   vault("svdai", { mock: "svDAI" }),
   vault("sky", { bridge: "susds" }, "DaiUsds"),
-  vault("steakhouse-usdc", { address: address("b3") as `0x${string}` }, "Psm"),
+  vault("steakhouse-usdc", { address: address("b3") as `0x${string}` }, "UniswapV3"),
   vault("aave-dai", { address: address("ad") as `0x${string}` }),
 ]
 
