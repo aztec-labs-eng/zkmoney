@@ -84,6 +84,16 @@ describe("findBalanceOfSlot", () => {
     ).resolves.toBe(2n)
   })
 
+  it("finds OpenZeppelin's upgradeable ERC20 namespace (Aave's StataTokenV2 shares)", async () => {
+    const namespace = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00n
+    await expect(
+      findBalanceOfSlot(
+        tokenWithBalanceSlot(namespace),
+        "0x7bc3485026ac48b6cf9baf0a377477fff5703af8",
+      ),
+    ).resolves.toBe(namespace)
+  })
+
   it("refuses a token whose balance is not a mapping in the probed slots", async () => {
     await expect(
       findBalanceOfSlot(
