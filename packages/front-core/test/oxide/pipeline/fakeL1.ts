@@ -101,6 +101,11 @@ export class FakeL1 {
     }) as PublicClient
   }
 
+  /** Answers reads of another SIPA factory or forwarding table, an earlier SIPA set's. */
+  contract(address: Address, kind: "factory" | "table"): void {
+    this.abis.set(lower(address), (kind === "factory" ? SIPAFactoryAbi : ForwardingTableAbi) as Abi)
+  }
+
   /** A block's timestamp, seconds. */
   timeOf(block: bigint): bigint {
     return 1_700_000_000n + block * 12n

@@ -110,6 +110,9 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       implementation?: Address
       resweepable?: boolean
       recipient?: AztecAddress
+      /** An earlier SIPA set's factory and table. */
+      sipaFactory?: Address
+      forwardingTable?: Address
     } = {},
   ) => {
     const recipient = opts.recipient ?? RECIPIENT
@@ -117,13 +120,13 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     const intentHash =
       opts.intentHash ?? (`0x${keccak256(commitment.toBuffer()).toString("hex")}` as Hex)
     const address = computeSIPAAddress({
-      sipaFactory: EthAddress.fromString(FACTORY),
+      sipaFactory: EthAddress.fromString(opts.sipaFactory ?? FACTORY),
       implementation: EthAddress.fromString(opts.implementation ?? DEPOSIT_IMPL),
       intentHash: Buffer.from(intentHash.slice(2), "hex"),
       rollupVersion: BigInt(TUPLE.rollupVersion),
       resweepable: opts.resweepable ?? true,
       recoveryCommitment: deriveRecoveryCommitment(s, EthAddress.fromString(RECOVERY_ACCOUNT)),
-      forwardingTable: EthAddress.fromString(TABLE),
+      forwardingTable: EthAddress.fromString(opts.forwardingTable ?? TABLE),
     } as never)
     return {
       salt: s,
