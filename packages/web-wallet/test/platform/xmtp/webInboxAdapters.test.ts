@@ -6,7 +6,6 @@
 
 import { describe, expect, it } from "vitest"
 import {
-  ContactStorage,
   RequestReceiver,
   createRequests,
   memoryStore,
@@ -27,6 +26,7 @@ import {
   type ScannedTransferEvent,
   createTagForwardResolver,
 } from "@obsidion/front-core"
+import { testContacts } from "../../support/contacts"
 import {
   createContactsByL2,
   createRequestSenderPolicy,
@@ -116,7 +116,7 @@ function contactStoreFake(entries: Contact[]) {
   const writes: Contact[] = []
   return {
     writes,
-    getEntries: async () => entries,
+    all: async () => entries,
     addEntry: async (e: Contact) => {
       writes.push(e)
     },
@@ -215,7 +215,7 @@ describe("createRequestStoreWrites", () => {
 })
 
 describe("createRequestSenderPolicy", () => {
-  const contacts = (entries: Contact[]) => ({ getEntries: async () => entries })
+  const contacts = (entries: Contact[]) => ({ all: async () => entries })
   const ada: Contact = { name: "Ada", address: SENDER_L2, tag: "ada" }
 
   it("admits only tagged L2 contacts once they are blocked", async () => {
@@ -246,9 +246,8 @@ describe("requests from a sender added from a transfer", () => {
 
   /** Contact book, request store and receiver over one storage, after alice sent 0.01 unasked. */
   async function afterTransfer(allowNonContacts: boolean) {
-    ContactStorage.resetForTests()
     const storage = memStorage()
-    const contacts = ContactStorage.get(storage)
+    const contacts = testContacts()
     const requests = memRequests()
     const receiver = new RequestReceiver(
       createRequestStoreWrites(requests),
@@ -260,10 +259,10 @@ describe("requests from a sender added from a transfer", () => {
     const events = [scannedEvent({ amount: "10000" })]
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), events)
     await scanner.pass(scanContext, { full: true })
-    expect(await contacts.findByTag("alice")).toMatchObject({ autoAdded: true })
+    expect((await contacts.all()).find((c) => c.tag === "alice")).toMatchObject({ autoAdded: true })
     /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
-      const rows = (await contacts.getEntries()).filter(isPaymentContactEntry)
+      const rows = (await contacts.all()).filter(isPaymentContactEntry)
       const request = (await requests.get(announce.requestId))!
       return isFromNonContact(request, approvedContactTags(rows.map(contactRowFromEntry)))
     }

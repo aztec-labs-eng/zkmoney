@@ -8,7 +8,7 @@ import {
   importHistoricActivity,
   importHistoricContacts,
   task,
-  type ContactStorage,
+  type Contacts,
   type HistoricActivityImported,
   type Resource,
   type RetiredDatabase,
@@ -63,11 +63,11 @@ export function importHistoricActivityOnce(
  */
 export function historicImports(
   wallet: Resource<unknown>,
-  { storageId, contacts }: { storageId: string; contacts: ContactStorage },
+  { storageId, contacts }: { storageId: string; contacts: Contacts },
   own: Pick<SessionDeps, "device" | "namespace" | "sessionLock">,
   imports = {
     activity: importHistoricActivityOnce,
-    contacts: (_storageId: string, contacts: ContactStorage) =>
+    contacts: (_storageId: string, contacts: Contacts) =>
       importHistoricContacts({
         storage: webStorage,
         readOtherDatabases: (read) => webStorage.readOtherDatabases(read),

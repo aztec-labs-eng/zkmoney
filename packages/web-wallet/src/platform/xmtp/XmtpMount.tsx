@@ -10,7 +10,6 @@
 
 import { useEffect } from "react"
 import {
-  ContactStorage,
   RequestReceiver,
   XmtpInboxReceiverDriver,
   importHistory,
@@ -18,6 +17,7 @@ import {
   startHistoryImporter,
   useAfter,
   type After,
+  type Contacts,
   useResource,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
@@ -47,7 +47,12 @@ async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
   signal: AbortSignal,
   networkId: string,
-  { auth, device, identity }: Pick<Session, "auth" | "device" | "identity">,
+  {
+    auth,
+    device,
+    identity,
+    contacts,
+  }: Pick<Session, "auth" | "device" | "identity"> & { contacts: Contacts },
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const allowNonContactRequests = () => device.get().allowNonContactRequests
@@ -73,6 +78,7 @@ async function createLeaderClient(
     return await mountReceivePipeline(client, storage, signal, allowNonContactRequests, {
       networkId,
       identity,
+      contacts,
     })
   } catch (err) {
     setXmtpSender(null)
@@ -87,7 +93,11 @@ async function mountReceivePipeline(
   storage: WebStorageAdapter,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
-  { networkId, identity }: { networkId: string; identity: Session["identity"] },
+  {
+    networkId,
+    identity,
+    contacts,
+  }: { networkId: string; identity: Session["identity"]; contacts: Contacts },
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
@@ -104,13 +114,12 @@ async function mountReceivePipeline(
     },
   }
 
-  const contactStorage = ContactStorage.get()
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(session().requests),
     receiverLogger,
     createRequestBindingResolver(),
-    createRequestSenderPolicy(contactStorage, allowNonContactRequests),
+    createRequestSenderPolicy(contacts, allowNonContactRequests),
   )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
@@ -181,7 +190,8 @@ export function XmtpMount(): null {
       setXmtpUiState("unsupported")
       return () => setXmtpUiState("off")
     }
-    if (!ready || !networkId) return
+    const { contacts } = session
+    if (!ready || !networkId || !contacts) return
     const lifecycle = new XmtpLifecycle({
       locks: navigator.locks,
       isVisible: () => document.visibilityState === "visible",
@@ -190,7 +200,8 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => session.auth.getDerivedKey("xmtp-store"),
-      createClient: (key, signal) => createLeaderClient(key, signal, networkId, session),
+      createClient: (key, signal) =>
+        createLeaderClient(key, signal, networkId, { ...session, contacts }),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

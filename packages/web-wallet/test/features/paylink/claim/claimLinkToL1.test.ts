@@ -177,6 +177,23 @@ const burnArgs = () => {
   return { recipient: recipient.toString().toLowerCase(), opts }
 }
 
+const { upsertSavedL1WalletContact: saved } = await import("@obsidion/front-core")
+
+describe("claimLinkToL1's saved recipient", () => {
+  beforeEach(() => vi.mocked(saved).mockClear())
+
+  it("goes to the book the deps carry, and nowhere for a visitor", async () => {
+    const contacts = { upsertL1WalletContact: vi.fn() }
+    await claimLinkToL1({ ...deps(), contacts }, "frag-direct", RECIPIENT, screener, vi.fn())
+    await vi.waitFor(() =>
+      expect(saved).toHaveBeenCalledWith(contacts, expect.objectContaining({ address: RECIPIENT })),
+    )
+    vi.mocked(saved).mockClear()
+    await claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn())
+    expect(saved).not.toHaveBeenCalled()
+  })
+})
+
 describe("claimLinkToL1", () => {
   beforeEach(async () => {
     localStorage.clear()

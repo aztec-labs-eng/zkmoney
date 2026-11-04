@@ -18,13 +18,14 @@ export function usePaylinkKit(): PaylinkKit | undefined {
   const rollupAddress = obsidionWallet?.networkId
   const tokenService = useResource(useSession().token)
   const teeSigner = useResource(useSession().teeSigner)
+  const contacts = useSession().contacts ?? undefined
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
       obsidionWallet && tokenService && teeSigner && contractService && rollupAddress
-        ? { wallet: obsidionWallet, tokenService, contractService, teeSigner, rollupAddress }
+        ? { wallet: obsidionWallet, tokenService, contractService, teeSigner, rollupAddress, contacts }
         : undefined,
-    [obsidionWallet, tokenService, teeSigner, contractService, rollupAddress],
+    [obsidionWallet, tokenService, teeSigner, contractService, rollupAddress, contacts],
   )
 }
 

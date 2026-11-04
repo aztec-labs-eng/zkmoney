@@ -43,7 +43,7 @@ import {
   splitTicking,
   useSavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
-import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
+import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { usdAtomicFloor } from "../../format"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { BalanceSkeleton } from "../../Skeletons"

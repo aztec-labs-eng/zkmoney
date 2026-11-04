@@ -1,6 +1,5 @@
 import {
   CONNECT_FORMAT_VERSION,
-  ContactStorage,
   buildHandshakeLink,
   deriveBootstrapKey,
   encodeInline,
@@ -36,4 +35,4 @@ export async function scannerCorpus() {
     request: entryPath("request"),
   }
 }
-export async function scannerContacts() { return ContactStorage.get().getEntries() }
+export async function scannerContacts() { return (await session().contacts?.all()) ?? [] }

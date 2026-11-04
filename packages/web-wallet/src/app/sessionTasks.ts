@@ -10,6 +10,7 @@ import {
   createTagForwardResolver,
   derived,
   memoryStore,
+  nameL1ContactsByEns,
   oldVersionWithdrawalTask,
   resource,
   reorg,
@@ -18,6 +19,7 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
+  type Contacts,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -84,6 +86,7 @@ import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDep
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/storageMigrations/receiveCodeUnlisted"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
@@ -157,21 +160,22 @@ export function sessionTasks(
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake } = core
+  const { account, token, wake, contacts } = core
   const stops: Array<() => void> = []
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
     built = views(core)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
-    if (signIn) {
-      // The payer of each paid request becomes a full contact.
+    if (contacts) {
       stops.push(
+        // The payer of each paid request becomes a full contact.
         watchPayerApprovals({
           requests: built.requests,
           rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => signIn.contacts.approveAutoAdded(address),
+          approve: (address) => contacts.approveAutoAdded(address),
         }),
+        nameL1ContactsByEns(contacts, ensClient),
       )
     }
     return built
@@ -182,6 +186,7 @@ export function sessionTasks(
     signIn: SignInDeps,
     account: Resource<ObsidionAccount>,
     token: Resource<TokenService>,
+    contacts: Contacts,
   ) => {
     const scan = transferScan({
       wallet,
@@ -206,7 +211,7 @@ export function sessionTasks(
           operations: core.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
-          contacts: createContactsByL2(signIn.contacts),
+          contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
             store: signIn.balances,
@@ -263,7 +268,7 @@ export function sessionTasks(
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
       }),
-      ...historicImports(wallet, signIn, deps),
+      ...historicImports(wallet, { storageId: signIn.storageId, contacts }, deps),
       paylinks.task,
       ticketClaim(
         { wallet, account, tokenService: token, teeSigner: core.teeSigner, contractService },
@@ -279,7 +284,8 @@ export function sessionTasks(
     ]
     return { scan, savings, paylinks, tasks }
   }
-  const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const work =
+    signIn && account && token && contacts ? accountWork(signIn, account, token, contacts) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
@@ -288,7 +294,7 @@ export function sessionTasks(
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
-    work && account && token && sipaKeys && resolverDeployments
+    work && account && token && contacts && sipaKeys && resolverDeployments
       ? sipaPipeline({
           store: sipaDeposits,
           registrations: core.registrations,
@@ -304,6 +310,7 @@ export function sessionTasks(
           catchUp: deps.catchUp,
           custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
+          contacts,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {
             const at = Date.now()

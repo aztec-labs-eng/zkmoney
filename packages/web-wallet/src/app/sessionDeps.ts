@@ -4,7 +4,6 @@ import {
   contractServiceResource,
   createOxideTeeSignerSource,
   BroadcastDeferred,
-  ContactStorage,
   TokenStorage,
   openDatabase,
   resolveAssetConstants,
@@ -64,7 +63,6 @@ import {
   type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
@@ -274,7 +272,6 @@ export const pageSessionDeps =
               storageId: namespace.id,
               balances: BalanceStorage.get(webStorage),
               tokens: TokenStorage.get(webStorage),
-              contacts: ContactStorage.get(webStorage, contactsWriteLock),
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken,
               handoff,

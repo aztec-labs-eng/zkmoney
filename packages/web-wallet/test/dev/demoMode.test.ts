@@ -464,10 +464,7 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { ContactStorage } = await import("@obsidion/front-core")
     const { session } = await import("../../src/session/session")
-    const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
-    const adapter = new WebStorageAdapter()
 
     const transactions = await session().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
@@ -487,7 +484,7 @@ describe("activity scenario", () => {
     })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
-    expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
+    expect(await session().contacts?.all()).toHaveLength(6)
 
     const requests = session().requests.view.get()
     expect(

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useContactsDirectory, useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
 import { voucherAvailable } from "../../paylink/sponsoredPaylink"
@@ -17,7 +18,7 @@ const SEND_LINE = [copy.paylinkLine.account, copy.paylinkLine.anyone]
 /** Send entry: paylink shortcut or pick someone recent. */
 export function SendScreen() {
   const navigate = useNavigate()
-  const { contacts } = useContactsDirectory()
+  const { contacts } = useContactDirectory()
   const { contactActivity, device } = useSession()
   const sources = useStore(contactActivity)
   const recent = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])

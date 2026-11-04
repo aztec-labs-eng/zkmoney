@@ -3,25 +3,18 @@ import { testPage, testCore } from "../../support/page"
 import type { OnNetwork, Transaction } from "@obsidion/front-core"
 
 const m = vi.hoisted(() => ({
-  entries: [] as { tag?: string; address: string; autoAdded?: boolean }[],
   typeAhead: vi.fn(),
   commit: vi.fn(),
-  addContact: vi.fn(),
 }))
 
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: async () => m.entries }) },
-}))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: m.typeAhead,
   resolveTagForCommit: m.commit,
 }))
-vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({
-  addContact: m.addContact,
-}))
 
-const { TagValidationError } = await import("@obsidion/front-core")
+const { TagValidationError, createContacts, memoryBackend, openDatabase } = await import(
+  "@obsidion/front-core"
+)
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
@@ -36,8 +29,6 @@ const resolved = (l2Address = ADDRESS) => ({ status: "resolved", l2Address })
 
 beforeEach(() => {
   vi.clearAllMocks()
-  m.entries = []
-  m.addContact.mockResolvedValue({ success: true })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 })
 afterEach(closeSession)
@@ -125,38 +116,49 @@ describe("pastAddressOf", () => {
 })
 
 describe("saveUnsavedContact", () => {
+  const backend = memoryBackend()
+  const contacts = createContacts({ db: openDatabase(backend) })
+  const book = async () => (await contacts.all()).map((c) => [c.tag, c.address, c.autoAdded])
+  const grace = unsavedContact("grace", ADDRESS)
+
+  beforeEach(async () => {
+    await contacts.ready
+    backend.failing.commits = false
+    for (const { address } of await contacts.all()) await contacts.removeEntry({ address })
+  })
+
   it("saves the address the page showed once a fresh read confirms it", async () => {
     m.commit.mockResolvedValue(resolved())
-    expect(await saveUnsavedContact(unsavedContact("grace", ADDRESS))).toBe("added")
+    expect(await saveUnsavedContact(contacts, grace)).toBe("added")
     expect(m.commit).toHaveBeenCalledWith("grace")
-    expect(m.addContact).toHaveBeenCalledWith("grace", ADDRESS, undefined, undefined, "grace")
+    expect(await book()).toEqual([["grace", ADDRESS, undefined]])
   })
 
   it("refuses when the registry moved on since the page resolved it", async () => {
     m.commit.mockResolvedValue(resolved(`0x${"3d".repeat(32)}`))
-    expect(await saveUnsavedContact(unsavedContact("grace", ADDRESS))).toBe("changed")
+    expect(await saveUnsavedContact(contacts, grace)).toBe("changed")
     m.commit.mockResolvedValue({ status: "notFound" })
-    expect(await saveUnsavedContact(unsavedContact("grace", ADDRESS))).toBe("changed")
-    expect(m.addContact).not.toHaveBeenCalled()
+    expect(await saveUnsavedContact(contacts, grace)).toBe("changed")
+    expect(await book()).toEqual([])
   })
 
   it("does not duplicate a tag saved elsewhere meanwhile", async () => {
     m.commit.mockResolvedValue(resolved())
-    m.entries = [{ tag: "grace", address: ADDRESS }]
-    expect(await saveUnsavedContact(unsavedContact("grace", ADDRESS))).toBe("added")
-    expect(m.addContact).not.toHaveBeenCalled()
+    await contacts.addEntry({ ...grace, name: "Grace" })
+    expect(await saveUnsavedContact(contacts, grace)).toBe("added")
+    expect(await book()).toEqual([["grace", ADDRESS, undefined]])
   })
 
   it("approves the row the wallet added for the tag", async () => {
     m.commit.mockResolvedValue(resolved())
-    m.entries = [{ tag: "grace", address: ADDRESS, autoAdded: true }]
-    expect(await saveUnsavedContact(unsavedContact("grace", ADDRESS))).toBe("added")
-    expect(m.addContact).toHaveBeenCalledWith("grace", ADDRESS, undefined, undefined, "grace")
+    await contacts.addEntry({ ...grace, autoAdded: true })
+    expect(await saveUnsavedContact(contacts, grace)).toBe("added")
+    expect(await book()).toEqual([["grace", ADDRESS, undefined]])
   })
 
   it("throws when storage refuses the write", async () => {
     m.commit.mockResolvedValue(resolved())
-    m.addContact.mockResolvedValue({ success: false, errors: "quota" })
-    await expect(saveUnsavedContact(unsavedContact("grace", ADDRESS))).rejects.toThrow("quota")
+    backend.failing.commits = true
+    await expect(saveUnsavedContact(contacts, grace)).rejects.toThrow()
   })
 })

@@ -28,14 +28,7 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import {
-  ContactStorage,
-  nameL1ContactsByEns,
-  useStore,
-  useResource,
-  WalletError,
-} from "@obsidion/front-core"
-import { ensClient } from "../../lib/ens"
+import { useStore, useResource, WalletError } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/savingsGateway"
@@ -219,7 +212,7 @@ export function SidebarLayout({
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,
         ownL2Address: currentIdentity.address,
-        contacts: await ContactStorage.get().getEntries(),
+        contacts: session.contacts ? await session.contacts.all() : [],
       })
     },
     onDestination: handoff,
@@ -269,7 +262,6 @@ export function SidebarLayout({
   useEffect(() => {
     if (notificationsOpen) setOpen(false)
   }, [notificationsOpen])
-  useEffect(() => nameL1ContactsByEns(ensClient), [])
   // The phone header sticks once the page scrolls past its top padding.
   const [stuck, setStuck] = useState(false)
   useEffect(() => {

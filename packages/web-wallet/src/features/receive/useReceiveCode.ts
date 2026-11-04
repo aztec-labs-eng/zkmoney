@@ -5,7 +5,6 @@ import {
   payerAddedToContacts,
   randomCodeRequestId,
   payerForPaidLink,
-  useContactsDirectory,
   useContractServiceContext,
   type Transfers,
   type ContactRow,
@@ -13,6 +12,7 @@ import {
   useResource,
   useStore,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { session, useSession } from "../../session/session"
@@ -126,7 +126,7 @@ export function useReceiveCode(enabled: boolean) {
   const [code, setCode] = useState<ReceiveCode>()
   const [paidWith, setPayment] = useState<PaidCode>()
   const [failed, setFailed] = useState(false)
-  const contacts = useContactsDirectory()
+  const contacts = useContactDirectory()
   const directory = useRef(contacts)
   directory.current = contacts
 

@@ -9,10 +9,10 @@
  */
 import { useEffect, useState } from "react"
 import type { Address, PublicClient } from "viem"
-import { ContactStorage, type Contact, type WithdrawalRecord } from "@obsidion/front-core"
+import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { session } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 
 export type FreshAddressVerdict =
   | { kind: "idle" } // no parseable address
@@ -27,7 +27,7 @@ export type FreshAddressVerdict =
 export interface FreshAddressCheckDeps {
   client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
-  contacts: () => Promise<Contact[]>
+  contacts: () => Promise<readonly Contact[]>
 }
 
 const DEBOUNCE_MS = 300
@@ -89,7 +89,7 @@ const isLiveL1Contact = (contact: Contact): boolean => {
 export function localVerdict(
   target: string,
   withdrawals: readonly WithdrawalRecord[],
-  contacts: Contact[],
+  contacts: readonly Contact[],
 ): { kind: "linked-deposit" | "withdrew-before" } | null {
   const provenance = contacts
     .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
@@ -134,11 +134,11 @@ export async function checkFreshAddress(
   return { kind: answered ? "fresh" : "unknown" }
 }
 
-function liveDeps(): FreshAddressCheckDeps {
+function liveDeps(open: Pick<Session, "withdrawals" | "contacts">): FreshAddressCheckDeps {
   return {
     client: l1PublicClient(getConfig()),
-    withdrawals: () => session().withdrawals.all(),
-    contacts: () => ContactStorage.get().getEntries(),
+    withdrawals: () => open.withdrawals.all(),
+    contacts: async () => (open.contacts ? open.contacts.all() : []),
   }
 }
 
@@ -152,13 +152,14 @@ export function useFreshAddressVerdict(
   address: Address | null,
   waitMs?: number,
 ): FreshAddressVerdict {
+  const session = useSession()
   const [result, setResult] = useState<{ address: Address; verdict: FreshAddressVerdict }>()
 
   useEffect(() => {
     if (!address) return
     let active = true
     const timer = setTimeout(() => {
-      checkFreshAddress(address, liveDeps())
+      checkFreshAddress(address, liveDeps(session))
         .catch((): FreshAddressVerdict => ({ kind: "unknown" }))
         .then((verdict) => {
           if (active) setResult({ address, verdict })
@@ -178,7 +179,7 @@ export function useFreshAddressVerdict(
       clearTimeout(timer)
       clearTimeout(cap)
     }
-  }, [address, waitMs])
+  }, [address, waitMs, session])
 
   // Keyed by address, so the render that brings a new address never carries the last one's verdict.
   if (!address) return { kind: "idle" }

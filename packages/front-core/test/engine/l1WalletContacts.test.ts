@@ -1,26 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { L1_PLACEHOLDER_NAME, createContacts, type Contacts } from "../../src/engine/contacts"
+import { openDatabase } from "../../src/engine/database"
 import {
-  ContactStorage,
   nameL1ContactsByEns,
   updateSavedL1WalletContact,
   upsertDepositL1WalletContact,
   upsertSavedL1WalletContact,
-} from "../../src/index.js"
+} from "../../src/engine/l1WalletContacts"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import type { EnsClient } from "../../src/core/services/ens"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
+const COLD = "Cold wallet"
+const ETHERFI = "ether.fi Cash"
 const ZERO = "0x0000000000000000000000000000000000000000"
 
+let contacts: Contacts
+const backend = () => memoryBackend()
+let held = backend()
+
 beforeEach(() => {
-  ContactStorage.resetForTests()
-  ContactStorage.get(new InMemoryStorageAdapter())
+  held = backend()
+  contacts = createContacts({ db: openDatabase(held) })
 })
 
 describe("upsertDepositL1WalletContact", () => {
   it("writes a deposit-attested row with session wallet metadata", async () => {
-    await upsertDepositL1WalletContact({
+    await upsertDepositL1WalletContact(contacts, {
       address: ADDR,
       walletName: "MetaMask",
       walletImageUrl: "https://example/mm.png",
@@ -29,7 +36,7 @@ describe("upsertDepositL1WalletContact", () => {
       lastUsedAt: 1234,
     })
 
-    const [entry] = await ContactStorage.get().getEntries()
+    const [entry] = await contacts.all()
     expect(entry).toMatchObject({
       name: "MetaMask",
       address: ADDR,
@@ -47,45 +54,50 @@ describe("upsertDepositL1WalletContact", () => {
   })
 
   it("defaults an unlabeled funder to External Wallet / unknown", async () => {
-    await upsertDepositL1WalletContact({ address: ADDR })
+    await upsertDepositL1WalletContact(contacts, { address: ADDR })
 
-    const [entry] = await ContactStorage.get().getEntries()
+    const [entry] = await contacts.all()
     expect(entry).toMatchObject({
-      name: "External Wallet",
+      name: L1_PLACEHOLDER_NAME,
       l1Wallet: { provider: "unknown", provenance: "deposit-attested" },
-      avatar: undefined,
     })
+    expect(entry.avatar).toBeUndefined()
   })
 
   it("ignores unknown or placeholder addresses", async () => {
-    await upsertDepositL1WalletContact({ address: "unknown" })
-    expect(await ContactStorage.get().getEntries()).toEqual([])
+    await upsertDepositL1WalletContact(contacts, { address: "unknown" })
+    expect(await contacts.all()).toEqual([])
   })
 
   it("does not persist a contact for a mint (zero-address funder)", async () => {
-    await upsertDepositL1WalletContact({ address: ZERO })
-    expect(await ContactStorage.get().getEntries()).toEqual([])
+    await upsertDepositL1WalletContact(contacts, { address: ZERO })
+    expect(await contacts.all()).toEqual([])
   })
 
   it("swallows storage errors", async () => {
-    ContactStorage.resetForTests()
+    await contacts.ready
+    held.failing.commits = true
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    await expect(upsertDepositL1WalletContact({ address: ADDR })).resolves.toBeUndefined()
+    await expect(upsertDepositL1WalletContact(contacts, { address: ADDR })).resolves.toBeUndefined()
     warn.mockRestore()
   })
 })
 
 describe("upsertSavedL1WalletContact", () => {
   it("writes a saved-recipient row with a user label", async () => {
-    await upsertSavedL1WalletContact({ address: ADDR, name: "Cold wallet", lastUsedAt: 9 })
+    await upsertSavedL1WalletContact(contacts, {
+      address: ADDR,
+      name: COLD,
+      lastUsedAt: 9,
+    })
 
-    const [entry] = await ContactStorage.get().getEntries()
+    const [entry] = await contacts.all()
     expect(entry).toMatchObject({
-      name: "Cold wallet",
+      name: COLD,
       address: ADDR,
       l1Wallet: {
         provider: "manual",
-        walletName: "Cold wallet",
+        walletName: COLD,
         provenance: "saved-recipient",
         userLabeled: true,
         lastUsedAt: 9,
@@ -94,78 +106,79 @@ describe("upsertSavedL1WalletContact", () => {
   })
 
   it("defaults a nameless recipient to External Wallet without userLabeled", async () => {
-    await upsertSavedL1WalletContact({ address: ADDR, lastUsedAt: 1 })
+    await upsertSavedL1WalletContact(contacts, { address: ADDR, lastUsedAt: 1 })
 
-    const [entry] = await ContactStorage.get().getEntries()
+    const [entry] = await contacts.all()
     expect(entry).toMatchObject({
-      name: "External Wallet",
-      l1Wallet: {
-        provider: "manual",
-        provenance: "saved-recipient",
-        userLabeled: undefined,
-      },
+      name: L1_PLACEHOLDER_NAME,
+      l1Wallet: { provider: "manual", provenance: "saved-recipient" },
     })
+    expect(entry.l1Wallet?.userLabeled).toBeUndefined()
   })
 
   it("keeps a real provider, and a later manual save of the address merges into it", async () => {
-    await upsertSavedL1WalletContact({ address: ADDR, name: "ether.fi Cash", provider: "etherfi" })
-    await upsertSavedL1WalletContact({ address: ADDR, name: "ether.fi Cash" })
+    await upsertSavedL1WalletContact(contacts, {
+      address: ADDR,
+      name: ETHERFI,
+      provider: "etherfi",
+    })
+    await upsertSavedL1WalletContact(contacts, { address: ADDR, name: ETHERFI })
 
-    const entries = await ContactStorage.get().getEntries()
+    const entries = await contacts.all()
     expect(entries).toHaveLength(1)
     expect(entries[0]).toMatchObject({
-      name: "ether.fi Cash",
+      name: ETHERFI,
       l1Wallet: { provider: "etherfi", provenance: "saved-recipient", userLabeled: true },
     })
   })
 
   it("skips the zero address", async () => {
-    await upsertSavedL1WalletContact({ address: ZERO, name: "Faucet" })
-    expect(await ContactStorage.get().getEntries()).toEqual([])
+    await upsertSavedL1WalletContact(contacts, { address: ZERO, name: "Faucet" })
+    expect(await contacts.all()).toEqual([])
   })
 })
 
 describe("updateSavedL1WalletContact", () => {
   it("rewrites the label in place without changing the address", async () => {
-    await upsertSavedL1WalletContact({ address: ADDR, name: "Old label" })
+    await upsertSavedL1WalletContact(contacts, { address: ADDR, name: "Old label" })
 
-    const updated = await updateSavedL1WalletContact({
+    const updated = await updateSavedL1WalletContact(contacts, {
       originalAddress: ADDR,
       provider: "manual",
       address: ADDR,
-      name: "Cold wallet",
+      name: COLD,
     })
 
-    expect(updated).toMatchObject({ name: "Cold wallet", address: ADDR })
-    const entries = await ContactStorage.get().getEntries()
+    expect(updated).toMatchObject({ name: COLD, address: ADDR })
+    const entries = await contacts.all()
     expect(entries).toHaveLength(1)
-    expect(entries[0].name).toBe("Cold wallet")
+    expect(entries[0].name).toBe(COLD)
   })
 
   it("clears an empty name back to External Wallet", async () => {
-    await upsertSavedL1WalletContact({ address: ADDR, name: "Cold wallet" })
+    await upsertSavedL1WalletContact(contacts, { address: ADDR, name: COLD })
 
-    const updated = await updateSavedL1WalletContact({
+    const updated = await updateSavedL1WalletContact(contacts, {
       originalAddress: ADDR,
       provider: "manual",
       address: ADDR,
       name: "  ",
     })
 
-    expect(updated.name).toBe("External Wallet")
+    expect(updated.name).toBe(L1_PLACEHOLDER_NAME)
     expect(updated.l1Wallet?.userLabeled).toBeUndefined()
   })
 
   it("throws for a mint (zero-address) instead of writing", async () => {
     await expect(
-      updateSavedL1WalletContact({
+      updateSavedL1WalletContact(contacts, {
         originalAddress: ZERO,
         provider: "manual",
         address: ZERO,
         name: "Faucet",
       }),
-    ).rejects.toThrow("Invalid address")
-    expect(await ContactStorage.get().getEntries()).toEqual([])
+    ).rejects.toMatchObject({ code: "unknown" })
+    expect(await contacts.all()).toEqual([])
   })
 })
 
@@ -174,12 +187,12 @@ describe("nameL1ContactsByEns", () => {
 
   it("names an unlabeled L1 contact after its ENS name, but keeps a user's label", async () => {
     const LABELED = "0x1111111111111111111111111111111111111111"
-    await upsertSavedL1WalletContact({ address: ADDR })
-    await upsertSavedL1WalletContact({ address: LABELED, name: "Savings" })
-    const stop = nameL1ContactsByEns(getClient)
+    await upsertSavedL1WalletContact(contacts, { address: ADDR })
+    await upsertSavedL1WalletContact(contacts, { address: LABELED, name: "Savings" })
+    const stop = nameL1ContactsByEns(contacts, getClient)
 
     await vi.waitFor(async () => {
-      const names = (await ContactStorage.get().getEntries()).map((e) => [e.address, e.name])
+      const names = (await contacts.all()).map((e) => [e.address, e.name])
       expect(names).toEqual([
         [ADDR, "niallinio.eth"],
         [LABELED, "Savings"],
@@ -193,9 +206,9 @@ describe("nameL1ContactsByEns, racing the user", () => {
   it("leaves a contact the user renamed while its ENS name was being looked up", async () => {
     // Its own address: ENS lookups are cached per address across tests.
     const ADDR = "0x2222222222222222222222222222222222222222"
-    await upsertSavedL1WalletContact({ address: ADDR })
+    await upsertSavedL1WalletContact(contacts, { address: ADDR })
     const renaming = async () => {
-      await updateSavedL1WalletContact({
+      await updateSavedL1WalletContact(contacts, {
         originalAddress: ADDR,
         provider: "manual",
         address: ADDR,
@@ -203,13 +216,14 @@ describe("nameL1ContactsByEns, racing the user", () => {
       })
       return "late.eth"
     }
-    const stop = nameL1ContactsByEns(() => ({ getEnsName: renaming } as unknown as EnsClient))
-
-    await vi.waitFor(async () =>
-      expect((await ContactStorage.get().getEntries())[0].name).toBe("Savings"),
+    const stop = nameL1ContactsByEns(
+      contacts,
+      () => ({ getEnsName: renaming } as unknown as EnsClient),
     )
+
+    await vi.waitFor(async () => expect((await contacts.all())[0].name).toBe("Savings"))
     await new Promise((r) => setTimeout(r, 20))
-    expect((await ContactStorage.get().getEntries())[0].name).toBe("Savings")
+    expect((await contacts.all())[0].name).toBe("Savings")
     stop()
   })
 })

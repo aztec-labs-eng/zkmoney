@@ -2,7 +2,7 @@
 // both tokens' burns, then settles once, then reaches `movesReplayed`, as does a failed replay, which
 // the backup add's entry still tells apart.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed, startRuntime, valueOf, type ContactStorage } from "@obsidion/front-core"
+import { fixed, startRuntime, valueOf, type Contacts } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { historicImports } from "../../src/features/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
@@ -185,7 +185,7 @@ describe("the account's one-shot rescans and imports", () => {
     const wallet = later<ObsidionWallet>("wallet")
     const activity = vi.fn(async () => null)
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
-    const account = { storageId: "acct", contacts: {} as ContactStorage }
+    const account = { storageId: "acct", contacts: {} as Contacts }
     const own = { ...testCore(), namespace: namespaceOf("acct") }
     h.tasks.push(...historicImports(wallet.resource, account, own, { activity, contacts }))
     await table(

@@ -1,5 +1,4 @@
 import * as actual from "../../../src/features/contacts/contactPay"
-import { ContactStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { session } from "../../../src/session/session"
 import { fixtureState, inOperation, operation } from "./control"
@@ -22,7 +21,7 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
     await requestFromContact(args.deps, { tag: args.tag, requesterTag: args.senderTag, amountDisplay: args.amountDisplay, note: args.note })
     return {}
   }
-  const entry = (await ContactStorage.get().getEntries()).find((entry) => entry.tag === args.tag)
+  const entry = ((await session().contacts?.all()) ?? []).find((entry) => entry.tag === args.tag)
   onStage("resolving")
   const send = async (op: OperationHandle) => {
     await operation("send", onStage, true, {

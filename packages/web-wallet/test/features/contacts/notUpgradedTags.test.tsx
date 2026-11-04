@@ -2,16 +2,14 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const m = vi.hoisted(() => ({
-  resolve: vi.fn(),
-  updateL2Address: vi.fn(async () => {}),
-}))
+const m = vi.hoisted(() => ({ resolve: vi.fn() }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({ resolveTagViaRegistry: m.resolve }))
-vi.mock("@obsidion/front-core", () => ({
-  ContactStorage: { get: () => ({ updateL2Address: m.updateL2Address }) },
-}))
 
+import type { Contacts } from "@obsidion/front-core"
 import { useNotUpgradedTags } from "../../../src/features/contacts/useNotUpgradedTags"
+import { closeSession } from "../../../src/session/session"
+import { testContacts } from "../../support/contacts"
+import { openTestSession } from "../../support/session"
 
 let seen: ReadonlySet<string> = new Set()
 function Probe({ tags }: { tags: string[] }) {
@@ -21,12 +19,17 @@ function Probe({ tags }: { tags: string[] }) {
 
 describe("useNotUpgradedTags", () => {
   let root: Root
+  let contacts: Contacts
   beforeEach(() => {
     m.resolve.mockReset()
-    m.updateL2Address.mockClear()
+    contacts = testContacts()
+    openTestSession({ contacts })
     root = createRoot(document.createElement("div"))
   })
-  afterEach(() => act(() => root.unmount()))
+  afterEach(() => {
+    act(() => root.unmount())
+    closeSession()
+  })
 
   it("flags tags still on a retired rollup and points upgraded contacts at their new address", async () => {
     m.resolve.mockImplementation(async (tag: string) => {
@@ -34,10 +37,15 @@ describe("useNotUpgradedTags", () => {
       if (tag === "new") return { status: "resolved", l2Address: "0xnew" }
       throw new Error("rpc down")
     })
+    for (const tag of ["old", "new", "down"])
+      await contacts.addEntry({ name: tag, tag, address: `0x${tag}0` })
     await act(async () => root.render(<Probe tags={["Old", "new", "down"]} />))
     expect([...seen]).toEqual(["old"])
-    expect(m.updateL2Address).toHaveBeenCalledWith("new", "0xnew")
-    expect(m.updateL2Address).toHaveBeenCalledTimes(1)
+    expect((await contacts.all()).map((c) => [c.tag, c.address, c.retiredAddresses])).toEqual([
+      ["old", "0xold0", undefined],
+      ["new", "0xnew", ["0xnew0"]],
+      ["down", "0xdown0", undefined],
+    ])
   })
 
   it("reads again on the next visit", async () => {
