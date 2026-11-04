@@ -265,25 +265,24 @@ describe("an address paid twice", () => {
     ])
   })
 
-  it("uses a deposit to pay the newer link when an L2 transfer paid the older link there", () => {
-    const link = { direction: "outgoing", kind: "link", contactTag: "", sipaAddress: SIPA } as const
-    const paidOnL2 = request({
-      ...link,
-      id: "old",
+  it("lists an external wallet's payment to an imported link paid in-app as a deposit", () => {
+    // Imported paid from the old request list, then its deposit address paid from L1 as well.
+    const link = request({
+      id: "link",
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      sipaAddress: SIPA,
       status: "paid" as never,
       fulfillmentTxHash: "0xpaid",
-      createdAt: NOW - 7 * HOUR,
     })
-    const next = request({ ...link, id: "new", amountAtomic: (9n * E18).toString() })
     const rows = [tx({ action: "receive", txHash: "0xpaid", timestamp: NOW })]
-    const requests = resolveRequests([paidOnL2, next] as never, { rows, deposits: [once] })
-    expect(requests.map((r) => [r.id, r.status, r.paidByDeposit?.sweepTxHash])).toEqual([
-      ["old", "fulfilled", undefined],
-      ["new", "fulfilled", first.sweepTxHash],
-    ])
-    expect(kinds(feedOf({ rows, requests, deposits: [once] }).items)).not.toContain(
+    const requests = resolveRequests([link as never], { rows, deposits: [once] })
+    expect([requests[0].status, requests[0].paidByDeposit]).toEqual(["fulfilled", undefined])
+    expect(kinds(feedOf({ rows, requests, deposits: [once] }).items)).toEqual([
+      "paidLink:link",
       `deposit:${SIPA}`,
-    )
+    ])
   })
 
   it("lists a payment to a link an L2 receive paid as a deposit", () => {
