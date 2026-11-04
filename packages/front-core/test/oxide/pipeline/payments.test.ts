@@ -28,7 +28,8 @@ describe("an address paid twice", () => {
     expect(await payments(w, sipa.address)).toEqual([["own", "9.75", "claimed"]])
 
     w.l1.head += 10n
-    w.pay(sipa.address, 7n * ONE, DAI, w.l1.head - 5n)
+    const paidAt = w.l1.head - 5n
+    w.pay(sipa.address, 7n * ONE, DAI, paidAt)
     const onSweptAddressFunded = vi.fn<(sipa: Address) => Promise<void>>(async () => {})
     await w.scan({ onSweptAddressFunded })
     expect(onSweptAddressFunded).toHaveBeenCalledOnce()
@@ -36,6 +37,7 @@ describe("an address paid twice", () => {
       ["7", "9.75", "claimed"],
       ["own", "7", "sweeping"],
     ])
+    expect((await w.get(sipa.address))!.startTime).toBe(Number(w.l1.timeOf(paidAt)) * 1000)
 
     w.l1.head += 10n
     w.sweep(sipa, 8n, { block: w.l1.head - 5n, credit: NET_2 })
