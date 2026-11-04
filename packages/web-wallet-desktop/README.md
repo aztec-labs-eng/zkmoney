@@ -102,6 +102,8 @@ it ever does, the web-root file wins.
 
 The app does not ship Tor. It uses a SOCKS5 proxy the user runs on this computer: Tor Browser (`127.0.0.1:9150`, the default), a system Tor (`127.0.0.1:9050`), or another SOCKS5 proxy. `OBSIDION_TOR_ENABLED=1` turns Tor on and `OBSIDION_TOR_PROXY` sets the address; Tor is off by default.
 
+Tor is an optional user setting, off by default: `torEnabled` in `<userData>/endpoints.json`, saved from the settings page's **Tor** section. `OBSIDION_TOR_ENABLED` overrides it either way. The launcher reads it once, at start: a settings relaunch that changes it closes the wallet's Chrome and restarts the launcher (`app.relaunch`). The settings page shows the saved value, whether this launch runs Tor, its state, and what the setting covers; the wallet shows a Tor marker on Home and a Tor note in its Endpoints editor while the bridge lists `tor`.
+
 With Tor on, `src/torProxy.js` checks the proxy before any local listener starts: it must answer a SOCKS5 greeting and accept username and password login. If it does not, a dialog offers to retry or quit; there is no fallback to a direct connection. While the app runs, the launcher checks the proxy every 5 s. The launcher never starts, stops or restarts the proxy. The L1 proxy dials each group with its own SOCKS username. Chrome sends its other traffic, Aztec node requests included, through the same proxy with no username. The wallet hostname and loopback bypass the proxy, and Chrome resolves only loopback names itself.
 
 ### The `/svc/<service>` proxy
