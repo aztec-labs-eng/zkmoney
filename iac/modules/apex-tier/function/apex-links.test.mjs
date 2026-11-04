@@ -1,5 +1,5 @@
 // The apex function under node's test runner. Run from the repo root:
-//   node --test iac/accounts/prod/function/apex-links.test.mjs
+//   node --test iac/modules/apex-tier/function/apex-links.test.mjs
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"

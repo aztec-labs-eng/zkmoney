@@ -32,13 +32,3 @@ output "us_east_1_alert_topic_arn" {
   description = "Account-owned production alert topic for us-east-1 CloudFront and campaign resources."
   value       = module.us_east_1_alerts.arn
 }
-
-output "apex_distribution_id" {
-  description = "The zk.money + www distribution: the target of `aws cloudfront associate-alias`."
-  value       = aws_cloudfront_distribution.apex.id
-}
-
-output "apex_distribution_domain_name" {
-  description = "The apex distribution's CloudFront domain: the _zk.money / _www.zk.money TXT value an alias move checks."
-  value       = aws_cloudfront_distribution.apex.domain_name
-}
