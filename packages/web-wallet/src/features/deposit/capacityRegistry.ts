@@ -1,6 +1,6 @@
 /** The page's one portal capacity registry (`capacityStore.ts` hands out its stores). */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { createNode, Network, readPortalCapacity, type ObsidionWallet } from "@obsidion/sdk"
+import { Network, readPortalCapacity, type ObsidionWallet } from "@obsidion/sdk"
 import {
   browserVisibility,
   createPortalCapacityRegistry,
@@ -11,6 +11,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { walletNode } from "../../platform/aztecNode"
 
 /** Before boot (request landing, registration terms), its node is one built like the app's. */
 export function capacityRegistry(
@@ -25,7 +26,7 @@ export function capacityRegistry(
     // The booted node's synced L1 time bounds a lagging capacity RPC even with a slow device clock.
     reference: nodeCapacityReference(
       () =>
-        valueOf(wallet)?.node ?? (preBootNode ??= createNode(config.nodeUrl, config.nodeApiKey)),
+        valueOf(wallet)?.node ?? (preBootNode ??= walletNode(config.nodeUrl, config.nodeApiKey)),
     ),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,

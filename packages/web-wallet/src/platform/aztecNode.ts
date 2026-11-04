@@ -1,7 +1,6 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createGroupedNode, createNode } from "@obsidion/sdk"
-import { desktopNodeProxyActive, desktopTorEnabled } from "../platform/desktopBridge"
-import { groupsIsolated } from "./isolation"
+import { desktopNodeProxyActive, desktopTorEnabled } from "./desktopBridge"
 
 const NODE_PROXY_PATH = "/svc/node"
 /** Spreads the per-group requests of one block sync. */
@@ -13,7 +12,8 @@ const NODE_JITTER_MS = 2_000
  * circuit; otherwise one plain client, since split requests from one IP only add load.
  */
 export function walletNode(url: string, apiKey?: string): AztecNode {
-  if (!groupsIsolated() || !desktopTorEnabled() || !desktopNodeProxyActive())
+  const desktopBuild = import.meta.env.VITE_DESKTOP_BUILD === "true"
+  if (!desktopBuild || !desktopTorEnabled() || !desktopNodeProxyActive())
     return createNode(url, apiKey)
   const proxy = `${globalThis.location.origin}${NODE_PROXY_PATH}`
   return createGroupedNode({

@@ -1,6 +1,6 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import { ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
-import { walletNode } from "../config/aztecNode"
+import { walletNode } from "./aztecNode"
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./bbWasmPath"
 import { SessionChangedError } from "./auth/sessionErrors"

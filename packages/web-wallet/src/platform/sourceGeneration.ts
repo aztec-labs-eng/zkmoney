@@ -5,7 +5,7 @@ import {
   type SourceGenerationSession,
 } from "@obsidion/core/types"
 import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
-import { walletNode } from "../config/aztecNode"
+import { walletNode } from "./aztecNode"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./bbWasmPath"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
