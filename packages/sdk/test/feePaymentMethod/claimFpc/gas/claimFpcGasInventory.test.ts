@@ -38,6 +38,7 @@ import {
 import { claimFpcRefuelFee } from "../../../../src/feePaymentMethod/claimFpc/claimFpcRefuel.js"
 import { deriveClaimFpcGasBudgets } from "../../../../src/feePaymentMethod/claimFpc/gas/claimFpcGasBudgets.js"
 import {
+  MAX_WITHDRAWAL_RECOVERY_CHUNKS,
   SPEND_LADDER,
   authorizeIntentsEffects,
   privateSideEffectGas,
@@ -184,6 +185,20 @@ describe("ClaimFPC per-call inventory", () => {
     expect(budgets.mPaylinkEmailClaim.l2Gas).toBeGreaterThan(budgets.mPaylinkClaim.l2Gas)
     expect(claimFpcCallGas({ name: "publish_da" })).toEqual(budgets.mPublishDa)
     expect(() => claimFpcCallGas({ name: "mint_to_private" })).toThrow(/no per-call gas budget/)
+  })
+
+  it("declares a burn at its own recovery chunks, within the budget priced at the most", () => {
+    const { mWithdraw } = deriveClaimFpcGasBudgets()
+    const plain = claimFpcCallGas({ name: "withdraw", recoveryChunks: 2 })
+    const route = claimFpcCallGas({ name: "withdraw", recoveryChunks: 5 })
+    expect(plain.daGas).toBeLessThan(route.daGas)
+    expect(route.daGas).toBeLessThan(mWithdraw.daGas)
+    expect(
+      claimFpcCallGas({ name: "withdraw", recoveryChunks: MAX_WITHDRAWAL_RECOVERY_CHUNKS }),
+    ).toEqual(mWithdraw)
+    expect(() =>
+      claimFpcCallGas({ name: "withdraw", recoveryChunks: MAX_WITHDRAWAL_RECOVERY_CHUNKS + 1 }),
+    ).toThrow(/budgets a withdraw at 6 recovery chunks, not 7/)
   })
 
   it("charges the entrypoint overhead once per batch", () => {
