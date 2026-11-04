@@ -3,7 +3,7 @@ import {
   NOTIFICATION_WINDOW_MS,
   reorgFailedId,
   timeKey,
-  type Activity,
+  type Transfers,
   derived,
   memoryStore,
   reorgEvent,
@@ -70,7 +70,7 @@ const UNREAD_ROWS: BellRows = { records: [], links: [], loaded: false, failed: f
  * still in escrow. The range is set once the unread notifications load.
  */
 export function bellRows(
-  activity: Pick<Activity, "query">,
+  transfers: Pick<Transfers, "query">,
   paylinks: Pick<Paylinks, "query">,
   notifications: Pick<Notifications, "unread">,
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
@@ -91,7 +91,7 @@ export function bellRows(
     }
     const after = timeKey(since - NOTIFICATION_WINDOW_MS)
     const links = mergedRows([open, paylinks.query("claimed", { after })])
-    rows = derived([activity.query("time", { after }), links] as const, (rows, links) => ({
+    rows = derived([transfers.query("time", { after }), links] as const, (rows, links) => ({
       ...rows,
       links: links.records,
       loaded: rows.loaded && links.loaded,

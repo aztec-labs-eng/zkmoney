@@ -2,7 +2,7 @@
 // The link codec's byte checks need one realm, which jsdom splits.
 /**
  * What the sponsored create and refund glue saves: a created link's record and its operation, and
- * a refund's row, read here as other rollups' readers read them.
+ * a refund's operation, read here as other rollups' readers read them.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -14,25 +14,22 @@ import {
   TxInFlightError,
   linkIdFor,
   linkedActivity,
+  operationRows,
   sweepLinks,
-  type Activity,
+  type Transfers,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { activeNamespace, closeSession, session, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import {
-  failPaylinkRow,
-  finishPaylinkRow,
   fundLink,
   markLinkRefunded,
   paylinkFailure,
   saveLinkTxHash,
   savePreparedLink,
   saveRefundSubmitted,
-  startPaylinkRow,
   type LinkDraft,
-  type SponsoredPaylinkDeps,
 } from "../../../src/features/paylink/sponsoredPaylink"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 
@@ -52,19 +49,6 @@ const SECRET = PARAMS.secret.toString()
 
 /** A display amount at the token's 6 decimals. */
 const usd = (human: number) => ({ atomic: BigInt(human) * 10n ** 6n, human })
-
-const deps = {
-  wallet: { networkId: "0xnet" },
-  tokenService: {
-    fetchTokenInformation: async () => ({
-      address: TOKEN_ADDR,
-      name: "DAI",
-      symbol: "DAI",
-      decimals: 6,
-    }),
-  },
-  account: { getAddress: () => ({ toString: () => ACCOUNT }) },
-} as unknown as SponsoredPaylinkDeps
 
 /** The rows once every background write has landed, each link funded as its operation says. */
 async function savedRows() {
@@ -118,16 +102,34 @@ async function sentLink(flavor: "direct" | "email" = "direct") {
   return operationId
 }
 
-const refundRow = () =>
-  startPaylinkRow(session(), deps, "paylink-refund", PaylinkActionEnum.CLAIM_BACK, usd(25), {
-    flavor: "direct",
-    operationId: `op-refund-${++nextOp}`,
+/** A refund's operation, begun and given its transfer as the refund flow does before proving. */
+async function refundRow() {
+  const operationId = `op-refund-${++nextOp}`
+  const { operations } = session()
+  await operations.begin({ operationId, flow: "paylink-reclaim", summary: "$25 paylink" })
+  await operations.apply(operationId, {
+    type: "transfer",
+    transfer: {
+      kind: "paylink-refund",
+      payload: {
+        networkId: "0xnet",
+        token: draft(operationId).token!,
+        amountAtomic: String(usd(25).atomic),
+        flavor: "direct",
+        linkId: linkIdFor(PARAMS),
+      },
+    },
   })
+  return { operationId }
+}
 
-let store: Activity
+/** A flow's rejection before its tx reached the node. */
+const unsent = { survived: async () => null }
+
+let store: Transfers
 
 beforeEach(() => {
-  store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).activity
+  store = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())).transfers
 })
 afterEach(closeSession)
 
@@ -167,13 +169,19 @@ describe("paylink activity rows", () => {
     await fundLink(session(), createId, "https://x/l#tx")
     const { operationId: backId } = await refundRow()
     const refundHash = `0x${"ef".repeat(32)}`
-    await finishPaylinkRow(session(), backId, refundHash)
+    await session().operations.apply(backId, { type: "settled", txHash: refundHash, at: 3 })
     await markLinkRefunded(session(), PARAMS, ACCOUNT, refundHash, "cancel")
 
     const rows = await savedRows()
-    const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
+    expect(rows.some((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)).toBe(false)
+    const [back] = operationRows(session().operations.view.get()).records as PaylinkTransaction[]
     const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
-    expect(back).toMatchObject({ status: "success", kind: "paylink-refund" })
+    expect(back).toMatchObject({
+      operationId: backId,
+      status: "success",
+      txHash: refundHash,
+      emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+    })
     expect(create).toMatchObject({ isRefunded: true, refundTxHash: refundHash })
     // Scrubbed with the refund: the link can never be claimed again.
     expect(create.paylink).toBeUndefined()
@@ -204,14 +212,16 @@ describe("paylink activity rows", () => {
 
   it("does not remove or scrub a paylink that already has a transaction hash", async () => {
     const operationId = await sentLink()
-    await failPaylinkRow(session(), operationId, new DOMException("Aborted", "AbortError"))
+    const aborted = new DOMException("Aborted", "AbortError")
+    await paylinkFailure(session(), operationId, aborted, unsent, {} as never)
     expect(await savedRows()).toMatchObject([{ txHash: TX_HASH, paylink: FIELDS.paylink }])
   })
 
   it("drops the unsent link when the passkey closes before submit", async () => {
     const operationId = await createOp()
     await savePreparedLink(session(), draft(operationId), FIELDS)
-    await failPaylinkRow(session(), operationId, new DOMException("Aborted", "AbortError"))
+    const aborted = new DOMException("Aborted", "AbortError")
+    await paylinkFailure(session(), operationId, aborted, unsent, {} as never)
     expect(await savedRows()).toEqual([])
     expect(await session().paylinks.get(linkIdFor(PARAMS))).toBeUndefined()
   })
@@ -233,8 +243,8 @@ describe("paylink activity rows", () => {
     const spent = async (rows: readonly { txHash: string }[]) =>
       new Map(rows.map((r) => [r.txHash, true]))
     await walletStorage.flush()
-    const { paylinks, activity, operations } = session()
-    await sweepLinks({ checkSpent: spent, links: paylinks, operations, activity }, "0xnet")
+    const { paylinks, transfers, operations } = session()
+    await sweepLinks({ checkSpent: spent, links: paylinks, operations, transfers }, "0xnet")
 
     const create = (await savedRows()).find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
     expect(create.isClaimed).toBeFalsy()
@@ -274,7 +284,7 @@ describe("paylink activity rows", () => {
   describe("a submitted refund's hash", () => {
     const REFUND_HASH = `0x${"ef".repeat(32)}`
 
-    it("never lands on the refund row without the creator link's stamp", async () => {
+    it("never lands on the refund's operation without the creator link's stamp", async () => {
       const createId = await sentLink()
       await fundLink(session(), createId, FIELDS.paylink)
       await walletStorage.flush()
@@ -287,18 +297,22 @@ describe("paylink activity rows", () => {
       ).rejects.toThrow("disk full")
       await walletStorage.flush().catch(() => {})
 
-      expect((await store.get(refundId))?.txHash).toBe("")
+      expect(await session().operations.get(refundId)).toMatchObject({ state: "local" })
+      expect((await session().operations.get(refundId))?.txHash).toBeUndefined()
       const [create] = (await savedRows()).filter((r) => r.payToEmailSecret)
       expect(create.refundTxHash).toBeUndefined()
     })
 
-    it("needs the refund's own row, and a link this device never made", async () => {
+    it("needs the refund's own operation, and a link this device never made", async () => {
       await expect(
         saveRefundSubmitted(session(), "missing", PARAMS, ACCOUNT, REFUND_HASH, "cancel"),
       ).rejects.toMatchObject({ code: "invariant" })
       const { operationId: refundId } = await refundRow()
       await saveRefundSubmitted(session(), refundId, PARAMS, ACCOUNT, REFUND_HASH, "cancel")
-      expect((await store.get(refundId))?.txHash).toBe(REFUND_HASH)
+      expect(await session().operations.get(refundId)).toMatchObject({
+        state: "sent",
+        txHash: REFUND_HASH,
+      })
     })
   })
 })

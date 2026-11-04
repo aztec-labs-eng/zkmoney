@@ -1,6 +1,7 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { provingProgress } from "@obsidion/proving-progress"
 import { runOperation, type OperationFlow, type OperationHandle } from "../../../src/features/operations/operations"
+import { session } from "../../../src/session/session"
 import { TX_HASH } from "./data"
 
 const STATES = ["success", "post-signing-failure", "retry", "pending", "signing", "signing-failure", "signing-retry", "no-signing", "failure", "loading", "no-voucher", "claimed", "terminal", "warning"] as const
@@ -60,7 +61,7 @@ interface OperationOptions {
   txHash?: string
   /** Persist a prepared result after the cancellation boundary, before any signing event. */
   onPrepared?: () => void | Promise<void>
-  /** Saves the hash on the flow's records, in place of the prover's announcement. */
+  /** Saves the hash on the flow's records; without it the operation alone takes it. */
   onTxHash?: (txHash: string) => Promise<void>
 }
 
@@ -87,8 +88,9 @@ export async function operation(name: string, onStage?: (stage: "proving" | "sub
   if (state === "pending") await new Promise<void>(() => {})
   await pause(2400)
   if (state === "post-signing-failure") throw new Error("The transaction could not be submitted. Try again.")
-  if (options.onTxHash) await options.onTxHash(options.txHash ?? TX_HASH)
-  else if (current) provingProgress.emitTxHashSaved(current, options.txHash ?? TX_HASH)
+  const txHash = options.txHash ?? TX_HASH
+  if (options.onTxHash) await options.onTxHash(txHash)
+  else if (current) await session().operations.apply(current, { type: "sent", txHash })
   onStage?.("submitting")
   await pause()
 }

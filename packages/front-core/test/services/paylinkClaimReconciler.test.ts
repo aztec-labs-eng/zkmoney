@@ -5,10 +5,10 @@ import {
   sweepLinks,
   type CheckSpent,
 } from "../../src/core/services/paylink/PaylinkClaimReconciler"
-import { withRefundInFlight } from "../../src/core/services/paylink/refundInFlight"
-import type { Activity } from "../../src/engine/activity"
-import { createOperations } from "../../src/engine/operations"
-import { seededActivity } from "../utils/activityFixture"
+import type { Transfers } from "../../src/engine/transfers"
+import { createOperations, type Operations } from "../../src/engine/operations"
+import { seededActivity } from "../utils/transferFixture"
+import { loadRecords } from "../../src/engine/persistentStore"
 import type { PaylinkTransaction, Transaction } from "../../src/types"
 
 const NET = "0xnet"
@@ -31,7 +31,7 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
   } as PaylinkTransaction)
 
 /** The ids each store was seeded with, in order. */
-const seeded = new WeakMap<Activity, string[]>()
+const seeded = new WeakMap<Transfers, string[]>()
 const makeStorage = (rows: Transaction[]) => {
   const storage = seededActivity(rows)
   seeded.set(
@@ -40,7 +40,7 @@ const makeStorage = (rows: Transaction[]) => {
   )
   return storage
 }
-const at = async (storage: Activity, i: number) =>
+const at = async (storage: Transfers, i: number) =>
   (await storage.get(seeded.get(storage)![i])) as PaylinkTransaction
 
 // Resolves spent=true for any row whose txHash is in `spent`.
@@ -53,18 +53,10 @@ const spentCheck = (spent: string[]) =>
 const sweep = (
   storage: ReturnType<typeof makeStorage>,
   checkSpent: CheckSpent,
+  operations: Operations = createOperations({ db: storage.db }),
   signal?: AbortSignal,
 ) =>
-  sweepLinks(
-    {
-      checkSpent,
-      links: storage.paylinks,
-      operations: createOperations({ db: storage.db }),
-      activity: storage,
-    },
-    NET,
-    signal,
-  )
+  sweepLinks({ checkSpent, links: storage.paylinks, operations, transfers: storage }, NET, signal)
 
 describe("PaylinkClaimReconciler", () => {
   it("flips isClaimed on a genuine claim", async () => {
@@ -80,7 +72,7 @@ describe("PaylinkClaimReconciler", () => {
       pass.abort()
       return new Map(rows.map((r) => [r.txHash, r.txHash === "0xrow"]))
     })
-    await sweep(storage, checkSpent, pass.signal)
+    await sweep(storage, checkSpent, undefined, pass.signal)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
     expect((await at(storage, 1)).isClaimed).toBe(true)
   })
@@ -93,7 +85,16 @@ describe("PaylinkClaimReconciler", () => {
 
   it("P0: a mid-flight self-refund (spent, isRefunded false, in-flight) is not a claim", async () => {
     const storage = makeStorage([row()])
-    await withRefundInFlight("0xsecret", () => sweep(storage, spentCheck(["0xrow"])))
+    const operations = createOperations({ db: storage.db })
+    const [link] = await loadRecords(storage.paylinks.view)
+    await operations.begin({ operationId: "refund", flow: "paylink-reclaim", summary: "" })
+    const token = { address: "0xt", name: "DAI", symbol: "DAI", decimals: 6, logo: "", amount: 1 }
+    const payload = { networkId: NET, token, amountAtomic: "1", flavor: "direct" as const }
+    await operations.apply("refund", {
+      type: "transfer",
+      transfer: { kind: "paylink-refund", payload: { ...payload, linkId: link.id } },
+    })
+    await sweep(storage, spentCheck(["0xrow"]), operations)
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
   })
 

@@ -8,7 +8,7 @@ import {
   sweepLinks,
   task,
   within,
-  type Activity,
+  type Transfers,
   type Operations,
   type Paylinks,
   type After,
@@ -100,7 +100,7 @@ export function paylinkSweep(
 }
 
 export interface ChainPassDeps {
-  activity: Activity
+  transfers: Transfers
   paylinks: Paylinks
   operations: Pick<Operations, "view">
   db: Database
@@ -135,7 +135,7 @@ export const chainPass =
           signal,
           paylinkService,
           linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
-          store: deps.activity,
+          store: deps.transfers,
           links: deps.paylinks,
           db: deps.db,
           token: { address: info.address, symbol: info.symbol, decimals: info.decimals },
@@ -148,7 +148,7 @@ export const chainPass =
             checkSpent: checkSpentViaPaylinkService(paylinkService),
             links: deps.paylinks,
             operations: deps.operations,
-            activity: deps.activity,
+            transfers: deps.transfers,
           },
           wallet.networkId,
           signal,

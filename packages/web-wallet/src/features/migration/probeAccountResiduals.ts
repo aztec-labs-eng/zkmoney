@@ -65,8 +65,8 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
-  const { activity, paylinks, operations, notifications } = own
-  const rows = () => linkedActivity(activity, paylinks, operations)
+  const { transfers, paylinks, operations, notifications } = own
+  const rows = () => linkedActivity(transfers, paylinks, operations)
   return {
     rows,
     pendingPaylinks: new PendingPaylinkMigrationService({

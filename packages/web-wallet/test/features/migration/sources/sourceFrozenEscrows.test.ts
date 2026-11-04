@@ -29,7 +29,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../../src/session/session", () => ({
   session: () => ({
-    activity: {
+    transfers: {
       all: async () => {
         h.reads++
         return h.rows
@@ -39,8 +39,8 @@ vi.mock("../../../../src/session/session", () => ({
 }))
 vi.mock("@obsidion/front-core", () => ({
   // A database stands for its own rows here, links folded in.
-  storedActivity: (rows: unknown[]) => rows,
-  linkedActivity: (activity: { all(): Promise<unknown[]> }) => activity.all(),
+  storedTransfers: (rows: unknown[]) => rows,
+  linkedActivity: (transfers: { all(): Promise<unknown[]> }) => transfers.all(),
   markPaylinkMigrated: (txHash: string) => {
     h.marked.push(txHash)
     return true

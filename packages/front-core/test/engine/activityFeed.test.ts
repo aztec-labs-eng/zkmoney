@@ -130,7 +130,6 @@ function feedOf(
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
-    refunding: new Set(),
     catchingUp: over.catchingUp ?? false,
     now: NOW,
   }
@@ -198,6 +197,26 @@ describe("selectFeed", () => {
     }).items
     expect(kinds(items)).toEqual(["paidLink:link"])
     expect(items[0]).toMatchObject({ amount: { atomic: 5n * E18, decimals: 18 } })
+  })
+
+  it("shows a link as recovering while its refund is local, from the refund's begin", () => {
+    const funded = link({ txHash: "0xf", untilClaimable: Math.floor(NOW / 1000) + 3600 })
+    const refund = {
+      operationId: "refund",
+      flow: "paylink-reclaim",
+      summary: "",
+      state: "local",
+      startedAt: NOW,
+      kind: "paylink-refund",
+      payload: { networkId: "net", token, amountAtomic: "0", flavor: "direct", linkId: "0xf" },
+    } as OperationRecord
+    const recovering = (state: OperationRecord["state"]) => {
+      const operations = [{ ...refund, state }]
+      const [item] = feedOf({ links: [funded], operations }).items
+      return item.kind === "link" ? item.view.recovering : "none"
+    }
+    expect(recovering("local")).toBe("cancel")
+    expect(recovering("failed")).toBeFalsy()
   })
 
   it("dates an L2-paid link at its payment, which can land long after the ask", () => {

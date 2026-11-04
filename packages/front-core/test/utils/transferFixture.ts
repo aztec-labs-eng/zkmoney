@@ -1,4 +1,4 @@
-import { createActivity, type Activity } from "../../src/engine/activity"
+import { createTransfers, type Transfers } from "../../src/engine/transfers"
 import { openDatabase, type Database, type Write } from "../../src/engine/database"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { operationIndex } from "../../src/engine/operations"
@@ -8,7 +8,7 @@ import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
 
 /** An activity store over `db`. */
-export const openActivity = (db: Database) => createActivity({ db })
+export const openActivity = (db: Database) => createTransfers({ db })
 
 const LINK_EVENTS = new Set<string>([
   "funded",
@@ -29,7 +29,7 @@ const LINK_EVENTS = new Set<string>([
 export function seededActivity(
   rows: readonly Partial<Transaction>[] = [],
   opts: { backend?: MemoryBackend } = {},
-): Activity & { db: Database; backend: MemoryBackend; paylinks: Paylinks } {
+): Transfers & { db: Database; backend: MemoryBackend; paylinks: Paylinks } {
   const backend = opts.backend ?? memoryBackend()
   // Saved as the previous version holds them: the open builds their indexes.
   backend.entries.set("acct/meta/activity", "1")
@@ -38,8 +38,8 @@ export function seededActivity(
     backend.entries.set(`acct/activity/${id}`, encodeRecord({ amountAtomic: 0n, ...row, id }))
   })
   const db = openDatabase(backend)
-  const activity = openActivity(db)
-  const paylinks = createPaylinks({ db, activity })
+  const transfers = openActivity(db)
+  const paylinks = createPaylinks({ db, transfers })
   const linkOf = async (row: Transaction, w?: Write) => {
     const [byOperation] = row.operationId
       ? await loadRecords(paylinks.query("operation", row.operationId.toLowerCase()))
@@ -50,17 +50,17 @@ export function seededActivity(
   const linkRow = (link: PaylinkRecord, row: Transaction) =>
     legacyLinkRows([row], [link], operationIndex([]))[0]
   const get = async (id: string, w?: Write) => {
-    const row = await activity.get(id, w)
+    const row = await transfers.get(id, w)
     const link = row && (await linkOf(row, w))
     return link ? linkRow(link, row) : row
   }
   return {
-    ...activity,
-    ready: Promise.all([activity.ready, paylinks.ready]).then(() => undefined),
+    ...transfers,
+    ready: Promise.all([transfers.ready, paylinks.ready]).then(() => undefined),
     get,
     async apply(id, event, w) {
-      if (!LINK_EVENTS.has(event.type)) return activity.apply(id, event, w)
-      const row = await activity.get(id, w)
+      if (!LINK_EVENTS.has(event.type)) return transfers.apply(id, event, w)
+      const row = await transfers.get(id, w)
       const link = row && (await linkOf(row, w))
       const next = link && (await paylinks.apply(link.id, event as unknown as PaylinkEvent, w))
       return next && linkRow(next, row)

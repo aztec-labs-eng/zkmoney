@@ -12,6 +12,7 @@ import {
   operationIndex,
   pubkeyToR1KeyArg,
   signAccountUserOp,
+  stampWithdrawal,
   unreadDeposits,
   withNotes,
   withOperation,
@@ -515,14 +516,11 @@ export async function buildBackupFlowDeps(input: {
             }
           : undefined
       },
+      // The funding's burn runs as an operation, whose hash commits with the row's.
       stamp: async (localId, txHash) => {
-        const rows = openedStores().withdrawals
-        await rows.ready
-        if (!(await rows.get(localId))) throw new Error(`no withdrawal record ${localId} to stamp`)
-        await rows.apply(localId, {
-          type: "patch",
-          fields: { phase: "submitting", l2TxHash: txHash as Hex },
-        })
+        const own = openedStores()
+        await own.withdrawals.ready
+        await stampWithdrawal(own, localId, txHash)
       },
     },
 

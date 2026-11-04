@@ -105,21 +105,25 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
-  const { db, activity, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const reads = activityReads(activity, paylinks)
+  const reads = activityReads(transfers, paylinks, core.operations)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
-      rows: rows.records,
-      deposits: sipa.records,
-      loaded: rows.loaded && sipa.loaded,
-      failed: rows.failed || sipa.failed,
-    })),
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
     legacyUnlisted,
   })
   const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)
-  const rows = bellRows(activity, paylinks, notifications, reads.open)
+  const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
     rows,
@@ -129,14 +133,14 @@ function views(core: SessionCore) {
     core.operations,
   )
   // Home: the window, with every pending row and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.paying])
+  const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
   return {
     requests,
     reads,
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
+    contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
   }
@@ -147,7 +151,7 @@ export function sessionTasks(
   core: SessionCore,
   page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
 ) {
-  const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
   const stops: Array<() => void> = []
@@ -194,7 +198,8 @@ export function sessionTasks(
             contractService,
           }),
           db,
-          transactionStore: activity,
+          transactionStore: transfers,
+          operations: core.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
           contacts: createContactsByL2(signIn.contacts),
@@ -205,7 +210,7 @@ export function sessionTasks(
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([activity.view, open().reads.pending]),
+          transactions: mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
           withdrawals: withdrawals.list,
           milestones,
         }),
@@ -225,7 +230,7 @@ export function sessionTasks(
     const paylinks = paylinkSweep(
       { wallet, account, token, contractService },
       chainPass({
-        activity,
+        transfers,
         paylinks: core.paylinks,
         operations: core.operations,
         db,
@@ -396,8 +401,9 @@ export function sessionTasks(
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
       wallet,
-      activity,
+      transfers,
       withdrawals,
+      operations,
       tracker: core.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
@@ -405,8 +411,6 @@ export function sessionTasks(
     operationsSettle({ wallet, operations }),
     interruptedSweep({
       wallet,
-      db,
-      activity,
       withdrawals,
       operations,
       activeSince: () => deps.activeSince,

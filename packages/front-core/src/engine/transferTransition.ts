@@ -1,16 +1,13 @@
 import { QueueStatus } from "@obsidion/core/constants"
 import type { Transaction, TransactionStatus } from "../types/transactions"
-import type { Failure } from "./errors"
 
 /**
- * What changes an activity row's status or its reorg anchors. The flow that started a row writes `sent`, `settled` and `failed`; the chain writes `confirmed`,
- * `demoted` and `anchored`; boot writes `interrupted`. `epoch` is the row's `reorgEpoch` when the
- * writer read it; absent, it is 0, where every row starts.
+ * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
+ * `demoted` and `anchored`; the v4 migration writes `interrupted` on an older build's own row that
+ * never got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0,
+ * where every row starts.
  */
-export type ActivityEvent =
-  | { type: "sent"; txHash: string }
-  | { type: "settled"; at: number; txHash?: string; epoch?: number }
-  | { type: "failed"; at: number; failure: Failure; epoch?: number }
+export type TransferEvent =
   | { type: "interrupted" }
   | {
       type: "confirmed"
@@ -24,35 +21,22 @@ export type ActivityEvent =
 /**
  * The one place a row's status and anchors change; `undefined` leaves it as it is.
  * - A cancelled row never changes.
- * - A `settled`, `failed` or `confirmed` from another epoch than the row's is ignored, so a write a
- *   reorg overtook never lands.
- * - A flow settles or fails a pending row only; the chain may correct a terminal one.
- * - A row takes one hash, while pending, and succeeds only with one.
+ * - A `confirmed` from another epoch than the row's is ignored, so a write a reorg overtook never
+ *   lands.
+ * - A row succeeds only with a hash.
  */
-export function activityTransition(
+export function transferTransition(
   row: Transaction,
-  event: ActivityEvent,
+  event: TransferEvent,
 ): Transaction | undefined {
   if (row.detailedStatus === QueueStatus.CANCELLED) return undefined
   const epoch = row.reorgEpoch ?? 0
   if (FENCED.has(event.type) && ((event as { epoch?: number }).epoch ?? 0) !== epoch) {
     return undefined
   }
-  const pending = row.status === "pending"
   switch (event.type) {
-    case "sent":
-      if (!pending || row.txHash) return undefined
-      return { ...row, txHash: event.txHash, detailedStatus: QueueStatus.MINING }
-    case "settled": {
-      const txHash = row.txHash || event.txHash
-      if (!pending || !txHash) return undefined
-      return { ...row, txHash, ...ended("success", event.at) }
-    }
-    case "failed":
-      if (!pending) return undefined
-      return { ...row, ...ended("failed", event.at), failure: event.failure }
     case "interrupted":
-      if (!pending || row.txHash) return undefined
+      if (row.status !== "pending" || row.txHash) return undefined
       return {
         ...row,
         status: "failed",
@@ -85,9 +69,9 @@ export function activityTransition(
   }
 }
 
-const FENCED = new Set<ActivityEvent["type"]>(["settled", "failed", "confirmed"])
+const FENCED = new Set<TransferEvent["type"]>(["confirmed"])
 
-/** The fields only `activityTransition` writes. */
+/** The fields only `transferTransition` writes. */
 const OWNED = [
   "status",
   "detailedStatus",
@@ -101,7 +85,7 @@ const OWNED = [
   "blockHash",
 ]
 
-/** `next` with `row`'s fields that only `activityTransition` writes. */
+/** `next` with `row`'s fields that only `transferTransition` writes. */
 export function keepOwned(row: Transaction, next: Transaction): Transaction {
   const out: Record<string, unknown> = { ...next }
   const from = row as Record<string, unknown>

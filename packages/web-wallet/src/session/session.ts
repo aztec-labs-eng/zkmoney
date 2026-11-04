@@ -11,7 +11,7 @@ import {
   createAccountRecord,
   createIdentity,
   type AccountRecord,
-  createActivity,
+  createTransfers,
   createOperations,
   createPaylinks,
   createBalances,
@@ -198,7 +198,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
-  const activity = createActivity({ db })
+  const transfers = createTransfers({ db })
   const zkJwtProofs = createZkJwtProofs({ db })
   const identity = createIdentity({
     db,
@@ -230,12 +230,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    activity,
+    transfers,
     operations: createOperations({
       db,
       legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      transfers,
     }),
-    paylinks: createPaylinks({ db, activity }),
+    paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     sipaDeposits,
     registrations,
@@ -270,7 +271,7 @@ export function openSession(deps: SessionDeps) {
     (task) => runtime.wake(task),
     () => void runtime.wake(tasks.registrationDetection),
   )
-  const { db, activity, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
   const features = deps.features(core)
@@ -295,7 +296,7 @@ export function openSession(deps: SessionDeps) {
     },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
-    activity,
+    transfers,
     /** This namespace's user transactions. */
     operations: core.operations,
     /** The links this account made. */

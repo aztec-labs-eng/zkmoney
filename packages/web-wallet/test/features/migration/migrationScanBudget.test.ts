@@ -182,7 +182,7 @@ vi.mock("../../../src/session/session", () => ({
   session: () => ({
     namespace: { id: "acct" },
     device: { get: () => ({ storageId: "acct" }) },
-    activity: { all: async () => [] },
+    transfers: { all: async () => [] },
     paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },

@@ -47,8 +47,13 @@ export async function lookUpUnsavedContact(
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const rows = await loadRecords(session().activity.query("peer", tag))
-    const oldestFirst = [...rows].sort((a, b) => a.timestamp - b.timestamp)
+    const { transfers, reads } = session()
+    // This device's own sends are their operations, beside the chain's rows.
+    const rows = [
+      ...(await loadRecords(transfers.query("peer", tag))),
+      ...(await loadRecords(reads.transfers)),
+    ]
+    const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)
     return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
   } catch (e) {
     if (e instanceof TagValidationError) return null

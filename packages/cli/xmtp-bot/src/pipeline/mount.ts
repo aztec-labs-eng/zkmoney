@@ -18,7 +18,7 @@ import type {
   RequestStoreWrites,
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { ContactStorage } from "@obsidion/front-core/dist/core/storages/ContactStorage.js"
-import { createActivity, type Activity } from "@obsidion/front-core/dist/engine/activity.js"
+import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engine/transfers.js"
 import {
   createRequests,
   watchPayerApprovals,
@@ -53,7 +53,7 @@ export interface InboxPipeline {
   driver: XmtpInboxReceiverDriver
   scanner: TransferEventScanner
   contacts: ContactStorage
-  transactions: Activity
+  transactions: Transfers
   requests: Requests
   resolveTag(tag: string): Promise<RegistryTagResolution>
 }
@@ -99,9 +99,9 @@ function tagForwardResolver(
 /** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
 export function botRequests(
   db: Database,
-  activity: Activity,
+  transfers: Transfers,
 ): { requests: Requests; paying: ReadonlyStore<RecordSet<Transaction>> } {
-  const paying = activity.query("request", {})
+  const paying = transfers.query("request", {})
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
@@ -153,7 +153,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const resolveTag = makeResolveTag(config)
 
   const contacts = ContactStorage.get(storage)
-  const transactions = createActivity({ db: storage.db })
+  const transactions = createTransfers({ db: storage.db })
   const bot = botRequests(storage.db, transactions)
   const { requests } = bot
   watchPayerApprovals({

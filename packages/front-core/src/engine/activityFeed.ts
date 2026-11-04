@@ -114,8 +114,6 @@ export interface FeedSources {
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
-  /** Paylink secrets whose refund this page runs. */
-  refunding: ReadonlySet<string>
   catchingUp: boolean
   now: number
 }
@@ -359,13 +357,13 @@ function linkItems(
   links: readonly PaylinkRecord[],
   ops: OperationIndex,
   statusByHash: ReadonlyMap<string, TransactionStatus>,
-  sources: Pick<FeedSources, "refunding" | "now">,
+  sources: Pick<FeedSources, "now">,
   ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
   const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
   return links.map((link): FeedItem => {
-    const { op, funding } = withOperation(link, ops)
+    const { op, funding, refunding } = withOperation(link, ops)
     const status = FUNDING_STATUS[funding]
     const linkStatus = paylinkStatusFor(link, clockSec)
     const refundStatus = statusOf(link.refundTxHash, ops, statusByHash)
@@ -382,7 +380,7 @@ function linkItems(
             })
           : null,
       refundStatus,
-      refundStarting: sources.refunding.has(link.payToEmailSecret),
+      refundStarting: !!refunding,
       retired: isOtherRollupLink(link, ctx.activeNetworkId),
       nowSec: clockSec,
     })
@@ -823,7 +821,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
-    ...linkItems(links, ops, statusByHash, sources, ctx),
+    ...linkItems(links, ops, statusByHash, { now }, ctx),
     ...txItems(rows, sources.requests, directory, funded, clockSec),
     ...upgradeRuns.map(
       (run): FeedItem => ({

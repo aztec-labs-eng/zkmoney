@@ -10,15 +10,12 @@ import {
   WalletError,
   type ErrorCode,
   type OperationEvent,
+  type OperationKind,
   type OperationRecord,
   type Operations,
   type RecordSet,
 } from "@obsidion/front-core"
-import {
-  provingProgress,
-  type ProvingProgressEvent,
-  type TxHashSavedEvent,
-} from "@obsidion/proving-progress"
+import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { openedSession, session } from "../../session/session"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
@@ -49,18 +46,25 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
-export interface OperationInput {
+export type OperationInput = {
   operationId: string
   flow: OperationFlow
   summary: string
   /** The operation this one runs inside. */
   parent?: string
-}
+} & OperationKind
 
 export interface OperationHandle {
   operationId: string
   /** Renames the operation once the flow has read what the summary names, e.g. a link's amount. */
   describe(summary: string): void
+  /** Saves what the transfer's row shows: the operation is the transfer's record. */
+  transfer(transfer: Extract<OperationEvent, { type: "transfer" }>["transfer"]): Promise<void>
+  /**
+   * Saves the hash before the node takes the tx, for a flow whose own record saved it already;
+   * a flow with a record of its own saves both in one write instead.
+   */
+  sent(txHash: string): Promise<void>
   /**
    * The flow returns with its transaction sent but not yet included: the chain settles the record
    * instead of the flow. Only `runBurn` returns this way; other flows throw `TxInFlightError`.
@@ -69,11 +73,12 @@ export interface OperationHandle {
 }
 
 /**
- * Run `run` as one user operation, behind the single-flight gate: it is `local` until the flow's
- * record holds the hash, and settles when `run` resolves. A failure before proving began, or a
- * cancel, sent nothing, so the record goes. A `TxInFlightError` leaves it `sent` for the chain; any
- * other failure is definite, and fails it even once sent. The record begins ahead of the gate, so
- * the bell lists the operation while a background proof finishes first.
+ * Run `run` as one user operation, behind the single-flight gate: it is `local` until it holds the
+ * hash, and settles when `run` resolves. A failure before proving began, or a cancel, sent
+ * nothing, so the record goes; a transfer's record stays failed, quietly, unless cancelled. A
+ * `TxInFlightError` leaves it `sent` for the chain; any other failure is definite, and fails it
+ * even once sent. The record begins ahead of the gate, so the bell lists the operation while a
+ * background proof finishes first.
  */
 export function runOperation<T>(
   input: OperationInput,
@@ -131,6 +136,11 @@ async function operate<T>(
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
   const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
+  /** The event, strictly: an operation that did not save it must not let the tx go out. */
+  const strict = async (event: OperationEvent) => {
+    if (!(await operations.apply(operationId, event)))
+      throw new WalletError("invariant", `operation: no record for its ${event.type}`)
+  }
   // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
   const toChain = async (txHash: string | undefined) => {
     if (txHash) await apply({ type: "sent", txHash })
@@ -140,6 +150,8 @@ async function operate<T>(
     const result = await run({
       operationId,
       describe: (summary) => void apply({ type: "described", summary }),
+      transfer: (transfer) => strict({ type: "transfer", transfer }),
+      sent: (txHash) => strict({ type: "sent", txHash }),
       leaveToChain: (txHash) => void (inFlight = { txHash }),
     })
     if (inFlight) await toChain(inFlight.txHash)
@@ -161,15 +173,13 @@ async function operate<T>(
       await apply(failed)
     } else if (record?.state === "local") {
       // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
-      // flow's screen reports it, and the record goes. Once the screen has handed off, the
-      // record is the only report left.
-      if (
-        isFlowCancelled(err) ||
-        (record.provingStartedAt === undefined && record.handedOffAt === undefined)
-      ) {
+      // flow's screen reports it, and the record goes, or a transfer's stays as its history. Once
+      // the screen has handed off, the record is the only report left.
+      const lost = record.provingStartedAt !== undefined || record.handedOffAt !== undefined
+      if (isFlowCancelled(err) || (!lost && !record.kind)) {
         await operations.remove(operationId).catch(console.warn)
       } else {
-        await apply(failed)
+        await apply({ ...failed, quiet: !lost })
       }
     }
     throw err
@@ -180,21 +190,14 @@ async function operate<T>(
 
 /**
  * Marks the session's operations from the prover's events: every proof opens with a `stage-start`
- * under its operation's id, after the passkey signed, and the hash is announced once the flow's
- * record holds it, which is the one way into `sent`. Returns the stop.
+ * under its operation's id, after the passkey signed. Returns the stop.
  */
 export function followProving(operations: Pick<Operations, "apply">): () => void {
-  const apply = (operationId: string, event: OperationEvent) =>
-    void operations.apply(operationId, event).catch(console.warn)
   const proving = (ev: ProvingProgressEvent) =>
-    ev.operationId && apply(ev.operationId, { type: "proving", at: ev.startTime })
-  const saved = (ev: TxHashSavedEvent) => apply(ev.operationId, { type: "sent", txHash: ev.txHash })
+    ev.operationId &&
+    void operations.apply(ev.operationId, { type: "proving", at: ev.startTime }).catch(console.warn)
   provingProgress.on("stage-start", proving)
-  provingProgress.on("tx-hash-saved", saved)
-  return () => {
-    provingProgress.off("stage-start", proving)
-    provingProgress.off("tx-hash-saved", saved)
-  }
+  return () => provingProgress.off("stage-start", proving)
 }
 
 const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {

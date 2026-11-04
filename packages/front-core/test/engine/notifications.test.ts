@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { openActivity } from "../utils/activityFixture"
+import { openActivity } from "../utils/transferFixture"
 import { demotePaylinkClaim } from "../../src/core/services/paylink/PaylinkClaimReconciler"
 import { createPaylinks } from "../../src/engine/paylinks"
 import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
@@ -593,13 +593,13 @@ describe("watchNotifications", () => {
 
   it("stamps a receive only once its row is saved, and the retry that lands stamps it", async () => {
     const backend = memoryBackend()
-    const activity = openActivity(openDatabase(backend))
-    await activity.ready
+    const transfers = openActivity(openDatabase(backend))
+    await transfers.ready
     const n = await open()
-    const sources = derived([activity.view], (rows) => quiet(rows.records))
+    const sources = derived([transfers.view], (rows) => quiet(rows.records))
     const stop = watchNotifications(sources, memoryStore(Date.now()).readonly, n)
     const scan = () =>
-      activity.record(
+      transfers.record(
         scannedRow({
           txHash: "0xa",
           from: "alice",
@@ -628,7 +628,7 @@ describe("watchNotifications", () => {
     const backend = memoryBackend()
     const paylinks = createPaylinks({
       db: openDatabase(backend),
-      activity: { ready: Promise.resolve() },
+      transfers: { ready: Promise.resolve() },
     })
     await paylinks.put({
       id: "link",

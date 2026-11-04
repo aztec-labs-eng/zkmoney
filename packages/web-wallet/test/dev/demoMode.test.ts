@@ -285,14 +285,14 @@ describe("seeded session", () => {
     const { getConfig } = await import("../../src/config/env")
     const scope = `${getConfig().network}:${DEMO_COMPLETE_ADDRESS}`
     expect(await BalanceStorage.get().getBalance(scope, DEMO_L2_TOKEN)).toBe(0n)
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 
   it("leaves the fresh scenario with nothing in the feed", async () => {
     await seed("fresh")
     expect(await depositRecords()).toEqual([])
     expect((await withdrawalStore()).list.get().records).toEqual([])
-    expect(await (await import("../../src/session/session")).session().activity.all()).toEqual([])
+    expect(await (await import("../../src/session/session")).session().transfers.all()).toEqual([])
   })
 })
 
@@ -464,22 +464,27 @@ describe("recovery scenario", () => {
 describe("activity scenario", () => {
   it("seeds a mixed feed across every source the activity list reads", async () => {
     await seed("activity")
-    const { ContactStorage, SEND_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const { ContactStorage } = await import("@obsidion/front-core")
     const { session } = await import("../../src/session/session")
     const { WebStorageAdapter } = await import("../../src/platform/storage/WebStorageAdapter")
     const adapter = new WebStorageAdapter()
 
-    const transactions = await session().activity.all()
-    expect(transactions.map((tx) => tx.status)).toContain("pending")
+    const transactions = await session().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
-    // One pre-submit send is two hours old: the load-time sweep fails it and leaves the live one.
-    const failed = await session().activity.failInterrupted(Date.now(), SEND_SUBMIT_TIMEOUT_MS)
-    expect(failed.map((tx) => tx.operationId)).toEqual(["demo-send-interrupted"])
-    const { walletStorage } = await import("../../src/platform/storage/walletStorage")
-    await walletStorage.flush()
-    expect(
-      (await session().activity.all()).filter((tx) => tx.status === "pending" && !tx.txHash),
-    ).toHaveLength(1)
+    // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
+    // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
+    const { operations } = session()
+    const sends = (state: string) =>
+      operations.view.get().records.filter((op) => op.kind === "send" && op.state === state)
+    const unsent = () => sends("local")
+    expect(sends("sent")).toHaveLength(1)
+    expect(unsent()).toHaveLength(2)
+    await operations.sweep(Date.now() - 60 * 60 * 1000)
+    expect(unsent().map((op) => op.operationId)).toEqual(["demo-send-proving"])
+    expect(await operations.get("demo-send-interrupted")).toMatchObject({
+      state: "failed",
+      cause: "interrupted",
+    })
     expect((await withdrawalStore()).list.get().records.length).toBeGreaterThan(0)
     expect((await depositRecords()).length).toBeGreaterThan(0)
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
@@ -505,7 +510,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { validateAddress } = await import("@obsidion/front-core")
     const rows = (
-      await (await import("../../src/session/session")).session().activity.all()
+      await (await import("../../src/session/session")).session().transfers.all()
     ).filter((tx) => tx.action === "receive") as { from?: string; senderL2Address?: string }[]
 
     expect(rows.length).toBeGreaterThan(0)
@@ -531,8 +536,8 @@ describe("activity scenario", () => {
 
     const { session } = await import("../../src/session/session")
     const { linkedActivity } = await import("@obsidion/front-core")
-    const { activity, paylinks, operations } = session()
-    const rows = (await linkedActivity(activity, paylinks, operations)).filter(
+    const { transfers, paylinks, operations } = session()
+    const rows = (await linkedActivity(transfers, paylinks, operations)).filter(
       (tx) => tx.action === "Pay To Email",
     ) as PaylinkTransaction[]
     const nowSec = Math.floor(Date.now() / 1000)

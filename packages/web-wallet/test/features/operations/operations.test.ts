@@ -6,15 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import {
-  TRANSACTIONS_STORAGE_KEY,
-  TxInFlightError,
-  trackSubmission,
-  WalletError,
-} from "@obsidion/front-core"
+import { TxInFlightError, trackSubmission, WalletError } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
   currentOperation,
@@ -45,11 +39,7 @@ afterEach(() => {
 })
 
 const opened = () => switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-const activity = () => opened().activity
-const sweepStores = () => {
-  const { db, activity, withdrawals } = opened()
-  return { db, activity, withdrawals, operations: testOperations() }
-}
+const sweepStores = () => ({ withdrawals: opened().withdrawals, operations: testOperations() })
 
 describe("runOperation", () => {
   it("returns the flow's result even when the settle write fails, and stays unsettled", async () => {
@@ -66,16 +56,13 @@ describe("runOperation", () => {
     expect(operationRecord("op-full")?.state).toBe("local")
   })
 
-  it("is local until the flow's record holds the hash, then settles with the flow", async () => {
+  it("is local until it holds the hash, then settles with the flow", async () => {
     let seen: string | undefined
     await runOperation(
       { operationId: "op-send", flow: "send", summary: "$25" },
-      async () => {
+      async (op) => {
         expect(operationRecord("op-send")?.state).toBe("local")
-        const submission = trackSubmission("op-send")
-        provingProgress.emitStageStart(ProvingStage.Mining, "op-send", hash)
-        submission.stop()
-        await flush()
+        await op.sent(hash)
         seen = operationRecord("op-send")?.state
         return hash
       },
@@ -83,6 +70,20 @@ describe("runOperation", () => {
     )
     expect(seen).toBe("sent")
     expect(operationRecord("op-send")).toMatchObject({ state: "settled", txHash: hash })
+  })
+
+  it("refuses the send when the operation did not save the hash", async () => {
+    let node = false
+    const refused = runOperation(
+      { operationId: "op-gone", flow: "send", summary: "$25" },
+      async (op) => {
+        await testOperations().remove("op-gone")
+        await op.sent(hash)
+        node = true
+      },
+    )
+    await expect(refused).rejects.toMatchObject({ code: "invariant" })
+    expect(node).toBe(false)
   })
 
   it("drops the record when nothing was sent", async () => {
@@ -173,7 +174,7 @@ describe("runOperation", () => {
   it("marks an in-flight operation sent from its error when nothing announced the hash", async () => {
     const store = testOperations()
     const lost = runOperation({ operationId: "op-w", flow: "send", summary: "$1" }, async () => {
-      const submission = trackSubmission("op-w", { announce: false })
+      const submission = trackSubmission("op-w")
       provingProgress.emitStageStart(ProvingStage.Mining, "op-w", hash)
       submission.stop()
       throw new TxInFlightError(hash, new Error("socket closed"))
@@ -195,14 +196,14 @@ describe("runOperation", () => {
 
   it("fails a sent operation with the flow's error when the chain turned it down", async () => {
     const turnedDown = new Error("The network dropped this payment")
-    const dropped = runOperation({ operationId: "op-d", flow: "send", summary: "$1" }, async () => {
-      const submission = trackSubmission("op-d")
-      provingProgress.emitStageStart(ProvingStage.Mining, "op-d", hash)
-      submission.stop()
-      await flush()
-      expect(operationRecord("op-d")?.state).toBe("sent")
-      throw turnedDown
-    })
+    const dropped = runOperation(
+      { operationId: "op-d", flow: "send", summary: "$1" },
+      async (op) => {
+        await op.sent(hash)
+        expect(operationRecord("op-d")?.state).toBe("sent")
+        throw turnedDown
+      },
+    )
     await expect(dropped).rejects.toBe(turnedDown)
     expect(operationRecord("op-d")).toMatchObject({ state: "failed", error: turnedDown.message })
     expect(operationRecord("op-d")?.cause).toBeUndefined()
@@ -355,31 +356,6 @@ describe("recoverInterrupted", () => {
   const activeSince = 10_000
   const now = 20_000
 
-  async function sendRow(operationId: string, txHash = "") {
-    const rows = activity()
-    await rows.insertPending({
-      networkId: "0xnet",
-      id: operationId,
-      operationId,
-      action: "send",
-      token: {
-        address: "0x1",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-        logo: "",
-        price: 1,
-        amount: 1,
-      },
-      amountAtomic: 10n ** 18n,
-      timestamp: activeSince - 1,
-      status: "pending",
-      txHash,
-      to: "0x2",
-    })
-    return () => rows.get(operationId)
-  }
-
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
     const withdrawals = opened().withdrawals
     const seed = (localId: string, l2TxHash?: string) =>
@@ -401,7 +377,7 @@ describe("recoverInterrupted", () => {
     expect((await withdrawals.get("sent"))?.phase).toBe("submitting")
   })
 
-  it("fails a send row and every operation from before this tab became active, never this tab's", async () => {
+  it("fails every operation from before this tab became active, never this tab's", async () => {
     const ops = testOperations()
     await ops.begin({ operationId: "old", flow: "send", summary: "$1" }, activeSince - 1)
     await ops.apply("old", { type: "proving", at: Date.now() })
@@ -415,116 +391,10 @@ describe("recoverInterrupted", () => {
     await ops.begin({ operationId: "never-proved", flow: "send", summary: "$1" }, activeSince - 1)
     ops.release("never-proved")
     await ops.begin({ operationId: "new", flow: "send", summary: "$1" }, activeSince + 1)
-    const row = await sendRow("old")
     await recoverInterrupted(sweepStores(), activeSince, now)
     expect(operationRecord("old")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
-    expect((await row())?.status).toBe("failed")
-  })
-
-  it("stamps a sent operation's hash onto the flow's records, so neither is failed", async () => {
-    const ops = testOperations()
-    await ops.begin({ operationId: "rep", flow: "send", summary: "$1" }, 1)
-    await ops.apply("rep", { type: "sent", txHash: hash })
-    ops.release("rep")
-    const row = await sendRow("rep")
-    const withdrawals = opened().withdrawals
-    await withdrawals.create({
-      localId: "rep-burn",
-      operationId: "rep",
-      networkId: "0xnet",
-      recipient: `0x${"22".repeat(20)}`,
-      recipientProvenance: "saved-recipient",
-      amount: "1",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: activeSince - 5_000,
-    } as Parameters<typeof withdrawals.create>[0])
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    expect(await row()).toMatchObject({ status: "pending", txHash: hash })
-    expect(await withdrawals.get("rep-burn")).toMatchObject({ phase: "submitting", l2TxHash: hash })
-    expect(operationRecord("rep")?.state).toBe("sent")
-  })
-
-  it("saves an operation's hash on its row and its burn together, or on neither", async () => {
-    const ops = testOperations()
-    await ops.begin({ operationId: "pair", flow: "send", summary: "$1" }, 1)
-    await ops.apply("pair", { type: "sent", txHash: hash })
-    ops.release("pair")
-    const row = await sendRow("pair")
-    const withdrawals = opened().withdrawals
-    await withdrawals.create({
-      localId: "pair-burn",
-      operationId: "pair",
-      networkId: "0xnet",
-      recipient: `0x${"22".repeat(20)}`,
-      recipientProvenance: "saved-recipient",
-      amount: "1",
-      tokenSymbol: "DAI",
-      phase: "submitting",
-      startTime: activeSince - 5_000,
-    } as Parameters<typeof withdrawals.create>[0])
-    testWalletDbs().onApply = (_version, written) => {
-      if (written.some(([key]) => key.includes("acct/withdrawals/pair-burn")))
-        throw new Error("disk full")
-    }
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    testWalletDbs().onApply = undefined
-    expect((await row())?.txHash).toBe("")
-    expect((await withdrawals.get("pair-burn"))?.l2TxHash).toBeUndefined()
-  })
-
-  it("sends, not fails, a local operation whose flow's record holds the hash", async () => {
-    const ops = testOperations()
-    await ops.begin({ operationId: "rep2", flow: "send", summary: "$1" }, 1)
-    await ops.apply("rep2", { type: "proving", at: Date.now() })
-    ops.release("rep2")
-    const row = await sendRow("rep2", hash)
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    expect(operationRecord("rep2")).toMatchObject({ state: "sent", txHash: hash })
-    expect((await row())?.status).toBe("pending")
-  })
-
-  it("sends, not fails, a local operation whose legacy row holds the hash, once an open lands", async () => {
-    const token = { address: "0x1", name: "DAI", symbol: "DAI", decimals: 18, logo: "", price: 1 }
-    const legacy = {
-      operationId: "imported",
-      action: "send",
-      token: { ...token, amount: 1 },
-      amountAtomic: "1",
-      timestamp: 1,
-      status: "pending",
-      txHash: hash,
-    }
-    await walletStorage.commitItem(`obsidion.${TRANSACTIONS_STORAGE_KEY}`, JSON.stringify([legacy]))
-    let failed = false
-    testWalletDbs().onApply = (_version, ops) => {
-      if (failed || !ops.some(([key]) => key.endsWith("acct/meta/activity"))) return
-      failed = true
-      throw new Error("disk full")
-    }
-    const ops = testOperations()
-    await ops.begin({ operationId: "imported", flow: "send", summary: "$1" }, 1)
-    await ops.apply("imported", { type: "proving", at: Date.now() })
-    ops.release("imported")
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    expect(failed).toBe(true)
-    // A store that did not open is not empty: nothing is failed until a later page reads it.
-    expect(operationRecord("imported")).toMatchObject({ state: "local" })
-    closeSession()
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    expect(operationRecord("imported")).toMatchObject({ state: "sent", txHash: hash })
-  })
-
-  it("sends an operation begun the moment this tab became active whose flow's record holds the hash", async () => {
-    const ops = testOperations()
-    await ops.begin({ operationId: "edge", flow: "send", summary: "$1" }, activeSince)
-    await ops.apply("edge", { type: "proving", at: Date.now() })
-    ops.release("edge")
-    await sendRow("edge", hash)
-    await recoverInterrupted(sweepStores(), activeSince, now)
-    expect(operationRecord("edge")).toMatchObject({ state: "sent", txHash: hash })
   })
 })

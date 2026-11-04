@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   keepOwned,
-  activityTransition,
-  type ActivityEvent,
-} from "../../src/engine/activityTransition"
+  transferTransition,
+  type TransferEvent,
+} from "../../src/engine/transferTransition"
 import type { Transaction } from "../../src/types/transactions"
 
 const base = { id: "r", timestamp: 1, amountAtomic: 0n, action: "send" } as Transaction
@@ -18,15 +18,9 @@ const states: Record<string, Partial<Transaction>> = {
   cancelled: { status: "failed", txHash: "", detailedStatus: QueueStatus.CANCELLED },
 }
 
-const failure = { code: "tx.failed" } as const
 const S = QueueStatus.SUCCESS
 const F = QueueStatus.FAILED
-const events: Record<string, ActivityEvent> = {
-  "sent": { type: "sent", txHash: "0xnew" },
-  "settled": { type: "settled", at: 5 },
-  "settled@1": { type: "settled", at: 5, epoch: 1 },
-  "failed": { type: "failed", at: 5, failure },
-  "failed@1": { type: "failed", at: 5, failure, epoch: 1 },
+const events: Record<string, TransferEvent> = {
   "interrupted": { type: "interrupted" },
   "confirmed ok": { type: "confirmed", at: 5, status: S },
   "confirmed ok@1": { type: "confirmed", at: 5, status: S, epoch: 1 },
@@ -39,46 +33,6 @@ const events: Record<string, ActivityEvent> = {
 // `status detailedStatus epoch`, or "-" when the row is left as it is.
 const P = "pending pending"
 const expected: Record<string, Record<string, string>> = {
-  "sent": {
-    unsent: "pending mining 0",
-    sent: "-",
-    success: "-",
-    failed: "-",
-    demoted: "-",
-    cancelled: "-",
-  },
-  "settled": {
-    unsent: "-",
-    sent: "success success 0",
-    success: "-",
-    failed: "-",
-    demoted: "-",
-    cancelled: "-",
-  },
-  "settled@1": {
-    unsent: "-",
-    sent: "-",
-    success: "-",
-    failed: "-",
-    demoted: "success success 1",
-    cancelled: "-",
-  },
-  "failed": {
-    unsent: "failed failed 0",
-    sent: "failed failed 0",
-    success: "-",
-    failed: "-",
-    demoted: "-",
-    cancelled: "-",
-  },
-  "failed@1": {
-    unsent: "-",
-    sent: "-",
-    success: "-",
-    failed: "-",
-    demoted: "failed failed 1",
-    cancelled: "-",
-  },
   "interrupted": {
     unsent: "failed failed 0",
     sent: "-",
@@ -144,22 +98,11 @@ describe("activity transition: status", () => {
   for (const [eventName, event] of Object.entries(events)) {
     for (const [stateName, state] of Object.entries(states)) {
       it(`${eventName} on ${stateName}`, () => {
-        const next = activityTransition({ ...base, ...state } as Transaction, event)
+        const next = transferTransition({ ...base, ...state } as Transaction, event)
         expect(summary(next)).toBe(expected[eventName][stateName])
       })
     }
   }
-
-  it("keeps the first hash, and settles a hashless row only with one", () => {
-    const sent = { ...base, ...states.sent } as Transaction
-    expect(activityTransition(sent, { type: "settled", at: 5, txHash: "0xother" })?.txHash).toBe(
-      "0xh",
-    )
-    const unsent = { ...base, ...states.unsent } as Transaction
-    expect(activityTransition(unsent, { type: "settled", at: 5, txHash: "0xh" })?.txHash).toBe(
-      "0xh",
-    )
-  })
 })
 
 describe("keepOwned", () => {

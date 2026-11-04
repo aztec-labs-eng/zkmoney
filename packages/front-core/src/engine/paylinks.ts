@@ -61,11 +61,11 @@ export function linkIdOf(
 export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
-const ACTIVITY = "acct/activity"
+const TRANSFERS = "acct/transfers"
 const OPERATIONS = "acct/operations"
 /** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
-/** Activity's value for a row in escrow, in the index it keeps for builds before this one. */
+/** The transfers store's value for a row in escrow, in the index it keeps for builds before this one. */
 const OPEN_ROW = "1"
 
 const lower = (value: string | undefined) =>
@@ -78,7 +78,7 @@ const INDEXES: Record<PaylinkIndex, (link: PaylinkRecord) => readonly string[]> 
   operation: (link) => lower(link.operationId),
 }
 
-/** The fields that leave an activity row for the link's record. */
+/** The fields that leave a transfer row for the link's record. */
 const LINK_FIELDS = [
   "payToEmailSecret",
   "fallbackSecret",
@@ -151,7 +151,7 @@ export function recordOf(row: CreatedRow, id = linkIdOf(row)): PaylinkRecord {
   return link as PaylinkRecord
 }
 
-/** The activity row without its link: the funding transfer, which activity keeps. */
+/** The transfer row without its link: the funding transfer, which `transfers` keeps. */
 export function fundingOf<T extends Transaction>(row: T): T {
   const out: Record<string, unknown> = { ...row }
   for (const field of LINK_FIELDS) delete out[field]
@@ -232,19 +232,19 @@ async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Prom
 }
 
 /**
- * Moves every created link out of the account's activity rows into its record, in `w`. A link is
+ * Moves every created link out of the account's transfer rows into its record, in `w`. A link is
  * filed before its row loses the fields, in the same write, so a secret is never in neither place.
- * Idempotent: a filed link is kept and a stripped row is left. `ids` are the activity rows to read
+ * Idempotent: a filed link is kept and a stripped row is left. `ids` are the transfer rows to read
  * through `w`, which sees what the write staged. The legacy blob is never edited.
  */
 export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<void> {
-  const raws = await w.getMany(ids.map((id) => `${ACTIVITY}/${id}`))
+  const raws = await w.getMany(ids.map((id) => `${TRANSFERS}/${id}`))
   const rows = raws.flatMap((raw) => (raw === undefined ? [] : [decodeRecord(raw) as Transaction]))
   await file(w, rows)
   for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
-    w.put(`${ACTIVITY}/${row.id}`, encodeRecord(fundingOf(row)))
-    // Activity's own entries that name the link: its secret's, its escrow's and its claim's.
-    const index = `${ACTIVITY}.i`
+    w.put(`${TRANSFERS}/${row.id}`, encodeRecord(fundingOf(row)))
+    // The rows' own index entries that name the link: its secret's, its escrow's and its claim's.
+    const index = `${TRANSFERS}.i`
     w.remove(`${index}/link/${row.payToEmailSecret.toLowerCase()}/${row.id}`)
     w.remove(`${index}/open/${OPEN_ROW}/${row.id}`)
     if (row.claimedAt !== undefined)
@@ -283,15 +283,15 @@ export interface Paylinks {
 
 /**
  * The account's created links: the chain cannot give back a link no transfer announced, nor who
- * claimed one. Activity's open moves them out of its rows, or out of the legacy blob, so this
+ * claimed one. The transfers open moves them out of its rows, or out of the legacy blob, so this
  * store opens after it: a read never finds it empty before the move lands, and fails with it.
  */
 export function createPaylinks({
   db,
-  activity,
+  transfers,
 }: {
   db: Database
-  activity: { ready: Promise<void> }
+  transfers: { ready: Promise<void> }
 }): Paylinks {
   const store = persistentStore<PaylinkRecord, PaylinkIndex>(db, {
     prefix: PREFIX,
@@ -299,7 +299,7 @@ export function createPaylinks({
     id: (link) => link.id,
     indexes: INDEXES,
     load: "all",
-    after: activity.ready,
+    after: transfers.ready,
     async migrate(from) {
       if (from !== undefined)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
@@ -384,14 +384,14 @@ export function legacyLinkRows(
   return [...out, ...links.filter((link) => !shown.has(link.id)).map((link) => linked(link))]
 }
 
-/** Every activity row with every link folded in, in {@link legacyLinkRows}' format, read once. */
+/** Every transfer row with every link folded in, in {@link legacyLinkRows}' format, read once. */
 export async function linkedActivity(
-  activity: { all(): Promise<readonly Transaction[]> },
+  transfers: { all(): Promise<readonly Transaction[]> },
   paylinks: Pick<Paylinks, "view">,
   operations: { view: ReadonlyStore<RecordSet<OperationRecord>> },
 ): Promise<Transaction[]> {
   const [rows, links, ops] = await Promise.all([
-    activity.all(),
+    transfers.all(),
     loadRecords(paylinks.view),
     loadRecords(operations.view),
   ])

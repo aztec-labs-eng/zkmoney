@@ -1,3 +1,4 @@
+import type { TokenInTxService } from "../types/tokens"
 import type { Failure } from "./errors"
 
 /**
@@ -13,6 +14,40 @@ export type OperationState = "local" | "sent" | "settled" | "failed"
  * `dropped` was sent and the network turned it down.
  */
 export type OperationFailureCause = "interrupted" | "dropped"
+
+/** What a contact send's row shows; the send has no record but its operation. */
+export interface SendPayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string. */
+  amountAtomic: string
+  to: string
+  toTag?: string
+  memo?: string
+  /** The payment request it pays. */
+  requestId?: string
+}
+
+/** What a link's claim or refund shows; the chain's payout files no row of its own. */
+export interface PayoutPayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string; "0" while the note is unread. */
+  amountAtomic: string
+  flavor: "direct" | "email"
+  /** The link's key in `paylinks`, whoever made it. */
+  linkId: string
+  /** The creator's memo, read off the payout. */
+  memo?: string
+}
+
+/** An operation that is a transfer's only record carries what its row shows. */
+export type OperationKind =
+  | { kind?: undefined; payload?: undefined }
+  | { kind: "send"; payload: SendPayload }
+  | { kind: "paylink-claim"; payload: PayoutPayload }
+  /** A refund's row is the link's: the feed shows its state on the link. */
+  | { kind: "paylink-refund"; payload: PayoutPayload }
 
 /**
  * The fields only an operation holds. A domain record that names its operation by `operationId`
@@ -40,7 +75,9 @@ export type DomainRecord<T extends { [K in keyof T]: K extends Lifecycle ? never
  * it, the notifications panel lists it running and ended, and one boot pass settles it after a
  * reload.
  */
-export interface OperationRecord {
+export type OperationRecord = OperationBase & OperationKind
+
+export interface OperationBase {
   operationId: string
   /** The caller's flow key; the store attaches no meaning to it. */
   flow: string
@@ -81,6 +118,8 @@ export interface OperationRecord {
   readAt?: number
   /** Cleared from the notifications panel. */
   dismissedAt?: number
+  /** Its block is final: no reorg reopens it. */
+  finalized?: boolean
 }
 
 export type OperationEvent =
@@ -91,15 +130,24 @@ export type OperationEvent =
   | { type: "resumed" }
   /** The flow read what the summary names after it began. */
   | { type: "described"; summary: string }
+  /** The flow read what its transfer's row shows, before the proof. */
+  | { type: "transfer"; transfer: Exclude<OperationKind, { kind?: undefined }> }
   /** The flow's record holds the hash. */
   | { type: "sent"; txHash: string }
   | { type: "settled"; at: number; txHash?: string }
+  /** The chain's receipt reopened an ended transaction: the chain decides it again. */
+  | { type: "demoted" }
+  | { type: "finalized" }
+  /** The chain's copy of a transfer carries a memo its operation lacks. */
+  | { type: "noted"; memo: string }
+  /** `quiet`: no notification reports it, e.g. a transfer that failed before its proof. */
   | {
       type: "failed"
       at: number
       error?: string
       failure?: Pick<Failure, "code">
       cause?: OperationFailureCause
+      quiet?: boolean
     }
   | { type: "read"; at: number }
   | { type: "dismissed"; at: number }
@@ -108,8 +156,9 @@ const ended = (r: OperationRecord) => r.state === "settled" || r.state === "fail
 
 /**
  * The one place an operation changes; `undefined` leaves it as it is.
- * - Only a `local` record proves, is handed off or is sent.
- * - An ended record never changes again, except to be read and cleared.
+ * - Only a `local` record proves, is handed off, takes its transfer or is sent.
+ * - An ended record changes again only to be read, cleared or finalized, or when the chain's
+ *   receipt reopens it; its next ending is then reported afresh.
  * - A resumed record drops what its last attempt stamped.
  */
 export function operationTransition(
@@ -135,16 +184,45 @@ export function operationTransition(
     }
     case "described":
       return r.summary !== e.summary ? { ...r, summary: e.summary } : undefined
+    case "transfer":
+      return r.state === "local" ? { ...r, ...e.transfer } : undefined
     case "sent":
       return r.state === "local" ? { ...r, state: "sent", txHash: e.txHash } : undefined
     case "settled":
       return ended(r)
         ? undefined
         : { ...r, state: "settled", txHash: e.txHash ?? r.txHash, endedAt: e.at }
+    case "demoted": {
+      if (!ended(r) || !r.txHash || r.finalized) return undefined
+      const next: OperationRecord = { ...r, state: "sent" }
+      delete next.endedAt
+      delete next.error
+      delete next.failure
+      delete next.cause
+      delete next.readAt
+      delete next.dismissedAt
+      return next
+    }
+    case "finalized":
+      return r.state === "settled" && !r.finalized ? { ...r, finalized: true } : undefined
+    case "noted":
+      return r.kind && !r.payload.memo
+        ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
+        : undefined
     case "failed": {
       if (ended(r)) return undefined
-      const { error, failure, cause, at: endedAt } = e
-      return { ...r, error, failure, cause, state: "failed", endedAt }
+      const { error, failure, cause, at: endedAt, quiet } = e
+      const read = quiet ? endedAt : undefined
+      return {
+        ...r,
+        error,
+        failure,
+        cause,
+        state: "failed",
+        endedAt,
+        readAt: read,
+        dismissedAt: read,
+      }
     }
     case "read":
       return r.endedAt !== undefined && r.readAt === undefined ? { ...r, readAt: e.at } : undefined
