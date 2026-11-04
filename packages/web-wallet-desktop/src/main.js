@@ -34,6 +34,7 @@ const {
   binaryName,
   bundleKey,
   createTorRestarter,
+  createTorStatus,
   freeLoopbackPort,
   startTor,
 } = require("./tor")
@@ -239,8 +240,11 @@ async function start() {
     console.warn("settings entry point unavailable:", error.message)
   }
 
-  // "off", "starting", "connected" or "restarting"; injected into the page with the bridge.
-  let torState = config.tor.enabled ? "starting" : "off"
+  // Injected into the page with the bridge; gates the L1 proxy.
+  const torStatus = createTorStatus({
+    enabled: config.tor.enabled,
+    running: () => Boolean(tor?.running()),
+  })
   let torSocksPort = null
 
   // Tor status on the tray tooltip, or the Dock badge on macOS.
@@ -267,7 +271,7 @@ async function start() {
       socksPort: await freeLoopbackPort(),
       onProgress: (percent) => showTorStatus(`${percent}%`),
       onExit: () => {
-        torState = "restarting"
+        torStatus.restarting()
         showTorStatus("restarting")
         return restarter.exited()
       },
@@ -281,7 +285,7 @@ async function start() {
         return false
       }
       restarter.ready()
-      torState = "connected"
+      torStatus.connected()
       showTorStatus("connected")
       return true
     }
@@ -333,7 +337,7 @@ async function start() {
     socksPort: torSocksPort,
     password: crypto.randomBytes(16).toString("hex"),
     defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
-    torUp: () => torState === "connected" && Boolean(tor?.running()),
+    torUp: torStatus.up,
   })
 
   localServer = createLocalHttpsServer({
@@ -351,7 +355,7 @@ async function start() {
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
       capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
-      tor: { state: torState },
+      tor: { state: torStatus.state() },
     }),
     l1Proxy,
     l1Submit: {

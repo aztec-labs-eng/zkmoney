@@ -2,6 +2,7 @@
 
 const http = require("node:http")
 const https = require("node:https")
+const { pipeline, Transform } = require("node:stream")
 const { SocksClient } = require("socks")
 
 const HOP_BY_HOP = new Set([
@@ -88,12 +89,16 @@ function matchProxy(pathname, proxies) {
 
 const L1_PROXY_PREFIX = "/svc/l1/"
 const L1_UPSTREAM_HEADER = "x-obsidion-l1-upstream"
-const L1_UPSTREAM_TIMEOUT_MS = 60_000
+// One deadline for the whole exchange, above the wallet's own 15 s and 30 s.
+const L1_DEADLINE_MS = 60_000
+const L1_BODY_LIMIT = 5 * 1024 * 1024
 const MAX_GROUP_AGENTS = 256
 const GROUP_PATTERN = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
 // Sent upstream; anything else (cookies, user agent, referrer) stays on the machine.
 const L1_REQUEST_HEADERS = ["content-type", "content-length", "accept", "accept-encoding", "origin"]
+// Relayed to the page; anything else (cookies, Clear-Site-Data, CSP) is the upstream's business.
+const L1_RESPONSE_HEADERS = ["content-type", "content-length", "content-encoding"]
 
 // An absolute https URL, or plain http on loopback (the sandbox's anvil). Null when neither.
 function parseL1Upstream(value) {
@@ -130,7 +135,7 @@ class SocksHttpsAgent extends https.Agent {
       proxy: this.socks,
       command: "connect",
       destination: { host: options.host, port: Number(options.port) },
-      timeout: L1_UPSTREAM_TIMEOUT_MS,
+      timeout: L1_DEADLINE_MS,
     }).then(
       ({ socket }) => {
         let tlsSocket
@@ -153,7 +158,8 @@ class SocksHttpsAgent extends https.Agent {
  * never share a connection or TLS session. With `socksPort` set, the agent dials through Tor with
  * the group as its SOCKS username, so groups never share a circuit, and every request is refused
  * while `torUp()` is false (fail closed). A plain-http upstream, loopback only, is dialed directly:
- * it never leaves the machine, and Tor refuses it. Returns a handler that answers true when it took the request.
+ * it never leaves the machine, and Tor refuses it. An upstream redirect is refused, so the upstream
+ * cannot send the page elsewhere. Returns a handler that answers true when it took the request.
  * Group names and upstream URLs are never logged.
  */
 function createIsolatingProxy({
@@ -164,28 +170,40 @@ function createIsolatingProxy({
   // Extra agent options, such as a test CA.
   agentOptions = {},
   maxAgents = MAX_GROUP_AGENTS,
+  deadlineMs = L1_DEADLINE_MS,
+  bodyLimit = L1_BODY_LIMIT,
 }) {
-  // Insertion order is recency order: a use moves the agent to the end.
+  // key -> { agent, inFlight }. Insertion order is recency order: a use moves the entry to the end.
   const agents = new Map()
 
-  const agentFor = (group, url) => {
+  // An evicted agent closes once its last request ends, so eviction never cuts a request short.
+  const release = (entry) => {
+    entry.inFlight--
+    if (entry.evicted && entry.inFlight === 0) entry.agent.destroy()
+  }
+
+  const entryFor = (group, url) => {
     const viaTor = socksPort !== null && url.protocol === "https:"
     const key = `${viaTor ? "tor" : url.protocol}|${group}`
-    let agent = agents.get(key)
-    if (agent) {
+    let entry = agents.get(key)
+    if (entry) {
       agents.delete(key)
     } else {
       const options = { keepAlive: true, ...agentOptions }
-      if (viaTor) agent = new SocksHttpsAgent({ ...options, socksPort, userId: group, password })
-      else agent = url.protocol === "https:" ? new https.Agent(options) : new http.Agent(options)
+      const agent = viaTor
+        ? new SocksHttpsAgent({ ...options, socksPort, userId: group, password })
+        : new (url.protocol === "https:" ? https : http).Agent(options)
+      entry = { agent, inFlight: 0, evicted: false }
       if (agents.size >= maxAgents) {
         const [oldestKey, oldest] = agents.entries().next().value
         agents.delete(oldestKey)
-        oldest.destroy()
+        oldest.evicted = true
+        if (oldest.inFlight === 0) oldest.agent.destroy()
       }
     }
-    agents.set(key, agent)
-    return agent
+    agents.set(key, entry)
+    entry.inFlight++
+    return entry
   }
 
   const handle = (request, response, pathname) => {
@@ -210,6 +228,11 @@ function createIsolatingProxy({
       sendText(response, 400, "Bad L1 upstream")
       return true
     }
+    if (Number(request.headers["content-length"]) > bodyLimit) {
+      sendText(response, 413, "Body too large")
+      request.resume()
+      return true
+    }
     if (socksPort !== null && !torUp()) {
       sendText(response, 503, "Tor is not connected")
       return true
@@ -219,6 +242,17 @@ function createIsolatingProxy({
     for (const name of L1_REQUEST_HEADERS) {
       if (request.headers[name] !== undefined) headers[name] = request.headers[name]
     }
+    const entry = entryFor(group, url)
+    let done = false
+    const finish = (statusCode, text) => {
+      if (done) return
+      done = true
+      clearTimeout(deadline)
+      release(entry)
+      if (statusCode && !response.headersSent) sendText(response, statusCode, text)
+      else if (!response.writableEnded) response.destroy()
+    }
+
     const upstream = (url.protocol === "https:" ? https : http).request(
       {
         hostname: url.hostname.replace(/^\[|\]$/g, ""),
@@ -226,27 +260,55 @@ function createIsolatingProxy({
         path: `${url.pathname}${url.search}`,
         method: "POST",
         headers,
-        agent: agentFor(group, url),
+        agent: entry.agent,
       },
       (upstreamResponse) => {
-        const outHeaders = filterHeaders(upstreamResponse.headers)
-        delete outHeaders["set-cookie"]
-        outHeaders["cache-control"] = "no-store"
-        response.writeHead(upstreamResponse.statusCode || 502, outHeaders)
-        upstreamResponse.pipe(response)
+        const status = upstreamResponse.statusCode || 502
+        if (status >= 300 && status < 400) {
+          upstreamResponse.resume()
+          finish(502, "Upstream redirected")
+          return
+        }
+        const outHeaders = { "cache-control": "no-store" }
+        for (const name of L1_RESPONSE_HEADERS) {
+          if (upstreamResponse.headers[name] !== undefined) {
+            outHeaders[name] = upstreamResponse.headers[name]
+          }
+        }
+        response.writeHead(status, outHeaders)
+        pipeline(upstreamResponse, response, (error) => finish(error ? 502 : null))
       },
     )
-    upstream.setTimeout(L1_UPSTREAM_TIMEOUT_MS, () => upstream.destroy(new Error("timeout")))
-    upstream.on("error", () => {
-      if (response.headersSent) response.destroy()
-      else sendText(response, 502, "Bad gateway")
+    const deadline = setTimeout(() => {
+      upstream.destroy()
+      finish(504, "Upstream timed out")
+    }, deadlineMs)
+    upstream.on("error", () => finish(502, "Bad gateway"))
+    // The page went away: stop the upstream exchange with it.
+    response.on("close", () => {
+      if (!response.writableFinished) upstream.destroy()
     })
-    request.pipe(upstream)
+
+    let size = 0
+    const limit = new Transform({
+      transform(chunk, _encoding, callback) {
+        size += chunk.length
+        callback(
+          size > bodyLimit ? Object.assign(new Error("too large"), { tooLarge: true }) : null,
+          chunk,
+        )
+      },
+    })
+    pipeline(request, limit, upstream, (error) => {
+      if (!error) return
+      upstream.destroy()
+      finish(error.tooLarge ? 413 : 502, error.tooLarge ? "Body too large" : "Bad gateway")
+    })
     return true
   }
 
   handle.destroy = () => {
-    for (const agent of agents.values()) agent.destroy()
+    for (const { agent } of agents.values()) agent.destroy()
     agents.clear()
   }
   return handle

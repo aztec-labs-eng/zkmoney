@@ -211,9 +211,26 @@ function createTorRestarter({
   }
 }
 
+// The launcher's view of Tor: "off", "starting", "connected" or "restarting". `up()` gates the L1
+// proxy, so it is true only between a bootstrap and the next exit.
+function createTorStatus({ enabled, running }) {
+  let state = enabled ? "starting" : "off"
+  return {
+    state: () => state,
+    connected() {
+      state = "connected"
+    },
+    restarting() {
+      state = "restarting"
+    },
+    up: () => state === "connected" && running(),
+  }
+}
+
 module.exports = {
   BOOTSTRAP_TIMEOUT_MS,
   createTorRestarter,
+  createTorStatus,
   binaryName,
   bundleKey,
   freeLoopbackPort,
