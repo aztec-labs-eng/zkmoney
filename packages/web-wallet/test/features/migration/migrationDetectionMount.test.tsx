@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
-import { startTabBoundOperation } from "../../support/operations"
+import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -112,11 +112,14 @@ vi.mock("../../../src/session/session", async () => {
     },
   }
   entered.store = core.memoryStore<IdentityView>({ value: null, loaded: true, failed: false })
+  const operations = core.createOperations({ db: core.openDatabase(core.memoryBackend()) })
   // The page's wallet, the account, the token and the balances, read at each render.
   return {
-    session: () => ({ identity: entered.store }),
+    session: () => ({ identity: entered.store, operations }),
+    openedSession: core.memoryStore({ operations }).readonly,
     useSession: () => ({
       identity: entered.store,
+      operations,
       notifications: bell,
       milestones,
       wallet: core.fixed("wallet", h.aztec.obsidionWallet),
@@ -254,7 +257,6 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-const { getOperationStore } = await import("../../../src/features/operations/operations")
 await import("../../../src/session/session")
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
@@ -636,7 +638,7 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
     let step: unknown
     h.runMetadata.mockImplementationOnce(async (_c: unknown, opts: RunOptions) => {
       await opts.exclusive!(async (operationId) => {
-        step = getOperationStore().get(operationId!)
+        step = operationRecord(operationId!)
       })
       return { ...snapshot, phase: "done" }
     })
@@ -1789,9 +1791,9 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   let saved: { mockRestore(): void } | undefined
   const runRow = () => notes.store.get("migration:run")
   const operation = () =>
-    getOperationStore()
-      .list()
-      .find((r) => r.flow === "migration")
+    testOperations()
+      .view.get()
+      .records.find((r) => r.flow === "migration")
   /** Runs until the mount aborts it, as on unmount. */
   const untilAborted = (signal: AbortSignal) =>
     new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
@@ -1831,7 +1833,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     publish = () => {}
     quote = vi.fn(async () => ({ movable: 20n * 10n ** 18n, stranded: 0n, waiting: 0n }))
     await notes.store.remove("migration:run")
-    for (const r of getOperationStore().list()) await getOperationStore().remove(r.operationId)
+    for (const r of testOperations().view.get().records)
+      await testOperations().remove(r.operationId)
     h.metadataSession.mockResolvedValue({
       controller: {
         load: async () => {},

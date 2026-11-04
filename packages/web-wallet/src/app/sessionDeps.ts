@@ -28,7 +28,6 @@ import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
@@ -160,7 +159,6 @@ export function openPage(
 ): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
-  followOperationScope(core.device)
   const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
@@ -239,7 +237,6 @@ export const pageSessionDeps =
       },
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      operations: getOperationStore(),
       get activeSince() {
         return activeTabSince()
       },

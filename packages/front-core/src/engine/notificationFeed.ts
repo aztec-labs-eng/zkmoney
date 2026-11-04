@@ -4,7 +4,7 @@
  */
 import type { ConfirmationOutcome } from "../core/services/coordination/ReorgMonitor"
 import type { OldVersionWithdrawal } from "../core/migration/OldVersionWithdrawalStorage"
-import type { OperationRecord } from "../core/services/operations/OperationStore"
+import type { OperationRecord } from "./operationTransition"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import {
   depositOwed,

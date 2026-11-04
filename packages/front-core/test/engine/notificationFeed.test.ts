@@ -5,7 +5,7 @@ import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWi
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { OperationRecord } from "../../src/core/services/operations/OperationStore"
+import type { OperationRecord } from "../../src/engine/operationTransition"
 import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
 import { LIVE_DEPOSIT_PHASES, LIVE_WITHDRAWAL_PHASES } from "../../src/engine/notificationBridge"
@@ -94,7 +94,6 @@ const op = (over: Partial<OperationRecord> = {}): OperationRecord => ({
   operationId: "op1",
   flow: "send",
   summary: "$1 to @bo",
-  scope: null,
   state: "failed",
   cause: "dropped",
   txHash: "0xS1",

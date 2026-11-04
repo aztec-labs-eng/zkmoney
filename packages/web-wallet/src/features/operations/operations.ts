@@ -1,17 +1,26 @@
 /**
- * The web side of front-core's `OperationStore`: every user-started transaction runs through
- * {@link runOperation}, and everything that says whether the tab may close reads the store.
+ * Every user-started transaction runs through {@link runOperation}, as one record of the open
+ * session's `operations` store, and everything that says whether the tab may close reads it.
  */
-import { useCallback, useSyncExternalStore } from "react"
 import {
-  OperationStore,
+  bestEffort,
+  memoryStore,
   TxInFlightError,
+  useStore,
+  WalletError,
+  type ErrorCode,
+  type OperationEvent,
   type OperationRecord,
-  type ReadonlyStore,
+  type Operations,
+  type RecordSet,
 } from "@obsidion/front-core"
+import {
+  provingProgress,
+  type ProvingProgressEvent,
+  type TxHashSavedEvent,
+} from "@obsidion/proving-progress"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { adapterAccount, webStorage } from "../../platform/storage/WebStorageAdapter"
-import { createExternalState } from "../../lib/externalState"
+import { openedSession, session } from "../../session/session"
 import { runUserFlow, trackBackgroundProve } from "../provingGate"
 import { flowCopy } from "./operationCopy"
 
@@ -34,8 +43,10 @@ export function isFlowCancelled(err: unknown): boolean {
   return isPasskeyCancelled(err) || (err instanceof Error && err.message === "Cancelled")
 }
 
-export function getOperationStore(): OperationStore {
-  return OperationStore.get(webStorage)
+/** The `WalletError` code an error carries, its own or its cause's: a deadline wraps its timeout. */
+export function failureCodeOf(e: unknown): ErrorCode {
+  if (e instanceof WalletError) return e.code
+  return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
 export interface OperationInput {
@@ -69,13 +80,13 @@ export function runOperation<T>(
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
-  const store = getOperationStore()
-  const begun = store.begin({ ...input, scope: adapterAccount() })
+  const operations = session().operations
+  const begun = operations.begin(input)
   // Awaited inside the gate; this only keeps a failed write from reading as unhandled meanwhile.
-  begun.catch(() => {})
+  void bestEffort("unknown", begun)
   return runUserFlow(async () => {
     await begun
-    return operate(store, input.operationId, run, txHashOf)
+    return operate(operations, input.operationId, run, txHashOf)
   })
 }
 
@@ -91,9 +102,9 @@ export async function runListedOperation<T>(
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  const store = getOperationStore()
-  await store.begin({ ...input, scope: adapterAccount() })
-  return operate(store, input.operationId, run)
+  const operations = session().operations
+  await operations.begin(input)
+  return operate(operations, input.operationId, run)
 }
 
 /**
@@ -105,43 +116,49 @@ export function runBackgroundOperation<T>(
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
-  const store = getOperationStore()
+  const operations = session().operations
   return trackBackgroundProve(async () => {
-    await store.begin({ ...input, scope: adapterAccount(), background: true })
-    return operate(store, input.operationId, run)
+    await operations.begin({ ...input, background: true })
+    return operate(operations, input.operationId, run)
   })
 }
 
 /** Runs a begun operation's flow and ends its record by how the flow ended. */
 async function operate<T>(
-  store: OperationStore,
+  operations: Operations,
   operationId: string,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
 ): Promise<T> {
+  const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
   // On chain but unsettled. A hash the flow's record failed to save still takes it to `sent`.
   const toChain = async (txHash: string | undefined) => {
-    if (txHash && store.get(operationId)?.state === "local")
-      await store.markSent(operationId, txHash).catch(console.warn)
+    if (txHash) await apply({ type: "sent", txHash })
   }
   let inFlight: { txHash: string | undefined } | undefined
   try {
     const result = await run({
       operationId,
-      describe: (summary) => void store.describe(operationId, summary).catch(console.warn),
+      describe: (summary) => void apply({ type: "described", summary }),
       leaveToChain: (txHash) => void (inFlight = { txHash }),
     })
     if (inFlight) await toChain(inFlight.txHash)
-    else await store.settle(operationId, txHashOf?.(result)).catch(console.warn)
+    else await apply({ type: "settled", txHash: txHashOf?.(result), at: Date.now() })
     return result
   } catch (err) {
-    const record = store.get(operationId)
+    const record = await bestEffort("unknown", operations.get(operationId))
     const message = err instanceof Error ? err.message : String(err)
+    const failed = {
+      type: "failed",
+      error: message,
+      failure: { code: failureCodeOf(err) },
+      at: Date.now(),
+    } as const
     if (err instanceof TxInFlightError) {
       await toChain(err.txHash)
     } else if (record?.state === "sent") {
       // The flow saw the chain turn it down: its message is the specific one.
-      await store.fail(operationId, message).catch(console.warn)
+      await apply(failed)
     } else if (record?.state === "local") {
       // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the
       // flow's screen reports it, and the record goes. Once the screen has handed off, the
@@ -150,118 +167,54 @@ async function operate<T>(
         isFlowCancelled(err) ||
         (record.provingStartedAt === undefined && record.handedOffAt === undefined)
       ) {
-        await store.remove(operationId).catch(console.warn)
+        await operations.remove(operationId).catch(console.warn)
       } else {
-        await store.fail(operationId, message).catch(console.warn)
+        await apply(failed)
       }
     }
     throw err
   } finally {
-    store.release(operationId)
+    operations.release(operationId)
   }
 }
 
-/** This scope's operations that have not ended, newest first. */
-const inProgress = createExternalState<OperationRecord[]>([])
-/** This scope's ended operations, dismissed ones included, newest first. */
-const endedRecords = createExternalState<OperationRecord[]>([])
-/** The store has been read, so an empty list means none. */
-const loadedState = createExternalState(false)
-/** The operations flows in this page run, in any scope. */
-const tabBound = createExternalState<OperationRecord | undefined>(undefined)
-let watching = false
-/** Which records a flow in this page owns, as of the last snapshot. */
-let liveKey = ""
-
-/** Brings every snapshot up to the store, the live set and the active scope. */
-function refresh(): void {
-  const store = getOperationStore()
-  const scope = adapterAccount()
-  // Background operations are the wallet's own bookkeeping: no notification lists them.
-  const scoped = store.list().filter((r) => r.scope === scope && !r.background)
-  const next = scoped.filter((r) => r.state === "local" || r.state === "sent")
-  const ended = scoped.filter((r) => r.endedAt !== undefined)
-  if (JSON.stringify(ended) !== JSON.stringify(endedRecords.get())) endedRecords.set(ended)
-  const current = inProgress.get()
-  const live = next.map((r) => store.isLive(r.operationId)).join()
-  const same =
-    live === liveKey &&
-    next.length === current.length &&
-    next.every((r, i) => r === current[i] || JSON.stringify(r) === JSON.stringify(current[i]))
-  liveKey = live
-  if (!same) inProgress.set(next)
-  const bound = tabBoundOperation(store.list())
-  if (bound?.operationId !== tabBound.get()?.operationId) tabBound.set(bound)
-}
-
-/** Keeps every snapshot current with the store, the live set and the active scope. */
-function watchOperations(): void {
-  if (watching) return
-  watching = true
-  const store = getOperationStore()
-  store.onListChanged(refresh)
-  store.onLiveChanged(refresh)
-  void store.load().then(() => {
-    refresh()
-    loadedState.set(true)
-  })
-  refresh()
-}
-
-/** Follows the page's committed account, whose operations the lists show. */
-export function followOperationScope(device: ReadonlyStore<{ storageId: string | null }>): void {
-  let id = device.get().storageId
-  device.subscribe(() => {
-    if (device.get().storageId === id) return
-    id = device.get().storageId
-    if (watching) refresh()
-  })
-}
-
-export function getOperationsInProgress(): OperationRecord[] {
-  watchOperations()
-  return inProgress.get()
-}
-
-export function useOperationsInProgress(): OperationRecord[] {
-  watchOperations()
-  return useSyncExternalStore(inProgress.subscribe, inProgress.get)
-}
-
-const watched = <T>(state: { get(): T; subscribe(listener: () => void): () => void }) => ({
-  get(): T {
-    watchOperations()
-    return state.get()
-  },
-  subscribe: state.subscribe,
-})
-
-/** This scope's unfinished operations, newest first. */
-export const runningOperations: ReadonlyStore<OperationRecord[]> = watched(inProgress)
-
 /**
- * This scope's ended operations, dismissed ones included: an entry one covers stays hidden after the
- * user clears it.
+ * Marks the session's operations from the prover's events: every proof opens with a `stage-start`
+ * under its operation's id, after the passkey signed, and the hash is announced once the flow's
+ * record holds it, which is the one way into `sent`. Returns the stop.
  */
-export const endedOperations: ReadonlyStore<OperationRecord[]> = watched(endedRecords)
-
-/** The store has been read, so an empty list means none. */
-export const operationsLoaded: ReadonlyStore<boolean> = watched(loadedState)
-
-/**
- * A `local` operation this page is running: closing, reloading or logging out would lose it. A
- * `local` record no flow owns belongs to a page that no longer runs the wallet, and fails at boot.
- * A background operation resumes after a reload, so leaving loses nothing.
- */
-export function tabBoundOperation(records: OperationRecord[]): OperationRecord | undefined {
-  const store = getOperationStore()
-  return records.find((r) => r.state === "local" && !r.background && store.isLive(r.operationId))
+export function followProving(operations: Pick<Operations, "apply">): () => void {
+  const apply = (operationId: string, event: OperationEvent) =>
+    void operations.apply(operationId, event).catch(console.warn)
+  const proving = (ev: ProvingProgressEvent) =>
+    ev.operationId && apply(ev.operationId, { type: "proving", at: ev.startTime })
+  const saved = (ev: TxHashSavedEvent) => apply(ev.operationId, { type: "sent", txHash: ev.txHash })
+  provingProgress.on("stage-start", proving)
+  provingProgress.on("tx-hash-saved", saved)
+  return () => {
+    provingProgress.off("stage-start", proving)
+    provingProgress.off("tx-hash-saved", saved)
+  }
 }
 
-/** Whatever its scope: the page that runs it is this one. */
+const NONE: Pick<Operations, "view" | "live" | "running" | "tabBound"> = {
+  view: memoryStore<RecordSet<OperationRecord>>({ records: [], loaded: false, failed: false })
+    .readonly,
+  live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
+  running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  tabBound: memoryStore<OperationRecord | undefined>(undefined).readonly,
+}
+
+/** The open session's operations; none before boot opens one. */
+const useOperations = () => useStore(openedSession)?.operations ?? NONE
+
+export function useOperationsInProgress(): readonly OperationRecord[] {
+  return useStore(useOperations().running)
+}
+
+/** Whatever its flow: the page that runs it is this one. */
 export function getTabBoundOperation(): OperationRecord | undefined {
-  watchOperations()
-  return tabBound.get()
+  return openedSession.get()?.operations.tabBound.get()
 }
 
 export function leavingLosesTransaction(): boolean {
@@ -269,8 +222,7 @@ export function leavingLosesTransaction(): boolean {
 }
 
 export function useTabBoundOperation(): OperationRecord | undefined {
-  watchOperations()
-  return useSyncExternalStore(tabBound.subscribe, tabBound.get)
+  return useStore(useOperations().tabBound)
 }
 
 export function useLeavingLosesTransaction(): boolean {
@@ -285,23 +237,14 @@ export function tabLineOf(record: OperationRecord | null, live: boolean): TabLin
   return record?.state === "local" && live ? "keep" : undefined
 }
 
-/** In any scope: a visitor's operation has none. */
 export function useTabLine(operationId: string | undefined): TabLine | undefined {
-  watchOperations()
-  const store = getOperationStore()
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const offList = store.onListChanged(onChange)
-      const offLive = store.onLiveChanged(onChange)
-      return () => {
-        offList()
-        offLive()
-      }
-    },
-    [store],
-  )
-  return useSyncExternalStore(subscribe, () =>
-    operationId ? tabLineOf(store.get(operationId), store.isLive(operationId)) : undefined,
+  const operations = useOperations()
+  const { records } = useStore(operations.view)
+  const live = useStore(operations.live)
+  if (!operationId) return undefined
+  return tabLineOf(
+    records.find((r) => r.operationId === operationId) ?? null,
+    live.has(operationId),
   )
 }
 
@@ -309,15 +252,18 @@ export function useTabLine(operationId: string | undefined): TabLine | undefined
  * The outermost operation a flow in this page runs: a live record with no parent, or whose parent
  * no longer runs. A child such as a claim's deposit address shows under it.
  */
-export function currentOperation(records: OperationRecord[]): OperationRecord | undefined {
-  const store = getOperationStore()
+export function currentOperation(
+  records: readonly OperationRecord[],
+  live: ReadonlySet<string>,
+): OperationRecord | undefined {
   return records.find(
-    (r) => !r.background && store.isLive(r.operationId) && (!r.parent || !store.isLive(r.parent)),
+    (r) => !r.background && live.has(r.operationId) && (!r.parent || !live.has(r.parent)),
   )
 }
 
 export function useCurrentOperation(): OperationRecord | undefined {
-  return currentOperation(useOperationsInProgress())
+  const operations = useOperations()
+  return currentOperation(useStore(operations.running), useStore(operations.live))
 }
 
 /** A transaction button's label while another transaction proves, named after it. */

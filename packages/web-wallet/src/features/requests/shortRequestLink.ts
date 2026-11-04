@@ -25,7 +25,7 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { getOperationStore, runOperation } from "../operations/operations"
+import { runOperation } from "../operations/operations"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -98,16 +98,16 @@ async function announceCode(
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
 function chainOutcome(operationId: string): Promise<void> {
-  const store = getOperationStore()
+  const { view } = session().operations
   return new Promise((resolve, reject) => {
     const check = () => {
-      const record = store.get(operationId)
+      const record = view.get().records.find((r) => r.operationId === operationId)
       if (record?.state === "settled") resolve()
       else if (!record || record.state === "failed") reject(new Error(record?.error ?? "dropped"))
       else return
       off()
     }
-    const off = store.onListChanged(check)
+    const off = view.subscribe(check)
     check()
   })
 }
@@ -125,7 +125,7 @@ async function publishCode(
   try {
     await runOperation({ operationId, flow: "request-link", summary }, async () => {
       // No screen waits on it, so the bell reports how it ends.
-      await getOperationStore().markHandedOff(operationId)
+      await session().operations.apply(operationId, { type: "handedOff", at: Date.now() })
       await announceCode(deps, key, bytes, operationId)
     })
   } catch (e) {

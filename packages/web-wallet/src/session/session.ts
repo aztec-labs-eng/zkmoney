@@ -12,6 +12,7 @@ import {
   createIdentity,
   type AccountRecord,
   createActivity,
+  createOperations,
   createBalances,
   createMilestones,
   createNotifications,
@@ -34,7 +35,6 @@ import {
   type CatchUp,
   type ContactStorage,
   type Database,
-  type OperationStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -111,7 +111,6 @@ export interface SessionDeps {
   endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  operations: OperationStore
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
@@ -230,6 +229,10 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     ended,
     db,
     activity: createActivity({ db }),
+    operations: createOperations({
+      db,
+      legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    }),
     withdrawals,
     sipaDeposits,
     registrations,
@@ -290,6 +293,8 @@ export function openSession(deps: SessionDeps) {
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
     activity,
+    /** This namespace's user transactions. */
+    operations: core.operations,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */

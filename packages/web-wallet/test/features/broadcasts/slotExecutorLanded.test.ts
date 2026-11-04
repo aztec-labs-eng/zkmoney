@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { OperationStore, broadcastJob, type SipaDepositFields } from "@obsidion/front-core"
+import { broadcastJob, type SipaDepositFields } from "@obsidion/front-core"
 import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
@@ -62,7 +62,6 @@ const recordFor = (recipient?: string) =>
 beforeEach(async () => {
   await seedBootConfig()
   primeOxideTuple(getConfig(), TUPLE)
-  OperationStore.reset()
   openTestSession({
     sipaKeys: { recipient: AztecAddress.fromStringUnsafe(SESSION) },
     sipaDiscovery: {},

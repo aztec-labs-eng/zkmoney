@@ -4,10 +4,11 @@
  */
 import {
   bestEffort,
+  loadRecords,
   task,
   type Activity,
   type Database,
-  type OperationStore,
+  type Operations,
   type Resource,
   type Task,
   type Withdrawals,
@@ -24,7 +25,7 @@ interface Stores {
   db: Database
   activity: Activity
   withdrawals: Withdrawals
-  operations: OperationStore
+  operations: Operations
 }
 
 /** Settles `sent` operations from the chain every 10 s while the page is visible. */
@@ -33,7 +34,7 @@ export function operationsSettle({
   operations,
 }: {
   wallet: Resource<Pick<ObsidionWallet, "node">>
-  operations: Pick<OperationStore, "resolveSent">
+  operations: Pick<Operations, "resolveSent">
 }): Task {
   return task("operationsSettle", {
     needs: { wallet },
@@ -80,7 +81,7 @@ export async function recoverInterrupted(
   const age = now - activeSince
   await Promise.all([
     activity.failInterrupted(now, age).catch(warn),
-    operations.failInterrupted(activeSince, now).catch(warn),
+    operations.sweep(activeSince, now).catch(warn),
     withdrawals.failInterrupted(now, age).catch(warn),
   ])
 }
@@ -89,9 +90,8 @@ async function reconcileHashes(
   { db, activity, withdrawals, operations: ops }: Stores,
   activeSince: number,
 ) {
-  await ops.load()
-  const burns = await withdrawals.all()
-  for (const op of ops.list()) {
+  const [records, burns] = await Promise.all([loadRecords(ops.view), withdrawals.all()])
+  for (const op of records) {
     const row = await activity.get(op.operationId)
     const burn = burns.find((w) => w.operationId === op.operationId)
     if (op.state === "sent" && op.txHash) {
@@ -116,7 +116,7 @@ async function reconcileHashes(
       })
     } else if (op.state === "local" && op.startedAt <= activeSince) {
       const txHash = row?.txHash || burn?.l2TxHash
-      if (txHash) await ops.markSent(op.operationId, txHash)
+      if (txHash) await ops.apply(op.operationId, { type: "sent", txHash })
     }
   }
 }

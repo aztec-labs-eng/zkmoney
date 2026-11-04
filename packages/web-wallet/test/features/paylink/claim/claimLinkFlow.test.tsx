@@ -10,9 +10,6 @@ import { asOperation } from "../../../support/handOff"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
 import { later } from "../../../../../front-core/test/engine/taskTable"
 
-vi.mock("../../../../src/features/operations/operations", async () =>
-  (await import("../../../support/fakeOperations")).fakeOperationsModule(),
-)
 /** Whether a claim must wait for the upgrade or a balance move, and every action a press asked for. */
 const gate = vi.hoisted(() => ({ upgrade: false, moving: false, asked: [] as string[] }))
 vi.mock("../../../../src/features/actionGate", () => ({
@@ -875,7 +872,8 @@ describe("useClaimLinkFlow", () => {
 
     it("opens the review on request whatever the claim's state, working while a claim runs", async () => {
       entered()
-      claimSponsoredLink.mockReturnValueOnce(new Promise(() => {}))
+      let release!: (hash: string) => void
+      claimSponsoredLink.mockReturnValueOnce(new Promise((r) => (release = r)))
       await render(null)
       await act(async () => root.render(<Harness fragment="frag" onDone={onDone} requested />))
       await settle()
@@ -886,6 +884,8 @@ describe("useClaimLinkFlow", () => {
       expect(container.textContent).toContain("Claiming")
       expect(container.textContent).toContain("proving 0")
       expect(button("Claim")).toBeUndefined()
+      // Its user flow ends, so the page's next claim is not held behind it.
+      await act(async () => release("0xclaim"))
     })
 
     it("hands a deposit the link was to pay back to the user once a fresh read finds the link closed", async () => {

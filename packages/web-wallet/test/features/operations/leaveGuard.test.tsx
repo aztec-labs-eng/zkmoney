@@ -20,6 +20,7 @@ async function page() {
   const { runOperation } = await import("../../../src/features/operations/operations")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
+  ;(await import("../../support/operations")).testOperations()
   return { provingProgress, trackSubmission, runOperation, LeaveGuardMount, revokeTab }
 }
 

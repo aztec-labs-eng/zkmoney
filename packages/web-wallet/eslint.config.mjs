@@ -47,6 +47,7 @@ export default migrated({
     "src/features/onboarding/RegistrationDepositDetailModal/registrationDepositState.ts",
     "src/features/deposit/ChooseNameSheet/nameChoice.ts",
     "src/features/operations/operationEntries.ts",
+    "src/features/operations/operations.ts",
     "src/features/operations/operationsTasks.ts",
     "src/features/paylink/paylinkTasks.ts",
     "src/features/requests/useNonContactRequests.ts",
