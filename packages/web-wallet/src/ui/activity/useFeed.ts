@@ -24,9 +24,11 @@ export function feedRows(
   rows?: ReadonlyStore<RecordSet<Transaction>>,
   txHash?: string,
 ): ReadonlyStore<FeedSources> {
-  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
-  const opened = session.activity.query("hash", txHash.toLowerCase())
-  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+  if (!txHash && !rows) return session.feed
+  const listed = txHash
+    ? mergedRows([rows ?? session.homeRows, session.transfers.query("hash", txHash.toLowerCase())])
+    : rows!
+  return feedSources(session.feedBase, listed)
 }
 
 /** The feed, from the stores and what the view knows beside them. */

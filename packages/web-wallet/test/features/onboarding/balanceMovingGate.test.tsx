@@ -173,6 +173,29 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     expect(run).toHaveBeenCalledOnce()
   })
 
+  it("holds a Savings move's press while the add has yet to switch, and says why", async () => {
+    // A move started now would land for the one-key account after the switch, unclaimed.
+    await save(record({ phase: "funded" }))
+    await setIdentity({ address: ONE_KEY, handle: "taga" })
+    let guard!: ReturnType<typeof useActionGuard>
+    function Probe() {
+      guard = useActionGuard()
+      return null
+    }
+    await render(<Probe />)
+    const run = vi.fn()
+    act(() => guard("savings", run))
+    expect(run).not.toHaveBeenCalled()
+    expect(showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Finish adding your backup passkey" }),
+    )
+    await save(record({ phase: "rerooted", reroot: { switched: true } }))
+    await setIdentity({ address: TWO_KEY, handle: "taga" })
+    await save(record({ phase: "done" }))
+    act(() => guard("savings", run))
+    expect(run).toHaveBeenCalledOnce()
+  })
+
   it("holds a payment link refund's press until the move is done", async () => {
     await save(moving())
     let pause!: ReturnType<typeof useBalanceMovingPause>

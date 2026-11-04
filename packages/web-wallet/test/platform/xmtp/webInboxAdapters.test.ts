@@ -12,11 +12,11 @@ import {
   memoryStore,
   TagValidationError,
   TransferEventScanner,
-  createActivity,
+  createTransfers,
   memoryBackend,
   openDatabase,
   type Database,
-  type Activity,
+  type Transfers,
   type TokenTransaction,
   approvedContactTags,
   contactRowFromEntry,
@@ -63,14 +63,14 @@ function memStorage(): IStorageAdapter {
 }
 
 /** Each test store's database, which its scan cursor shares. */
-const dbOf = new WeakMap<Activity, Database>()
+const dbOf = new WeakMap<Transfers, Database>()
 
 /** A fresh activity store over memory. */
-async function freshTxStorage(_storage: IStorageAdapter): Promise<Activity> {
+async function freshTxStorage(_storage: IStorageAdapter): Promise<Transfers> {
   const db = openDatabase(memoryBackend())
-  const activity = createActivity({ db })
-  dbOf.set(activity, db)
-  return activity
+  const transfers = createTransfers({ db })
+  dbOf.set(transfers, db)
+  return transfers
 }
 
 const tags = { resolveL2: async () => ({ l2Address: SENDER_L2 }) }
@@ -88,7 +88,7 @@ function scannedEvent(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
 }
 
 function scannerOver(
-  txStorage: Activity,
+  txStorage: Transfers,
   contacts: ReturnType<typeof createContactsByL2>,
   events: ScannedTransferEvent[],
 ): TransferEventScanner {

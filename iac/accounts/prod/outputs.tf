@@ -33,7 +33,12 @@ output "us_east_1_alert_topic_arn" {
   value       = module.us_east_1_alerts.arn
 }
 
-output "apex_links_function_arn" {
-  description = "The viewer-request function the site's distribution associates for short links."
-  value       = aws_cloudfront_function.apex_links.arn
+output "apex_distribution_id" {
+  description = "The zk.money + www distribution: the target of `aws cloudfront associate-alias`."
+  value       = aws_cloudfront_distribution.apex.id
+}
+
+output "apex_distribution_domain_name" {
+  description = "The apex distribution's CloudFront domain: the _zk.money / _www.zk.money TXT value an alias move checks."
+  value       = aws_cloudfront_distribution.apex.domain_name
 }

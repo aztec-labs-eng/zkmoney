@@ -90,12 +90,12 @@ describe("useRegistrationSpeed", () => {
     await render({ load: () => new Promise((resolve) => (answer = resolve)) })
     expect(seen.proverTip).toBeUndefined()
     await act(async () => seen.settle())
-    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard", FEE)
     expect(seen.choice.speed).toBe("standard")
     await act(async () => answer(loaded(600)))
     expect(seen.choice.offer?.proverTip).toBe(TIP)
     expect(seen.proverTip).toBe(0n)
-    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard")
+    expect(onCommit).toHaveBeenLastCalledWith(0n, "standard", FEE)
   })
 
   it("hands a claim the last commit's save, failure included", async () => {

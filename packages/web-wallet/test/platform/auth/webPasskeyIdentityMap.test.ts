@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   WebPasskeyIdentityMap,
+  backupRecordFor,
   hasOpeningBreadcrumb,
   hasRecordFor,
   listRetiredUsertagCandidates,
@@ -383,6 +384,42 @@ describe("WebPasskeyIdentityMap answered", () => {
       usertag: "alice",
       l2Address: "0xmoved",
     })
+  })
+})
+
+describe("WebPasskeyIdentityMap backup flag", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("is written once: a re-record, a reroot onto a set and a later reading all keep the first", async () => {
+    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    await map.upsert({ ...entry("a"), backupEligible: false })
+    await map.upsert({ ...entry("a"), backupEligible: true })
+    await map.setBackupEligible("a", true)
+    const pubkey = entry("a").pubkey
+    await map.upsert({ ...entry("a"), l2Address: "0xmoved", passkeySet: [pubkey, "cd".repeat(64)] })
+    expect(stored("a")).toMatchObject({ backupEligible: false, l2Address: "0xmoved" })
+    expect(backupRecordFor(committed().passkeyMap, "a")).toMatchObject({
+      backupEligible: false,
+      passkeySet: [pubkey, "cd".repeat(64)],
+    })
+  })
+
+  it("a reading fills a record without one; no entry, another RP's or an ended attempt get none", async () => {
+    const map = new WebPasskeyIdentityMap(deviceDb, RP)
+    await map.upsert(entry("a"))
+    await map.setBackupEligible("a", false)
+    expect(stored("a")).toMatchObject({ backupEligible: false })
+
+    await map.setBackupEligible("missing", false)
+    expect(await map.get("missing")).toBeUndefined()
+
+    await new WebPasskeyIdentityMap(deviceDb, "other.example").upsert(entry("b"))
+    await map.setBackupEligible("b", false)
+    expect(stored("b")).not.toHaveProperty("backupEligible")
+
+    await map.upsert(entry("c"))
+    await map.setBackupEligible("c", false, () => false)
+    expect(stored("c")).not.toHaveProperty("backupEligible")
   })
 })
 

@@ -8,15 +8,19 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   BalanceStorage,
   ContactStorage,
   TokenStorage,
+  fundingOf,
   readIdentity,
+  recordOf,
+  type PaylinkTransaction,
   type SipaDeposit,
+  type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -106,6 +110,8 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  // The fixture has no sync: a balance written once the session's balances start is its read.
+  void session().balances
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
     address: DEMO_L2_TOKEN,
@@ -135,10 +141,32 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
 }
 
-/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
+/**
+ * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
+ * link's row files its link and keeps its funding transfer.
+ */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity } = session()
-  for (const row of rows) await activity.insertPending({ ...row, networkId: DEMO_NETWORK_ID })
+  const { transfers, paylinks, operations } = session()
+  for (const tx of rows) {
+    const row = { ...tx, networkId: DEMO_NETWORK_ID }
+    const link = row as PaylinkTransaction
+    if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
+      await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
+      await transfers.record(fundingOf(row))
+    } else if (row.status === "pending" && row.action === "send") {
+      // This device's own send is its operation.
+      const { token, to = "", toTag } = row as TokenTransaction
+      const operationId = row.operationId ?? `demo-${row.txHash}`
+      const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
+      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      await operations.apply(operationId, {
+        type: "transfer",
+        transfer: { kind: "send", payload: { ...payload, to, toTag } },
+      })
+      if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
+      operations.release(operationId)
+    } else await transfers.record(row)
+  }
 }
 
 async function seedContactsAndRequests(

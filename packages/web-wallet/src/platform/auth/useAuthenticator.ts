@@ -16,6 +16,7 @@ import {
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
+import { backupPasskeySettingsEnabled } from "../../config/features"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {
@@ -80,6 +81,8 @@ export function createAuthService(
     ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, page.database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
+    // Windows Hello keeps the only copy, so it is offered only where a backup can be added.
+    withdrawnManagers: backupPasskeySettingsEnabled ? undefined : ["windows_hello"],
     onSessionSaved,
   })
 }

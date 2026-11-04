@@ -124,10 +124,10 @@ export async function checkFreshAddress(
     return { kind: "contract" }
   const local = localVerdict(target, settled(withdrawals, []), settled(contacts, []))
   if (local) return local
-  const activity =
+  const transfers =
     (nonce.status === "fulfilled" && nonce.value > 0) ||
     (balance.status === "fulfilled" && balance.value > 0n)
-  if (activity) return { kind: "history" }
+  if (transfers) return { kind: "history" }
   const answered = [nonce, balance, code, withdrawals, contacts].every(
     (r) => r.status === "fulfilled",
   )
