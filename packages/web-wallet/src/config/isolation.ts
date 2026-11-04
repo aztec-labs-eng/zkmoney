@@ -38,12 +38,14 @@ const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
 
 /**
  * The group as the launcher's `/svc/l1/<group>` path accepts it. An id outside that alphabet is
- * replaced by its hash, which keeps groups distinct.
+ * replaced by its hash, which keeps groups distinct; a kind outside it hashes the whole group.
  */
 export function groupPath(group: IsolationGroup): string {
   if (PATH_SAFE.test(group)) return group
+  const hash = (value: string) => keccak256(stringToHex(value)).slice(2, 42)
   const colon = group.indexOf(":")
-  return `${group.slice(0, colon)}:${keccak256(stringToHex(group.slice(colon + 1))).slice(2, 42)}`
+  const kind = colon > 0 ? group.slice(0, colon) : ""
+  return /^[a-z]+$/.test(kind) ? `${kind}:${hash(group.slice(colon + 1))}` : `group:${hash(group)}`
 }
 
 /** Whether this build keeps groups apart: the Desktop build alone. */

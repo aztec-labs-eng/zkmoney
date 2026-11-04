@@ -729,7 +729,15 @@ function groupTransport(
       timeoutMs,
       proxy ? (input, init) => fetch(`${String(input)}${proxy.path}`, init) : undefined,
     ),
-    ...(proxy ? { fetchOptions: { headers: { "X-Obsidion-L1-Upstream": proxy.upstream } } } : {}),
+    // A redirect would leave the launcher's path, so it fails instead.
+    ...(proxy
+      ? {
+          fetchOptions: {
+            headers: { "X-Obsidion-L1-Upstream": proxy.upstream },
+            redirect: "error" as const,
+          },
+        }
+      : {}),
   })
   return (params) => {
     const transport = base(params)
