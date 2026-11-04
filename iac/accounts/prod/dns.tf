@@ -165,7 +165,7 @@ locals {
 # aliases work: targets resolve by DNS name, not ownership.
 
 locals {
-  a_alias_records = {
+  cloudfront_a_records = {
     "old" = "d1duyizygu40we.cloudfront.net"
   }
 
@@ -248,7 +248,7 @@ resource "aws_route53_record" "mx" {
 }
 
 resource "aws_route53_record" "cloudfront_a" {
-  for_each = local.a_alias_records
+  for_each = local.cloudfront_a_records
   zone_id  = aws_route53_zone.zk_money.zone_id
   name     = each.key
   type     = "A"
