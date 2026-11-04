@@ -1,6 +1,6 @@
 import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   exceedsBalance,
@@ -85,8 +85,12 @@ export function NewLinkScreen() {
 
   const [phase, setPhase] = useState<Phase>("amount")
   const previousPhase = PREVIOUS_PHASE[phase]
-  const [amount, setAmount] = useState("")
-  const [note, setNote] = useState("")
+  // Demo: `?amount=&note=` pre-fills the first step under the same rules as typing, once per mount.
+  const [params] = useSearchParams()
+  const [amount, setAmount] = useState(() => decimalInput(params.get("amount") ?? ""))
+  const [note, setNote] = useState(() =>
+    truncateUtf8(params.get("note") ?? "", PAYLINK_MEMO_MAX_BYTES),
+  )
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")

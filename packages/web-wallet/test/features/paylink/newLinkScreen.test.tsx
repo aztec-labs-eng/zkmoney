@@ -8,6 +8,7 @@ import { fireEvent } from "../../../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
 import { asOperation } from "../../support/handOff"
 import { subscribeErrorModal } from "../../../src/errors/errorModal"
+import { PAYLINK_MEMO_MAX_BYTES } from "@obsidion/sdk"
 
 let location: ReturnType<typeof useLocation>
 function LocationProbe() {
@@ -44,6 +45,7 @@ type Opts = {
   voucher?: boolean
   email?: string
   senderTag?: string
+  memo?: string
 }
 const link = {
   url: "https://wallet/link#frag",
@@ -115,10 +117,10 @@ describe("NewLinkScreen", () => {
     vi.clearAllMocks()
   })
 
-  const mount = () =>
+  const mount = (path = "/create") =>
     act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/create"]}>
+        <MemoryRouter initialEntries={[path]}>
           <LocationProbe />
           <Routes>
             <Route path="/create" element={<NewLinkScreen />} />
@@ -128,10 +130,10 @@ describe("NewLinkScreen", () => {
       )
     })
   /** The ticket offer is read on mount, so a test that sets one opens the screen afresh. */
-  const remount = async () => {
+  const remount = async (path?: string) => {
     act(() => root.unmount())
     root = createRoot(container)
-    await mount()
+    await mount(path)
   }
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
@@ -148,6 +150,43 @@ describe("NewLinkScreen", () => {
     await act(async () => button("Confirm")?.click())
     expect(button("Create paylink")).toBeDefined()
   }
+
+  describe("pre-filled from the link", () => {
+    const inputs = () => [...container.querySelectorAll("input")]
+
+    it("fills the amount and note and creates nothing on open", async () => {
+      await remount("/create?amount=20&note=For%20%40alice")
+      expect(inputs()[0].value).toBe("20")
+      expect(inputs()[1].value).toBe("For @alice")
+      expect(button("Next")?.disabled).toBe(false)
+      expect(createSponsoredLink).not.toHaveBeenCalled()
+    })
+
+    it("keeps an amount the field would refuse, with Next blocked", async () => {
+      await remount("/create?amount=1e3")
+      expect(inputs()[0].value).toBe("1e3")
+      expect(button("Next")?.disabled).toBe(true)
+    })
+
+    it("cuts an over-long note to the memo limit, as typing does", async () => {
+      const long = "é".repeat(PAYLINK_MEMO_MAX_BYTES)
+      await remount(`/create?amount=5&note=${encodeURIComponent(long)}`)
+      const note = inputs()[1].value
+      expect(new TextEncoder().encode(note).length).toBeLessThanOrEqual(PAYLINK_MEMO_MAX_BYTES)
+      expect(long.startsWith(note) && note.length > 0).toBe(true)
+    })
+
+    it("creates the link with the user's edits, not the link's values", async () => {
+      await remount("/create?amount=20&note=For%20%40alice")
+      await act(async () => setInput("25"))
+      await act(async () => button("Next")?.click())
+      await act(async () => button("Confirm")?.click())
+      await act(async () => button("Create paylink")?.click())
+      expect(createSponsoredLink).toHaveBeenCalledOnce()
+      expect(createSponsoredLink.mock.lastCall?.[1]).toBe("25")
+      expect(createSponsoredLink.mock.lastCall?.[3].memo).toBe("For @alice")
+    })
+  })
 
   describe("the creator's tag on the link", () => {
     const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')
