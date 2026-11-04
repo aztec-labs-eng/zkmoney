@@ -2,12 +2,10 @@
  * Storage migration: the request payment holds older builds kept in `localStorage`, carried into
  * device state once. Remove when no supported build keeps them in `localStorage`.
  */
-import { deviceStorage } from "../rollupStorage"
-
 /** The holds older builds kept in `localStorage` under `key`. */
 export function olderPayments(key: string): string | null {
   try {
-    return deviceStorage.getItem(key)
+    return localStorage.getItem(key)
   } catch {
     return null
   }
@@ -39,7 +37,7 @@ function entries(raw: string): Record<string, unknown> {
 
 export function dropOlderPayments(key: string): void {
   try {
-    deviceStorage.removeItem(key)
+    localStorage.removeItem(key)
   } catch (err) {
     console.warn("[device] the older payment holds stay until the next load", err)
   }

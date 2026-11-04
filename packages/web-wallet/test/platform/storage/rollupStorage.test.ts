@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   __resetActiveRollupForTests,
-  DEVICE_KEYS,
+  DEVICE_STORAGE_KEYS,
   activeRollup,
   deviceStorage,
   setActiveRollup,
 } from "../../../src/platform/storage/rollupStorage"
+import { PREF_KEYS } from "../../../src/platform/storage/deviceKeys"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeWalletStore, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { removeOldWalletKeys } from "../../../src/platform/storage/storageMigrations/oldLocalStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
@@ -27,11 +29,19 @@ const OLD_WALLET_KEYS = [
   "rollup.8.obsidion-google-callback-alive:abc",
   "zkm_wallet_imported.7",
   "wagmi.store",
+  // Reservations no build reads.
+  "webwallet.handoff",
+  "webwallet.hide-withdraw-privacy-disclaimer",
 ]
 
-/** What must survive: device keys, third-party keys and the active partition's relay entries. */
+/**
+ * What must survive: device keys, the older preferences and payment holds device state carries,
+ * third-party keys and the active partition's relay entries.
+ */
 const KEPT_KEYS = [
-  ...DEVICE_KEYS,
+  ...DEVICE_STORAGE_KEYS,
+  ...Object.values(PREF_KEYS),
+  "webwallet.unresolved-payments",
   "rk-recent",
   "rollup.analytics.setting",
   "rollup.7.other-library.state",
@@ -83,16 +93,20 @@ describe("the active rollup and device keys", () => {
     expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
-  describe("deviceStorage", () => {
-    it("refuses a key that is not a device key", () => {
-      expect(() => deviceStorage.getItem("webwallet.identity")).toThrow(/not a device key/)
-      expect(() => deviceStorage.setItem("webwallet.identity", "x")).toThrow(/not a device key/)
-    })
-  })
+  // Checked by the compiler; never run.
+  const misuse = () => {
+    // @ts-expect-error a preference lives in device state
+    deviceStorage.setItem("webwallet.hide-balances", "true")
+    // @ts-expect-error a tab key is one of the named families
+    tabStash.set("obsidion.pending", "x")
+  }
+  void misuse
 
   describe("removeOldWalletKeys", () => {
-    const seed = (keys: readonly string[]) => {
-      for (const key of keys) localStorage.setItem(key, "v")
+    /** Each key holds "v"; a relay result holds the time it was written. */
+    const seed = (keys: readonly string[], createdAt = Date.now()) => {
+      for (const key of keys)
+        localStorage.setItem(key, key.includes("callback:") ? JSON.stringify({ createdAt }) : "v")
     }
 
     it("deletes every old wallet key and keeps device, third-party and live relay keys", () => {
@@ -101,9 +115,14 @@ describe("the active rollup and device keys", () => {
       expect(Object.keys(localStorage).sort()).toEqual([...KEPT_KEYS].sort())
     })
 
-    it("keeps the keys the wallet writes outside this module", () => {
-      expect(DEVICE_KEYS.has("webwallet.passkeyEnv")).toBe(true)
-      for (const key of ["zkm_bid", "zkm_sid", "zkm_rid"]) expect(DEVICE_KEYS.has(key)).toBe(true)
+    it("removes a relay result past its sign-in timeout or unreadable, with its beacon", () => {
+      const live = ["rollup.7.obsidion-google-callback-alive:beacon-only"]
+      seed(live)
+      seed(["rollup.7.obsidion-google-callback:old"], Date.now() - 6 * 60_000)
+      localStorage.setItem("rollup.7.obsidion-google-callback-alive:old", "0")
+      localStorage.setItem("rollup.7.obsidion-google-callback:bad", "{")
+      removeOldWalletKeys()
+      expect(Object.keys(localStorage)).toEqual(live)
     })
 
     it("with names, removes only those keys, at the top level and in every partition", () => {
