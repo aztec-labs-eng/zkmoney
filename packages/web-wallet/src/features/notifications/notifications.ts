@@ -3,7 +3,7 @@ import {
   NOTIFICATION_WINDOW_MS,
   reorgFailedId,
   timeKey,
-  type Activity,
+  type Transfers,
   derived,
   memoryStore,
   reorgEvent,
@@ -12,20 +12,23 @@ import {
   type Milestones,
   type NotificationEvent,
   type Notifications,
+  type Operations,
   type NotificationSources,
   type NotificationState,
+  type PaylinkRecord,
+  type Paylinks,
   type ReadonlyStore,
+  type PendingRegistrationRecord,
   type RecordSet,
   type Sourced,
+  type WalletIdentity,
   type Transaction,
 } from "@obsidion/front-core"
 import { mergedRows } from "../../ui/activity/feedSources"
 import { wallClock } from "../../lib/clock"
-import { pendingRegistrations, type FeedBase } from "../../ui/activity/feedSources"
-import type { WalletIdentity } from "../identity/walletIdentity"
+import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
-import { endedOperations, runningOperations } from "../operations/operations"
 
 export async function recordReorgOutcome(
   notifications: Notifications,
@@ -53,23 +56,27 @@ function waitsOver(milestones: Pick<Milestones, "after">, after: After): Readonl
   return over.readonly
 }
 
-/** The bell's entries read off an activity row: a receive by its time, a claim by its claim time. */
+/** The bell's entries read off a row or link: a receive by its time, a claim by its claim time. */
 const ROW_ENTRIES = ["transfer:receive:", "paylink:claimed:"]
 
-const UNREAD_ROWS: RecordSet<Transaction> = { records: [], loaded: false, failed: false }
+/** What the bell reads off activity and the links. */
+export type BellRows = RecordSet<Transaction> & { links: readonly PaylinkRecord[] }
+
+const UNREAD_ROWS: BellRows = { records: [], links: [], loaded: false, failed: false }
 
 /**
- * The activity rows the bell reads: receives and claims from 24 hours before its oldest unread one,
- * which settled within the window of when it first showed, and the escrowed links. The range is set
- * once the unread notifications load.
+ * The activity rows and links the bell reads: receives from 24 hours before its oldest unread one,
+ * which settled within the window of when it first showed, and the links claimed since then or
+ * still in escrow. The range is set once the unread notifications load.
  */
 export function bellRows(
-  activity: Pick<Activity, "query">,
+  transfers: Pick<Transfers, "query">,
+  paylinks: Pick<Paylinks, "query">,
   notifications: Pick<Notifications, "unread">,
-  open: ReadonlyStore<RecordSet<Transaction>>,
-): ReadonlyStore<RecordSet<Transaction>> {
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>,
+): ReadonlyStore<BellRows> {
   const shown = memoryStore(UNREAD_ROWS)
-  let rows: ReadonlyStore<RecordSet<Transaction>> | undefined
+  let rows: ReadonlyStore<BellRows> | undefined
   let offs: (() => void)[] = []
   let watchers = 0
   const settle = () => {
@@ -83,11 +90,13 @@ export function bellRows(
         since = Math.min(since, state.firstSeenAt)
     }
     const after = timeKey(since - NOTIFICATION_WINDOW_MS)
-    rows = mergedRows([
-      activity.query("time", { after }),
-      activity.query("claimed", { after }),
-      open,
-    ])
+    const links = mergedRows([open, paylinks.query("claimed", { after })])
+    rows = derived([transfers.query("time", { after }), links] as const, (rows, links) => ({
+      ...rows,
+      links: links.records,
+      loaded: rows.loaded && links.loaded,
+      failed: rows.failed || links.failed,
+    }))
     offs.push(rows.subscribe(settle))
     settle()
   }
@@ -114,32 +123,36 @@ export function bellRows(
   }
 }
 
-/** The records the bell's entries are read from: `rows` are the activity rows it reads. */
+/** The records the bell's entries are read from: `rows` are the activity rows and links read. */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
-  rows: ReadonlyStore<RecordSet<Transaction>>,
+  rows: ReadonlyStore<BellRows>,
   identity: ReadonlyStore<Sourced<WalletIdentity | null>>,
   milestones: Pick<Milestones, "after">,
+  registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
+  operations: Pick<Operations, "ended" | "running">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
       feed,
       rows,
-      pendingRegistrations(),
+      registrationRecords,
       identity,
-      endedOperations,
-      runningOperations,
+      operations.ended,
+      operations.running,
       waitsOver(milestones, BELL_AFTER),
     ] as const,
     (feed, rows, registrations, identity, ended, running, started) => ({
       rows: rows.records,
+      links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
       bridgeIns: feed.bridgeIns,
       upgrades: feed.upgrades,
       processing: feed.processing,
-      registrations: registrations.records,
+      // Newest first: the bell speaks for the account's latest registration.
+      registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       account: identity.value?.address,
       operations: {
         ended: ended.filter(listsEnding),
@@ -156,7 +169,8 @@ export function notificationSources(
         feed.withdrawals.hydrated &&
         feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
-        registrations.hydrated &&
+        registrations.loaded &&
+        !registrations.failed &&
         identity.loaded &&
         started,
     }),

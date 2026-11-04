@@ -17,11 +17,15 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
-import type { submitViaDesktopBridge } from "../../platform/desktopBridge"
-import type { getL1Clients } from "./l1Wallet"
+import {
+  DesktopSendUnresolvedError,
+  type submitViaDesktopBridge,
+} from "../../platform/desktopBridge"
+import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
-import type { loadDepositDisplayFacts } from "./loadDepositFacts"
-import type { DepositAddress, DepositStage } from "./sipaAddresses"
+import type { loadDepositDisplayFacts } from "../sipa/loadDepositFacts"
+import type { DepositStage } from "./sipaAddresses"
+import type { DepositAddress } from "../sipa/depositTarget"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */
 const SANDBOX_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -121,6 +125,26 @@ export interface FundDepositParams {
    * may follow, or reject so the send is refused.
    */
   beforeApprove?: (submission: string) => Promise<void>
+  /**
+   * Browser wallet only: runs right before the wallet prompt. It must resolve once it has durably
+   * recorded that a send may follow, or reject so the send is refused.
+   */
+  beforeSend?: () => Promise<void>
+}
+
+const BROWSER = "browser:"
+
+/** The id a hold saved before a browser wallet's prompt carries. */
+export const browserSubmission = () => `${BROWSER}${crypto.randomUUID()}`
+
+/**
+ * Whether a funding that failed ends the hold saved under `submission`: a desktop one's, unless the
+ * helper's send stayed unresolved; a browser wallet's only on the wallet's refusal, since any other
+ * failure may follow its broadcast.
+ */
+export function holdEnds(submission: string, e: unknown): boolean {
+  if (submission.startsWith(BROWSER)) return isWalletRejection(e)
+  return !(e instanceof DesktopSendUnresolvedError)
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */
@@ -257,6 +281,7 @@ export async function fundDeposit(
   const balance = await deps.balance(account, token)
   if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
   await params.preflight({ feeDisplay })
+  await params.beforeSend?.()
 
   onStage("sending")
   const txHash = await walletClient.writeContract({

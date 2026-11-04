@@ -8,29 +8,33 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  AccountStorage,
   BalanceStorage,
   ContactStorage,
   TokenStorage,
+  fundingOf,
+  readIdentity,
+  recordOf,
+  type PaylinkTransaction,
   type SipaDeposit,
+  type TokenTransaction,
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig } from "../config/env"
 import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
-import { loadWalletIdentity, saveWalletIdentity } from "../features/identity/walletIdentity"
-import { getAuthService } from "../platform/auth/useAuthenticator"
+import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { contactsWriteLock } from "../platform/storage/contactsLock"
 import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { activeNamespace, session, switchSession } from "../platform/session"
+import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
+import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -63,6 +67,8 @@ import {
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import { mockOnboarding as onboardingMock } from "./mockOnboarding"
+import { demoDepositAddress } from "./demoDeposit"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -83,30 +89,31 @@ async function resetWalletStorage(): Promise<void> {
  * `getSecretKey()` (and the stealth-key derivation the recovery flow runs on it) answers normally.
  * The breadcrumb + identity record are what the wallet route gate reads.
  */
-async function seedIdentity(rpId: string): Promise<void> {
-  await getAuthService().commitSecret({
+async function seedIdentity(page: Page, rpId: string): Promise<void> {
+  await page.auth.commitSecret({
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
   })
-  await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).upsert({
+  await new WebPasskeyIdentityMap(page.database, rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await AccountStorage.get(new WebStorageAdapter()).setAccount({
-    name: DEMO_HANDLE,
+  await signedInAccount().save({
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signKeyConfig: {
       type: AUTH_TYPE.WEB_AUTHN,
       webauthnData: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
     },
   })
-  await saveWalletIdentity({ handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
 }
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
 async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+  // The fixture has no sync: a balance written once the session's balances start is its read.
+  void session().balances
   const adapter = new WebStorageAdapter()
   await TokenStorage.get(adapter).addToken({
     address: DEMO_L2_TOKEN,
@@ -143,10 +150,32 @@ async function seedBridgeIns(now: number): Promise<void> {
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.create(record)
 }
 
-/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
+/**
+ * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
+ * link's row files its link and keeps its funding transfer.
+ */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity } = session()
-  for (const row of rows) await activity.insertPending({ ...row, networkId: DEMO_NETWORK_ID })
+  const { transfers, paylinks, operations } = session()
+  for (const tx of rows) {
+    const row = { ...tx, networkId: DEMO_NETWORK_ID }
+    const link = row as PaylinkTransaction
+    if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
+      await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
+      await transfers.record(fundingOf(row))
+    } else if (row.status === "pending" && row.action === "send") {
+      // This device's own send is its operation.
+      const { token, to = "", toTag } = row as TokenTransaction
+      const operationId = row.operationId ?? `demo-${row.txHash}`
+      const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
+      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
+      await operations.apply(operationId, {
+        type: "transfer",
+        transfer: { kind: "send", payload: { ...payload, to, toTag } },
+      })
+      if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
+      operations.release(operationId)
+    } else await transfers.record(row)
+  }
 }
 
 async function seedContactsAndRequests(
@@ -170,12 +199,13 @@ async function seedContactsAndRequests(
  * handle AND the breadcrumb of a passkey that opens it. An onboarding that died between the two
  * leaves only the breadcrumb, and the passkey behind it is still a real account key.
  */
-async function foreignWalletState(rpId: string): Promise<string | null> {
-  const identity = loadWalletIdentity()
+async function foreignWalletState(page: Page, rpId: string): Promise<string | null> {
+  await page.device.load()
+  const identity = await readIdentity(page.database.scoped(activeNamespace(page.device).prefix))
   if (identity && identity.address !== DEMO_L2_ADDRESS) {
     return `a wallet identity ("${identity.handle}")`
   }
-  const opening = await new WebPasskeyIdentityMap(new WebStorageAdapter(), rpId).getOpeningRecord()
+  const opening = await new WebPasskeyIdentityMap(page.database, rpId).getOpeningRecord()
   if (opening && opening.l2Address !== DEMO_L2_ADDRESS) return "a passkey for another account"
   return null
 }
@@ -199,12 +229,16 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-/** Seeds the scenario; false when this origin holds a real wallet and was left untouched. */
-export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
+/**
+ * Seeds the scenario on a page it builds; null when this origin holds a real wallet and was left
+ * untouched.
+ */
+export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   const config = getConfig()
+  const page = openPage(config, { onboardingMock, demoDepositAddress })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
-  const foreign = await foreignWalletState(config.rpId)
+  const foreign = await foreignWalletState(page, config.rpId)
   if (foreign) {
     console.error(
       `[demo] refusing to seed: this origin already holds ${foreign}. ` +
@@ -212,7 +246,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
         "Booting the real app.",
     )
     disableDemoMode()
-    return false
+    return null
   }
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
@@ -222,18 +256,19 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
   console.info(demoHelp())
 
   await resetWalletStorage()
+  await page.device.load()
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  switchSession(activeNamespace())
+  await followSavedSession(page.device, pageSessionDeps(page))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId))
-    return true
+    return page
   }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
-  await seedIdentity(config.rpId)
+  await seedIdentity(page, config.rpId)
   await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
@@ -255,5 +290,5 @@ export async function seedDemo(scenario: DemoScenario): Promise<boolean> {
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,
     )
   }
-  return true
+  return page
 }

@@ -15,7 +15,7 @@ import {
   type BridgeActivityItem,
   type NotificationAbout,
   type NotificationEntry,
-  type PaylinkTransaction,
+  type PaylinkRecord,
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { profileBridge } from "../features/deposit/bridgeChains"
@@ -58,7 +58,7 @@ function receiveFrom(tx: TokenTransaction): string {
   return addr ? truncateMiddle(addr, 15) : copy.receive.unknown
 }
 
-const paylinkAmount = (tx: PaylinkTransaction | undefined) =>
+const paylinkAmount = (tx: PaylinkRecord | undefined) =>
   tx?.token ? fmt(copy.paylink.amount, { amount: dollars(tx.amountAtomic, tx.token.decimals) }) : ""
 
 const savingsOf = (item: BridgeActivityItem) =>
@@ -241,7 +241,9 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
     case "reclaimable":
       return {
         title: copy.paylink.reclaimable,
-        description: fmt(copy.paylink.reclaimableDescription, { amount: paylinkAmount(about.tx) }),
+        description: fmt(copy.paylink.reclaimableDescription, {
+          amount: paylinkAmount(about.link),
+        }),
       }
     case "migrationResiduals":
       return {
@@ -300,11 +302,11 @@ export function notificationText(entry: Pick<NotificationEntry, "about">): Notif
         }),
       }
     case "paylinkClaimed": {
-      const { tx } = about
-      const to = tx.flavor !== "direct" && tx.to ? fmt(copy.paylink.to, { to: tx.to }) : ""
+      const { link } = about
+      const to = link.flavor !== "direct" && link.to ? fmt(copy.paylink.to, { to: link.to }) : ""
       return {
         title: copy.paylink.claimed,
-        description: fmt(copy.paylink.claimedDescription, { amount: paylinkAmount(tx), to }),
+        description: fmt(copy.paylink.claimedDescription, { amount: paylinkAmount(link), to }),
       }
     }
     case "operation":

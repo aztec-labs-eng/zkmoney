@@ -3,7 +3,7 @@ import { ContactRow, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../../ui/format"
 import type { SavedL1Wallet } from "../../withdraw/savedL1Wallets"
-import type { useL1Wallet } from "../l1Wallet"
+import type { useL1Wallet } from "../../../session/l1Wallet"
 import copy from "./ChangeWalletPicker.copy"
 import styles from "../../../ui/flow/flow.module.css"
 

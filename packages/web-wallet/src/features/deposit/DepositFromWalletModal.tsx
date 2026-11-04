@@ -2,7 +2,13 @@ import { Modal } from "../../ui/Modal"
 import { useEffect, useState, type ReactNode } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
-import { depositLimits, floorToTypeable, type UsdValuation } from "@obsidion/front-core"
+import { errorMessage } from "../../errors/catalog"
+import {
+  depositLimits,
+  floorToTypeable,
+  WalletError,
+  type UsdValuation,
+} from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -28,22 +34,23 @@ import {
   InsufficientL1BalanceError,
   type L1TokenBalance,
 } from "./l1DepositTokenBalance"
-import { isWalletRejection, type useL1Wallet } from "./l1Wallet"
+import { isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
+import { browserSubmission, holdEnds } from "./fundDeposit"
 import {
   depositCreditNote,
   settlementOf,
   useDepositTokens,
   type DepositTokenOption,
-} from "./loadDepositFacts"
-import { session } from "../../platform/session"
-import type { DepositAddress, DepositStage } from "./sipaAddresses"
-import type { DepositTarget } from "./depositTarget"
+} from "../sipa/loadDepositFacts"
+import { session } from "../../session/session"
+import type { DepositStage } from "./sipaAddresses"
+import type { DepositAddress } from "../sipa/depositTarget"
+import type { DepositTarget } from "../sipa/depositTarget"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 import { FundingCapacityPanel } from "./FundingCapacityPanel"
 import type { UnknownCapacityPolicy } from "./fundingCapacity"
 import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
 import { useFundingCapacity } from "./useFundingCapacity"
-import { UnresolvedSendHeldError, UnresolvedSendStorageError } from "./unresolvedSend"
 import {
   useWalletPrompt,
   useWalletPromptStall,
@@ -93,6 +100,9 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
     return undefined
   }
 }
+/** The approval's hold could not be saved, or another send's hold refused it. */
+const isHoldRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
 
 /**
  * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
@@ -167,11 +177,12 @@ export function DepositFromWalletModal({
    */
   onSendUnresolved: () => void
   /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id; it must resolve once it has
-   * durably recorded that a send may follow, or reject so nothing is approved.
+   * Runs before the desktop helper is approved to send, with the desktop submission id, and, for a payer, before the
+   * browser wallet's prompt, with an id for that send. It must resolve once it has durably recorded that a send may
+   * follow, or reject so nothing is approved.
    */
   onApproving: (submission: string) => Promise<void>
-  /** The desktop submission `onApproving` ran for ended before any approval: nothing was sent under it. */
+  /** The submission `onApproving` ran for ended before any approval: nothing was sent under it. */
   onNotApproved: (submission: string) => void
   /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
@@ -374,6 +385,13 @@ export function DepositFromWalletModal({
           approving = submission
           return onApproving(submission)
         },
+        // A payer's hold is saved before the wallet prompt: the page may close before the hash.
+        beforeSend: payee
+          ? () => {
+              approving = browserSubmission()
+              return onApproving(approving)
+            }
+          : undefined,
         preflight: (fresh) =>
           runFundingPreflight({
             store,
@@ -410,9 +428,7 @@ export function DepositFromWalletModal({
         setPhase("ready")
         return
       }
-      if (approving && !submitted && !(e instanceof DesktopSendUnresolvedError)) {
-        onNotApproved(approving)
-      }
+      if (approving && !submitted && holdEnds(approving, e)) onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || isWalletRejection(e))) {
         setPhase("ready")
         return
@@ -428,14 +444,18 @@ export function DepositFromWalletModal({
         setPhase("form")
         return
       }
+      // Stopped before any transfer: the form shows why.
+      if (isHoldRefusal(e)) {
+        setPreflightNote(errorMessage(e))
+        setPhase("form")
+        return
+      }
       // Stopped before any transfer: the form shows the new capacity and fee.
       if (
         e instanceof FundingPreflightError ||
         e instanceof DesktopRecheckTimeoutError ||
         e instanceof DesktopBridgeUpdateRequiredError ||
-        e instanceof DesktopSendOpenError ||
-        e instanceof UnresolvedSendStorageError ||
-        e instanceof UnresolvedSendHeldError
+        e instanceof DesktopSendOpenError
       ) {
         if (e instanceof FundingPreflightError && e.reason === "quote-changed") onFeeChanged?.()
         setPreflightNote(e.message)

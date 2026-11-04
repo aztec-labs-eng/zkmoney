@@ -3,11 +3,11 @@ import { bridgeInSentAs, useStore } from "@obsidion/front-core"
 import { TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../../config/env"
 import { Modal } from "../../../ui/Modal"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { useSavedL1Wallets } from "../../withdraw/savedL1Wallets"
 import { BridgeInStatus, bridgeInUnits } from "../BridgeInStatus/BridgeInStatus"
 import { bridgeLanding, profileBridge } from "../bridgeChains"
-import { useDepositTokens } from "../loadDepositFacts"
+import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import copy from "../sendFromWallet.copy"
 
 /** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */

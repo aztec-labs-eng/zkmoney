@@ -14,14 +14,11 @@ import { openMigrationDialog } from "../../migration/migrationDialog"
 import { SourceBusyError } from "../../migration/migrationErrors"
 import { isFlowCancelled, runOperation } from "../../operations/operations"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
-import { useL1Wallet } from "../l1Wallet"
+import { useL1Wallet } from "../../../session/l1Wallet"
 import copy from "./FrozenDepositRefundModal.copy"
 import { refundFrozenDeposit } from "./frozenDepositRefund"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type StrandedFrozenDeposit,
-} from "./sipaRecovery"
+import type { StrandedFrozenDeposit } from "./sipaRecovery"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
 
 /** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({

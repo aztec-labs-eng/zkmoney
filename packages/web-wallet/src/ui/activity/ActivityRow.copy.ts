@@ -70,5 +70,6 @@ export default {
     tagPurchase: "Open tag purchase details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",
     bridgeIn: "Open bridge details",
+    registration: "Open registration deposit details",
   },
 } as const

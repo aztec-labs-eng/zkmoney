@@ -9,7 +9,7 @@ import {
 import { Modal } from "../../ui/Modal"
 import { PickerList } from "../../ui/PickerList"
 import { CoinIcon } from "./DepositAddressSheet"
-import type { DepositTokenOption } from "./loadDepositFacts"
+import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
 /** The coin the user sends, picked before the address; "Select token" is its own step. */
 export function DepositCoinModal({

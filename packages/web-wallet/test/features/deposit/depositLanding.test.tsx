@@ -29,7 +29,7 @@ vi.mock("../../../src/features/deposit/sipaGateway", () => ({
     depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
   }),
 }))
-vi.mock("../../../src/features/deposit/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
   const tokens = singleToken(MANIFEST_TOKEN, "TEST")
   return mockLoadDepositFacts(
@@ -67,7 +67,7 @@ vi.mock("../../../src/features/deposit/BridgeInModal", () => ({
   BridgeInModal: () => <div data-testid="bridge-sheet" />,
   SwitchAccountModal: () => null,
 }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   useL1Wallet: () => ({
     account: null,
     accounts: [],
@@ -82,10 +82,11 @@ vi.mock("../../../src/features/deposit/l1Wallet", () => ({
   }),
 }))
 
-const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen")
-const { saveWalletIdentity } = await import("../../../src/features/identity/walletIdentity")
+const { DepositScreen } = await import("../../../src/features/deposit/DepositScreen/DepositScreen")
+const { setIdentity } = await import("../../support/identity")
+const noClaim = () => async () => {}
 const { seedBootConfig } = await import("../../support/seedBootConfig")
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 const pending: BridgeInRecord = {
@@ -112,7 +113,7 @@ describe("DepositScreen landing", () => {
       root.render(
         <MemoryRouter initialEntries={[{ pathname: "/deposit", state }]}>
           <ScreeningProvider screener={passThroughScreener}>
-            <DepositScreen />
+            <DepositScreen claimName={noClaim} />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -124,7 +125,7 @@ describe("DepositScreen landing", () => {
   beforeEach(async () => {
     localStorage.clear()
     contacts.entries = []
-    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     const session = openTestSession({ wallet: {} })
     await session.bridgeIns.create(pending)
     container = document.createElement("div")

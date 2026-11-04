@@ -16,7 +16,7 @@ import type { ConfigBridge } from "@obsidion/config-client"
 import { BridgeInModal } from "../../../src/features/deposit/BridgeInModal"
 import { BridgeInStatus } from "../../../src/features/deposit/BridgeInStatus/BridgeInStatus"
 import copy from "../../../src/features/deposit/sendFromWallet.copy"
-import type { DepositTokenOption } from "../../../src/features/deposit/loadDepositFacts"
+import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const FRESH = `0x${"f0".repeat(20)}` as Address
@@ -29,7 +29,7 @@ const SPED_UP = `0x${"5e".repeat(32)}` as Hex
 const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
 
 const sent = vi.hoisted(() => ({ txs: [] as { to: string; data: string }[] }))
-vi.mock("../../../src/features/deposit/l1Wallet", () => ({
+vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: () => false,
   getL1Clients: async () => ({
     chain: { id: 8453 },
@@ -100,7 +100,7 @@ const live = vi.hoisted(() => ({
   create: undefined as ((record: BridgeInRecord) => Promise<BridgeInRecord>) | undefined,
   session: undefined as unknown,
 }))
-vi.mock("../../../src/platform/session", () => ({
+vi.mock("../../../src/session/session", () => ({
   useSession: () => live.session,
   session: () => live.session,
 }))

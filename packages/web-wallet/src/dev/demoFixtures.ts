@@ -298,7 +298,7 @@ const DEMO_PAYLINK = "https://zk.money/link#demo"
  * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
  * link still in its grace window (offers Cancel link), an email and a direct link past their
  * windows (offer Reclaim funds), and a claimed and a refunded row that offer neither. The settled two carry no
- * `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the flag. Their
+ * `paylink`: `markLinkClaimed` / `markLinkRefunded` scrub it as they set the flag. Their
  * status pill reads `paylinkStatusFor`, which never looks at the URL.
  */
 function creatorLinkRows(now: number): Omit<PaylinkTransaction, "id" | "amountAtomic">[] {

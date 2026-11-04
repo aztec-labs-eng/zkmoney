@@ -41,3 +41,4 @@ export * from "./metadataMigrationBinding"
 export * from "./resolverPayments"
 
 export * from "./refundableSavingsDeposits"
+export * from "./registrationRefunds"

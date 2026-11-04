@@ -44,7 +44,8 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
-  txRowView,
+  rowView,
+  type RowItem,
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
@@ -143,10 +144,10 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
   )
 }
 
-function TxRow({ item }: { item: Of<"tx"> }) {
+function TxRow({ item }: { item: RowItem }) {
   const host = useActivityHost()
   const phone = usePhoneLayout()
-  const row = txRowView(item)
+  const row = rowView(item)
   const figure = row.amount.replace(/^[+-]/, "")
   return (
     <ActivityListRow
@@ -471,6 +472,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
         />
       )
     case "tx":
+    case "link":
       return <TxRow item={item} />
     case "upgrade":
       return <UpgradeRow item={item} />
@@ -503,8 +505,21 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           ariaLabel={copy.aria.tagPurchase}
         />
       )
-    case "registration":
-      return <>{host.registrationNode}</>
+    case "registration": {
+      const entry = host.registration
+      return entry ? (
+        <ActivityListRow
+          counterparty={fmt(copy.counterparty.tag, { tag: entry.tag })}
+          counterpartyBadge={copy.badge.registration}
+          timestamp={rowTimestamp(entry.ts)}
+          amount={entry.amount}
+          statusLabel={copy.status.pending}
+          avatarIcon="arrow-down-circle"
+          onClick={entry.open}
+          ariaLabel={copy.aria.registration}
+        />
+      ) : null
+    }
     case "oldVersionWithdrawal":
       return <OldVersionWithdrawalRow item={item} />
     case "bridgeIn":

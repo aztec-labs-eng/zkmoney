@@ -6,8 +6,9 @@ import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import { DEPOSIT_PHASE_COPY } from "../../src/core/services/deposits/depositCopy"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { OperationRecord } from "../../src/core/services/operations/OperationStore"
-import type { PendingRegistrationRecord } from "../../src/core/services/registration/PendingRegistrationStore"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
+import type { OperationRecord } from "../../src/engine/operationTransition"
+import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
 import { WITHDRAWAL_PHASE_COPY } from "../../src/core/services/bridge/withdrawalCopy"
 import { createBridgeIns } from "../../src/engine/bridgeIns"
 import { openDatabase } from "../../src/engine/database"
@@ -80,25 +81,21 @@ const receive = (over: Partial<Transaction> = {}): Transaction =>
     ...over,
   } as Transaction)
 
-const paylink = (over: Partial<Transaction> = {}): Transaction =>
-  ({
-    id: "0xp1",
-    action: "pay",
-    emailPaymentAction: "pay",
-    flavor: "direct",
-    token,
-    amountAtomic: 5n * E18,
-    timestamp: NOW - 3 * 24 * HOUR,
-    status: "success",
-    txHash: "0xP1",
-    ...over,
-  } as Transaction)
+const paylink = (over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
+  id: "link1",
+  flavor: "direct",
+  token,
+  amountAtomic: 5n * E18,
+  timestamp: NOW - 3 * 24 * HOUR,
+  payToEmailSecret: "0xs1",
+  txHash: "0xP1",
+  ...over,
+})
 
 const op = (over: Partial<OperationRecord> = {}): OperationRecord => ({
   operationId: "op1",
   flow: "send",
   summary: "$1 to @bo",
-  scope: null,
   state: "failed",
   cause: "dropped",
   txHash: "0xS1",
@@ -111,6 +108,7 @@ const loaded = <T>(records: T[]) => ({ records, hydrated: true })
 
 const sources = (over: Partial<NotificationSources> = {}): NotificationSources => ({
   rows: [],
+  links: [],
   oldVersionWithdrawals: [],
   bridgeIns: { records: [], hydrated: true },
   deposits: loaded([]),
@@ -443,7 +441,8 @@ describe("registration entries", () => {
 describe("row entries", () => {
   it("reports a receive, and a claimed paylink at the time it was seen claimed", () => {
     const s = sources({
-      rows: [receive(), paylink({ isClaimed: true, claimedAt: NOW - 1000 } as never)],
+      rows: [receive()],
+      links: [paylink({ isClaimed: true, claimedAt: NOW - 1000 })],
     })
     expect(ids(s)).toEqual(["transfer:receive:0xr1", "paylink:claimed:0xp1"])
     expect(select(s).find((e) => e.id === "paylink:claimed:0xp1")?.timestampMs).toBe(NOW - 1000)
@@ -451,7 +450,7 @@ describe("row entries", () => {
 
   it("leaves out the creator's own claim, and counts a claim without a claimer as the chain's", () => {
     const claimed = (claimedBy?: "self" | "chain") =>
-      ids(sources({ rows: [paylink({ isClaimed: true, claimedBy } as never)] }))
+      ids(sources({ links: [paylink({ isClaimed: true, claimedBy })] }))
     expect(claimed("self")).toEqual([])
     expect(claimed("chain")).toEqual(["paylink:claimed:0xp1"])
     expect(claimed()).toEqual(["paylink:claimed:0xp1"])
@@ -464,7 +463,7 @@ describe("row entries", () => {
       kind: "claimReversed",
       data: { txHash: "0xP1" },
     })
-    expect(ids(sources({ rows: [paylink()] }), reversed)).toEqual([
+    expect(ids(sources({ links: [paylink()] }), reversed)).toEqual([
       "paylink:claimed:0xp1",
       "paylink:claim-reversed:0xp1",
     ])
@@ -558,7 +557,8 @@ describe("reorg notices", () => {
     expect(select(covered, seenAll(covered, events), events).map((e) => e.id)).toEqual([
       "operation:op1",
     ])
-    const settled = sources({ operations: { ended: [op({ state: "settled" })], running: [] } })
+    const sent = op({ state: "settled", cause: undefined })
+    const settled = sources({ operations: { ended: [sent], running: [] } })
     expect(select(settled, seenAll(settled, events), events).map((e) => e.id)).toContain(failed.id)
   })
 

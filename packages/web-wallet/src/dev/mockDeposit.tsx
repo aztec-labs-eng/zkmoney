@@ -24,12 +24,12 @@ import { isDemoMode } from "./demoFlag"
 import type { DepositFlowStep } from "../features/deposit/DepositFlow/DepositFlow"
 import type { CarriedAmount, SentDeposit } from "../features/deposit/DepositFromWalletModal"
 import { profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
-import type { useL1Wallet } from "../features/deposit/l1Wallet"
+import type { useL1Wallet } from "../session/l1Wallet"
 import {
   settlementDecimals,
   type DepositTokenOption,
   type DepositTokens,
-} from "../features/deposit/loadDepositFacts"
+} from "../features/sipa/loadDepositFacts"
 import type { DepositStage } from "../features/deposit/sipaAddresses"
 import type { LimitsTopic } from "../features/limits/aboutLimitsView"
 import type { SavedL1Wallet } from "../features/withdraw/savedL1Wallets"

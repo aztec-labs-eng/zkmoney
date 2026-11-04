@@ -8,7 +8,7 @@ import {
   settlementDecimals,
   settlementSymbol as settledSymbol,
   useDepositTokens,
-} from "./loadDepositFacts"
+} from "../sipa/loadDepositFacts"
 import { WaitingBlock } from "./WaitingBlock"
 import copy from "./sendFromWallet.copy"
 

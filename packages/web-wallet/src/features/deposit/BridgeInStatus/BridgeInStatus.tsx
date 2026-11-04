@@ -4,7 +4,7 @@ import { useStore, type BridgeInRecord } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import { fmt } from "../../../lib/fmt"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { WaitingBlock } from "../WaitingBlock"
 import copy from "../sendFromWallet.copy"
 

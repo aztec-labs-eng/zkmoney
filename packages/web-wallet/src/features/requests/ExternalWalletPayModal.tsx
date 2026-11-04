@@ -12,11 +12,13 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
   addressShareDecision,
+  bestEffort,
   depositTokenValuation,
   fixedAmountLimits,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  useStore,
   type AddressRoute,
   type RequestInlinePacket,
   type RequiredCredit,
@@ -31,7 +33,8 @@ import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
 import type { CarriedAmount } from "../deposit/DepositFromWalletModal"
 import { ChangeWalletPicker } from "../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
-import { useL1Wallet } from "../deposit/l1Wallet"
+import { useL1Wallet } from "../../session/l1Wallet"
+import { useSession } from "../../session/session"
 import { BridgeInModal } from "../deposit/BridgeInModal"
 import {
   bridgeInProvider,
@@ -50,7 +53,7 @@ import {
   settlementToken,
   useDepositTokens,
   type DepositTokenOption,
-} from "../deposit/loadDepositFacts"
+} from "../sipa/loadDepositFacts"
 import testIcon from "../../assets/deposit/ethereum.webp"
 import {
   OneTimeAddressPoints,
@@ -134,9 +137,10 @@ export function ExternalWalletPayModal({
   const [bridging, setBridging] = useState(!!mock?.seed?.bridge)
   const [bridgeOnConnect, setBridgeOnConnect] = useState(false)
   // A payment from this browser that nothing here can show settled: paying again could pay twice.
-  const [unresolved, setUnresolved] = useState(
-    () => !!mock?.seed?.unresolved || paymentHeld(config.network, payee),
-  )
+  const { database, device } = useSession()
+  const held = useStore(device, (state) => paymentHeld(state, config.network, payee))
+  const [unresolvedHere, setUnresolved] = useState(!!mock?.seed?.unresolved)
+  const unresolved = held || unresolvedHere
   // A mock's sheets start at its view once; reopened, they start the real way.
   const endMock = <A extends unknown[]>(then: (...args: A) => void) =>
     import.meta.env.DEV && mock
@@ -327,7 +331,7 @@ export function ExternalWalletPayModal({
         title="Pay again"
         buttonStyle="dark"
         onClick={() => {
-          clearPayment(config.network, payee)
+          void bestEffort("unknown", clearPayment(database, config.network, payee))
           setUnresolved(false)
         }}
       />
@@ -453,13 +457,8 @@ export function ExternalWalletPayModal({
             onChangeWallet={nav.changeWallet}
             onBack={() => setFundOpen(false)}
             onClose={close}
-            onSent={({ txHash }) => {
-              // Kept until the payer chooses to pay again: the transfer may still be pending.
-              try {
-                holdPayment(config.network, payee, txHash)
-              } catch (err) {
-                console.warn("[pay] could not keep the sent payment", err)
-              }
+            // The hold saved before the send stays until the payer chooses to pay again.
+            onSent={() => {
               setFundOpen(false)
               setSent(true)
             }}
@@ -472,8 +471,10 @@ export function ExternalWalletPayModal({
               setUnresolved(true)
               setFundOpen(false)
             }}
-            onApproving={async (submission) => holdPayment(config.network, payee, submission)}
-            onNotApproved={(submission) => clearPayment(config.network, payee, submission)}
+            onApproving={(submission) => holdPayment(database, config.network, payee, submission)}
+            onNotApproved={(submission) =>
+              void bestEffort("unknown", clearPayment(database, config.network, payee, submission))
+            }
             onFeeChanged={onFeeChanged}
             onConfirmed={onPaid}
           />
@@ -509,11 +510,10 @@ export function ExternalWalletPayModal({
             recipient={async () => payee}
             onSent={(originTxHash) => {
               // Kept until the payer chooses to pay again: the bridge may still be filling.
-              try {
-                holdPayment(config.network, payee, originTxHash)
-              } catch (err) {
-                console.warn("[pay] could not keep the bridged payment", err)
-              }
+              void bestEffort(
+                "unknown",
+                holdPayment(database, config.network, payee, originTxHash),
+              )
               setSent(true)
             }}
             origin={nav.origin}
@@ -525,7 +525,7 @@ export function ExternalWalletPayModal({
               // A bridge that ended short leaves the payment held: the payer chooses to pay again.
               setBridging(false)
               setSent(false)
-              setUnresolved(paymentHeld(config.network, payee))
+              setUnresolved(false)
               nav.restart()
             })}
             onChangeOrigin={nav.change}

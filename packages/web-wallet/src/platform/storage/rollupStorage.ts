@@ -23,7 +23,7 @@ export const DEVICE_KEYS: ReadonlySet<string> = new Set([
   "webwallet.ticket-intro-seen",
   "webwallet.passkeyEnv",
   "webwallet.handoff",
-  // A payer with no account has no wallet database.
+  // Older builds' payment holds: the page's device state carries them into the database once.
   "webwallet.unresolved-payments",
   // Read before the profile names a rollup, and a user's node choice outlives a roll.
   "webwallet.endpoints",

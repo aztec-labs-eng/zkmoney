@@ -3,7 +3,9 @@
  * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -13,6 +15,7 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
+import { operationRecord, testOperations } from "../../../support/operations"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -41,6 +44,16 @@ const link = () => ({
   rollupVersion: 1,
 })
 const linkParams = link()
+/** A create's link as the sdk prepares it. */
+const prepared = {
+  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+  secret: Fr.random(),
+  fallbackSecret: Fr.random(),
+  fallbackKeyHash: Fr.random(),
+  classId: Fr.ZERO,
+  chainId: 31337,
+  rollupVersion: 1,
+}
 // The escrow note the burn spends; the link itself carries no amount.
 let escrowAmount = parseUnits("120", 18)
 
@@ -69,7 +82,7 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   withdrawalExecutorFee: async () => FEE,
   withdrawalExecutor: async () => ({ fee: FEE }),
 }))
-vi.mock("../../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
 }))
@@ -79,11 +92,9 @@ vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
   historicSponsorTargets: vi.fn(),
   historicTokenContext: vi.fn(),
 }))
-vi.mock("../../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({
-    getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
-  }),
-}))
+const fakeAuth = () => ({
+  getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
+})
 const firePaylinkEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../../src/lib/analytics", () => ({
   analyticsEnabled: () => true,
@@ -130,10 +141,13 @@ const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsored
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError } = await import("@obsidion/front-core")
 const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/platform/session"
+  "../../../../src/session/session"
 )
-const { getOperationStore } = await import("../../../../src/features/operations/operations")
-beforeEach(() => void switchSession(activeNamespace()))
+const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+beforeEach(
+  () =>
+    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
+)
 afterEach(closeSession)
 const withdrawals = () => session().withdrawals
 const clearWithdrawals = () =>
@@ -259,9 +273,9 @@ describe("claimLinkToL1", () => {
       0,
     )
     expect(
-      getOperationStore()
-        .list()
-        .filter((op) => op.state === "local"),
+      testOperations()
+        .view.get()
+        .records.filter((op) => op.state === "local"),
     ).toHaveLength(0)
   })
 
@@ -277,7 +291,7 @@ describe("claimLinkToL1", () => {
     const record = await claimLinkToL1(d, "frag-direct", RECIPIENT, screener, vi.fn())
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
     expect(record.failure).toBeUndefined()
-    expect(getOperationStore().get(record.operationId!)).toMatchObject({
+    expect(operationRecord(record.operationId!)).toMatchObject({
       state: "sent",
       txHash: L2_TX,
     })
@@ -454,15 +468,16 @@ describe("a link's submit boundary", () => {
   const flows = [
     {
       name: "a create",
-      key: "activity",
+      key: "operations",
       sdk: sends.createSponsoredPaylink,
       at: 2,
+      prepared,
       result: L2_TX,
       send: () => createSponsoredLink(on(), "25"),
     },
     {
       name: "a claim",
-      key: "activity",
+      key: "operations",
       sdk: sends.claimSponsoredPaylink,
       at: 2,
       result: L2_TX,
@@ -470,7 +485,7 @@ describe("a link's submit boundary", () => {
     },
     {
       name: "a recovery",
-      key: "activity",
+      key: "operations",
       sdk: sends.refundSponsoredPaylink,
       at: 2,
       result: L2_TX,
@@ -498,9 +513,9 @@ describe("a link's submit boundary", () => {
     const db = watchWalletDb()
     let heldAtNode: boolean | undefined
     sdk.mockImplementationOnce(async (...args: unknown[]) => {
-      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, () => {
-        heldAtNode = db.holds(key, L2_TX)
-      })
+      const options = args[at] as WalletSendOptions
+      const prepared = "prepared" in flow ? flow.prepared : undefined
+      await sendLikeTheWallet(options, L2_TX, () => (heldAtNode = db.holds(key, L2_TX)), prepared)
       return result as never
     })
     await run(send)
@@ -512,7 +527,8 @@ describe("a link's submit boundary", () => {
     watchWalletDb().refuse(key, L2_TX)
     const sent = vi.fn()
     sdk.mockImplementationOnce(async (...args: unknown[]) => {
-      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent)
+      const prepared = "prepared" in flow ? flow.prepared : undefined
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent, prepared)
       return result as never
     })
     const err = await run(send)

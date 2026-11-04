@@ -30,12 +30,12 @@ import {
   getRetiredRollupSources,
   l1MulticallClient,
 } from "../../config/oxideTuple"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { withSourceSigner } from "../../platform/sourceGeneration"
-import { getActiveCredentialId, getActiveStorageId } from "../../platform/storage/activeStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { collectOnboardingKeys } from "../onboarding/oxideOnboarding"
+import { collectOnboardingKeys } from "../../session/account"
+import type { SessionDeps } from "../../session/session"
+import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
 import { sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
@@ -44,6 +44,7 @@ import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
+import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -75,6 +76,9 @@ export async function createWebMetadataMigration(params: {
   account: ObsidionAccount
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
+  auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
+  /** The session the run is for. */
+  own: Pick<SessionDeps, "device" | "namespace">
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -93,12 +97,13 @@ export async function createWebMetadataMigration(params: {
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
   const keys = await collectOnboardingKeys(params.account)
-  const storageId = getActiveStorageId()
-  const credentialId = getActiveCredentialId()
-  if (!storageId) throw new SessionChangedError()
+  const { own } = params
+  const storageId = own.namespace.id
+  const { credentialId } = own.device.get()
+  if (!storageId || !stillCommitted(own)) throw new SessionChangedError()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
-    if (getActiveStorageId() !== storageId || getActiveCredentialId() !== credentialId) {
+    if (!stillCommitted(own) || own.device.get().credentialId !== credentialId) {
       throw new SessionChangedError()
     }
   }
@@ -109,6 +114,7 @@ export async function createWebMetadataMigration(params: {
         { wallet: params.wallet, account: params.account },
         params.current,
         params.historic,
+        params.auth,
       )
     : undefined
   const sourceContext =
@@ -159,8 +165,7 @@ export async function createWebMetadataMigration(params: {
       return { deployment: undefined, route: undefined }
     }
   }
-  const paylinkRows = () =>
-    sourceLinkRows({ tuple: params.historic, current: params.current, storageId })
+  const paylinkRows = () => sourceLinkRows({ tuple: params.historic, current: params.current, own })
   const lockName = `${storageId}/${key}`
   const lock = <T>(fn: () => Promise<T>) =>
     navigator.locks.request(lockName, async () => {
@@ -233,7 +238,7 @@ export async function createWebMetadataMigration(params: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
       signChallenge: (digest, opts) => {
         checkSession()
-        return getAuthService().signMetadataChallenge(digest, opts)
+        return params.auth.signMetadataChallenge(digest, opts)
       },
     },
     source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {

@@ -9,11 +9,13 @@ import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
-import { getOperationStore, type OperationFlow } from "../../../src/features/operations/operations"
+import { type OperationFlow } from "../../../src/features/operations/operations"
 import {
   OperationHandOff,
   type OperationHandOffHandle,
 } from "../../../src/features/operations/OperationHandOff"
+import { openTestSession } from "../../support/session"
+import { operationRecord, testOperations } from "../../support/operations"
 
 const hash = `0x${"ab".repeat(32)}`
 
@@ -23,6 +25,7 @@ let onLeave: ReturnType<typeof vi.fn>
 let ids: string[]
 
 beforeEach(() => {
+  openTestSession()
   container = document.createElement("div")
   root = createRoot(container)
   onLeave = vi.fn()
@@ -30,16 +33,16 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
-  for (const id of ids) await getOperationStore().remove(id)
+  for (const id of ids) await testOperations().remove(id)
 })
 
 async function begin(operationId: string, flow: OperationFlow = "send", parent?: string) {
   ids.push(operationId)
   await act(async () => {
-    await getOperationStore().begin({ operationId, flow, summary: "$25", scope: null, parent })
+    await testOperations().begin({ operationId, flow, summary: "$25", parent })
   })
 }
-const store = () => getOperationStore()
+const store = () => testOperations()
 const render = () => act(async () => root.render(<OperationHandOff onLeave={onLeave} />))
 
 describe("OperationHandOff", () => {
@@ -54,9 +57,9 @@ describe("OperationHandOff", () => {
     await act(async () => provingProgress.emitSigningEnd())
     expect(onLeave).toHaveBeenCalledOnce()
     // Its record now reports a failure before proving, since the screen is gone.
-    expect(store().get("op-a")?.handedOffAt).toBeDefined()
-    await act(async () => store().markSent("op-a", hash))
-    await act(async () => store().settle("op-a", hash))
+    expect(operationRecord("op-a")?.handedOffAt).toBeDefined()
+    await act(async () => store().apply("op-a", { type: "sent", txHash: hash }))
+    await act(async () => store().apply("op-a", { type: "settled", txHash: hash, at: Date.now() }))
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
@@ -76,7 +79,7 @@ describe("OperationHandOff", () => {
     expect(onLeave).not.toHaveBeenCalled()
     await prepared(true)
     expect(onLeave).toHaveBeenCalledOnce()
-    expect(store().get("op-prepared")?.handedOffAt).toBeDefined()
+    expect(operationRecord("op-prepared")?.handedOffAt).toBeDefined()
   })
 
   it("leaves when a flow with no ceremony starts proving", async () => {
@@ -89,13 +92,15 @@ describe("OperationHandOff", () => {
   it("leaves when the operation settles or is left to the chain first", async () => {
     await begin("op-fast")
     await render()
-    await act(async () => store().settle("op-fast", hash))
+    await act(async () =>
+      store().apply("op-fast", { type: "settled", txHash: hash, at: Date.now() }),
+    )
     expect(onLeave).toHaveBeenCalledOnce()
 
     onLeave = vi.fn()
     await act(async () => root.render(<OperationHandOff key="b" onLeave={onLeave} />))
     await begin("op-node")
-    await act(async () => store().markSent("op-node", hash))
+    await act(async () => store().apply("op-node", { type: "sent", txHash: hash }))
     expect(onLeave).not.toHaveBeenCalled()
     await act(async () => store().release("op-node"))
     expect(onLeave).toHaveBeenCalledOnce()
@@ -111,7 +116,7 @@ describe("OperationHandOff", () => {
     await act(async () => provingProgress.emitStageStart("proving", "op-held"))
     expect(onLeave).not.toHaveBeenCalled()
     expect(container.textContent).toContain("Keep this tab open")
-    await act(async () => store().markSent("op-held", hash))
+    await act(async () => store().apply("op-held", { type: "sent", txHash: hash }))
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
@@ -124,15 +129,17 @@ describe("OperationHandOff", () => {
     await act(async () => handle.current!.leave())
     expect(onLeave).toHaveBeenCalledOnce()
     // The bell, not the closed screen, reports a failure before proving.
-    expect(store().get("op-closed")?.handedOffAt).toBeDefined()
-    await act(async () => store().markSent("op-closed", hash))
+    expect(operationRecord("op-closed")?.handedOffAt).toBeDefined()
+    await act(async () => store().apply("op-closed", { type: "sent", txHash: hash }))
     expect(onLeave).toHaveBeenCalledOnce()
   })
 
   it("stays for a flow that failed, so its screen can say why", async () => {
     await begin("op-fail")
     await render()
-    await act(async () => store().fail("op-fail", "boom"))
+    await act(async () =>
+      store().apply("op-fail", { type: "failed", error: "boom", at: Date.now() }),
+    )
     expect(onLeave).not.toHaveBeenCalled()
     expect(container.textContent).toContain("Preparing transaction")
   })

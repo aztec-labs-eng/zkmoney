@@ -16,7 +16,7 @@ import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import { mockDeposit } from "../../../dev/mockDeposit"
 import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
-import type { DepositTokenOption } from "../loadDepositFacts"
+import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositFlow.copy"
 
 type Step = "select" | "method" | "privacy"

@@ -6,8 +6,7 @@ import {
   type Contact,
   type Transaction,
 } from "@obsidion/front-core"
-import { session } from "../../platform/session"
-import { loadWalletIdentity } from "../identity/walletIdentity"
+import { session } from "../../session/session"
 import { addContact } from "./useInlineContactSearch"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
@@ -38,16 +37,23 @@ export function pastAddressOf(
  * The unsaved contact a route names, or null when it is not someone else's registered tag. A tag
  * still on an older zk.money opens at the address its past transfers used, so its history shows.
  */
-export async function lookUpUnsavedContact(idOrTag: string): Promise<Contact | null> {
+export async function lookUpUnsavedContact(
+  idOrTag: string,
+  own: string | undefined,
+): Promise<Contact | null> {
   const tag = normalizeTag(idOrTag)
-  const own = loadWalletIdentity()?.handle
   if (!tag || (own && normalizeTag(own) === tag)) return null
   try {
     const resolution = await resolveTagViaRegistry(tag)
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
-    const rows = await loadRecords(session().activity.query("peer", tag))
-    const oldestFirst = [...rows].sort((a, b) => a.timestamp - b.timestamp)
+    const { transfers, reads } = session()
+    // This device's own sends are their operations, beside the chain's rows.
+    const rows = [
+      ...(await loadRecords(transfers.query("peer", tag))),
+      ...(await loadRecords(reads.transfers)),
+    ]
+    const oldestFirst = rows.sort((a, b) => a.timestamp - b.timestamp)
     return unsavedContact(tag, pastAddressOf(tag, oldestFirst) ?? "")
   } catch (e) {
     if (e instanceof TagValidationError) return null

@@ -2,6 +2,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setIdentity } from "../../support/identity"
 import { balancesOf } from "../../support/balances"
 import { fireEvent } from "../../../src/lib/analytics"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -37,12 +38,6 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: 
 const errorModal = vi.fn()
 subscribeErrorModal(errorModal)
 
-const identity = vi.hoisted(() => ({ handle: undefined as string | undefined }))
-vi.mock("../../../src/features/identity/walletIdentity", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/identity/walletIdentity")>()),
-  loadWalletIdentity: () => ({ address: "0xabc", claimedAt: 1, handle: identity.handle }),
-}))
-
 type Stage = (s: string) => void
 type Opts = {
   onLink?: (l: unknown) => void
@@ -67,10 +62,9 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   voucherAvailable: () => voucherAvailable(),
   DEFAULT_CLAIM_WINDOW_DAYS: 30,
   hasPendingDeposits: () => false,
-  createSponsoredLink: asOperation(
-    (...a: Parameters<typeof createSponsoredLink>) => createSponsoredLink(...a),
-    "paylink-create",
-  ),
+  // Wrapped at the call: the wrapper's module loads the session, which imports this one.
+  createSponsoredLink: (...a: Parameters<typeof createSponsoredLink>) =>
+    asOperation(createSponsoredLink, "paylink-create")(...a),
 }))
 
 const ticket = vi.hoisted(() => ({
@@ -111,9 +105,9 @@ describe("NewLinkScreen", () => {
     await mount()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     allowanceGate.reason = undefined
-    identity.handle = undefined
+    await setIdentity({ address: "0xabc" })
     ticket.offer = null
     act(() => root.unmount())
     container.remove()
@@ -159,7 +153,7 @@ describe("NewLinkScreen", () => {
     const sentTag = () => createSponsoredLink.mock.lastCall?.[3].senderTag
 
     it("leaves the tag off a link the creator turns it off for", async () => {
-      identity.handle = "river"
+      await setIdentity({ address: "0xabc", handle: "river" })
       await remount()
       await act(async () => setInput("25"))
       await act(async () => button("Next")?.click())

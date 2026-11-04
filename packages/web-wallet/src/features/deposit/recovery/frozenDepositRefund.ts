@@ -9,8 +9,7 @@ import { readyValue, type SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../platform/session"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
+import { session } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -19,13 +18,13 @@ import {
 } from "../../migration/oldVersionWithdraw"
 import { sweptDepositsOf } from "../../migration/sourceSipaSources"
 import { portalContract } from "../../token/oxideToken"
-import { tokenMetadata } from "../loadDepositFacts"
+import { tokenMetadata } from "../../sipa/loadDepositFacts"
 import {
   runFrozenExit,
   type FrozenExitProgress,
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
-import type { L1ExitChannel } from "./sipaRecovery"
+import type { L1ExitChannel } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */
@@ -44,7 +43,8 @@ export interface FrozenDeposit {
  */
 export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const { sipaDeposits, wallet, account, token, contractService } = session()
+  const own = session()
+  const { sipaDeposits, wallet, account, token, contractService, auth } = own
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
@@ -74,7 +74,9 @@ export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDepo
             wallet: await readyValue(wallet),
             account: await readyValue(account),
             deposits: sipaDeposits,
-            handle: loadWalletIdentity()?.handle,
+            auth,
+            own,
+            handle: own.identity.get().value?.handle,
             contractService: await readyValue(contractService),
             toTokenService: await readyValue(token),
             historic: tuple,

@@ -1,6 +1,7 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { testOperations } from "../../support/operations"
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const h = vi.hoisted(() => ({
@@ -30,7 +31,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     return { request: async () => ({ calls: [] }) }
   },
 }))
-vi.mock("../../../src/features/onboarding/claimSponsorship", () => ({
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} }),
   noteSubscribed: () => {},
 }))
@@ -42,16 +43,15 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "mainne
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { useShortRequestLink } = await import("../../../src/features/requests/shortRequestLink")
-const { getOperationStore } = await import("../../../src/features/operations/operations")
 const { operationEntry } = await import("../../support/operations")
-const { closeSession } = await import("../../../src/platform/session")
+const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 
 /** The bell's record of the latest publish. */
 const lastPublish = () =>
-  getOperationStore()
-    .list()
-    .filter((r) => r.flow === "request-link")
+  testOperations()
+    .view.get()
+    .records.filter((r) => r.flow === "request-link")
     .sort((a, b) => b.startedAt - a.startedAt)[0]
 
 let CODE = {

@@ -22,7 +22,7 @@ import {
   settlementSymbol as settledSymbol,
   settlementToken,
   useDepositTokens,
-} from "../../features/deposit/loadDepositFacts"
+} from "../../features/sipa/loadDepositFacts"
 import { profileBridge } from "../../features/deposit/bridgeChains"
 import { ChainIcon } from "../ChainIcon"
 import { Modal } from "../Modal"

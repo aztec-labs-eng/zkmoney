@@ -9,7 +9,7 @@ import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { ensClient } from "../../lib/ens"
-import { session } from "../../platform/session"
+import { session } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {

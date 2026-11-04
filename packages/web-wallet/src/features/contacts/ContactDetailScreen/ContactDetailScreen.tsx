@@ -34,8 +34,7 @@ import { fireEvent, requestAmountBucket } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { wallClock } from "../../../lib/clock"
 import {
   ActivityDetailHost,
@@ -52,7 +51,7 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
-import { TxDetailModal } from "../../../ui/screens/TxDetailModal"
+import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
 import {
@@ -98,6 +97,7 @@ function ContactDetail() {
   const { idOrTag } = useParams()
   const tokenService = useResource(session.token)
   const networkId = useResource(session.wallet)?.networkId
+  const ownTag = useStore(session.identity, (s) => s.value?.handle)
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [saved, setSaved] = useState(true)
   const [lookingUp, setLookingUp] = useState(false)
@@ -122,8 +122,8 @@ function ContactDetail() {
       ? [party.address, ...(party.retiredAddresses ?? [])].join(",")
       : ""
   const chatRows = useMemo(
-    () => peerRows(session.activity, peers ? peers.split(",") : []),
-    [session.activity, peers],
+    () => peerRows(session.transfers, session.operations, peers ? peers.split(",") : []),
+    [session.transfers, session.operations, peers],
   )
   const { feed } = useFeed({ rows: chatRows })
   // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
@@ -197,7 +197,10 @@ function ContactDetail() {
         return
       }
       setLookingUp(true)
-      const unsaved = await lookUpUnsavedContact(idOrTag ?? "")
+      const unsaved = await lookUpUnsavedContact(
+        idOrTag ?? "",
+        session.identity.get().value?.handle,
+      )
       if (cancelled) return
       setSaved(!unsaved)
       setEntry(unsaved)
@@ -228,7 +231,7 @@ function ContactDetail() {
       cancelled = true
       unsubscribe()
     }
-  }, [idOrTag])
+  }, [idOrTag, session.identity])
 
   const addToContacts = async () => {
     if (!entry || saved || adding) return
@@ -343,7 +346,7 @@ function ContactDetail() {
       })
       setRequestDraft(undefined)
       const broadcaster = getRequestBroadcaster()
-      const requesterTag = loadWalletIdentity()?.handle
+      const requesterTag = session.identity.get().value?.handle
       const tokenAddress = tokenService?.tokenAddress?.toString()
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
@@ -463,7 +466,7 @@ function ContactDetail() {
   const avatarKey = isL1 ? header.title : handle
   const avatarName = isL1 ? header.title : l2ContactLabel(entry) ?? handle
   const renamable = saved && (isL1 || Boolean(entry.tag))
-  const ownHandle = loadWalletIdentity()?.handle ?? copy.me
+  const ownHandle = ownTag ?? copy.me
   // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
   // current zk.money. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const chat = chatContactOf(entry)

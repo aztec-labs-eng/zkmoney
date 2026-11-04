@@ -25,7 +25,7 @@ import { foundry, mainnet, sepolia } from "viem/chains"
 import { getConfig, l1ChainFor } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
-import type { DepositTokenOption } from "./loadDepositFacts"
+import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
 const L1_CHAIN_IDS = new Set<number>([mainnet.id, sepolia.id, foundry.id])
 

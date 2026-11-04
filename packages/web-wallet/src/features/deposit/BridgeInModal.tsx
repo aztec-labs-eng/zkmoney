@@ -45,7 +45,7 @@ import {
   usdFigure,
 } from "../../ui/format"
 import { showReportableError } from "../../errors/errorModal"
-import { useSession } from "../../platform/session"
+import { useSession } from "../../session/session"
 import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet"
 import { WalletCallout } from "./WaitingBlock"
 import { BridgeInStatus, bridgeInUnits, type BridgeInWatch } from "./BridgeInStatus/BridgeInStatus"
@@ -57,8 +57,8 @@ import {
   originChainReader,
   tokenAddress,
 } from "./bridgeChains"
-import { getL1Clients, isWalletRejection, type useL1Wallet } from "./l1Wallet"
-import type { DepositTokenOption } from "./loadDepositFacts"
+import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
+import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 import type { CarriedAmount } from "./DepositFromWalletModal"
 import { tokenName } from "../withdraw/withdrawAssets"
 import { fmt } from "../../lib/fmt"

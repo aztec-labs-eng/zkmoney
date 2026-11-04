@@ -19,6 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  memoryStore,
   registrationCommitments,
   resetDeploymentScanRangeForTests,
 } from "@obsidion/front-core"
@@ -177,15 +178,16 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/features/identity/walletIdentity", () => ({
-  loadWalletIdentity: () => h.identity.current,
-}))
-
-vi.mock("../../../src/platform/session", () => ({
+vi.mock("../../../src/session/session", () => ({
   session: () => ({
-    activity: { all: async () => [] },
+    namespace: { id: "acct" },
+    device: { get: () => ({ storageId: "acct" }) },
+    transfers: { all: async () => [] },
+    paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+    operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
+    auth: { getSecretKey: async () => "0x01" },
   }),
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -230,11 +232,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
 vi.mock("../../../src/features/savings/savingsGateway", () => ({
   getSavingsTuple: async () => undefined,
 }))
-vi.mock("../../../src/platform/auth/useAuthenticator", () => ({
-  getAuthService: () => ({ getSecretKey: async () => "0x01" }),
-}))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../src/platform/storage/activeStorage", () => ({ getActiveStorageId: () => "acct" }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({
   latestChainSeconds: async () => 1_700_000_000,
 }))

@@ -7,6 +7,7 @@ import { provingProgress } from "@obsidion/proving-progress"
 import {
   L1_PLACEHOLDER_NAME,
   NOMINAL_USD_VALUATION,
+  bestEffort,
   exceedsBalance,
   upsertSavedL1WalletContact,
   useContractServiceContext,
@@ -39,7 +40,7 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/ana
 import { ensClient } from "../../../lib/ens"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { useSession } from "../../../platform/session"
+import { useSession } from "../../../session/session"
 import { beginSigning, endSigning } from "../../../platform/auth/signingAbort"
 import { l1AddressUrl } from "../../../ui/detailRows"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
@@ -66,16 +67,14 @@ import { TransferWidget } from "../../../ui/TransferWidget"
 import { Warning } from "../../../ui/Warning"
 import { chargedAmount } from "../../deposit/DepositFromWalletModal"
 import { CoinIcon } from "../../deposit/DepositAddressSheet"
-import { useL1Wallet } from "../../deposit/l1Wallet"
+import { useL1Wallet } from "../../../session/l1Wallet"
 import sendCopy from "../../deposit/sendFromWallet.copy"
 import { WaitingBlock } from "../../deposit/WaitingBlock"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
-import { loadWalletIdentity } from "../../identity/walletIdentity"
 import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import {
   currentOperation,
-  getOperationStore,
   isFlowCancelled,
   useBusyLabel,
 } from "../../operations/operations"
@@ -314,7 +313,8 @@ export function WithdrawFlow({
   const saved = mock?.saved ?? savedWallets
   const swapStack = useFreshAddressAvailable() === true
   const swapReady = !!mock || swapStack
-  const handle = (import.meta.env.DEV && mock?.handle) || loadWalletIdentity()?.handle
+  const identity = useStore(session.identity).value
+  const handle = (import.meta.env.DEV && mock?.handle) || identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
@@ -890,12 +890,13 @@ export function WithdrawFlow({
     if (stage && signing) ceremony.current?.abort()
     if (stage === "building") cancelled.current = true
     else if (stage) {
-      const store = getOperationStore()
-      const live = currentOperation(store.list())
+      const { operations } = session
+      const live = currentOperation(operations.running.get(), operations.live.get())
       if (live)
-        void store
-          .markHandedOff(live.operationId)
-          .catch((e: unknown) => console.warn("[withdraw] hand-off not recorded", e))
+        void bestEffort(
+          "unknown",
+          operations.apply(live.operationId, { type: "handedOff", at: Date.now() }),
+        )
       outcome.finish()
     }
     left.current = true

@@ -72,7 +72,7 @@ import {
 } from "../../../src/features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "../../../src/features/backupPasskey/backupPasskeyRuntime"
 import { getRotationDriver } from "../../../src/features/backupPasskey/rotationDrive"
-import { closeSession } from "../../../src/platform/session"
+import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import {
   OWNER,

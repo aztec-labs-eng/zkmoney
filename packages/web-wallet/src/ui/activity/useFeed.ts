@@ -15,7 +15,7 @@ import {
 import { getPreviousAccountWatcher } from "../../features/backupPasskey/previousAccountWatcher"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
-import { useSession, type Session } from "../../platform/session"
+import { useSession, type Session } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
@@ -24,9 +24,11 @@ export function feedRows(
   rows?: ReadonlyStore<RecordSet<Transaction>>,
   txHash?: string,
 ): ReadonlyStore<FeedSources> {
-  if (!txHash) return rows ? feedSources(session.feedBase, rows) : session.feed
-  const opened = session.activity.query("hash", txHash.toLowerCase())
-  return feedSources(session.feedBase, mergedRows([rows ?? session.homeRows, opened]))
+  if (!txHash && !rows) return session.feed
+  const listed = txHash
+    ? mergedRows([rows ?? session.homeRows, session.transfers.query("hash", txHash.toLowerCase())])
+    : rows!
+  return feedSources(session.feedBase, listed)
 }
 
 /** The feed, from the stores and what the view knows beside them. */
@@ -54,7 +56,7 @@ export function useFeed({
 } {
   const { contacts, hydrated, failed } = useContactsDirectory()
   const session = useSession()
-  const records = useStore(session.registrations)
+  const records = useStore(session.registrations.view, (view) => view.records)
   const handle = useStore(session.identity, (identity) => identity.value?.handle)
   const chainNow = usePolledChainSeconds(chainNode)
   const mainReadAt = useStore(useSession().balances.view, (v) => v.readAt)
