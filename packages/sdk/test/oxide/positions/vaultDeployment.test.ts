@@ -61,6 +61,7 @@ describe("assertRouteOnFeature", () => {
   const move = buildVaultMove(USDS_VAULT, DAI_USDS, {
     direction: "in",
     minOut: 1n,
+    conversionMinOut: 1n,
     recipientCommitment: `0x${"01".repeat(32)}` as Hex,
     from: AztecAddress.fromBigIntUnsafe(1n),
     amount: 10n ** 18n,

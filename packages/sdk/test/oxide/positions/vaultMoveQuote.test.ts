@@ -17,7 +17,8 @@ import {
   bufferedMinOut,
   quoteVaultMove,
 } from "../../../src/oxide/positions/vaultMoveQuote.js"
-import { DAI_USDS, USDS, USDS_VAULT } from "./vaultFixtures.js"
+import { EXIT_BUFFER_BPS } from "../../../src/oxide/positions/conversions/psm.js"
+import { DAI_USDS, PSM, USDC, USDC_SCALE, USDC_VAULT, USDS, USDS_VAULT } from "./vaultFixtures.js"
 
 const FEED = "0x000000000000000000000000000000000000feed" as Address
 const NOW = 1_800_000_000n
@@ -37,13 +38,24 @@ const SIMULATED_GAS = 400_000n
 const ROUTE_GAS = SIMULATED_GAS - 21_000n
 const AMOUNT = 1_000n * ONE
 
-/** A USDS vault at `RATE`, an ETH/USD feed, and a route that runs in `SIMULATED_GAS`. */
-function fakeChain({ maxDeposit = 10n ** 30n, maxRedeem = 10n ** 30n, reverts = false } = {}) {
+/**
+ * A vault of `asset` paying `rate` of it per whole share, an ETH/USD feed, and a route that runs in
+ * `SIMULATED_GAS`. USDC has six decimals; every other token 18.
+ */
+function fakeChain({
+  maxDeposit = 10n ** 30n,
+  maxRedeem = 10n ** 30n,
+  reverts = false,
+  asset = USDS,
+  rate = RATE,
+} = {}) {
   const readContract = async ({
+    address,
     functionName,
     args = [],
     stateOverride,
   }: {
+    address: Address
     functionName: string
     args?: readonly unknown[]
     stateOverride?: StateOverride
@@ -53,9 +65,9 @@ function fakeChain({ maxDeposit = 10n ** 30n, maxRedeem = 10n ** 30n, reverts = 
       case "latestRoundData":
         return [0n, ETH_USD, 0n, NOW, 0n]
       case "decimals":
-        return 18
+        return address === USDC ? 6 : 18
       case "asset":
-        return USDS
+        return asset
       case "balanceOf": {
         const wanted = mappingSlot(arg, BALANCE_SLOT)
         const hit = stateOverride?.[0]?.stateDiff?.find((entry) => entry.slot === wanted)
@@ -65,9 +77,9 @@ function fakeChain({ maxDeposit = 10n ** 30n, maxRedeem = 10n ** 30n, reverts = 
       case "maxRedeem":
         return functionName === "maxDeposit" ? maxDeposit : maxRedeem
       case "convertToShares":
-        return (arg * ONE) / RATE
+        return (arg * ONE) / rate
       case "convertToAssets":
-        return (arg * RATE) / ONE
+        return (arg * rate) / ONE
       default:
         throw new Error(`unexpected read ${functionName}`)
     }
@@ -151,12 +163,13 @@ describe("quoteVaultMove", () => {
     expect(() => bufferedMinOut(ONE, 10_000n)).toThrow(RangeError)
   })
 
-  it.each([
-    { direction: "in" as const, chain: { maxDeposit: ONE } },
-    { direction: "out" as const, chain: { maxRedeem: ONE } },
-  ])("refuses to move $direction more than the vault takes now", async ({ direction, chain }) => {
-    await expect(quote(fakeChain(chain), direction)).rejects.toThrow(VaultCapacityError)
-  })
+  it.each(["in", "out"] as const)(
+    "moves %s through a route that runs, whatever the vault's max reads say (Vaults V2 answer 0)",
+    async (direction) => {
+      const quoted = await quote(fakeChain({ maxDeposit: 0n, maxRedeem: 0n }), direction)
+      expect(quoted.routed).toBeGreaterThan(0n)
+    },
+  )
 
   it("refuses an amount the tips use up", async () => {
     await expect(quote(fakeChain(), "in", { amount: releaseTip(ONE) })).rejects.toThrow(
@@ -177,5 +190,43 @@ describe("quoteVaultMove", () => {
     await expect(quote(fakeChain({ reverts: true, maxRedeem: 0n }), "out")).rejects.toThrow(
       VaultCapacityError,
     )
+  })
+})
+
+describe("quoteVaultMove of a six-decimal asset", () => {
+  /** USDC per whole share. */
+  const USDC_RATE = 1_050_000n
+  const chain = () => fakeChain({ asset: USDC, rate: USDC_RATE })
+  const quoteUsdc = (direction: "in" | "out") =>
+    quoteVaultMove(chain(), USDC_VAULT, PSM, { direction, amount: AMOUNT, eth: { feed: FEED } })
+
+  it("moving in, converts DAI to USDC units before it prices the shares", async () => {
+    const quoted = await quoteUsdc("in")
+
+    const routed = AMOUNT - releaseTip(ONE)
+    const usdc = routed / USDC_SCALE
+    const shares = (usdc * ONE) / USDC_RATE
+    expect(quoted).toMatchObject({
+      routed,
+      conversionOut: usdc,
+      conversionMinOut: usdc,
+      expectedOut: shares,
+      minOut: (shares * 9_990n) / 10_000n,
+    })
+  })
+
+  it("moving out, prices the share tip and the swap back from the asset's six decimals", async () => {
+    const quoted = await quoteUsdc("out")
+
+    const relayerTip = releaseTip(RATE)
+    const usdc = ((AMOUNT - relayerTip) * USDC_RATE) / ONE
+    const dai = (usdc * USDC_SCALE * 9_999n) / 10_000n
+    expect(quoted).toMatchObject({
+      relayerTip,
+      expectedOut: usdc,
+      minOut: usdc,
+      conversionOut: dai,
+      conversionMinOut: (dai * (10_000n - EXIT_BUFFER_BPS)) / 10_000n,
+    })
   })
 })

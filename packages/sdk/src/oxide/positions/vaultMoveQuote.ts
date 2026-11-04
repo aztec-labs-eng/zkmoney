@@ -33,7 +33,7 @@ import {
   type TipTokenPrice,
 } from "../tip/tipQuote.js"
 import { erc4626Reader } from "./erc4626Reader.js"
-import type { BoundConversion } from "./vaultConversion.js"
+import type { BoundConversion, ConversionQuote } from "./vaultConversion.js"
 import type { VaultRouteDeployment } from "./vaultDeployment.js"
 import {
   VAULT_MOVE_FEE,
@@ -82,8 +82,11 @@ export interface VaultMoveQuote extends RelayerTipEstimate {
   proverTip: bigint
   /** What the route keeps: the amount less both tips and Main's fee. */
   routed: bigint
-  /** What the conversion takes. */
+  /** What the conversion takes, in the token it converts. */
   conversionFee: bigint
+  /** What the conversion returns: the vault's asset moving in, Main's token moving out. */
+  conversionOut: bigint
+  conversionMinOut: bigint
   /** What the vault step returns at the current rate: shares moving in, its asset moving out. */
   expectedOut: bigint
   minOut: bigint
@@ -144,9 +147,10 @@ export async function quoteVaultMove(
     client.getBlock({ blockTag: "latest" }),
     estimateL1OperationFeeValues(client),
     readTipPrices(client, { eth: args.eth, token }),
+    // The simulated route is what decides whether the vault takes the move: Morpho's Vaults V2
+    // answer 0 to every `max*` read. A vault's limits only name why a route reverts.
     simulateRouteGas(client, deployment, conversion, direction, executed).catch(
       async (error: unknown) => {
-        // A vault that cannot take the move now reverts the route: say so in the vault's terms.
         if (!(error instanceof VaultRouteSimulationError)) throw error
         const { max, taken } = await readVaultTerms(
           client,
@@ -154,6 +158,7 @@ export async function quoteVaultMove(
           conversion,
           direction,
           executed,
+          bufferBps,
         )
         throw taken > max ? new VaultCapacityError(taken, max) : error
       },
@@ -174,17 +179,17 @@ export async function quoteVaultMove(
     fee: VAULT_MOVE_FEE.amount,
     fixed: [],
   })
-  const terms = await readVaultTerms(client, deployment, conversion, direction, routed)
-  const { max, taken, expectedOut, conversionFee } = terms
-  if (taken > max) throw new VaultCapacityError(taken, max)
+  const terms = await readVaultTerms(client, deployment, conversion, direction, routed, bufferBps)
   return {
     direction,
     amount,
     proverTip,
     routed,
-    conversionFee,
-    expectedOut,
-    minOut: bufferedMinOut(expectedOut, bufferBps),
+    conversionFee: terms.conversion.fee,
+    conversionOut: terms.conversion.out,
+    conversionMinOut: terms.conversion.minOut,
+    expectedOut: terms.expectedOut,
+    minOut: terms.minOut,
     routeGas,
     relayerTip,
     minPayout,
@@ -224,18 +229,19 @@ export async function readVaultLimits(
 }
 
 interface VaultTerms {
-  /** The most the vault step takes now. */
+  /** The most the vault step takes now, as the vault reports it. */
   max: bigint
   /** What the vault step takes of the routed amount. */
   taken: bigint
   /** What the vault step returns for it at the current rate. */
   expectedOut: bigint
-  conversionFee: bigint
+  minOut: bigint
+  conversion: ConversionQuote
 }
 
 /**
  * The vault step's terms for `routed`. The conversion runs before the vault step moving in, after
- * it moving out.
+ * it moving out, and the step after it is floored on its `minOut`.
  */
 async function readVaultTerms(
   client: Pick<PublicClient, "readContract">,
@@ -243,24 +249,28 @@ async function readVaultTerms(
   conversion: BoundConversion,
   direction: VaultMoveDirection,
   routed: bigint,
+  bufferBps: bigint,
 ): Promise<VaultTerms> {
   const vault = erc4626Reader(client, deployment.vault.address)
   const terms = {
     async in() {
-      const { out: taken, fee } = await conversion.quote("in", routed)
-      const [max, expectedOut] = await Promise.all([
+      const converted = await conversion.quote("in", routed)
+      const [max, expectedOut, floor] = await Promise.all([
         vault.maxDeposit(deployment.portalDepositAdapter),
-        vault.convertToShares(taken),
+        vault.convertToShares(converted.out),
+        vault.convertToShares(converted.minOut),
       ])
-      return { max, taken, expectedOut, conversionFee: fee }
+      const minOut = bufferedMinOut(floor, bufferBps)
+      return { max, taken: converted.out, expectedOut, minOut, conversion: converted }
     },
     async out() {
       const [max, expectedOut] = await Promise.all([
         vault.maxRedeem(deployment.position.portal),
         vault.convertToAssets(routed),
       ])
-      const { fee } = await conversion.quote("out", expectedOut)
-      return { max, taken: routed, expectedOut, conversionFee: fee }
+      const minOut = bufferedMinOut(expectedOut, bufferBps)
+      const converted = await conversion.quote("out", minOut)
+      return { max, taken: routed, expectedOut, minOut, conversion: converted }
     },
   }
   return terms[direction]()
@@ -281,6 +291,7 @@ async function simulateRouteGas(
   const { route } = vaultMoveRoute(deployment, conversion, {
     direction,
     minOut: 1n,
+    conversionMinOut: 1n,
     recipientCommitment: SIMULATION_COMMITMENT,
   })
   const payload: MultiStepPayload = {

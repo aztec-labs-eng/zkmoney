@@ -118,6 +118,8 @@ export const QUOTE = {
   routed: 98n,
   minOut: 95n,
   expectedOut: 98n,
+  conversionOut: 98n,
+  conversionMinOut: 98n,
   relayerTip: 2n,
   proverTip: 0n,
 } as unknown as VaultMoveQuote
