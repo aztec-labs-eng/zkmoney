@@ -28,3 +28,17 @@ variable "hosts_live" {
   description = "Whether the hosts are this distribution's aliases with DNS pointed at it. A host can sit on one distribution per account at a time."
   type        = bool
 }
+
+variable "serve_site" {
+  description = "Whether non-link requests serve the site from the module's bucket; otherwise they redirect to the wallet's root."
+  type        = bool
+}
+
+variable "android_apps" {
+  description = "Android apps whose Digital Asset Links the apex serves (serve_site only)."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
