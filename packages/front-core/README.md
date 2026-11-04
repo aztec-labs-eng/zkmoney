@@ -2,7 +2,7 @@
 
 ## What belongs here
 
-Persistence (storage classes, `IStorageAdapter`), non-contract business
+Persistence (the `Database` and its persistent stores), non-contract business
 logic, HTTP services (relayer, gateway, ENS/CCIP-Read clients),
 in-memory aggregators, pure data transforms,
 domain services that don't call contracts, and the React contexts/hooks
@@ -23,8 +23,8 @@ What does NOT belong here:
 - `contract.methods.X()` calls or on-chain-typed payloads →
   `@obsidion/sdk`.
 - Noir source or contract codegen → `@obsidion/contracts`.
-- Browser-only runtime adapters (the `localStorage` `IStorageAdapter`
-  impl, the OPFS PXE store, WebAuthn glue) → `web-wallet/src/`.
+- Browser-only runtime adapters (the OPFS `DatabaseBackend`, the OPFS
+  PXE store, WebAuthn glue) → `web-wallet/src/`.
 
 This package depends on `@obsidion/sdk` for shared types (account /
 wallet / address / network shapes) and for a small number of utility

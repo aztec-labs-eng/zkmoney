@@ -390,8 +390,8 @@ never the reverse.
 
 **Belongs in `web-wallet`:**
 
-- `WebStorageAdapter` — `IStorageAdapter` impl over `localStorage`. The adapter interface is in front-core;
-  the browser implementation isn't.
+- `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
+  every store over it are in front-core; the browser backend isn't.
 - `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
@@ -400,8 +400,10 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core.
+2. **A store belongs where the data lives, not where the consumer lives.** Every store is a
+   `persistentStore` in front-core's `engine/`, built by the session that owns it; a platform
+   implements only `DatabaseBackend`. `IStorageAdapter`, `WebStorageAdapter` and `RecordStorage`
+   remain only for the rollup migration (ZKM-1625).
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date
