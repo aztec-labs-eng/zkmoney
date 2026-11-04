@@ -59,7 +59,7 @@ import {
   warnFailure,
 } from "../features/backupPasskey/BackupPasskeyPanel"
 import { useBackupEntryFacts, type EntryFacts } from "../features/backupPasskey/backupPasskeyFacts"
-import { PreviousAccountCheckRow } from "../features/backupPasskey/PreviousAccountCheckRow"
+import { PreviousAccountCheckRow } from "../features/backupPasskey/PreviousAccountCheckRow/PreviousAccountCheckRow"
 import {
   buildBackupAddDeps,
   buildBackupFlowDeps,
