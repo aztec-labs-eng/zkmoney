@@ -44,7 +44,7 @@ function emptyDiff(): StateDiff {
   return { accounts: new Map(), code: new Map(), storage: new Map(), cleared: new Set() }
 }
 
-function isEmptyDiff(diff: StateDiff): boolean {
+export function isEmptyDiff(diff: StateDiff): boolean {
   return (
     diff.accounts.size === 0 &&
     diff.code.size === 0 &&

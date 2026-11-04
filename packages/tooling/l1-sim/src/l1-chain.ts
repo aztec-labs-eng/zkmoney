@@ -20,6 +20,7 @@ import {
   diffFromJson,
   diffToJson,
   emptySource,
+  isEmptyDiff,
 } from "./journal-state"
 
 type Hex = `0x${string}`
@@ -748,6 +749,10 @@ export class L1Chain {
 
   /** The whole chain as JSON: its blocks, each block's state diff and the mined transactions, over the source. */
   dump(): L1Snapshot {
+    if (!isEmptyDiff(this.state.pending()))
+      throw new Error("l1-sim: dump() would drop cheat-code writes no block has sealed; mine first")
+    if ([...this.waiting.values()].some((byNonce) => byNonce.size > 0))
+      throw new Error("l1-sim: dump() would drop transactions waiting for an earlier nonce")
     return {
       version: 1,
       chainId: this.chainId,
