@@ -46,6 +46,7 @@ import {
   tokenResource,
   useStore,
   withdrawalTracker,
+  WITHDRAWAL_STEP_MS,
   type AccountResource,
   type Balances,
   type CatchUp,
@@ -81,6 +82,7 @@ import type {
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
 import { getConfig } from "../config/env"
+import { spreadOver } from "../lib/jitter"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -354,6 +356,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       store: withdrawals,
       operations,
       rails: deps.withdrawalRails,
+      spread: spreadOver(WITHDRAWAL_STEP_MS),
     }),
     wake,
     auth: deps.auth,

@@ -20,6 +20,7 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
+  REFUND_CHECK_MS,
   resource,
   reorg,
   savingsLookup,
@@ -113,6 +114,7 @@ import {
 } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
 import { ensClient } from "../lib/ens"
+import { spreadOver } from "../lib/jitter"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -389,6 +391,7 @@ export function sessionTasks(session: Core) {
           settleOldVersionWithdrawal(session.savingsMoves, id, (hash) =>
             broadcastState(wallet, hash),
           ),
+        spread: spreadOver(REFUND_CHECK_MS),
       }),
       ...historicImports(
         wallet,

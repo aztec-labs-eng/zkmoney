@@ -62,6 +62,12 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
+import {
+  groupsIsolated,
+  SHARED,
+  withdrawalGroup,
+  type IsolationGroup,
+} from "../../config/isolation"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
@@ -83,8 +89,8 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-function l1Client(config: WebWalletConfig = getConfig()) {
-  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
+function l1Client(config: WebWalletConfig, group: IsolationGroup) {
+  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config, group) })
 }
 
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
@@ -109,23 +115,36 @@ export async function withdrawalRails(config: WebWalletConfig): Promise<TrackerR
   const tuple = await getOxideTuple(config)
   if (rails?.tuple === tuple) return rails.value
   const wiring = resolveWithdrawalWiring(tuple)
-  const publicClient = l1Client(config) as unknown as ConstructorParameters<
-    typeof L1WithdrawalFinalizationReader
-  >[0]
-  const readerFor = (d: { portal: Hex }) =>
-    new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-  const value: TrackerRails | null = wiring && {
-    finalizationReader: readerFor(wiring),
-    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-    // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
-    readerForDeployment: readerFor,
-    // The swap leg watches the escrow itself; the factory comes off each record.
-    swapEscrowReader: new L1SwapEscrowReader(publicClient, {
-      dai: requireTupleField(tuple, "token") as Address,
-    }),
-    l1BlockAt: async (ms) =>
-      findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
+  if (!wiring) {
+    rails = { tuple, value: null }
+    return null
   }
+  const over = (group: IsolationGroup): TrackerRails => {
+    const publicClient = l1Client(config, group) as unknown as ConstructorParameters<
+      typeof L1WithdrawalFinalizationReader
+    >[0]
+    const readerFor = (d: { portal: Hex }) =>
+      new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
+    return {
+      finalizationReader: readerFor(wiring),
+      deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
+      // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
+      readerForDeployment: readerFor,
+      // The swap leg watches the escrow itself; the factory comes off each record.
+      swapEscrowReader: new L1SwapEscrowReader(publicClient, {
+        dai: requireTupleField(tuple, "token") as Address,
+      }),
+      l1BlockAt: async (ms) =>
+        findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
+    }
+  }
+  const perRecord = new Map<string, TrackerRails>()
+  const forRecord = (localId: string) => {
+    let own = perRecord.get(localId)
+    if (!own) perRecord.set(localId, (own = over(withdrawalGroup(localId))))
+    return own
+  }
+  const value: TrackerRails = { ...over(SHARED), ...(groupsIsolated() && { forRecord }) }
   rails = { tuple, value }
   return value
 }

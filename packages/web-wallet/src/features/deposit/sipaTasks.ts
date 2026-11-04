@@ -51,7 +51,8 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
-import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { DEPOSIT_SCAN } from "../../config/isolation"
+import { getOxideTuple, l1GroupClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
@@ -192,7 +193,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
   ) => {
-    const publicClient = l1PublicClient(inputs.config)
+    const publicClient = l1GroupClient(inputs.config, DEPOSIT_SCAN)
     return {
       publicClient,
       wallet,

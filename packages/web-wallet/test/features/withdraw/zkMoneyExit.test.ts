@@ -24,7 +24,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
+  l1GroupClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 // Ethereum is read again at once rather than after a live network's interval.
 const exit = () => zkMoneyExit({} as never, createPace({ maxMs: 0 }))

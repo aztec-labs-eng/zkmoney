@@ -30,6 +30,7 @@ import type { Config } from "wagmi"
 import {
   getConfig,
   getContractServiceOptions,
+  teeRegistryTransport,
   type WebBootConfig,
   type WebWalletConfig,
 } from "../config/env"
@@ -163,7 +164,7 @@ export function openPage(
   const oxideSigner = (): TeeSignerSource => {
     const config = getConfig()
     return (oxideSource ??= createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
+      l1Transport: teeRegistryTransport(config),
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: connectFleetSigner,

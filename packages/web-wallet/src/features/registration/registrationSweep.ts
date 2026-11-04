@@ -44,6 +44,7 @@ import {
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { getConfig, l1Transport } from "../../config/env"
+import { depositGroup } from "../../config/isolation"
 import { getFeeTokenBridgeTuple, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
@@ -153,7 +154,7 @@ export async function manualRegistrationSweep(
       channel: () =>
         registrationSweepChannel(
           record,
-          createPublicClient({ transport: l1Transport(config) }),
+          createPublicClient({ transport: l1Transport(config, depositGroup(record.sipaAddress)) }),
           opts,
         ),
       registrations: session.registrations,

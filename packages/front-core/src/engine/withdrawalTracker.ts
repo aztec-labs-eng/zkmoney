@@ -73,6 +73,7 @@ import type { ReadonlyStore } from "./store"
 import { bestEffort, WalletError } from "./errors"
 import type { Resource } from "./resource"
 import { task, within, type Task } from "./runtime"
+import { allAtOnce, type Spread } from "./spread"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
 
@@ -201,6 +202,8 @@ export interface TrackerRails {
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
    *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
+  /** The rails one record reads through, so its requests travel apart from other records'. */
+  forRecord?: (localId: string) => TrackerRails
 }
 
 export interface TrackerWiring extends TrackerRails {
@@ -209,6 +212,8 @@ export interface TrackerWiring extends TrackerRails {
   live: ReadonlyStore<ReadonlySet<string>>
   /** A burn's withdrawal ids; `fetchWithdrawalIds` unless given. */
   withdrawalIds?: typeof fetchWithdrawalIds
+  /** How a pass starts its records' steps; all at once unless given. */
+  spread?: Spread
 }
 
 /**
@@ -230,18 +235,9 @@ export function withdrawalStepper(
   wiring: TrackerWiring,
   now: () => number = Date.now,
 ): () => Promise<void> {
-  const {
-    node,
-    live,
-    finalizationReader,
-    deployment,
-    readerForDeployment,
-    swapEscrowReader,
-    l1BlockAt,
-    withdrawalIds = fetchWithdrawalIds,
-  } = wiring
-  /** Per-portal readers built from `readerForDeployment`. */
-  const deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
+  const { node, live, deployment, withdrawalIds = fetchWithdrawalIds, spread = allAtOnce } = wiring
+  /** Per-portal readers built from each rails' `readerForDeployment`. */
+  const deploymentReaders = new WeakMap<TrackerRails, Map<string, WithdrawalFinalizationReader>>()
 
   /** `fields` on the record, or the record as it stands when the transition refused them. */
   const patch = async (keyOrHash: string, fields: WithdrawalPatch): Promise<WithdrawalRecord> => {
@@ -267,20 +263,22 @@ export function withdrawalStepper(
   }
 
   /** Reader + L2 token for the deployment `record` burned on; the live pair when unstamped. */
-  const bindingsFor = (record: WithdrawalRecord) => {
+  const bindingsFor = (record: WithdrawalRecord, rails: TrackerRails) => {
     const stamped = record.deployment
     if (
       !stamped ||
-      !readerForDeployment ||
+      !rails.readerForDeployment ||
       stamped.portal.toLowerCase() === deployment.portal.toLowerCase()
     ) {
-      return { reader: finalizationReader, l2Token: deployment.l2Token }
+      return { reader: rails.finalizationReader, l2Token: deployment.l2Token }
     }
     const key = stamped.portal.toLowerCase()
-    let reader = deploymentReaders.get(key)
+    let readers = deploymentReaders.get(rails)
+    if (!readers) deploymentReaders.set(rails, (readers = new Map()))
+    let reader = readers.get(key)
     if (!reader) {
-      reader = readerForDeployment(stamped)
-      deploymentReaders.set(key, reader)
+      reader = rails.readerForDeployment(stamped)
+      readers.set(key, reader)
     }
     return { reader, l2Token: stamped.l2Token }
   }
@@ -296,7 +294,9 @@ export function withdrawalStepper(
     let record = mutableRecord
     const l2TxHash = record.l2TxHash!
     const txHash = TxHash.fromString(l2TxHash)
-    const { reader, l2Token } = bindingsFor(record)
+    const rails = wiring.forRecord?.(record.localId) ?? wiring
+    const { reader, l2Token } = bindingsFor(record, rails)
+    const { swapEscrowReader, l1BlockAt } = rails
 
     if (record.phase === "submitting") {
       // Mining publishes the hash before sendTx; don't race the flow that sends it.
@@ -394,12 +394,12 @@ export function withdrawalStepper(
         failure: undefined,
         reorgEpoch: record.reorgEpoch,
       })
-      if (released.phase === "swapping") await stepSwap(released)
+      if (released.phase === "swapping") await stepSwap(released, swapEscrowReader)
       return
     }
 
     if (record.phase === "swapping" || record.phase === "recoverable") {
-      await stepSwap(record)
+      await stepSwap(record, swapEscrowReader)
     }
   }
 
@@ -408,8 +408,10 @@ export function withdrawalStepper(
    * escrow means the swap ran or the user's recovery did, and the logs tell the two apart; still
    * there means nobody has run it, and a `deployAndExecute` simulation says whether anybody can.
    */
-  const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
-    const reader = swapEscrowReader
+  const stepSwap = async (
+    record: WithdrawalRecord,
+    reader: SwapEscrowReader | undefined,
+  ): Promise<void> => {
     const target = swapEscrowTarget(record)
     if (!reader || !record.swapEscrow) return
     const l2TxHash = record.l2TxHash!
@@ -458,20 +460,15 @@ export function withdrawalStepper(
   return async () => {
     await store.ready
     const limit = makeLimiter(STEP_CONCURRENCY)
-    await Promise.all(
-      store.list
-        .get()
-        .records.filter(tracked)
-        .map((record) =>
-          limit(async () => {
-            await backfillPhaseEnteredAt(record)
-            await step(record)
-          }).catch((err) => {
-            // Fail loud, stay non-terminal, retry next pass. A mined burn is
-            // never failed by a transient read error.
-            logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
-          }),
-        ),
+    await spread(store.list.get().records.filter(tracked), (record) =>
+      limit(async () => {
+        await backfillPhaseEnteredAt(record)
+        await step(record)
+      }).catch((err) => {
+        // Fail loud, stay non-terminal, retry next pass. A mined burn is
+        // never failed by a transient read error.
+        logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
+      }),
     )
   }
 }
@@ -483,20 +480,24 @@ export interface WithdrawalTrackerDeps {
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
   now?: () => number
+  spread?: Spread
 }
+
+/** How often a visible session steps its withdrawals. */
+export const WITHDRAWAL_STEP_MS = 20_000
 
 /**
  * Steps the session's withdrawals every 20 s, and every minute while hidden: a burn already on L2
  * keeps advancing with nobody watching.
  */
 export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
-  const { wallet, store, rails, now } = deps
+  const { wallet, store, rails, now, spread } = deps
   let built:
     | { rails: TrackerRails; node: WithdrawalTrackerNode; pass: () => Promise<void> }
     | undefined
   return task("withdrawalTracker", {
     needs: { wallet },
-    every: 20_000,
+    every: WITHDRAWAL_STEP_MS,
     whenHidden: 60_000,
     backoff: { baseMs: 20_000, maxMs: 300_000 },
     async run({ wallet, signal }) {
@@ -506,7 +507,7 @@ export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
       const wired = await within(rails(), "withdrawal rails", { signal })
       if (!wired) return
       if (built?.rails !== wired || built.node !== wallet.node) {
-        const wiring = { ...wired, node: wallet.node, live: deps.operations.live }
+        const wiring = { ...wired, node: wallet.node, live: deps.operations.live, spread }
         const pass = withdrawalStepper(store, wiring, now)
         built = { rails: wired, node: wallet.node, pass }
       }
