@@ -11,7 +11,7 @@ import { fleetSignerConnector, sharedFleetSigners } from "@obsidion/front-core"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
-import { getConfig } from "../../config/env"
+import { getConfig, teeRegistryTransport } from "../../config/env"
 import {
   fleetUrl,
   getManifestBridges,
@@ -43,7 +43,10 @@ async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function readTokenImmutables(client: PublicClient, portal: Address): Promise<OxideTokenImmutables> {
+async function readTokenImmutables(
+  client: PublicClient,
+  portal: Address,
+): Promise<OxideTokenImmutables> {
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge =
@@ -162,11 +165,12 @@ let fleetSigners: { l1RpcUrl: string; connect: ReturnType<typeof sharedFleetSign
 
 /** How every flow connects its co-signer: one signer per fleet and portal domain. */
 export function connectFleetSigner(fleet: string, portal: Hex): Promise<RegisteredTeeSigner> {
-  const { l1RpcUrl, l1Chain } = getConfig()
+  const config = getConfig()
+  const { l1RpcUrl, l1Chain } = config
   if (fleetSigners?.l1RpcUrl !== l1RpcUrl) {
     fleetSigners = {
       l1RpcUrl,
-      connect: sharedFleetSigners(fleetSignerConnector(l1RpcUrl, l1Chain)),
+      connect: sharedFleetSigners(fleetSignerConnector(teeRegistryTransport(config), l1Chain)),
     }
   }
   return fleetSigners.connect(fleet, portal)

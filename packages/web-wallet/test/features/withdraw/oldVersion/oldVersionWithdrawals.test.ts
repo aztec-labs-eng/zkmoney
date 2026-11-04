@@ -25,7 +25,7 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({
+  l1GroupClient: () => ({
     getBlockNumber: async () => 25_000n,
     getContractEvents: async ({ args }: { args: { nullifier: string[] } }) =>
       [...m.ran]

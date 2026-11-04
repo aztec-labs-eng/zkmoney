@@ -8,7 +8,8 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { runMetadataMigration, type OldVersionWithdrawal } from "@obsidion/front-core"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { withdrawalGroup } from "../../config/isolation"
+import { l1GroupClient } from "../../config/oxideTuple"
 import { pause } from "../migration/freezeWatch"
 import type { WithdrawableSource } from "../migration/oldVersionWithdraw"
 import type { FrozenExitRead } from "./frozenExitRun"
@@ -118,12 +119,13 @@ export function zkMoneyExit(): ZkMoneyExit {
       if (sources[0]) await register(sources[0])
       const records = getOldVersionWithdrawalStore()
       const skip = await inFlight()
+      const id = crypto.randomUUID()
       const base: OldVersionWithdrawal = {
-        id: crypto.randomUUID(),
+        id,
         startTime: Date.now(),
         to,
         feeUsd: "0",
-        fromBlock: String(await l1PublicClient(getConfig()).getBlockNumber()),
+        fromBlock: String(await l1GroupClient(getConfig(), withdrawalGroup(id)).getBlockNumber()),
         refunds: [],
         phase: "sending",
       }

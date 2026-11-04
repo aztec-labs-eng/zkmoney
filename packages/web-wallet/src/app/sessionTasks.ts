@@ -11,6 +11,7 @@ import {
   derived,
   memoryStore,
   oldVersionWithdrawalTask,
+  REFUND_CHECK_MS,
   resource,
   reorg,
   savingsLookup,
@@ -84,6 +85,7 @@ import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDep
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { spreadOver } from "../lib/jitter"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
@@ -259,6 +261,7 @@ export function sessionTasks(
         records: oldVersionWithdrawalRecords(),
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
+        spread: spreadOver(REFUND_CHECK_MS),
       }),
       ...historicImports(wallet, signIn, deps),
       paylinks.task,

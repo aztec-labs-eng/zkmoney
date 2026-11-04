@@ -23,7 +23,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ getBlockNumber: async () => 100n }),
+  l1GroupClient: () => ({ getBlockNumber: async () => 100n }),
 }))
 vi.mock("../../../src/features/migration/freezeWatch", () => ({ pause: async () => {} }))
 vi.mock("../../../src/features/withdraw/oldVersionWithdrawals", () => ({

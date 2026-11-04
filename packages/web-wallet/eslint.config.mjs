@@ -9,6 +9,7 @@ export default migrated({
   react: [
     "src/**/*.copy.ts",
     "src/config/env.ts",
+    "src/config/isolation.ts",
     "src/dev/seedDemo.ts",
     "src/errors/catalog.ts",
     "src/features/contacts/contactChat.ts",
@@ -61,6 +62,7 @@ export default migrated({
     "src/features/withdraw/oldVersionWithdrawals.ts",
     "src/features/withdraw/withdrawalFailure.ts",
     "src/lib/clock.ts",
+    "src/lib/jitter.ts",
     "src/lib/fmt.ts",
     "src/platform/auth/WebAlphaAuthService.ts",
     "src/platform/auth/discardIncompatiblePasskeyState.ts",
@@ -184,6 +186,9 @@ export default migrated({
   ],
   tests: [
     "test/features/accountTasks.test.ts",
+    "test/config/isolation.test.ts",
+    "test/config/l1Transport.test.ts",
+    "test/lib/jitter.test.ts",
     "test/platform/activityStore.test.ts",
     "test/ui/configNotice.test.tsx",
     "test/features/deposit/depositTokensReadIntent.test.tsx",

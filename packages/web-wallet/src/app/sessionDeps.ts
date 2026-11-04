@@ -23,7 +23,12 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
+import {
+  getConfig,
+  getContractServiceOptions,
+  teeRegistryTransport,
+  type WebBootConfig,
+} from "../config/env"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
@@ -168,7 +173,7 @@ export function openPage(
   const oxideSigner = (): TeeSignerSource => {
     const config = getConfig()
     return (oxideSource ??= createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
+      l1Transport: teeRegistryTransport(config),
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: connectFleetSigner,

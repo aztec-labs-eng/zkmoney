@@ -30,6 +30,7 @@ import {
   tokenResource,
   useStore,
   withdrawalTracker,
+  WITHDRAWAL_STEP_MS,
   type AccountResource,
   type Balances,
   type BalanceSource,
@@ -65,6 +66,7 @@ import type {
 } from "@obsidion/sdk"
 import { useEffect } from "react"
 import { getConfig } from "../config/env"
+import { spreadOver } from "../lib/jitter"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -264,6 +266,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       wallet,
       store: withdrawals,
       rails: deps.withdrawalRails,
+      spread: spreadOver(WITHDRAWAL_STEP_MS),
     }),
     wake,
   }

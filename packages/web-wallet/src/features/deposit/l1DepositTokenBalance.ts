@@ -1,5 +1,6 @@
 import { createPublicClient, erc20Abi, formatUnits, parseUnits, type Address } from "viem"
 import { getConfig, l1Transport } from "../../config/env"
+import { accountGroup } from "../../config/isolation"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 
 export type L1TokenBalance = {
@@ -66,7 +67,7 @@ export async function readL1DepositTokenBalance(
   token?: Address,
 ): Promise<L1TokenBalance> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({ transport: l1Transport(config, accountGroup()) })
   token ??= requireTupleField(await getOxideTuple(config), "token") as Address
   const [raw, { decimals, symbol }] = await Promise.all([
     publicClient.readContract({

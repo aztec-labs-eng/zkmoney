@@ -626,6 +626,42 @@ describe("withdrawal tracker (chain-watching)", () => {
     })
   })
 
+  describe("isolation", () => {
+    it("reads each record through its own rails, started by the given spread", async () => {
+      const store = await seedStore()
+      for (const [id, tx] of [
+        ["w1", L2TX_1],
+        ["w2", L2TX_2],
+      ] as const) {
+        await store.create(submittingRecord(id))
+        await store.apply(id, { type: "mined", l2TxHash: tx, blockNumber: 100, rawAmount: "1" })
+      }
+      const shared = makeReader()
+      const own = new Map<string, WithdrawalFinalizationReader>()
+      const forRecord = (localId: string): TrackerRails => {
+        if (!own.has(localId)) own.set(localId, makeReader())
+        return { finalizationReader: own.get(localId)!, deployment: DEPLOYMENT }
+      }
+      const started: string[][] = []
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: shared,
+        forRecord,
+        spread: async (items, run) => {
+          started.push(items.map((r) => (r as WithdrawalRecord).localId))
+          await Promise.all(items.map(run))
+        },
+      })
+      await tracker.syncOnce()
+
+      expect(started).toEqual([["w1", "w2"]])
+      expect(shared.isSpent).not.toHaveBeenCalled()
+      expect(own.get("w1")!.isSpent).toHaveBeenCalledWith(WID_1)
+      expect(own.get("w2")!.isSpent).toHaveBeenCalledWith(WID_2)
+    })
+  })
+
   describe("a pass", () => {
     it("drives non-terminal records forward, and never regresses a done record", async () => {
       const store = await seedStore()

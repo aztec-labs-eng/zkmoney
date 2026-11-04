@@ -13,6 +13,7 @@ import {
 } from "@obsidion/sdk"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+import { SHARED } from "../../config/isolation"
 
 let service: FpcRefuelService | undefined
 
@@ -38,7 +39,10 @@ export function maybeRefuelFpc(deps: {
       deps.wallet,
       deps.wallet.node,
       () => resolveFpc(deps.contractService),
-      createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
+      createPublicClient({
+        chain: l1ChainFor(config.l1ChainId),
+        transport: l1Transport(config, SHARED),
+      }),
       { threshold: config.fpcRefuelThreshold },
     )
     void service.maybeRefuel(deps.fpc)

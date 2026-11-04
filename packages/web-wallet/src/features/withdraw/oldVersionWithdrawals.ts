@@ -12,7 +12,8 @@ import {
   type OldVersionWithdrawal,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { withdrawalGroup } from "../../config/isolation"
+import { l1GroupClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { noteRefundedSavingsMoves } from "../savings/savingsMoveStore"
 
@@ -57,8 +58,8 @@ export function oldVersionRefundOffer(record: OldVersionWithdrawal, now = Date.n
 const LOG_RANGE = 10_000n
 
 /** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
-async function refundTx(portal: Address, ids: string[], fromBlock: bigint) {
-  const client = l1PublicClient(getConfig())
+async function refundTx(recordId: string, portal: Address, ids: string[], fromBlock: bigint) {
+  const client = l1GroupClient(getConfig(), withdrawalGroup(recordId))
   const head = await client.getBlockNumber()
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {
     const end = start + LOG_RANGE - 1n < head ? start + LOG_RANGE - 1n : head
@@ -96,6 +97,7 @@ export async function settleOldVersionWithdrawal(
     record.refunds.map(async (refund) => {
       if (refund.l1TxHash || refund.dropped) return
       const l1TxHash = await refundTx(
+        id,
         refund.portal as Address,
         refund.ids,
         BigInt(record.fromBlock),

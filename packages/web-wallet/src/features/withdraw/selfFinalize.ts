@@ -36,6 +36,7 @@ import {
   type WithdrawalWiring,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
+import { withdrawalGroup } from "../../config/isolation"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { isDemoMode } from "../../dev/demoFlag"
 import {
@@ -243,7 +244,9 @@ export async function selfFinalize(
   opts: SelfFinalizeOptions = {},
 ): Promise<Hex> {
   const config = getConfig()
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const publicClient = createPublicClient({
+    transport: l1Transport(config, withdrawalGroup(record.localId)),
+  })
   const wiring =
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await getOxideTuple(config))))

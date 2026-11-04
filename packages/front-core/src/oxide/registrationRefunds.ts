@@ -94,8 +94,8 @@ export interface RegistrationRefund {
 export interface RegistrationRecoveryDeps {
   registrations: Pick<RegistrationStore, "view" | "apply">
   sipaDeposits: Pick<SipaDeposits, "view" | "get" | "apply">
-  /** Reads receipts and balances. */
-  l1(): PublicClient
+  /** Reads receipts and balances about the registration address `sipa`. */
+  l1(sipa: Address): PublicClient
   /** Every token an address accepts, `fee` (the registration token) first. */
   fundingTokens(fee: SipaFundingToken): Promise<[SipaFundingToken, ...SipaFundingToken[]]>
   /** A token's decimals, for a refund that moved it. */
@@ -389,7 +389,7 @@ function reconcileRegistrationRefund(
   const key = `${deposit.sipaAddress.toLowerCase()}:${hash ?? ""}`
   let inflight = c.reconciling.get(key)
   if (!inflight) {
-    const client = c.l1()
+    const client = c.l1(record.sipaAddress as Address)
     inflight = (async () => {
       for (const owed of unsized) {
         const receipt = await bestEffort(
@@ -454,7 +454,7 @@ async function assertRegistrationUnfunded(
   if (record.phase !== "awaiting_deposit" || record.fundedAt !== undefined)
     throw new WalletError("refund.depositReached")
   const balance = await readSipaBalance(
-    c.l1(),
+    c.l1(record.sipaAddress as Address),
     record.sipaAddress as Address,
     await c.fundingTokens(registrationToken(record)),
   )
@@ -473,7 +473,7 @@ async function prepareRegistrationRefund(
   const deposit = (await c.sipaDeposits.get(record.sipaAddress)) ?? null
   assertDeposit(record, deposit)
   const { token, status } = await readSipaHolding(
-    c.l1(),
+    c.l1(record.sipaAddress as Address),
     record.sipaAddress as Address,
     await c.fundingTokens(registrationToken(record)),
   )
@@ -513,7 +513,7 @@ async function assertRegistrationRefunded(
     assertDeposit(record, depositOf(c, record.sipaAddress))
     throw new WalletError("refund.notRecovered")
   }
-  const client = c.l1()
+  const client = c.l1(record.sipaAddress as Address)
   // A receipt the chain no longer serves (a refund reorganized away) counts for nothing; the
   // others still do.
   const [receipts, balance] = await Promise.all([

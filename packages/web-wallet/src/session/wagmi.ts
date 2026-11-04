@@ -13,6 +13,7 @@ import {
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
 import { getConfig, l1ChainFor, l1Transport } from "../config/env"
+import { accountGroup } from "../config/isolation"
 import { isDemoMode } from "../dev/demoFlag"
 import { rabbyWallet } from "./rabbyWallet"
 import { createConfig } from "wagmi"
@@ -74,7 +75,7 @@ export function wagmiConfig() {
       chains: [chain],
       connectors: [],
       multiInjectedProviderDiscovery: false,
-      transports: { [chain.id]: l1Transport(config) },
+      transports: { [chain.id]: l1Transport(config, accountGroup()) },
       storage: null,
     })
     return cached
@@ -117,7 +118,7 @@ export function wagmiConfig() {
       },
     ],
     chains: [chain],
-    transports: { [chain.id]: l1Transport(config) },
+    transports: { [chain.id]: l1Transport(config, accountGroup()) },
     // No storage. A persisted connection is never revived (reconnectOnMount is off), but wagmi
     // rehydrates it as a method-less {id,name,type,uid} stub with `current` set — and a cancelled
     // connect then flips status back to "connected" on that stub, so the app claims a session the
