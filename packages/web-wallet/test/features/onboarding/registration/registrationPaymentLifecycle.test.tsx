@@ -2,6 +2,8 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
 const h = vi.hoisted(() => ({
+  nonce: 3,
+  txKnown: true,
   writeContract: vi.fn(),
   receipt: vi.fn(),
   cleared: true,
@@ -41,9 +43,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showErrorModal: h.modal,
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
-vi.mock("../../../../src/features/registration/registrationFunnel", () => ({
-  reportRegistrationDepositShown: vi.fn(),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
   Spinner: () => null,
@@ -69,9 +68,23 @@ vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111 }),
   l1ChainFor: () => ({ name: "Sepolia" }),
 }))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
-}))
+vi.mock("../../../../src/config/oxideTuple", async () => {
+  const { TransactionNotFoundError, TransactionReceiptNotFoundError } = await import("viem")
+  return {
+    l1PublicClient: () => ({
+      waitForTransactionReceipt: h.receipt,
+      // The sent transfer carries the sender's next nonce; `h.nonce` is the sender's confirmed one.
+      getTransaction: async ({ hash }: { hash: `0x${string}` }) => {
+        if (!h.txKnown) throw new TransactionNotFoundError({ hash })
+        return { from: "0x00000000000000000000000000000000000000aa", nonce: 3 }
+      },
+      getTransactionCount: async () => h.nonce,
+      getTransactionReceipt: async ({ hash }: { hash: `0x${string}` }) => {
+        throw new TransactionReceiptNotFoundError({ hash })
+      },
+    }),
+  }
+})
 vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../../support/depositTokens")
   const tokens = singleToken("0x00000000000000000000000000000000000000dd")
@@ -79,8 +92,31 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
 })
 import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
 import { clearWalletPrompt } from "../../../../src/features/deposit/walletPrompt"
-import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
+import {
+  createPortalCapacityStore,
+  registrationAt,
+  type RequiredCredit,
+} from "@obsidion/front-core"
 import { CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
+import { closeSession, openedSession } from "../../../../src/session/session"
+import copy from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress.copy"
+import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
+import { sandboxProfile } from "../../../fixtures/sandboxProfile"
+import { testWalletDbs } from "../../../support/fakeWalletDb"
+import { seedDeviceKeys } from "../../../support/page"
+import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import { openTestSession } from "../../../support/session"
+
+testWalletDbs()
+const ROLLUP = sandboxProfile().shared.rollupVersion
+const { title } = copy.pay
+const HASH = `0x${"77".repeat(32)}` as const
+const REFUND = `0x${"78".repeat(32)}` as const
+/** The account's session over what its database saved, as a page load opens it. */
+const openPage = async () => {
+  await openWalletStore(ROLLUP, { persistent: true })
+  await openTestSession().registrations.ready
+}
 
 const DAI = 10n ** 18n
 const BUCKET = {
@@ -120,7 +156,7 @@ const target: Parameters<typeof DepositPayBlock>[0] = {
   total: 11n,
   funding: { required: REQUIRED, canFund: true },
 }
-beforeEach(() => {
+beforeEach(async () => {
   h.writeContract.mockReset().mockResolvedValue(`0x${"11".repeat(32)}`)
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
@@ -128,23 +164,32 @@ beforeEach(() => {
   h.account = ACCOUNT
   h.connect.mockReset()
   h.disconnect.mockReset()
+  h.nonce = 3
+  h.txKnown = true
   h.balance.mockReset().mockResolvedValue({ raw: 1_000n * DAI, display: "1000 DAI", symbol: "DAI" })
   target.address = `0x${(++sequence).toString(16).padStart(40, "0")}`
+  Object.assign(target, { total: 11n, ask: undefined, heldToken: undefined })
   bucket.availableAtomic = 1_000n * DAI
   bucket.reads = 0
   target.funding = { store: fundingStore(), required: REQUIRED, canFund: true }
   h.cleared = true
+  await seedDeviceKeys({ storageId: "a1" })
+  await openPage()
+  // Each case pays its own registration's address.
+  await seedRegistration(pendingRecord({ sipaAddress: target.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
   root = createRoot(el)
   act(() => root.render(<DepositPayBlock {...target} />))
 })
-afterEach(() => {
+afterEach(async () => {
   act(() => root.unmount())
   el.remove()
   vi.useRealTimers()
   // The wallet-request slot is page-wide; forget what a case left open.
   clearWalletPrompt()
+  closeSession()
+  await closeWalletStore()
 })
 /** The row opens the confirmation for a new payment; a recheck runs from the row itself. */
 const pay = async () => {
@@ -165,6 +210,14 @@ const reason = () => el.querySelector("[data-testid='registration-pay-reason']")
 const reopen = () => {
   act(() => root.render(null))
   act(() => root.render(<DepositPayBlock {...target} />))
+}
+/** Unmounts, reopens the session from what its database saved, and mounts again. */
+const reload = async () => {
+  act(() => root.render(null))
+  closeSession()
+  await closeWalletStore()
+  await openPage()
+  await act(async () => root.render(<DepositPayBlock {...target} />))
 }
 const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
 /** Pays, waits out the stall window, and takes the note's Cancel while the wallet holds the transfer. */
@@ -220,11 +273,16 @@ it("keeps the signing lock when the sheet is reopened", async () => {
   await pay()
   reopen()
   expect(button().disabled).toBe(true)
+  expect(reason()).toBe(copy.pay.walletHolding)
   await pay()
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   await act(async () => {
     broadcast(`0x${"11".repeat(32)}`)
   })
+  // The reopened sheet has no run of its own: it checks the saved transfer, never sends another.
+  expect(el.textContent).toContain(title.check)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
   expect(el.textContent).toContain("Payment sent")
 })
 it("keeps the broadcast lock until confirmation, including after reopening", async () => {
@@ -245,6 +303,132 @@ it("keeps the broadcast lock until confirmation, including after reopening", asy
     confirm({ status: "success" })
   })
   expect(el.textContent).toContain("Payment sent")
+})
+it("after a reload before the receipt, checks the saved transfer instead of paying again", async () => {
+  // The page closes while the receipt is still out.
+  h.receipt.mockImplementationOnce(() => new Promise(() => {}))
+  await pay()
+  expect(el.textContent).toContain(title.confirming)
+  await reload()
+  expect(el.textContent).toContain(title.check)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(h.balance).toHaveBeenCalledTimes(1)
+  expect(h.receipt.mock.calls[1][0].hash).toBe(h.receipt.mock.calls[0][0].hash)
+  expect(el.textContent).toContain(title.sent)
+})
+it("after a reload while the wallet holds the transfer, holds the row", async () => {
+  h.writeContract.mockImplementationOnce(() => new Promise(() => {}))
+  await pay()
+  await reload()
+  expect(button().disabled).toBe(true)
+  expect(reason()).toBe(copy.pay.walletHolding)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+/** The page closes while the receipt is out; after the reload the sender's nonce has moved past it. */
+const payThenLoseIt = async () => {
+  h.receipt.mockImplementationOnce(() => new Promise(() => {}))
+  await pay()
+  await reload()
+  expect(el.textContent).toContain(title.check)
+  // The node never answers for a replaced or dropped hash.
+  h.receipt.mockImplementation(() => new Promise(() => {}))
+  h.nonce = 4
+  addressHolds(0n)
+}
+/** The address holds `amount` of each token; the payer keeps its own balance. */
+const addressHolds = (amount: bigint) =>
+  h.balance.mockImplementation(async (owner: string) =>
+    owner === ACCOUNT ? { raw: 1_000n * DAI, display: "1000 DAI", symbol: "DAI" } : { raw: amount },
+  )
+it("after a reload, clears a dropped transfer and offers payment again", async () => {
+  await payThenLoseIt()
+  await pay()
+  expect(button().disabled).toBe(false)
+  expect(el.textContent).not.toContain(title.check)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
+})
+it("after a reload, reads the sender and nonce of a transfer saved by hash alone", async () => {
+  // The node has not seen the transfer when it is saved.
+  h.txKnown = false
+  h.receipt.mockImplementation(() => new Promise(() => {}))
+  await pay()
+  await reload()
+  const saved = () =>
+    registrationAt(openedSession.get()!.registrations.view.get().records, target.address)
+      ?.submittedFunding
+  const txHash = h.receipt.mock.calls[0][0].hash
+  expect(saved()).toEqual({ txHash })
+  h.txKnown = true
+  await pay()
+  expect(saved()).toEqual({ txHash, from: ACCOUNT, nonce: 3 })
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("after a reload, stops waiting on a replaced transfer; its funding ends the payment", async () => {
+  await payThenLoseIt()
+  await pay()
+  const own = openedSession.get()!
+  const saved = registrationAt(own.registrations.view.get().records, target.address)
+  expect(saved?.submittedFunding).toBeUndefined()
+  // The replacement paid the address, and detection stamps the record funded.
+  await act(async () => {
+    await own.registrations.apply(target.address, { type: "funded" })
+  })
+  expect(el.textContent).not.toContain(title.check)
+  expect(el.textContent).not.toContain(title.confirming)
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("after a reload, reads a replaced transfer that already paid the address as sent", async () => {
+  await payThenLoseIt()
+  // The address holds the payment before detection stamps the record funded.
+  addressHolds(11n)
+  await pay()
+  expect(el.textContent).toContain(title.sent)
+  expect(button().disabled).toBe(true)
+  const own = openedSession.get()!
+  const saved = registrationAt(own.registrations.view.get().records, target.address)
+  expect(saved?.submittedFunding).toBeDefined()
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+})
+it("after a reload, clears a replaced transfer that left the address short and offers payment again", async () => {
+  await payThenLoseIt()
+  addressHolds(10n)
+  await pay()
+  expect(el.textContent).not.toContain(title.sent)
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
+})
+it("after a reload, offers a top-up again when its replaced transfer left the earlier funds alone", async () => {
+  // 6 of the 11 asked arrived earlier; the row tops up the other 5.
+  Object.assign(target, { total: 5n, ask: 11n, heldToken: target.token })
+  reopen()
+  await payThenLoseIt()
+  addressHolds(6n)
+  await pay()
+  expect(el.textContent).not.toContain(title.sent)
+  expect(button().disabled).toBe(false)
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(2)
+})
+it("pays again once a refund settles the saved transfer", async () => {
+  const own = openedSession.get()!
+  await act(async () => {
+    await own.registrations.apply(target.address, {
+      type: "fundingSubmitted",
+      tx: { txHash: HASH },
+    })
+  })
+  expect(el.textContent).toContain(title.check)
+  await act(async () => {
+    await own.registrations.apply(target.address, { type: "refunded", txHash: REFUND })
+  })
+  await pay()
+  expect(h.writeContract).toHaveBeenCalledTimes(1)
+  expect(h.receipt.mock.calls[0][0].hash).not.toBe(HASH)
 })
 it("allows retry after a reverted receipt", async () => {
   h.receipt.mockResolvedValueOnce({ status: "reverted" })

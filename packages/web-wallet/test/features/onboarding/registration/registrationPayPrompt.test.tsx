@@ -13,6 +13,7 @@ afterEach(clearWalletPrompt)
 import { createPortalCapacityStore, type RequiredCredit } from "@obsidion/front-core"
 
 const h = vi.hoisted(() => ({
+  nonce: 3,
   writeContract: vi.fn(),
   receipt: vi.fn(),
   report: vi.fn(),
@@ -57,9 +58,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showErrorModal: vi.fn(),
 }))
 vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
-vi.mock("../../../../src/features/registration/registrationFunnel", () => ({
-  reportRegistrationDepositShown: vi.fn(),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
@@ -85,9 +83,23 @@ vi.mock("../../../../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, network: "testnet" }),
   l1ChainFor: () => ({ name: "Sepolia" }),
 }))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
-}))
+vi.mock("../../../../src/config/oxideTuple", async () => {
+  const { TransactionReceiptNotFoundError } = await import("viem")
+  return {
+    l1PublicClient: () => ({
+      waitForTransactionReceipt: h.receipt,
+      // The sent transfer carries the sender's next nonce; `h.nonce` is the sender's confirmed one.
+      getTransaction: async () => ({
+        from: "0x00000000000000000000000000000000000000aa",
+        nonce: 3,
+      }),
+      getTransactionCount: async () => h.nonce,
+      getTransactionReceipt: async ({ hash }: { hash: `0x${string}` }) => {
+        throw new TransactionReceiptNotFoundError({ hash })
+      },
+    }),
+  }
+})
 vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
@@ -102,6 +114,15 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
   )
 })
 import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
+import { closeSession } from "../../../../src/session/session"
+import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
+import { sandboxProfile } from "../../../fixtures/sandboxProfile"
+import { testWalletDbs } from "../../../support/fakeWalletDb"
+import { seedDeviceKeys } from "../../../support/page"
+import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
+import { openTestSession } from "../../../support/session"
+
+testWalletDbs()
 
 const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
 const HOLDING = "Your wallet still holds this payment. Approve or reject it there."
@@ -163,7 +184,7 @@ const confirm = async () => {
 const stall = () => act(async () => vi.advanceTimersByTime(30_000))
 const cancel = () => act(async () => note()!.querySelector("button")!.click())
 
-beforeEach(() => {
+beforeEach(async () => {
   h.writeContract.mockReset()
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
   h.report.mockReset()
@@ -180,16 +201,22 @@ beforeEach(() => {
     total: 11n,
     funding: { store: fundingStore(), required: REQUIRED, canFund: true },
   }
+  await seedDeviceKeys({ storageId: "a1" })
+  await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
+  await openTestSession().registrations.ready
+  await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
   root = createRoot(el)
   void render()
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 })
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
   act(() => root.unmount())
   el.remove()
+  closeSession()
+  await closeWalletStore()
 })
 
 it("says it is connecting while the picker is up and nothing is connected", async () => {

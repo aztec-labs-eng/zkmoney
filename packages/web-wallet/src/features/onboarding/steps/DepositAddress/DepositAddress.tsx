@@ -1,5 +1,5 @@
-import { WalletError } from "@obsidion/core/errors"
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { useEffect, useState, type ReactNode } from "react"
 import { erc20Abi, formatUnits, type Address, type Hex } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
@@ -7,8 +7,16 @@ import {
   fixedAmountLimits,
   NOMINAL_USD_VALUATION,
   isCapacityAffirmative,
+  isHoldRefusal,
+  registrationAt,
+  registrationPayment,
+  submissionGone,
+  unresolvedSendState,
+  useStore,
   type PortalCapacityStore,
+  type RegistrationPayRun,
   type RequiredCredit,
+  type SubmittedTx,
 } from "@obsidion/front-core"
 import {
   GradientText,
@@ -19,6 +27,7 @@ import {
 } from "@obsidion/web-ds"
 import { getConfig, l1ChainFor } from "../../../../config/env"
 import { l1PublicClient } from "../../../../config/oxideTuple"
+import { errorCopy } from "../../../../errors/catalog"
 import { showErrorModal, showReportableError } from "../../../../errors/errorModal"
 import { shortL1Addr } from "../../../../ui/format"
 import { Blockie, L1AddressText } from "../../../../ui/L1AddressText"
@@ -32,6 +41,7 @@ import {
   isWrongNetwork,
   useL1Wallet,
 } from "../../../../session/l1Wallet"
+import { useSession } from "../../../../session/session"
 import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
@@ -231,6 +241,8 @@ interface PayTarget {
   chainId: number
   /** Base units; zero means the sender picks the amount. */
   total: bigint
+  /** The whole ask when `total` is a top-up's remainder: an address holding it is paid. */
+  ask?: bigint
   /** The ask is over a per-deposit limit, so no new payment starts. */
   overLimit?: OverLimit
   funding: RegistrationFunding
@@ -269,27 +281,6 @@ export function pickedAmount(
   return (total + scale - 1n) / scale
 }
 
-// Session-scoped: closing a sheet or disconnecting must not forget an in-flight payment.
-// The target, not the payer or quoted amount, owns the lock across both registration surfaces.
-// `holding`: the sheet stopped waiting on the wallet, which still has the transfer to answer.
-type Payment = {
-  state: "checking" | "sending" | "holding" | "confirming" | "check" | "sent"
-  hash?: Hex
-}
-const payments = new Map<string, Payment>()
-const paymentListeners = new Set<() => void>()
-function subscribePayments(listener: () => void) {
-  paymentListeners.add(listener)
-  return () => {
-    paymentListeners.delete(listener)
-  }
-}
-function setPayment(key: string, payment?: Payment) {
-  if (payment) payments.set(key, payment)
-  else payments.delete(key)
-  paymentListeners.forEach((listener) => listener())
-}
-
 /**
  * The deposit screen's connect row: RainbowKit to connect, then one click transfers `total` from
  * the screened account, in whichever accepted token the user picks (the sweep swaps it into the
@@ -300,6 +291,7 @@ function ConnectedWalletPay({
   token,
   chainId,
   total,
+  ask = total,
   overLimit,
   funding,
   heldToken,
@@ -307,9 +299,11 @@ function ConnectedWalletPay({
 }: PayTarget) {
   const l1 = useL1Wallet({ expectedChainId: chainId })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
-  const key = `${chainId}:${token.toLowerCase()}:${address.toLowerCase()}`
-  const payment = useSyncExternalStore(subscribePayments, () => payments.get(key))
-  const state = payment?.state ?? "idle"
+  const own = useSession()
+  const record = useStore(own.registrations.view, (v) => registrationAt(v.records, address))
+  const hold = unresolvedSendState(useStore(own.unresolvedSends.view))
+  const [run, setRun] = useState<{ stage: RegistrationPayRun; hash?: Hex }>()
+  const state = registrationPayment(address, record, hold, run?.stage)
   // The last check refused this payment; nothing was sent.
   const [refusal, setRefusal] = useState<string>()
   // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
@@ -328,10 +322,10 @@ function ConnectedWalletPay({
   const [confirming, setConfirming] = useState(false)
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(state === "sending")
-  // Back to the ask; the target stays locked until the wallet answers the transfer it still holds.
+  // Back to the ask; the address's hold stays until the wallet answers the transfer it still holds.
   const cancelPrompt = () => {
     prompt.cancel()
-    setPayment(key, { state: "holding" })
+    setRun(undefined)
     setConfirming(false)
   }
   const held = heldToken
@@ -342,28 +336,43 @@ function ConnectedWalletPay({
   const amount = pickedAmount(total, feeToken.decimals, pick)
 
   const pay = async () => {
-    const current = payments.get(key)
-    if (current && current.state !== "check") return
-    if (!current && (overLimit || !funding.canFund || !l1.account || !cleared || total <= 0n)) {
-      return
-    }
-    let hash = current?.hash
-    let failed = false
-    if (!current && prompt.openElsewhere) {
+    if (state !== "idle" && state !== "check") return
+    let hash = state === "check" ? run?.hash ?? record?.submittedFunding?.txHash : undefined
+    let saved = hash === record?.submittedFunding?.txHash ? record?.submittedFunding : undefined
+    if (!hash && (overLimit || !funding.canFund || !l1.account || !cleared || total <= 0n)) return
+    if (!hash && prompt.openElsewhere) {
       setRefusal(prompt.openElsewhere)
       return
     }
+    let failed = false
     let request: WalletPromptToken | undefined
+    const submission = crypto.randomUUID()
+    const clearHold = () => own.unresolvedSends.apply({ type: "cleared", only: { submission } })
     setRefusal(undefined)
-    setPayment(key, { state: hash ? "confirming" : "checking", hash })
+    setRun({ stage: hash ? "confirming" : "checking", hash })
     try {
       const config = getConfig()
       if (config.l1ChainId !== chainId) throw new WalletError("deposit.switchNetwork")
       const publicClient = l1PublicClient(config)
+      // Replaced or dropped, it never lands; an address holding the ask means a replacement paid it.
+      const learned = (tx: SubmittedTx) =>
+        bestEffort("unknown", own.registrations.apply(address, { type: "fundingSubmitted", tx }))
+      if (saved && (await submissionGone(publicClient, saved, learned))) {
+        const at = await Promise.all(
+          tokens.map((t) => readL1DepositTokenBalance(address, t.address)),
+        )
+        if (at.some((b, i) => b.raw >= pickedAmount(ask, feeToken.decimals, tokens[i]))) {
+          setRun({ stage: "sent", hash })
+          return
+        }
+        await own.registrations.apply(address, { type: "submissionFailed", txHash: saved.txHash })
+        setRun(undefined)
+        return
+      }
       if (!hash) {
         const balance = await readL1DepositTokenBalance(l1.account!, pick.address)
         if (balance.raw < amount) {
-          setPayment(key, undefined)
+          setRun(undefined)
           setRefusal(
             fmt(copy.pay.lowBalance, {
               held: balance.display,
@@ -376,8 +385,13 @@ function ConnectedWalletPay({
         // A new read of the address's own bucket right before the wallet prompt. It reserves nothing.
         if (!funding.store) throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
         await runFundingPreflight({ store: funding.store, required: funding.required })
+        // Saved before the wallet is asked: after a reload, the wallet may still send it.
+        await own.unresolvedSends.apply({
+          type: "held",
+          send: { address, at: Date.now(), submission },
+        })
         request = prompt.begin()
-        setPayment(key, { state: "sending" })
+        setRun({ stage: "sending" })
         const { walletClient, account, chain } = await getL1Clients(l1.wagmi, chainId, l1.account!)
         hash = await walletClient.writeContract({
           address: pick.address,
@@ -388,8 +402,14 @@ function ConnectedWalletPay({
           chain,
         })
         prompt.settle(request)
+        const sent = await bestEffort("unknown", publicClient.getTransaction({ hash }))
+        saved = { txHash: hash, from: sent?.from, nonce: sent?.nonce }
+        // A known hash replaces the hold; if it cannot be saved, the hold stays.
+        const event = { type: "fundingSubmitted", tx: saved } as const
+        if (await bestEffort("unknown", own.registrations.apply(address, event)))
+          void bestEffort("unknown", clearHold())
       }
-      setPayment(key, { state: "confirming", hash })
+      setRun({ stage: "confirming", hash })
       setConfirming(false)
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,
@@ -400,13 +420,24 @@ function ConnectedWalletPay({
       })
       failed ||= receipt.status !== "success"
       if (failed) throw new WalletError("deposit.fundingFailed", hash)
-      setPayment(key, { state: "sent", hash })
+      if (hash !== saved?.txHash) {
+        const repriced = { type: "fundingSubmitted", tx: { ...saved, txHash: hash } } as const
+        await bestEffort("unknown", own.registrations.apply(address, repriced))
+      }
+      setRun({ stage: "sent", hash })
     } catch (e) {
+      // Nothing was sent under this submission; its hold goes.
+      if (!hash) void bestEffort("unknown", clearHold())
+      if (failed && saved) {
+        const failure = { type: "submissionFailed", txHash: saved.txHash } as const
+        void bestEffort("unknown", own.registrations.apply(address, failure))
+      }
       // An RPC error or timeout does not prove failure: recheck the same hash, never resend it.
-      setPayment(key, hash && !failed ? { state: "check", hash } : undefined)
+      setRun(hash && !failed ? { stage: "check", hash } : undefined)
       if (e instanceof WalletPromptOpenError) setRefusal(e.message)
       else if (prompt.cancelled(request)) return
       else if (e instanceof FundingPreflightError) setRefusal(e.message)
+      else if (isHoldRefusal(e)) setRefusal(errorCopy(e))
       else if (isWalletDisconnect(e)) {
         showErrorModal({
           title: copy.pay.disconnectedTitle,

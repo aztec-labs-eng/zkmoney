@@ -1,3 +1,4 @@
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, type PublicClient } from "viem"
 import type { Database, Reads, Write } from "./database"
 import { WalletError } from "./errors"
 import {
@@ -12,6 +13,7 @@ import {
   registrationId,
   routeConfirmsTag,
   type PendingRegistrationRecord,
+  type SubmittedTx,
 } from "./registrationRecord"
 import {
   LINK_BINDING,
@@ -21,6 +23,7 @@ import {
 } from "./registrationTransition"
 import type { SipaDeposits } from "./sipaDeposits"
 import { memoryStore, type ReadonlyStore } from "./store"
+import type { UnresolvedSendState } from "./unresolvedSends"
 import { migrateRegistrations } from "../storageMigrations/registrations"
 
 export * from "./registrationTransition"
@@ -87,6 +90,54 @@ export function registrationAt(
   sipaAddress: string,
 ): PendingRegistrationRecord | null {
   return records.find((r) => sameAddress(r.sipaAddress, sipaAddress)) ?? null
+}
+
+export type RegistrationPayRun = "checking" | "sending" | "confirming" | "check" | "sent"
+
+/** This wallet's payment to a registration address: past the screen's run, the saved one. */
+export function registrationPayment(
+  address: string,
+  record: Pick<PendingRegistrationRecord, "submittedFunding" | "fundedAt" | "sweptAt"> | null,
+  hold: UnresolvedSendState,
+  run?: RegistrationPayRun,
+): RegistrationPayRun | "holding" | "idle" {
+  if (run) return run
+  if (record?.fundedAt !== undefined || record?.sweptAt !== undefined) return "idle"
+  if (record?.submittedFunding) return "check"
+  if (hold.status === "held" && sameAddress(hold.send.address, address)) return "holding"
+  return "idle"
+}
+
+/**
+ * Whether a saved transaction is still to land. With no receipt for its hash, a sender nonce
+ * confirmed past its own means it was replaced or dropped: it never will. A save without the
+ * sender and nonce reads them from the node and hands them to `learned`. A hash the node does not
+ * know still waits.
+ */
+export async function submissionGone(
+  client: Pick<PublicClient, "getTransaction" | "getTransactionCount" | "getTransactionReceipt">,
+  { txHash, ...saved }: SubmittedTx,
+  learned: (tx: SubmittedTx) => Promise<unknown>,
+): Promise<boolean> {
+  let { from, nonce } = saved
+  if (from === undefined || nonce === undefined) {
+    try {
+      ;({ from, nonce } = await client.getTransaction({ hash: txHash }))
+    } catch (e) {
+      if (e instanceof TransactionNotFoundError) return false
+      throw e
+    }
+    await learned({ txHash, from, nonce })
+  }
+  // Read first: a transaction mined after this read still shows its receipt below.
+  const confirmed = await client.getTransactionCount({ address: from, blockTag: "latest" })
+  try {
+    await client.getTransactionReceipt({ hash: txHash })
+    return false
+  } catch (e) {
+    if (!(e instanceof TransactionReceiptNotFoundError)) throw e
+  }
+  return confirmed > nonce
 }
 
 /** Whether a write that confirms the tag owes the address's broadcast. */

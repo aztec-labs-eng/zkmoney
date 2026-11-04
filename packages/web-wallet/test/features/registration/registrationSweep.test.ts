@@ -1,7 +1,7 @@
 // The manual registration sweep over its injected deployment, L1 reads, claim and channel.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Config } from "wagmi"
-import { toFunctionSelector, type Address, type Hex } from "viem"
+import { TransactionReceiptNotFoundError, toFunctionSelector, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createPortalCapacityRegistry,
@@ -127,6 +127,9 @@ const claimOn = (terms?: NameClaimRecord["terms"]): NameClaimRecord => ({
 })
 
 let own: Session
+/** The sender's nonce a submitted sweep carries, and the sender's confirmed nonce on chain. */
+const NONCE = 7
+const chain = { nonce: NONCE }
 const held = new Map<string, bigint>()
 const send = vi.fn()
 const wait = vi.fn()
@@ -143,6 +146,11 @@ const deps = (): RegistrationSweepDeps => ({
   client: {
     readContract: async ({ address }: { address: string }) => held.get(address.toLowerCase()) ?? 0n,
     getCode: async () => undefined,
+    getTransaction: async () => ({ from: OWNER, nonce: NONCE }),
+    getTransactionCount: async () => chain.nonce,
+    getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
+      throw new TransactionReceiptNotFoundError({ hash })
+    },
   } as never,
   reader: {
     readAccountMetadataRegistry: async () => OWNER,
@@ -212,6 +220,7 @@ const signedNothing = () => expect(send).not.toHaveBeenCalled()
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  chain.nonce = NONCE
   held.clear()
   localStorage.clear()
   await seedDeviceKeys({ storageId: "a1" })
@@ -343,6 +352,81 @@ describe("the capacity gate", () => {
       data: { hash: TX },
     })
     await expect(sweeping).rejects.not.toBeInstanceOf(SweepRefusedError)
-    expect((await storedRegistration(SIPA))?.sweepTxHash).toBeUndefined()
+    const stored = await storedRegistration(SIPA)
+    expect(stored?.sweepTxHash).toBeUndefined()
+    expect(stored?.submittedSweep).toBeUndefined()
+  })
+})
+
+describe("a submitted sweep", () => {
+  const SECOND = `0x${"ba".repeat(32)}` as Hex
+  const submitted = { ...record, submittedSweep: { txHash: TX, from: OWNER, nonce: NONCE } }
+
+  it("is saved on the record before its receipt", async () => {
+    let land!: (ok: boolean) => void
+    wait.mockImplementationOnce(() => new Promise((resolve) => (land = resolve)))
+    const sweeping = sweep()
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledWith(TX))
+    expect(await storedRegistration(SIPA)).toMatchObject({
+      submittedSweep: submitted.submittedSweep,
+    })
+    land(true)
+    await expect(sweeping).resolves.toBe(TX)
+  })
+
+  it("settles before another is signed: a landed one is stamped, and nothing is sent", async () => {
+    await seedRegistration(submitted)
+    await expect(runRegistrationSweep(deps(), submitted, { wagmi: WAGMI, keys })).resolves.toBe(TX)
+    signedNothing()
+    expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: TX })
+  })
+
+  it("is cleared once its receipt shows it failed; the next run signs a new one", async () => {
+    await seedRegistration(submitted)
+    wait.mockResolvedValueOnce(false)
+    await expect(
+      runRegistrationSweep(deps(), submitted, { wagmi: WAGMI, keys }),
+    ).rejects.toMatchObject({ code: "registration.sweepReverted" })
+    signedNothing()
+    const cleared = await storedRegistration(SIPA)
+    expect(cleared?.submittedSweep).toBeUndefined()
+    send.mockResolvedValueOnce(SECOND)
+    await expect(runRegistrationSweep(deps(), cleared!, { wagmi: WAGMI, keys })).resolves.toBe(
+      SECOND,
+    )
+    expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
+  })
+
+  it("is cleared once the sender's nonce passes it unmined, and a new sweep is signed", async () => {
+    // Dropped: nothing swept the address, so it still holds the deposit.
+    await seedRegistration(submitted)
+    chain.nonce = NONCE + 1
+    send.mockResolvedValueOnce(SECOND)
+    await expect(runRegistrationSweep(deps(), submitted, { wagmi: WAGMI, keys })).resolves.toBe(
+      SECOND,
+    )
+    expect(wait).not.toHaveBeenCalledWith(TX)
+    expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
+  })
+
+  it("reads the sender and nonce of a sweep saved by hash alone, and clears it once gone", async () => {
+    const alone = { ...record, submittedSweep: { txHash: TX } }
+    await seedRegistration(alone)
+    chain.nonce = NONCE + 1
+    send.mockResolvedValueOnce(SECOND)
+    await expect(runRegistrationSweep(deps(), alone, { wagmi: WAGMI, keys })).resolves.toBe(SECOND)
+    expect(wait).not.toHaveBeenCalledWith(TX)
+    expect(await storedRegistration(SIPA)).toMatchObject({ sweepTxHash: SECOND })
+  })
+
+  it("signs nothing once a replacement swept the address", async () => {
+    await seedRegistration(submitted)
+    chain.nonce = NONCE + 1
+    hold(TOKEN, 0n)
+    await expect(
+      runRegistrationSweep(deps(), submitted, { wagmi: WAGMI, keys }),
+    ).rejects.toMatchObject({ code: "deposit.alreadySwept" })
+    signedNothing()
+    expect((await storedRegistration(SIPA))?.submittedSweep).toBeUndefined()
   })
 })
