@@ -165,7 +165,6 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 }
 
 const actionLabel: Record<EntryAction, string> = {
-  sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
   savings: "Savings",
@@ -256,7 +255,7 @@ function BackupEntry({
           ...facts,
           sessionIsRoot,
           verified: keys !== "unverified",
-          registered: snapshot.state.kind !== "not-subscribed",
+          // An account with no subscription yet can start: the publish, its first batch, subscribes.
           usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.links + facts.moves),
         },
         formatDai,

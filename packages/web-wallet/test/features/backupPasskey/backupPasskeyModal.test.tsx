@@ -471,15 +471,17 @@ describe("the Passkeys modal's add entry", () => {
     expect(entryLine()).toBe("Use your first passkey to add a backup")
   })
 
-  it("sends the user to sponsored transactions when the account has no subscription", async () => {
-    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
+  it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
+    // The publish, the funding and two moves.
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } }
     await mount()
-    expect(entry()?.disabled).toBe(true)
-    expect(entryLine()).toBe("Sponsored transactions are not set up")
-    const action = container.querySelector<HTMLButtonElement>('[data-testid="backup-entry-action"]')
-    expect(action?.textContent).toBe("Sponsored transactions")
-    await act(async () => action!.click())
-    expect(onAction).toHaveBeenCalledWith("sponsorship")
+    expect(entry()?.disabled).toBe(false)
+    expect(entryLine()).toBeUndefined()
+    await act(async () => root.unmount())
+    container.remove()
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } }
+    await mount()
+    expect(entryLine()).toBe("Not enough sponsored transactions left this period")
   })
 
   it("sends the user to Savings while a Savings move has yet to land", async () => {
@@ -816,19 +818,12 @@ describe("Home's backup reminder and the sheet it opens", () => {
     expect(rowTitles()).toHaveLength(2)
   })
 
-  it("a blocked add's link opens what clears the block", async () => {
-    h.allowance = {
-      ...ready,
-      read: { allowance: { refillPeriod: 0, maxTx: 10 } },
-      state: { kind: "not-subscribed", maxTx: 10, renews: true },
-    }
+  it("the tap opens a ready add on an account with no subscription yet", async () => {
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
     await mountReminder()
     await press("backup-reminder-add")
     await flush(2)
-    expect(entry()?.disabled).toBe(true)
-    await press("backup-entry-action")
-    expect(entry()).toBeNull()
-    expect(container.querySelector('[data-testid="about-limits-sheet"]')).not.toBeNull()
+    expect(entry()?.disabled).toBe(false)
   })
 
   it("a Savings move still landing sends the user to Savings", async () => {

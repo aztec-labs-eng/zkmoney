@@ -2,7 +2,7 @@ import type { BackupLinkHold, ChunkFit } from "@obsidion/front-core"
 import { lockedUntil } from "../migration/residualNotes"
 
 /** Where the user goes to clear a condition. */
-export type EntryAction = "sponsorship" | "activity" | "migration" | "savings"
+export type EntryAction = "activity" | "migration" | "savings"
 
 /** What the entry checks, in the order the first unmet one is shown. */
 export interface EntryConditions {
@@ -10,8 +10,6 @@ export interface EntryConditions {
   sessionIsRoot: boolean
   verified: boolean
   routeLive: boolean
-  /** The account holds the sponsored-transaction subscription. */
-  registered: boolean
   /** A Savings move has yet to land; it would land on the one-key account. */
   savingsMoving: boolean
   withdrawalInFlight: boolean
@@ -55,7 +53,6 @@ export function entryBlock(
   if (!c.sessionIsRoot) return { line: "Use your first passkey to add a backup" }
   if (!c.verified) return { line: "This account is not registered yet" }
   if (!c.routeLive) return { line: "Not available on this network yet" }
-  if (!c.registered) return { line: "Sponsored transactions are not set up", action: "sponsorship" }
   // Before the withdrawal line: a Savings move's burn is a withdrawal too.
   if (c.savingsMoving) return { line: "Finish your Savings move first", action: "savings" }
   if (c.withdrawalInFlight) return { line: "Finish your withdrawal first", action: "activity" }

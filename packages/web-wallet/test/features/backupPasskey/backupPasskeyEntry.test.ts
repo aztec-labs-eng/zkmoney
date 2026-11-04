@@ -11,7 +11,6 @@ const ready: EntryConditions = {
   sessionIsRoot: true,
   verified: true,
   routeLive: true,
-  registered: true,
   savingsMoving: false,
   withdrawalInFlight: false,
   historicBalance: false,
@@ -31,10 +30,6 @@ describe("the add entry's conditions", () => {
     expect(block({ sessionIsRoot: false })?.line).toBe("Use your first passkey to add a backup")
     expect(block({ verified: false })?.line).toBe("This account is not registered yet")
     expect(block({ routeLive: false })?.line).toBe("Not available on this network yet")
-    expect(block({ registered: false })).toEqual({
-      line: "Sponsored transactions are not set up",
-      action: "sponsorship",
-    })
     expect(block({ savingsMoving: true })).toEqual({
       line: "Finish your Savings move first",
       action: "savings",
