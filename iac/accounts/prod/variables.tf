@@ -55,9 +55,3 @@ variable "oncall_sns_endpoint" {
     error_message = "oncall_sns_endpoint must be an https:// URL."
   }
 }
-
-variable "apex_aliases_moved" {
-  description = "zk.money and www.zk.money have been moved onto the apex distribution. False until then: CloudFront refuses names another distribution still holds."
-  type        = bool
-  default     = false
-}

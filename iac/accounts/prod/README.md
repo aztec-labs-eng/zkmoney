@@ -23,11 +23,11 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Name | Type | Points to |
 | --- | --- | --- |
-| apex, `www`, `old` | A alias | Existing CloudFront distributions (apex also AAAA) |
+| apex, `www` | A, AAAA alias | The apex distribution (`apex-links.tf`) |
+| `old` | A alias | A CloudFront distribution in the Labs management account |
 | `paylink`, `paylink.test`, `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
-| `_`, `_www` | TXT | The apex distribution's domain, for the alias move (below) |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
 | `staging`, `preview`, `oxide`, `plyg` | NS | Delegated subzones |
 | `staging` | DS | Staging's DNSSEC key |
@@ -66,30 +66,7 @@ After apply, set `deploy_oidc_role_arn` as secret `AWS_DEPLOY_ROLE_PROD` (env `p
 
 The certificate covers both names. The apex's validation record is the one the prod tier's `*.zk.money` certificate already publishes (`iac/modules/app-tier/dns.tf`), so only `www`'s is created here.
 
-### Moving the names onto it
-
-Both names are held by distributions in the Labs management account (`278380418400`): `E3KTTO4MPL95Y` (`zk.money`, also `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`). CloudFront refuses a name another distribution holds, so `apex_aliases_moved` keeps the aliases off until they are moved. A move from another account needs the source distribution disabled, so `zk.money` and `www.zk.money` fail from step 3 until step 4's deploy finishes (about 5 to 15 minutes). Tell the management account's owners first, and pick a quiet time.
-
-1. Apply with the `_` and `_www` TXT records, which hold the apex distribution's domain (`terraform output apex_distribution_domain_name`). Check: `dig TXT _.zk.money +short`.
-2. Prepare the follow-up change and review its plan: set `apex_aliases_moved`'s default to `true` in `variables.tf`, so no later apply strips the names; point the `""` A/AAAA and `www` A/AAAA records in `dns.tf` at the apex distribution; delete the `_` and `_www` TXT records.
-3. Disable both source distributions with the management account's admin role, and wait for each to deploy:
-
-   ```sh
-   for id in E3KTTO4MPL95Y E28INPZ5UKJP88; do
-     aws cloudfront get-distribution-config --id "$id" > "/tmp/$id.json"
-     jq '.DistributionConfig.Enabled = false | .DistributionConfig' "/tmp/$id.json" > "/tmp/$id.off.json"
-     aws cloudfront update-distribution --id "$id" --if-match "$(jq -r .ETag "/tmp/$id.json")" \
-       --distribution-config "file:///tmp/$id.off.json"
-   done
-   aws cloudfront wait distribution-deployed --id E3KTTO4MPL95Y
-   aws cloudfront wait distribution-deployed --id E28INPZ5UKJP88
-   ```
-
-   Until step 4, re-enabling them is the rollback.
-4. Move each name with the prod account's role: `aws cloudfront associate-alias --target-distribution-id <apex_distribution_id> --alias zk.money`, then `--alias www.zk.money`. Then `aws cloudfront wait distribution-deployed --id <apex_distribution_id>`. CloudFront serves by hostname, so the names answer from the apex distribution even before DNS changes.
-5. Apply step 2's change. Its plan shows no alias change on the distribution.
-6. Check: `curl -sI https://zk.money/p` answers `302` with `location: https://wallet.zk.money/link`; `https://zk.money/` and `https://www.zk.money/r` redirect to the wallet.
-7. Set `VITE_ZK_MONEY_LINK_HOST=true` for the production wallet build so new links mint on the apex.
+The names moved here from the Labs management account (`278380418400`), where `E3KTTO4MPL95Y` (`zk.money`, `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`) remain, disabled, until they are deleted there.
 
 Staging's apex sits on the wallet distribution and serves short links from its own viewer-request function (`web_wallet_apex_links` in `iac/zkmoney-app/environment.tf`).
 

@@ -49,9 +49,7 @@ resource "aws_cloudfront_distribution" "apex" {
   http_version    = "http2and3"
   price_class     = "PriceClass_100"
   comment         = "zk.money + www: short links and everything else to the wallet"
-  # The names move here from the management account's distributions with `aws cloudfront
-  # associate-alias`; claiming them before that fails on the conflict.
-  aliases = var.apex_aliases_moved ? local.apex_hosts : []
+  aliases         = local.apex_hosts
 
   origin {
     origin_id   = "placeholder"
