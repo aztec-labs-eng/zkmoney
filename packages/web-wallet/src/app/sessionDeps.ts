@@ -20,6 +20,7 @@ import {
   type Resource,
   type TeeSignerSource,
 } from "@obsidion/front-core"
+import type { PositionFigures } from "@obsidion/front-core/positions"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
@@ -165,6 +166,8 @@ export interface Page {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  /** A demo page's position figures, which stand in for the figures task's reads. */
+  demoPositionFigures?: PositionFigures
 }
 
 const POSITIONS_RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -188,7 +191,7 @@ export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
   config: Parameters<typeof createAuthService>[0],
-  dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
+  dev: Pick<Page, "onboardingMock" | "demoDepositAddress" | "demoPositionFigures"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }

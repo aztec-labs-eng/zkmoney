@@ -24,6 +24,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
 import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
+import { withDemoPositions } from "./demoPositions"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
 
@@ -76,9 +77,9 @@ export const DEMO_OXIDE_TUPLE: OxideEnvTuple = {
   plainWithdrawalExecutor: "0xe8ec000000000000000000000000000000000e8c",
 }
 
-/** The demo's deployment: one bridge, {@link DEMO_OXIDE_TUPLE}'s. */
+/** The demo's deployment: {@link DEMO_OXIDE_TUPLE}'s bridge, then the vault positions'. */
 export const DEMO_OXIDE_DEPLOYMENT: PinnedOxideDeployment = (() => {
-  const deployment = deploymentOfTuples([DEMO_OXIDE_TUPLE])
+  const deployment = withDemoPositions(deploymentOfTuples([DEMO_OXIDE_TUPLE]), DEMO_OXIDE_TUPLE)
   return { deployment, pinned: deployment.bridges[0]!, timestampMs: 0 }
 })()
 

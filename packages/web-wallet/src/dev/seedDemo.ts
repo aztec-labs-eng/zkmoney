@@ -63,6 +63,7 @@ import { installFakeEthereum } from "./fakeEthereum"
 import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
 import { demoDepositAddress } from "./demoDeposit"
+import { DEMO_POSITION_SHARES, demoPositionFigures, demoPositionMoves } from "./demoPositions"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -118,6 +119,20 @@ async function seedBalance(networkType: string, balance: bigint): Promise<void> 
     DEMO_L2_TOKEN,
     balance,
   )
+}
+
+/** The vault positions' shares, and their moves with each burn. */
+async function seedPositions(networkType: string, now: number): Promise<void> {
+  const balances = BalanceStorage.get(new WebStorageAdapter())
+  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
+  for (const { l2Token, shares } of DEMO_POSITION_SHARES)
+    await balances.updateBalance(scope, l2Token, shares)
+  const { positionMoves, withdrawals } = session()
+  for (const { burn, record, events } of demoPositionMoves(now)) {
+    await withdrawals.create({ ...burn, networkId: DEMO_NETWORK_ID })
+    await positionMoves.apply(record.id, { type: "built", record })
+    for (const event of events) await positionMoves.apply(record.id, event)
+  }
 }
 
 async function seedDeposits(records: SipaDeposit[]): Promise<void> {
@@ -198,7 +213,12 @@ function demoHelp(): string {
  */
 export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   const config = getConfig()
-  const page = openPage(config, { onboardingMock, demoDepositAddress })
+  const now = Date.now()
+  const page = openPage(config, {
+    onboardingMock,
+    demoDepositAddress,
+    demoPositionFigures: demoPositionFigures(now),
+  })
   // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
   // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
@@ -214,7 +234,6 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab()
-  const now = Date.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
@@ -234,6 +253,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   await seedIdentity(page, config.rpId)
   await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
+  if (scenario === "savings") await seedPositions(config.network, now)
   if (scenario === "recovery") {
     await seedDeposits(recoveryDeposits(now))
     await seedTransactions(demoTransactions(now).slice(0, 2))

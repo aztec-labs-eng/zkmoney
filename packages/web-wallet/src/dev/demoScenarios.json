@@ -1,6 +1,7 @@
 {
   "recovery": "deposits in every recovery state; the Recover / Sweep manually / Finalize flows run end to end against the fake wallet",
   "activity": "the full mixed feed: transfers, payment links, requests, deposits, withdrawals",
+  "savings": "two vault positions held, with moves claimed, on their way and needing recovery",
   "fresh": "an onboarded wallet with an empty feed",
   "empty": "a zero-balance wallet with an empty feed",
   "contacts": "long L1 and L2 contacts with recorded activity",

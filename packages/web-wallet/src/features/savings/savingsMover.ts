@@ -69,12 +69,13 @@ export function useSavingsMover(
   const registry = useStore(session.positions)
   const holdings = useStore(session.positionHoldings)
   const service = useResource(session.positionsService)
-  const ready = new Set(
-    service?.list().flatMap((p) => (p.availability === "ready" ? [p.featureId] : [])) ?? [],
+  // Until the service is built every listed position shows; its quote waits for the service.
+  const unready = new Set(
+    service?.list().flatMap((p) => (p.availability === "ready" ? [] : [p.featureId])) ?? [],
   )
   const targets = engine
     ? holdings.positions.filter((p) =>
-        direction === "in" ? !p.exitOnly && ready.has(p.featureId) : held(p),
+        direction === "in" ? !p.exitOnly && !unready.has(p.featureId) : held(p),
       )
     : []
   const selected = targets.find((t) => t.featureId === picked)?.featureId ?? targets[0]?.featureId

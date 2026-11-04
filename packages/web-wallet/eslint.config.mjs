@@ -9,6 +9,7 @@ export default migrated({
   react: [
     "src/**/*.copy.ts",
     "src/config/env.ts",
+    "src/dev/demoPositions.ts",
     "src/dev/seedDemo.ts",
     "src/errors/catalog.ts",
     "src/features/contacts/contactChat.ts",

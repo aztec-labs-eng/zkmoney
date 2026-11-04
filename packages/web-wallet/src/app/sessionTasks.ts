@@ -149,14 +149,17 @@ function views(core: SessionCore, positionMoves: PositionMoves) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<
+    Page,
+    "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress" | "demoPositionFigures"
+  >,
 ) {
   const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake } = core
   const stops: Array<() => void> = []
   const positionMoves = positionMovesOf(db)
-  const positionFigures = memoryStore<PositionFigures>({})
+  const positionFigures = memoryStore<PositionFigures>(page.demoPositionFigures ?? {})
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
