@@ -30,7 +30,7 @@ const {
   createLocalHttpsServer,
   listenOnLoopback,
 } = require("./server")
-const { probeConfigProfile } = require("./probe")
+const { PROBE_TOR_TIMEOUT_MS, probeConfigProfile } = require("./probe")
 const { createIsolatingProxy, createTorRoute, torFetch } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const {
@@ -449,7 +449,9 @@ async function start() {
   // is still bad lands back on the page with the verdict, not on the wallet's boot
   // error. The outage flow needs no user knowledge of the page's existence.
   const chooseStartPath = async () => {
-    const probeOptions = torRoute ? { fetchImpl: torFetch(torRoute) } : {}
+    const probeOptions = torRoute
+      ? { fetchImpl: torFetch(torRoute), timeoutMs: PROBE_TOR_TIMEOUT_MS }
+      : {}
     const profileVerdict = profile.url
       ? await probeConfigProfile(profile.url, probeOptions)
       : null

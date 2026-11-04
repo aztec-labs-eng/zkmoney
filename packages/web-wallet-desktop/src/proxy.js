@@ -183,7 +183,7 @@ class SocksHttpAgent extends http.Agent {
 /**
  * The launcher's own traffic under Tor: the configured proxies and the profile probe. It dials
  * through the SOCKS port with no username, so it shares one circuit, as Chrome does. A loopback
- * http target never leaves the machine and is dialed directly. Null with Tor off.
+ * target never leaves the machine and is dialed directly. Null with Tor off.
  */
 function createTorRoute({ socksPort, torUp, agentOptions = {} }) {
   if (socksPort === null || socksPort === undefined) return null
@@ -193,8 +193,8 @@ function createTorRoute({ socksPort, torUp, agentOptions = {} }) {
   return {
     up: torUp,
     agentFor(url) {
-      if (url.protocol === "https:") return httpsAgent
-      return LOOPBACK_HOSTS.has(url.hostname) ? undefined : httpAgent
+      if (LOOPBACK_HOSTS.has(url.hostname)) return undefined
+      return url.protocol === "https:" ? httpsAgent : httpAgent
     },
     destroy() {
       httpsAgent.destroy()
@@ -203,25 +203,41 @@ function createTorRoute({ socksPort, torUp, agentOptions = {} }) {
   }
 }
 
-// The fetch subset the profile probe uses, over the Tor route; refused while Tor is down.
-function torFetch(tor) {
-  return (url, { headers = {}, signal } = {}) =>
+const TOR_FETCH_REDIRECTS = 3
+const TOR_FETCH_BODY_LIMIT = 1024 * 1024
+
+// The fetch subset the profile probe uses, over the Tor route; refused while Tor is down. It
+// follows up to three redirects to https URLs, through the same route.
+function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
+  const once = (target, headers, signal) =>
     new Promise((resolve, reject) => {
       if (!tor.up()) {
         reject(new Error("Tor is not connected"))
         return
       }
-      const target = new URL(url)
       const request = (target.protocol === "https:" ? https : http).request(
         target,
         { headers, signal, agent: tor.agentFor(target) },
         (response) => {
+          const status = response.statusCode || 0
+          if (status >= 300 && status < 400 && response.headers.location) {
+            response.resume()
+            resolve({ redirect: new URL(response.headers.location, target) })
+            return
+          }
           const chunks = []
-          response.on("data", (chunk) => chunks.push(chunk))
+          let size = 0
+          response.on("data", (chunk) => {
+            size += chunk.length
+            if (size > bodyLimit) {
+              response.destroy(new Error("the response is too large"))
+              return
+            }
+            chunks.push(chunk)
+          })
           response.on("error", reject)
           response.on("end", () => {
             const text = Buffer.concat(chunks).toString("utf8")
-            const status = response.statusCode || 0
             resolve({ status, ok: status >= 200 && status < 300, json: async () => JSON.parse(text) })
           })
         },
@@ -229,6 +245,16 @@ function torFetch(tor) {
       request.on("error", reject)
       request.end()
     })
+  return async (url, { headers = {}, signal } = {}) => {
+    let target = new URL(url)
+    for (let hops = 0; ; hops++) {
+      const answer = await once(target, headers, signal)
+      if (!answer.redirect) return answer
+      if (hops >= TOR_FETCH_REDIRECTS) throw new Error("too many redirects")
+      if (answer.redirect.protocol !== "https:") throw new Error("redirected off https")
+      target = answer.redirect
+    }
+  }
 }
 
 /**
