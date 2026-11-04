@@ -221,6 +221,7 @@ These cost real incidents to learn. If your change touches one, preserve it exac
 
 **Slice scope and size**
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
+- The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
 - Three numbers are measured at the slice's start and end, and each must fall: the legacy store count, the open issues in the refactor's Linear project, and app source without `migrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
 - Code that reads or moves an older build's data lives under a `migrations/` directory in its package. Each file there states its removal condition, and `slice-loc` counts the directory apart from app source.
