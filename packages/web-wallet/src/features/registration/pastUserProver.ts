@@ -57,6 +57,11 @@ export async function provePastUser(req: {
 
 /** Whether `address` is on the past-user list. The address stays in this browser. */
 export async function lookupPastUser(address: Hex): Promise<boolean> {
-  const reply = await inWorker({ kind: "lookup", address, leavesUrl: pastUserLeavesUrl() })
+  const reply = await inWorker({
+    kind: "lookup",
+    address,
+    leavesUrl: pastUserLeavesUrl(),
+    ios: iosSettings(),
+  })
   return "eligible" in reply && reply.eligible
 }

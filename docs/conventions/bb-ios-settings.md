@@ -10,13 +10,13 @@ title: The bb.js iOS settings for a Mac user agent
 
 bb.js 6.0.0 uses its iOS settings only when the user agent contains `iPad` or `iPhone`. iPadOS Safari and an iPhone with Request Desktop Website on send a Mac user agent, so bb.js gives them the desktop settings: a 4 GiB wasm memory maximum and an SRS of 2^19 points. On an iPad, the PXE then fails with `RangeError: Out of memory` ([ZKM-1780](https://linear.app/aztec-labs/issue/ZKM-1780)).
 
-The wallet identifies these devices by a Mac user agent with `navigator.maxTouchPoints` more than 1. On them, it passes the iPhone values through the public bb.js options `memory.maximum` and `srsSize`. Each bb.js start that takes `barretenbergWasm()` passes these options. A Web Worker has no `navigator.maxTouchPoints`, so the page sends the settings to the past-user proof worker (`packages/web-wallet/src/features/registration/pastUserProver.ts`).
+The wallet identifies these devices by a Mac user agent with `navigator.maxTouchPoints` more than 1. On them, it passes the iPhone values through the public bb.js options `memory.maximum` and `srsSize`. Each bb.js start that takes `barretenbergWasm()` passes these options. A Web Worker has no `navigator.maxTouchPoints`, so the page sends the settings to the past-user proof worker (`packages/web-wallet/src/features/registration/pastUserProver.ts`), which passes them to each of its bb.js starts.
 
 ## What it relies on
 
 - `Barretenberg.new` and `Barretenberg.initSingleton` read `memory.maximum` and `srsSize` from `BackendOptions`.
 - The upstream fix resolves the settings on the thread that creates the bb.js backend. In a Web Worker, bb.js gives these devices the desktop settings, also after the fix.
-- `BarretenbergSync` in bb.js 6.0.0 ignores both options, because its Wasm backend takes only `wasmPath`. On these devices, the synchronous instance on the page keeps the 4 GiB maximum until the bb.js pin includes the upstream fix. The synchronous instance in the past-user proof worker keeps it also after the fix.
+- `BarretenbergSync` in bb.js 6.0.0 ignores both options, because its Wasm backend takes only `wasmPath`. On these devices, each synchronous instance keeps the 4 GiB maximum until the bb.js pin moves to a version that passes `memory` to the synchronous backend. The upstream `merge-train/barretenberg` branch, which ZKM-1779 targets, passes it (`barretenberg/ts/bb.js/src/backends/browser/index.ts`, `createSyncBackend`).
 
 ## Drift test
 

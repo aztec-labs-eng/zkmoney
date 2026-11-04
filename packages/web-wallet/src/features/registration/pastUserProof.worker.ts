@@ -5,15 +5,10 @@ import type { IosSettings } from "../../platform/bbWasmPath"
 import { proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
 import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
 
-export type PastUserProofRequest =
-  | {
-      kind: "prove"
-      signature: Hex
-      owner: Hex
-      leavesUrl: string
-      ios: IosSettings
-    }
+export type PastUserProofRequest = (
+  | { kind: "prove"; signature: Hex; owner: Hex; leavesUrl: string }
   | { kind: "lookup"; address: Hex; leavesUrl: string }
+) & { ios: IosSettings }
 
 export type PastUserProofReply =
   | { ok: true; proof: Hex; publicInputs: string[] }
@@ -37,7 +32,7 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   if (data.kind === "lookup") {
     return {
       ok: true,
-      eligible: await isPastUserAddress(data.address, await loadLeaves(data.leavesUrl)),
+      eligible: await isPastUserAddress(data.address, await loadLeaves(data.leavesUrl), data.ios),
     }
   }
   log("loading circuit and leaves", data.leavesUrl)
@@ -48,15 +43,16 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
     loadLeaves(data.leavesUrl),
   ])
   log(`loaded circuit and ${leaves.length / 32} leaves (${leaves.length} bytes)`)
-  const inputs = await pastUserInputs({ signature: data.signature, owner: data.owner, leaves })
+  const inputs = await pastUserInputs({
+    signature: data.signature,
+    owner: data.owner,
+    leaves,
+    ios: data.ios,
+  })
   log("inputs built", { merkle_root: inputs.merkle_root, owner: inputs.owner })
-  const { proof, publicInputs } = await proveNoirCircuit(
-    circuit,
-    inputs,
-    "past-user",
-    undefined,
-    data.ios,
-  )
+  const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
+    ios: data.ios,
+  })
   log("proved", { publicInputs })
   return { ok: true, proof: bytesToHex(proof), publicInputs }
 }

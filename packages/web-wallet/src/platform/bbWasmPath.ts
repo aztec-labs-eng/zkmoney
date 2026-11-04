@@ -14,9 +14,9 @@ export const iosSettings = (): IosSettings =>
   /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? IOS_SETTINGS : {}
 
 /**
- * bb.js options that load its threads wasm from the build's own asset. Only where bb.js picks the
- * threads build, which needs shared memory; elsewhere it loads the wasm it carries. Kept apart from
- * bb.js, so passing the path on does not load it.
+ * The options for each bb.js start: `ios`, and the threads wasm from the build's own asset. The
+ * path is given only where bb.js picks the threads build, which needs shared memory; elsewhere it
+ * loads the wasm it carries. Kept apart from bb.js, so passing the path on does not load it.
  */
 export function barretenbergWasm(
   ios = iosSettings(),
