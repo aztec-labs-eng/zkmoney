@@ -18,11 +18,12 @@ import {
   useAfter,
   type After,
   type Contacts,
+  type XmtpCursors,
+  type XmtpInbox,
   useResource,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { session, useSession, type Session } from "../../session/session"
-import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
+import { useSession, type Session } from "../../session/session"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
@@ -42,6 +43,14 @@ import {
 /** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
+/** The account's stores the inbox reads; a visitor's session has none. */
+interface AccountStores {
+  requests: Session["requests"]
+  contacts: Contacts
+  xmtpCursors: XmtpCursors
+  xmtpInbox: XmtpInbox
+}
+
 /** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
 async function createLeaderClient(
   dbEncryptionKey: Uint8Array,
@@ -51,19 +60,21 @@ async function createLeaderClient(
     auth,
     device,
     identity,
+    requests,
     contacts,
-  }: Pick<Session, "auth" | "device" | "identity"> & { contacts: Contacts },
+    xmtpCursors,
+    xmtpInbox,
+  }: Pick<Session, "auth" | "device" | "identity"> & AccountStores,
 ): Promise<XmtpClientHandle> {
   const config = getConfig()
   const allowNonContactRequests = () => device.get().allowNonContactRequests
   const msk = await auth.getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
-  const storage = webStorage
   const client = await WebXmtpClient.create({
     msk,
     dbEncryptionKey,
     env: config.xmtpEnv,
-    storage,
+    inbox: xmtpInbox,
     signal,
   })
   if (signal.aborted) {
@@ -75,10 +86,12 @@ async function createLeaderClient(
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage, signal, allowNonContactRequests, {
+    return await mountReceivePipeline(client, signal, allowNonContactRequests, {
       networkId,
       identity,
+      requests,
       contacts,
+      xmtpCursors,
     })
   } catch (err) {
     setXmtpSender(null)
@@ -90,14 +103,21 @@ async function createLeaderClient(
 /** The stage-3 receive pipeline over an already-constructed leader client. */
 async function mountReceivePipeline(
   client: WebXmtpClient,
-  storage: WebStorageAdapter,
   signal: AbortSignal,
   allowNonContactRequests: () => boolean,
   {
     networkId,
     identity,
+    requests,
     contacts,
-  }: { networkId: string; identity: Session["identity"]; contacts: Contacts },
+    xmtpCursors,
+  }: {
+    networkId: string
+    identity: Session["identity"]
+    requests: Session["requests"]
+    contacts: Contacts
+    xmtpCursors: XmtpCursors
+  },
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
   // finish before the driver starts so its cursors still sit at zero. No history server on `local`.
@@ -116,7 +136,7 @@ async function mountReceivePipeline(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(session().requests),
+    createRequestStoreWrites(requests),
     receiverLogger,
     createRequestBindingResolver(),
     createRequestSenderPolicy(contacts, allowNonContactRequests),
@@ -132,7 +152,7 @@ async function mountReceivePipeline(
       // The driver stamps received rows with the rollup id.
       return { tag: own.handle, l2Address: own.address, rollupId: networkId }
     },
-    asyncStorage: storage,
+    cursors: xmtpCursors,
   })
 
   // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
@@ -190,8 +210,8 @@ export function XmtpMount(): null {
       setXmtpUiState("unsupported")
       return () => setXmtpUiState("off")
     }
-    const { contacts } = session
-    if (!ready || !networkId || !contacts) return
+    const { contacts, xmtpCursors, xmtpInbox } = session
+    if (!ready || !networkId || !contacts || !xmtpCursors || !xmtpInbox) return
     const lifecycle = new XmtpLifecycle({
       locks: navigator.locks,
       isVisible: () => document.visibilityState === "visible",
@@ -201,7 +221,12 @@ export function XmtpMount(): null {
       },
       deriveDbKey: () => session.auth.getDerivedKey("xmtp-store"),
       createClient: (key, signal) =>
-        createLeaderClient(key, signal, networkId, { ...session, contacts }),
+        createLeaderClient(key, signal, networkId, {
+          ...session,
+          contacts,
+          xmtpCursors,
+          xmtpInbox,
+        }),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

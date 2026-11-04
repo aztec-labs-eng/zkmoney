@@ -15,6 +15,8 @@ import {
   createPreviousAccountWatches,
   createSavingsMoves,
   createReceiveCodes,
+  createXmtpCursors,
+  createXmtpInbox,
   createOwedClaims,
   createWithdrawFunnel,
   createBurnDurations,
@@ -242,6 +244,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const previousAccountWatches = signIn ? createPreviousAccountWatches({ db }) : null
   const savingsMoves = createSavingsMoves({ db })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
+  const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -291,6 +295,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     previousAccountWatches,
     savingsMoves,
     receiveCodes,
+    xmtpCursors,
+    xmtpInbox,
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
@@ -386,6 +392,10 @@ export function openSession(deps: SessionDeps) {
     savingsMoves: core.savingsMoves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** The account's inbox cursors; a visitor has none. */
+    xmtpCursors: core.xmtpCursors,
+    /** The account's XMTP inboxes on this device; a visitor has none. */
+    xmtpInbox: core.xmtpInbox,
     /** Link claims' `claimed` events still to send. */
     owedClaims: core.owedClaims,
     /** The withdraw funnel phases already reported. */
