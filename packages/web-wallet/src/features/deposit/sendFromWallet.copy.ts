@@ -7,6 +7,8 @@ export default {
   from: "{wallet} · {address}",
   browserWallet: "Your browser wallet",
   walletFallback: "Wallet",
+  noWallet: "No wallet connected",
+  connect: "Connect wallet",
   to: "{handle}.zk.money",
   toFallback: "Your private balance",
   balance: "Balance: {amount}",

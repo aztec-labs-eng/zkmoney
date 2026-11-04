@@ -7,7 +7,7 @@
  * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
  * its own fee read and URI.
  */
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
 import {
@@ -28,6 +28,8 @@ import { Modal } from "../../ui/Modal"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
 import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
+import type { CarriedAmount } from "../deposit/DepositFromWalletModal"
+import { ChangeWalletPicker } from "../deposit/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../deposit/l1Wallet"
 import { BridgeInModal } from "../deposit/BridgeInModal"
@@ -119,6 +121,8 @@ export function ExternalWalletPayModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
   const [fundOpen, setFundOpen] = useState(false)
+  // The typed amount, kept while the wallet picker covers the sheet.
+  const carried = useRef<CarriedAmount>(undefined)
   const [addressOpen, setAddressOpen] = useState(false)
   // A pay click made while disconnected, waiting on the wallet the picker is asking for.
   const [payOnConnect, setPayOnConnect] = useState(false)
@@ -428,7 +432,7 @@ export function ExternalWalletPayModal({
   /** The sheet the flow shows over its own steps. A sheet left for another network closes, and the
    *  flow opens that network's wallet. */
   const paySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
-    if (fundOpen && canFund)
+    if (fundOpen)
       return {
         key: "fund",
         node: (
@@ -440,8 +444,13 @@ export function ExternalWalletPayModal({
             valuation={valuation}
             payee={packet.requesterTag}
             fixedAmount={fixed ? formatUnits(packet.amountAtomic, decimals) : undefined}
+            initial={carried.current}
+            onAmount={(next) => {
+              carried.current = next
+            }}
             crumb={nav.crumb}
             onChangeOrigin={nav.change}
+            onChangeWallet={nav.changeWallet}
             onBack={() => setFundOpen(false)}
             onClose={close}
             onSent={({ txHash }) => {
@@ -475,7 +484,7 @@ export function ExternalWalletPayModal({
           return "closed"
         },
       }
-    if (bridging && bridge && bridgeIn && l1.account)
+    if (bridging && bridge && bridgeIn)
       return {
         key: "bridge",
         node: (
@@ -483,6 +492,7 @@ export function ExternalWalletPayModal({
             bridge={bridge}
             provider={bridgeIn}
             account={l1.account}
+            l1={l1}
             walletName={l1.walletName ?? "Wallet"}
             toLabel={packet.requesterTag}
             fixedAmount={total}
@@ -519,6 +529,7 @@ export function ExternalWalletPayModal({
               nav.restart()
             })}
             onChangeOrigin={nav.change}
+            onChangeWallet={nav.changeWallet}
             crumb={nav.crumb}
             onBack={endMock(() => setBridging(false))}
             onClose={close}
@@ -571,6 +582,7 @@ export function ExternalWalletPayModal({
         onAddress={() => setAddressOpen(true)}
         onWallet={(kind) => (kind === "fund" ? payWithWallet() : payFromAnotherChain())}
         sheet={paySheet}
+        walletPicker={(done) => <ChangeWalletPicker l1={l1} onPicked={done} />}
         onClose={close}
       />
 

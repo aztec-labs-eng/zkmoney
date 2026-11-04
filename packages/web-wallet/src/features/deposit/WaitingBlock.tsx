@@ -110,11 +110,13 @@ export function WaitingBlock({
         <span className="ww-deposit-sheet__status-text">
           <span className="ww-deposit-sheet__status-lines">
             <b>{title}</b>
-            <span data-testid="deposit-balance">
-              {readError
-                ? "Couldn't check this address. Check your connection and try again."
-                : line}
-            </span>
+            {(readError || line) && (
+              <span data-testid="deposit-balance">
+                {readError
+                  ? "Couldn't check this address. Check your connection and try again."
+                  : line}
+              </span>
+            )}
           </span>
           {(sinceRead !== undefined || pill) && (
             <span className="ww-deposit-sheet__checked">

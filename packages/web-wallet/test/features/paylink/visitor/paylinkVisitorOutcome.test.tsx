@@ -59,7 +59,7 @@ vi.mock("../../../../src/ui/screening", () => ({
   ScreeningNotice: () => null,
 }))
 vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
+vi.mock("../../../../src/features/withdraw/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 // A priced direct route: the modal only offers Confirm once the fee is known.
 vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
   SWAP_QUOTE_REFRESH_MS: 30_000,

@@ -4956,6 +4956,7 @@
 }
 .ww-transfer__who {
   display: flex;
+  align-items: center;
   gap: 4px;
   min-width: 0;
   font-size: 11px;
@@ -4965,6 +4966,19 @@
 .ww-transfer__who b {
   font-weight: 600;
   color: #cfa7ff;
+}
+/* Sits on the label row without growing it. */
+.zkm-btn-reset.ww-transfer__who-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: -3px 0;
+  padding: 3px 6px 3px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 .ww-transfer__row {
   display: flex;
@@ -5123,6 +5137,11 @@
 }
 .ww-picker-list__row:disabled {
   cursor: default;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ww-picker-list__row--in {
+    animation: ww-fade-in 0.18s ease both;
+  }
 }
 .ww-picker-list__text {
   flex: 1;

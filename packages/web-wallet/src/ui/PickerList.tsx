@@ -30,6 +30,15 @@ export function PickerList({
   section?: string
 }) {
   const [query, setQuery] = useState("")
+  // Rows fade in when the options change; the first ones arrive with the list.
+  const ids = items.map((item) => item.id).join("\n")
+  const [shownIds, setShownIds] = useState(ids)
+  const [swaps, setSwaps] = useState(0)
+  if (ids !== shownIds) {
+    setShownIds(ids)
+    setSwaps(swaps + 1)
+  }
+  const rowClass = `zkm-btn-reset ww-picker-list__row${swaps ? " ww-picker-list__row--in" : ""}`
   const needle = query.trim().toLowerCase()
   const shown = needle
     ? items.filter((item) => `${item.title} ${item.tag ?? ""}`.toLowerCase().includes(needle))
@@ -55,10 +64,10 @@ export function PickerList({
           {section && <span className="ww-picker-list__section">{section}</span>}
           {shown.map((item) => (
             <button
-              key={item.id}
+              key={`${swaps}:${item.id}`}
               type="button"
               role="option"
-              className="zkm-btn-reset ww-picker-list__row"
+              className={rowClass}
               data-testid={`picker-${item.id}`}
               aria-selected={item.id === selected}
               disabled={item.comingSoon}

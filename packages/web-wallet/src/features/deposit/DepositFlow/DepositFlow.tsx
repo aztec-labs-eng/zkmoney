@@ -1,30 +1,34 @@
 import { Fragment, useState, type ReactNode } from "react"
-import {
-  ComingSoonPill,
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  RowChevron,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { ComingSoonPill, Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { ChainIcon } from "../../../ui/ChainIcon"
-import { Modal, ModalSteps } from "../../../ui/Modal"
-import { PickerList } from "../../../ui/PickerList"
-import type { SavedL1Wallet } from "../../withdraw/WithdrawScreen"
+import { Crumb } from "../../../ui/flow/Crumb"
+import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard"
+import flowCopy from "../../../ui/flow/flow.copy"
+import styles from "../../../ui/flow/flow.module.css"
+import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker"
+import type { Coin } from "../../../ui/flow/NetworkCoinPicker"
+import { settleStep, useFlowSteps } from "../../../ui/flow/useFlowSteps"
+import { ModalSteps } from "../../../ui/Modal"
+import type { SavedL1Wallet } from "../../withdraw/savedL1Wallets"
 import { tokenName } from "../../withdraw/withdrawAssets"
 import type { BridgeRoute } from "../bridgeChains"
 import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import { mockDeposit } from "../../../dev/mockDeposit"
+import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
 import type { DepositTokenOption } from "../loadDepositFacts"
 import copy from "./DepositFlow.copy"
-import styles from "./DepositFlow.module.css"
 
 type Step = "select" | "method" | "privacy"
 export type DepositFlowStep = Step
 
 export type WalletKind = "fund" | "bridge"
+
+/**
+ * "start" picks for the first step and moves on; "change" changes the open step in place; "wallet"
+ * changes the account the open sheet sends from.
+ */
+type PickerMode = "start" | "change" | "wallet"
 
 /** What the user picked in the first step. */
 export interface DepositOrigin {
@@ -43,6 +47,8 @@ export interface DepositFlowNav {
   crumb: (locked: boolean) => ReactNode
   /** Opens the network and coin picker; a pick there changes the open step in place. */
   change: () => void
+  /** Opens the wallet picker over the open sheet; set with `walletPicker`. */
+  changeWallet?: () => void
 }
 
 /** A sheet the screen owns, shown as the flow's current step. */
@@ -63,16 +69,6 @@ export interface DepositFlowLabels {
   l1Detail?: string
   /** Why the wallet row is off, shown in its place while it is. */
   walletBlocked?: string
-}
-
-/** The networks the picker shows as chips before "All networks". */
-const POPULAR_NETWORKS = 6
-
-interface Coin {
-  symbol: string
-  name: string
-  icon: ReactNode
-  comingSoon?: boolean
 }
 
 /**
@@ -102,6 +98,7 @@ export function DepositFlow({
   onAddress,
   onWallet,
   sheet,
+  walletPicker,
   onClose,
 }: {
   l1ChainId: number
@@ -141,6 +138,8 @@ export function DepositFlow({
   /** Sends from the connected wallet, connecting one first when there is none. */
   onWallet: (kind: WalletKind, saved?: SavedL1Wallet) => void
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
+  /** The wallet picker's rows; `close` returns to the sheet under it. */
+  walletPicker?: (close: () => void) => ReactNode
   onClose: () => void
 }) {
   // Dev `/deposit?mock=` starts at the mocked step.
@@ -149,14 +148,11 @@ export function DepositFlow({
   const [history, setHistory] = useState<Step[]>(seeded?.seed?.flow ?? ["select"])
   const [chainId, setChainId] = useState(seeded?.origin.chainId ?? startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(seeded?.origin.symbol ?? startSymbol ?? token.symbol)
-  // "start" picks for the first step and moves on; "change" changes the open step in place.
-  const [picking, setPicking] = useState<"start" | "change" | null>(
-    seeded?.seed?.picker ? "start" : null,
-  )
-  const [pickChain, setPickChain] = useState<number | null>(null)
-  const [allNetworks, setAllNetworks] = useState(false)
-  // A list swapped inside the open picker fades; the first one arrives with the picker.
-  const [swapped, setSwapped] = useState(false)
+  const [picking, setPicking] = useState<PickerMode | null>(seeded?.seed?.picker ? "start" : null)
+  // The last mode opened, still shown while the closed picker slides out.
+  const [mode, setMode] = useState<PickerMode>("start")
+  // Each opening remounts the picker, which starts it again from the current pick.
+  const [opened, setOpened] = useState(0)
 
   const networks = [
     { chainId: l1ChainId, name: chainName, detail: labels?.l1Detail ?? copy.networkDetail.l1 },
@@ -214,11 +210,10 @@ export function DepositFlow({
     setHistory(["select", "method"])
     toWallet(next.chainId === l1ChainId)
   }
-  const openPicker = (mode: "start" | "change") => {
-    setPickChain(null)
-    setAllNetworks(false)
-    setSwapped(false)
-    setPicking(mode)
+  const openPicker = (next: PickerMode) => {
+    setOpened((n) => n + 1)
+    setMode(next)
+    setPicking(next)
   }
   const crumb = (locked: boolean) => (
     <Crumb
@@ -236,74 +231,41 @@ export function DepositFlow({
     toWallet: () => toWallet(),
     crumb,
     change: () => openPicker("change"),
+    changeWallet: walletPicker && (() => openPicker("wallet")),
   }
   const open = sheet(nav)
   // A deposit that cannot start now says why in place of the first step.
   const blocked = !!status && !open
   const step = blocked ? "select" : history.at(-1) ?? "select"
 
-  // Steps slide sideways by direction; the picker rises from below, and what a pick in it leads to
-  // fades in.
-  const key = picking ? "picker" : open?.key ?? step
-  const depth = history.length + (open ? 1 : 0) + (picking ? 1 : 0)
-  const [seen, setSeen] = useState({ key, depth, dir: "" })
-  if (seen.key !== key) {
-    const dir =
-      key === "picker"
-        ? styles.up!
-        : seen.key === "picker"
-        ? styles.settle!
-        : depth < seen.depth
-        ? styles.back!
-        : styles.fwd!
-    setSeen({ key, depth, dir })
-  }
+  const { showPicker, key, dir } = useFlowSteps({
+    key: open?.key ?? step,
+    depth: history.length + (open ? 1 : 0),
+    picking: !!picking,
+  })
 
   /** Every step goes back; the first one closes the flow. */
   const back = () => {
-    if (picking) return setPicking(null)
+    if (showPicker) return setPicking(null)
     if (history.length > 1) return setHistory((h) => h.slice(0, -1))
     onClose()
   }
   /** A coin from the picker: the first step moves on to the method, a change returns to its step. */
   const choose = (chain: number, symbol: string) => {
-    const mode = picking
+    const was = picking
+    if (!was || was === "wallet") return
     setPicking(null)
-    if (mode === "change") return change(chain, symbol)
+    if (was === "change") return change(chain, symbol)
     pick(chain, symbol)
     go("method")
   }
 
-  const chrome = (
-    <>
-      <div className="ww-deposit-warning__back">
-        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
-      </div>
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
-      </div>
-    </>
-  )
   const card = (label: string, children: ReactNode, crumbed = false) => (
-    <Modal
-      variant="bare"
-      label={label}
-      className={`ww-deposit-warning ww-deposit-sheet ${styles.step}`}
-      onClose={onClose}
-    >
-      {chrome}
-      {crumbed && crumb(false)}
+    <FlowCard label={label} onBack={back} onClose={onClose} crumb={crumbed && crumb(false)}>
       {children}
-    </Modal>
+    </FlowCard>
   )
-  const head = (title: string, subtitle?: string) => (
-    <div className="ww-deposit-sheet__head">
-      <GradientText size={24} weight={700}>
-        {title}
-      </GradientText>
-      {subtitle && <p>{subtitle}</p>}
-    </div>
-  )
+  const head = (title: string, subtitle?: string) => <FlowHead title={title} subtitle={subtitle} />
   const row = (
     props: {
       icon: ReactNode
@@ -330,87 +292,29 @@ export function DepositFlow({
   )
 
   const picker = () => {
-    const shownChain = pickChain ?? network.chainId
-    const shownNetwork = networks.find((n) => n.chainId === shownChain) ?? network
-    const chips = networks.slice(0, POPULAR_NETWORKS)
-    if (!chips.some((n) => n.chainId === shownChain)) chips.push(shownNetwork)
+    if (mode === "wallet" && walletPicker) {
+      const close = () => setPicking(null)
+      return (
+        <FlowCard label={walletCopy.title} onBack={close} onClose={onClose}>
+          {head(walletCopy.title)}
+          <Fragment key={opened}>{walletPicker(close)}</Fragment>
+        </FlowCard>
+      )
+    }
     const title = labels?.from ?? copy.picker.title
+    // A later step keeps its coin where the chain offers it; the first step picks a coin.
     return card(
       title,
       <>
         {head(title)}
-        <div className={styles.chips} role="group" aria-label={copy.picker.network}>
-          {chips.map((n) => (
-            <button
-              key={n.chainId}
-              type="button"
-              className={`zkm-btn-reset ${styles.chip}`}
-              data-testid={`deposit-chain-${n.chainId}`}
-              aria-pressed={!allNetworks && n.chainId === shownChain}
-              onClick={() => {
-                setSwapped(true)
-                setPickChain(n.chainId)
-                setAllNetworks(false)
-              }}
-            >
-              <ChainIcon chainId={n.chainId} name={n.name} size={24} />
-              {n.name}
-            </button>
-          ))}
-          {networks.length > chips.length && (
-            <button
-              type="button"
-              className={`zkm-btn-reset ${styles.chip} ${styles.more}`}
-              data-testid="deposit-all-networks"
-              aria-pressed={allNetworks}
-              onClick={() => {
-                setSwapped(true)
-                setAllNetworks(!allNetworks)
-              }}
-            >
-              {fmt(copy.picker.all, { count: networks.length })}
-            </button>
-          )}
-        </div>
-        <div
-          key={allNetworks ? "networks" : shownChain}
-          className={`${styles.lists} ${swapped ? styles.fade : ""}`}
-        >
-          {allNetworks ? (
-            <PickerList
-              key="networks"
-              searchLabel={copy.picker.searchNetworks}
-              selected={String(shownChain)}
-              items={networks.map((n) => ({
-                id: String(n.chainId),
-                icon: <ChainIcon chainId={n.chainId} name={n.name} />,
-                title: n.name,
-                detail: n.detail,
-              }))}
-              onPick={(id) => {
-                setSwapped(true)
-                setPickChain(Number(id))
-                setAllNetworks(false)
-              }}
-            />
-          ) : (
-            <PickerList
-              key="coins"
-              searchLabel={copy.picker.searchCoins}
-              section={fmt(copy.picker.coinsOn, { network: shownNetwork.name })}
-              selected={shownChain === network.chainId ? coin.symbol : undefined}
-              items={coinsOn(shownChain).map((c) => ({
-                id: c.symbol,
-                icon: c.icon,
-                title: c.name,
-                tag: c.symbol,
-                detail: shownNetwork.detail,
-                comingSoon: c.comingSoon,
-              }))}
-              onPick={(symbol) => choose(shownChain, symbol)}
-            />
-          )}
-        </div>
+        <NetworkCoinPicker
+          key={opened}
+          networks={networks}
+          coinsOn={coinsOn}
+          current={{ chainId: network.chainId, symbol: coin.symbol }}
+          keepsCoin={mode === "change"}
+          onPick={choose}
+        />
       </>,
     )
   }
@@ -479,7 +383,7 @@ export function DepositFlow({
                 >
                   {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
                   <span className="ww-deposit__coin-name">
-                    {fmt(copy.crumb.label, { coin: coin.symbol, network: network.name })}
+                    {fmt(flowCopy.crumb.label, { coin: coin.symbol, network: network.name })}
                     <small>{network.detail}</small>
                   </span>
                   <Icon name="chevron-down" size={12} color="#fdfdfd" />
@@ -505,55 +409,13 @@ export function DepositFlow({
   }
 
   return (
-    <ModalSteps label={copy.label} className={[styles.card, seen.dir].join(" ")}>
-      <Fragment key={key}>{picking ? picker() : open ? open.node : own()}</Fragment>
+    <ModalSteps
+      label={copy.label}
+      animateHeight
+      className={[styles.card, dir].join(" ")}
+      onAnimationEnd={settleStep}
+    >
+      <Fragment key={key}>{showPicker ? picker() : open ? open.node : own()}</Fragment>
     </ModalSteps>
-  )
-}
-
-/** The picked network and coin over a step. Unlocked it opens the picker; locked it only names them. */
-function Crumb({
-  network,
-  coin,
-  coinIcon,
-  locked,
-  onOpen,
-}: {
-  network: { chainId: number; name: string }
-  coin: string
-  coinIcon: ReactNode
-  locked: boolean
-  onOpen: () => void
-}) {
-  if (locked)
-    return (
-      <div className={styles.crumbBar}>
-        <p className={styles.crumbLocked}>
-          {fmt(copy.crumb.locked, { network: network.name, coin })}
-        </p>
-      </div>
-    )
-  return (
-    <div className={styles.crumbBar}>
-      <button
-        type="button"
-        className={`zkm-btn-reset ${styles.crumb}`}
-        data-testid="deposit-crumb"
-        aria-haspopup="dialog"
-        aria-label={copy.crumb.change}
-        onClick={onOpen}
-      >
-        <span className={styles.crumbCoin}>
-          {coinIcon}
-          <span className={styles.crumbChain}>
-            <ChainIcon chainId={network.chainId} name={network.name} size={10} />
-          </span>
-        </span>
-        <span className={styles.crumbText}>
-          {fmt(copy.crumb.label, { coin, network: network.name })}
-        </span>
-        <Icon name="chevron-down" size={12} color="var(--text-secondary)" />
-      </button>
-    </div>
   )
 }

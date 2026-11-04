@@ -1,7 +1,5 @@
 export default {
   label: "Deposit",
-  back: "Back",
-  close: "Close",
   select: {
     title: "Deposit funds",
     subtitle: "Where are you depositing from?",
@@ -17,11 +15,6 @@ export default {
   },
   picker: {
     title: "Deposit from",
-    network: "Network",
-    all: "All {count} networks",
-    searchNetworks: "Search networks",
-    searchCoins: "Search coins",
-    coinsOn: "Coins on {network}",
   },
   method: {
     title: "How are you sending it?",
@@ -31,11 +24,5 @@ export default {
     addressL1Only: "Ethereum only",
     wallet: "Connect wallet",
     walletDetail: "Send from a wallet you connect",
-  },
-  /** The network and coin over every step after the first. */
-  crumb: {
-    label: "{coin} on {network}",
-    locked: "{network} · {coin}",
-    change: "Change network or coin",
   },
 } as const

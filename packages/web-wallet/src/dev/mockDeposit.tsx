@@ -32,7 +32,7 @@ import {
 } from "../features/deposit/loadDepositFacts"
 import type { DepositStage } from "../features/deposit/sipaAddresses"
 import type { LimitsTopic } from "../features/limits/aboutLimitsView"
-import type { SavedL1Wallet } from "../features/withdraw/WithdrawScreen"
+import type { SavedL1Wallet } from "../features/withdraw/savedL1Wallets"
 
 type L1Wallet = ReturnType<typeof useL1Wallet>
 

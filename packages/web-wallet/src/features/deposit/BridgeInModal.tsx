@@ -57,7 +57,7 @@ import {
   originChainReader,
   tokenAddress,
 } from "./bridgeChains"
-import { getL1Clients, isWalletRejection } from "./l1Wallet"
+import { getL1Clients, isWalletRejection, type useL1Wallet } from "./l1Wallet"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import type { CarriedAmount } from "./DepositFromWalletModal"
 import { tokenName } from "../withdraw/withdrawAssets"
@@ -159,7 +159,8 @@ const REPRICE_PERCENT = 1n
 export function BridgeInModal({
   bridge,
   provider,
-  account,
+  account: connected,
+  l1,
   walletName,
   handle,
   toLabel,
@@ -179,11 +180,15 @@ export function BridgeInModal({
   onChangeOrigin,
   crumb,
   onBack,
+  onChangeWallet,
   onClose,
 }: {
   bridge: ConfigBridge
   provider: BridgeInProvider
-  account: Address
+  /** The connected account; none once the wallet left, until one connects again. */
+  account: Address | null
+  /** The connected wallet: set, the From row connects one when none is. */
+  l1?: ReturnType<typeof useL1Wallet>
   walletName: string
   handle?: string
   /** Who the bridge pays, where it is not this wallet: a request's payee. Nothing is saved for it. */
@@ -219,6 +224,8 @@ export function BridgeInModal({
   crumb?: (locked: boolean) => ReactNode
   /** Leaves the amount step for the step before this sheet. */
   onBack?: () => void
+  /** Opens the flow's wallet picker from the From row. */
+  onChangeWallet?: () => void
   onClose: () => void
 }) {
   const landing = bridgeLanding(coins)
@@ -259,6 +266,9 @@ export function BridgeInModal({
   // The send stopped on a chain read the RPC refused or never answered.
   const [unreachable, setUnreachable] = useState(false)
   const [sending, setSending] = useState(seed?.sending ?? false)
+  // The depositor a send started from, kept once bridged, whatever the wallet switches to.
+  const [sentFrom, setSentFrom] = useState<Address>()
+  const account = sentFrom ?? connected
   // The bridge call's hash, once the wallet returns it: the sheet never sends again.
   const bridged = useRef<Hex | undefined>(undefined)
   const paying = toLabel !== undefined
@@ -292,7 +302,8 @@ export function BridgeInModal({
   const charged = (q: BridgeInQuote) =>
     fixedAmount !== undefined ? q.maxInputAmount : q.inputAmount
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
-  const originChain = route && bridgeChainFor(route.chain)
+  const routeChain = route?.chain
+  const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
   const originAddress = origin && tokenAddress(origin)
   const landed = landing && lands ? arriving(landing, lands) : undefined
   const settled = coins.find((c) => c.symbol === (landed?.symbol ?? landing?.symbol)) ?? coins[0]
@@ -304,11 +315,12 @@ export function BridgeInModal({
   // The origin wallet's balance of the picked token, and its decimals there.
   useEffect(() => {
     if (seed) return
+    setBalance(undefined)
     if (!originChain || !originAddress) {
-      setBalance(undefined)
       setOriginDecimals(undefined)
       return
     }
+    if (!account) return
     let stale = false
     const reader = createPublicClient({ chain: originChain, transport: http() })
     if (isNativeToken(originAddress)) {
@@ -336,15 +348,15 @@ export function BridgeInModal({
   }, [originChain, originAddress, account])
 
   // A quote for what was typed, priced to a placeholder recipient until the address is taken.
-  const quoteTyped = () =>
+  const quoteTyped = (depositor: Address) =>
     provider.quote({
       originChainId: route!.chain.chainId,
       inputToken: originAddress!,
       destinationChainId: l1ChainId,
       outputToken: landing!.address as Address,
       ...sized(),
-      depositor: account,
-      recipient: account,
+      depositor,
+      recipient: depositor,
     })
   // The newest quote asked for; only its answer is kept.
   const asked = useRef(0)
@@ -353,11 +365,13 @@ export function BridgeInModal({
     setQuote(undefined)
     setQuoteError(undefined)
     setRepriced(false)
-    if (!route || !originAddress || !landing || !typedAtomic || !outputAtomic) return
+    // A quote this run cuts off never reports back.
+    setQuoting(false)
+    if (!route || !originAddress || !landing || !typedAtomic || !outputAtomic || !account) return
     let stale = false
     setQuoting(true)
     const timer = setTimeout(() => {
-      quoteTyped()
+      quoteTyped(account)
         .then((next) => id === asked.current && setQuote(next))
         .catch((e: unknown) => {
           console.warn("[bridge-in] quote failed", e)
@@ -386,10 +400,11 @@ export function BridgeInModal({
   const review = async () => {
     setRepriced(false)
     if (!toTyped) return setStep("progress")
+    if (!account) return
     const id = ++asked.current
     setReviewing(true)
     try {
-      const next = await quoteTyped()
+      const next = await quoteTyped(account)
       if (id !== asked.current) return
       setQuote(next)
       // Grown past the balance, the amount step shows it short.
@@ -425,8 +440,18 @@ export function BridgeInModal({
 
   const send = async () => {
     const reviewed = quote
-    if (bridged.current || !reviewed || !route || !originAddress || !landing || !originChain) return
+    if (
+      bridged.current ||
+      !account ||
+      !reviewed ||
+      !route ||
+      !originAddress ||
+      !landing ||
+      !originChain
+    )
+      return
     setSending(true)
+    setSentFrom(account)
     setRepriced(false)
     setUnreachable(false)
     try {
@@ -522,8 +547,17 @@ export function BridgeInModal({
       else if (!isWalletRejection(e)) showReportableError(e, "deposit:bridge-in")
     } finally {
       setSending(false)
+      if (!bridged.current) setSentFrom(undefined)
     }
   }
+
+  // Another depositor needs its own quote and balance: a review goes back to the amount.
+  const depositor = useRef(account)
+  useEffect(() => {
+    if (depositor.current === account) return
+    depositor.current = account
+    if (step === "progress") setStep("amount")
+  }, [account, step])
 
   // A payment's status is read here while the sheet is open; nothing is saved on this device.
   const originReads = useMemo(() => originChainReader(() => bridge.chains), [bridge])
@@ -572,7 +606,13 @@ export function BridgeInModal({
   const inValue = (atomic: bigint) =>
     dollars ? usdFigure(formatUnits(atomic, inDecimals)) : inFigure(atomic)
   const chainName = route?.chain.name ?? ""
-  const from = fmt(copy.from, { wallet: walletName, address: shortL1Addr(account) })
+  const from = account
+    ? fmt(copy.from, { wallet: walletName, address: shortL1Addr(account) })
+    : copy.noWallet
+  const changeable = !sending && !sentFrom && step !== "status"
+  const fromPick = account
+    ? changeable && onChangeWallet && { testId: "bridge-in-change-wallet", onPick: onChangeWallet }
+    : l1 && { testId: "bridge-in-connect-wallet", onPick: () => void l1.connect() }
   const minutes = route?.chain.etaMinutes
   const back =
     step === "chain" || step === "token" || (step === "progress" && !sending)
@@ -603,7 +643,9 @@ export function BridgeInModal({
       <TransferWidget
         from={{
           label: "From",
-          who: from,
+          who: !account && l1 ? copy.connect : from,
+          onPickWho: fromPick ? fromPick.onPick : undefined,
+          whoTestId: fromPick ? fromPick.testId : undefined,
           testId: "bridge-in-from",
           amount: (
             <input
@@ -616,7 +658,7 @@ export function BridgeInModal({
               onChange={(e) => typeFrom(e.target.value.trim())}
             />
           ),
-          note: (
+          note: account && (
             <>
               {fixedAmount !== undefined && quote
                 ? fmt(copy.youSend, { amount: inFigure(charged(quote)) })

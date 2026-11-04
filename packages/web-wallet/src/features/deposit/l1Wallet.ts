@@ -16,6 +16,8 @@ import {
 import { useCallback, useEffect, useState } from "react"
 import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
+import { L1_PLACEHOLDER_NAME } from "@obsidion/front-core"
+import type { Contact } from "@obsidion/front-core"
 import {
   disconnect as wagmiDisconnect,
   getAccount,
@@ -183,10 +185,48 @@ interface L1WalletState {
   disconnect: () => void
   /** Switch to the expected chain (the connector adds it when the wallet lacks it); true once switched. */
   switchNetwork: () => Promise<boolean>
-  /** Pick the sending account among the permitted ones. */
+  /** Pick the sending account among the permitted ones; held until the wallet switches account. */
   selectAccount: (account: Hex) => void
-  /** Re-open the wallet's permission picker to grant more accounts. */
-  switchAccount: () => Promise<void>
+  /**
+   * Re-open the wallet's permission picker to grant more accounts, then send from `prefer` when
+   * granted, else from the first permitted account. Resolves false when the wallet refused.
+   */
+  switchAccount: (prefer?: Hex) => Promise<boolean | void>
+}
+
+const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** The wallet's spelling of `address`, if the wallet permits it. */
+export function permittedAccount(accounts: readonly Hex[], address: string): Hex | undefined {
+  return accounts.find((a) => sameAddress(a, address))
+}
+
+/**
+ * Send from `address`: pinned at once when the wallet permits it, else the wallet's account picker
+ * opens and it is pinned once granted. True when pinned at once.
+ */
+export function pickAccount(
+  l1: Pick<L1WalletState, "accounts" | "selectAccount" | "switchAccount">,
+  address: Hex,
+): boolean {
+  const permitted = permittedAccount(l1.accounts, address)
+  if (permitted) {
+    l1.selectAccount(permitted)
+    return true
+  }
+  void l1.switchAccount(address)
+  return false
+}
+
+/**
+ * Whether a saved wallet is an account of the connected wallet app. A deposit names its funder
+ * after the wallet it came from; a contact without that name counts as the connected wallet's.
+ */
+export function savedInWallet(entry: Contact, walletName: string | null): boolean {
+  const saved = entry.l1Wallet
+  const from = saved?.provenance === "deposit-attested" && !saved.userLabeled && saved.walletName
+  if (!from || from === L1_PLACEHOLDER_NAME || !walletName) return true
+  return from.trim().toLowerCase() === walletName.trim().toLowerCase()
 }
 
 /** React state for the wagmi-connected wallet. */
@@ -195,16 +235,27 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const { switchChainAsync, isPending: switching } = useSwitchChain()
   const { openConnectModal, connectModalOpen } = useConnectModal()
   const { openAccountModal } = useAccountModal()
-  const [selected, setSelected] = useState<Hex | null>(null)
+  // The app's pick, and the wallet's active account when it was made: a switch in the wallet drops it.
+  const [selected, setPin] = useState<{ account: Hex; first?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   // Set by `connectAnother` until the connect modal, defined only once disconnected, opens.
   const [reopen, setReopen] = useState(false)
 
   const accounts = (addresses ?? []) as Hex[]
-  const account =
-    selected && accounts.some((a) => a.toLowerCase() === selected.toLowerCase())
-      ? selected
-      : accounts[0] ?? null
+  const first = accounts[0]?.toLowerCase()
+  const listed = selected ? permittedAccount(accounts, selected.account) : undefined
+  // A grant reaches wagmi renders after the wallet answers, maybe in another order: its pick shows
+  // meanwhile, with `first` unset until wagmi lists it.
+  const granting = selected && !selected.first && accounts.length > 0 ? selected.account : undefined
+  useEffect(() => {
+    setPin((pin) => {
+      if (!pin) return pin
+      if (!pin.first) return listed ? { ...pin, first } : pin
+      return pin.first === first ? pin : null
+    })
+  }, [first, listed])
+  const account = listed ?? granting ?? accounts[0] ?? null
+  const selectAccount = useCallback((next: Hex) => setPin({ account: next, first }), [first])
 
   const expectedChainId = opts?.expectedChainId
   const wrongChain = expectedChainId != null && chainId != null && chainId !== expectedChainId
@@ -220,13 +271,17 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     }
   }, [expectedChainId, switchChainAsync])
 
-  const switchAccount = useCallback(async () => {
+  const switchAccount = useCallback(async (prefer?: Hex) => {
     setBusy(true)
     try {
-      const [first] = await requestAccountPermissions()
-      setSelected(first)
+      const permitted = await requestAccountPermissions()
+      // Without `prefer`, the active account, which the wallet lists first.
+      const next = (prefer && permittedAccount(permitted, prefer)) || permitted[0]
+      setPin({ account: next })
+      return true
     } catch (e) {
       if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")
+      return false
     } finally {
       setBusy(false)
     }
@@ -237,7 +292,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   }, [openAccountModal, openConnectModal])
 
   const disconnect = useCallback(() => {
-    setSelected(null)
+    setPin(null)
     const config = wagmiConfig()
     // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
     // state only after the wallet answers, and a phone that dropped the session answers a
@@ -274,7 +329,7 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
     connectAnother,
     disconnect,
     switchNetwork,
-    selectAccount: setSelected,
+    selectAccount,
     switchAccount,
   }
 }

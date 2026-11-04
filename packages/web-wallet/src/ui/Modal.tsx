@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type AnimationEventHandler, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
@@ -193,14 +193,21 @@ const FrameContext = createContext(false)
 export const useModalFrame = () => useContext(FrameContext)
 
 /** A persistent overlay for sequences that replace their card between steps. */
-export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, children }: {
+export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, frameRef, onAnimationEnd, children }: {
   label?: string
   role?: "dialog" | "alertdialog"
   onClose?: () => void
   overlayClassName?: string
+  frameRef?: RefObject<HTMLDialogElement | null>
+  /** Every animation that ends inside the frame, bubbled. */
+  onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
+  const setOverlay = useCallback((node: HTMLDialogElement | null) => {
+    overlay.current = node
+    if (frameRef) frameRef.current = node
+  }, [overlay, frameRef])
   useKeyboardInset(overlay)
   useLayoutEffect(() => {
     const dialog = overlay.current
@@ -246,13 +253,14 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
   }
   return <FrameContext.Provider value={true}>
     <dialog
-      ref={overlay}
+      ref={setOverlay}
       tabIndex={-1}
       role={role}
       aria-modal="true"
       aria-label={label}
       className={["ww-modal-overlay", overlayClassName].filter(Boolean).join(" ")}
       onKeyDown={onKeyDown}
+      onAnimationEnd={onAnimationEnd}
       onFocus={(e) => {
         const field = e.target
         if (field instanceof HTMLElement && field.matches("input, textarea, select")) void revealFocusedField(field)
@@ -291,16 +299,88 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
 type StepsHost = { className?: string; setClose: (close: (() => void) | undefined) => void }
 const StepsContext = createContext<StepsHost | null>(null)
 
+const HEIGHT_TRANSITION = "height 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)"
+
+/** Eases the overlay's card between heights, across step swaps and in-place content changes. */
+function useCardHeight(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean) {
+  const card = useRef<HTMLElement | null>(null)
+  const height = useRef<number | null>(null)
+  const detach = useRef<(() => void) | null>(null)
+  const stop = useRef<(() => void) | null>(null)
+  function animate(el: HTMLElement): void {
+    if (stop.current) return
+    const prev = height.current
+    el.style.height = ""
+    // Layout height, so the card's own open transform does not skew it.
+    const next = el.offsetHeight
+    // A closed dialog lays out nothing, so the card opens at its first real height.
+    height.current = next || null
+    if (prev === null || !next || Math.abs(next - prev) <= 1) return
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return
+    el.style.overflow = "hidden"
+    el.style.height = `${prev}px`
+    void el.offsetHeight
+    el.style.transition = HEIGHT_TRANSITION
+    el.style.height = `${next}px`
+    const clear = () => {
+      el.removeEventListener("transitionend", onEnd)
+      clearTimeout(timer)
+      el.style.transition = ""
+      el.style.height = ""
+      el.style.overflow = ""
+      stop.current = null
+    }
+    // Content that changed mid-transition is caught up from where the card landed.
+    const done = () => {
+      clear()
+      if (el === card.current) animate(el)
+    }
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target === el && e.propertyName === "height") done()
+    }
+    el.addEventListener("transitionend", onEnd)
+    const timer = setTimeout(done, 300)
+    stop.current = clear
+  }
+  useLayoutEffect(() => {
+    if (!enabled) return
+    const next = dialog.current?.querySelector<HTMLElement>(":scope > .ww-modal") ?? null
+    if (next === card.current) return
+    stop.current?.()
+    detach.current?.()
+    detach.current = null
+    card.current = next
+    if (!next) return
+    animate(next)
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => {
+      if (!stop.current) animate(next)
+    })
+    observer.observe(next)
+    detach.current = () => observer.disconnect()
+  })
+  useLayoutEffect(() => () => {
+    detach.current?.()
+    stop.current?.()
+    card.current = null
+    height.current = null
+  }, [])
+}
+
 /**
  * One overlay for a flow whose steps are sheets: a `Modal` rendered directly inside becomes the
  * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
  */
-export function ModalSteps({ label, className, children }: {
+export function ModalSteps({ label, className, animateHeight = false, onAnimationEnd, children }: {
   label: string
   /** Added to every step's card. */
   className?: string
+  animateHeight?: boolean
+  onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
 }) {
+  const dialog = useRef<HTMLDialogElement | null>(null)
+  useCardHeight(dialog, animateHeight)
   const close = useRef<(() => void) | undefined>(undefined)
   const [closable, setClosable] = useState(false)
   const host = useMemo<StepsHost>(() => ({
@@ -311,7 +391,7 @@ export function ModalSteps({ label, className, children }: {
     },
   }), [className])
   return (
-    <ModalFrame label={label} onClose={closable ? () => close.current?.() : undefined}>
+    <ModalFrame label={label} frameRef={dialog} onClose={closable ? () => close.current?.() : undefined} onAnimationEnd={onAnimationEnd}>
       <StepsContext.Provider value={host}>{children}</StepsContext.Provider>
     </ModalFrame>
   )

@@ -143,6 +143,7 @@ export function DepositFromWalletModal({
   crumb,
   onChangeOrigin,
   onBack,
+  onChangeWallet,
 }: {
   l1: ReturnType<typeof useL1Wallet>
   deposit: DepositAddress
@@ -193,6 +194,8 @@ export function DepositFromWalletModal({
   onChangeOrigin?: () => void
   /** Leaves the form for the step before this sheet. */
   onBack?: () => void
+  /** Opens the flow's wallet picker from the From row. */
+  onChangeWallet?: () => void
 }) {
   // The picked token's row: its cap, its capacity bucket and the token it credits.
   const txAmountCap = useRowTxAmountCap(token.settlesIn)
@@ -219,11 +222,14 @@ export function DepositFromWalletModal({
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
+  // The account a transfer started from, shown until it ends whatever the wallet switches to.
+  const [sendingFrom, setSendingFrom] = useState<Hex | null>()
+  const account = phase === "depositing" && sendingFrom !== undefined ? sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
-  const balance = useL1TokenBalance({ account: l1.account, token: token.address })
+  const balance = useL1TokenBalance({ account, token: token.address })
   // A later read supersedes the balance a rejected transfer reported.
   useEffect(() => setShortfall(undefined), [balance])
-  const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
   // Back to the review; the transfer the wallet still holds is handled when it answers.
@@ -343,6 +349,7 @@ export function DepositFromWalletModal({
       return
     }
     setPhase("depositing")
+    setSendingFrom(l1.account)
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     // Once the transfer is broadcast the caller owns the UI; this modal is gone.
@@ -479,10 +486,18 @@ export function DepositFromWalletModal({
 
   const from = bridgeMode
     ? copy.browserWallet
-    : fmt(copy.from, {
+    : account
+    ? fmt(copy.from, {
         wallet: l1.walletName ?? copy.walletFallback,
-        address: l1.account ? shortL1Addr(l1.account) : "",
+        address: shortL1Addr(account),
       })
+    : copy.noWallet
+  // A wallet that left mid-sheet: connect one here and carry on.
+  const fromPick = bridgeMode
+    ? undefined
+    : account
+    ? onChangeWallet && { testId: "fund-change-wallet", onPick: onChangeWallet }
+    : { testId: "fund-connect-wallet", onPick: () => void l1.connect() }
   // What leaves the wallet: the typed amount plus the fee.
   const sends = fee != null && amount ? chargedAmount(amount, fee, token.decimals) : undefined
   const typedError = amountError(sentText ?? amount)
@@ -524,7 +539,9 @@ export function DepositFromWalletModal({
         <TransferWidget
           from={{
             label: "From",
-            who: from,
+            who: !bridgeMode && !account ? copy.connect : from,
+            onPickWho: fromPick?.onPick,
+            whoTestId: fromPick?.testId,
             amount: (
               <input
                 aria-label="Amount to send"
@@ -620,7 +637,7 @@ export function DepositFromWalletModal({
         <p className="ww-limits__note" data-testid="fund-credit-note">
           {depositCreditNote(token, settlement)}
         </p>
-        {l1.account && !cleared && (
+        {account && !cleared && (
           <ScreeningNotice
             verdict={verdict}
             checkingCopy="Checking your wallet…"
@@ -705,7 +722,6 @@ export function DepositFromWalletModal({
       )}
       {button}
       {stalled && <WalletPromptNote walletName={l1.walletName} onCancel={cancelPrompt} />}
-      {/* Inside the sheet, so a flow hosting the sheet as a step keeps it a sheet of its own. */}
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic="capacity"

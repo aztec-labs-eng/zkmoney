@@ -13,6 +13,11 @@ export interface TransferSide {
   /** "From" or "To", then who: a wallet and its address, or a zk.money name. */
   label: string
   who: string
+  /** Beside `who`: a way to change it. */
+  action?: ReactNode
+  /** Makes `who` a button that changes it, in place of `action`. */
+  onPickWho?: () => void
+  whoTestId?: string
   /** The figure, or the field that sets it. */
   amount: ReactNode
   /** The figure follows from the other side: marked "≈", outside any field's value. */
@@ -64,7 +69,22 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
           )}
           <span className="ww-transfer__who">
             <b>{side.label}</b>
-            {side.who}
+            {side.onPickWho ? (
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-transfer__who-btn"
+                data-testid={side.whoTestId}
+                onClick={side.onPickWho}
+              >
+                {side.who}
+                <Icon name="chevron-down" size={12} color="var(--text-secondary)" />
+              </button>
+            ) : (
+              <>
+                {side.who}
+                {side.action}
+              </>
+            )}
           </span>
           <div className="ww-transfer__row">
             <span className="ww-transfer__amount">

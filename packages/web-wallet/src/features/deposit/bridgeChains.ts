@@ -82,6 +82,10 @@ export const bridgeLanding = (coins: DepositTokenOption[]) =>
   coins.find((c) => !c.swapped && c.address.toLowerCase() === c.settlesIn.toLowerCase())
 
 /** The profile's bridge, where this build can bridge in with its provider. */
+/** Where bridging opens: Hyperliquid when the profile offers it, else the first chain. */
+export const preferredBridgeChain = <T extends { name: string }>(chains: readonly T[]) =>
+  chains.find((chain) => /hyper/i.test(chain.name)) ?? chains[0]
+
 export function profileBridge(): ConfigBridge | undefined {
   const bridge = getConfig().bridge
   return bridge?.provider === "across" ? bridge : undefined

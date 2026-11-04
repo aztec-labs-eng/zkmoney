@@ -81,7 +81,8 @@ import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import { targetEligibility, useTargetCapacity } from "./targetCapacity"
 import { fundingCapacityView } from "./fundingCapacity"
-import { useL1Wallet } from "./l1Wallet"
+import { permittedAccount, pickAccount, savedInWallet, useL1Wallet } from "./l1Wallet"
+import { ChangeWalletPicker } from "./ChangeWalletPicker/ChangeWalletPicker"
 import { useDepositWatch } from "../onboarding/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { OneTimeAddressPoints, type OneTimeAddressPoint } from "./OneTimeAddressWarning"
@@ -89,7 +90,13 @@ import { DepositPrivacyDisclaimer } from "./DepositPrivacyDisclaimer"
 import { MethodOption } from "../../ui/MethodOption"
 import { ChainIcon, IconStack } from "../../ui/ChainIcon"
 import { BridgeInModal, SwitchAccountModal } from "./BridgeInModal"
-import { bridgeInProvider, bridgeLanding, bridgeRoutes, profileBridge } from "./bridgeChains"
+import {
+  bridgeInProvider,
+  bridgeLanding,
+  bridgeRoutes,
+  preferredBridgeChain,
+  profileBridge,
+} from "./bridgeChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -97,7 +104,8 @@ import {
   type DepositFlowSheet,
   type WalletKind,
 } from "./DepositFlow/DepositFlow"
-import { useSavedL1WalletList, type SavedL1Wallet } from "../withdraw/WithdrawScreen"
+import { useSavedL1WalletList } from "../withdraw/savedL1Wallets"
+import type { SavedL1Wallet } from "../withdraw/savedL1Wallets"
 import { tokenName } from "../withdraw/withdrawAssets"
 import {
   CoinIcon,
@@ -572,10 +580,8 @@ function DepositScreenBody({
         setOnConnect({ kind, saved })
         return void l1.connect()
       }
-      const permitted =
-        saved && l1.accounts.find((a) => a.toLowerCase() === saved.address.toLowerCase())
-      if (saved && !permitted) return setSwitching({ kind, saved })
-      if (permitted) l1.selectAccount(permitted)
+      // The wallet is asked for a saved account it has not granted; this carries on once it does.
+      if (saved && !pickAccount(l1, saved.address)) return setSwitching({ kind, saved })
       if (kind === "fund") beginFunding()
       else setBridging({ saved })
     },
@@ -594,14 +600,17 @@ function DepositScreenBody({
       setOnConnect(undefined)
     }
   }, [onConnect, canFund, l1.account, l1.pickerOpen, beginWallet])
-  // Switching to the saved account in the wallet carries on where the switch was asked for.
+  // Switching to the saved account in the wallet carries on where the switch was asked for. A
+  // connect picker closed without a wallet drops the switch.
   useEffect(() => {
-    const saved = switching?.saved.address.toLowerCase()
-    if (switching && l1.accounts.some((a) => a.toLowerCase() === saved)) {
+    if (!switching) return
+    if (permittedAccount(l1.accounts, switching.saved.address)) {
       setSwitching(undefined)
       beginWallet(switching.kind, switching.saved)
+    } else if (!l1.account && !l1.pickerOpen) {
+      setSwitching(undefined)
     }
-  }, [switching, l1.accounts, beginWallet])
+  }, [switching, l1.accounts, l1.account, l1.pickerOpen, beginWallet])
 
   // A target's sweep takes its own fee, not the plain deposit fee. Priced in the settlement token,
   // which a stablecoin matches one to one.
@@ -1177,10 +1186,9 @@ function DepositScreenBody({
     />
   )
 
-  const fundSheet = (flow?: InFlow & { onChange?: () => void }) =>
+  const fundSheet = (flow?: InFlow & { onChange?: () => void; onChangeWallet?: () => void }) =>
     fundOpen &&
-    shown &&
-    canFund && (
+    shown && (
       <DepositFromWalletModal
         l1={l1}
         deposit={shown}
@@ -1195,6 +1203,7 @@ function DepositScreenBody({
         onAmount={carry}
         crumb={flow?.crumb}
         onChangeOrigin={flow?.onChange}
+        onChangeWallet={flow?.onChangeWallet}
         onBack={flow?.onBack}
         onClose={flow?.onClose ?? (() => setFundOpen(false))}
         onSent={(next) => {
@@ -1271,17 +1280,16 @@ function DepositScreenBody({
 
   const symbols = listed(coins.map((coin) => coin.symbol))
   const flowStep = !sheetOpen && !fundOpen && !sentRecord && !discovered ? flow : "closed"
-  const bridgeAccount = l1.account
   const bridgeSheet = (flow?: InFlow & { nav: DepositFlowNav }) =>
     bridging &&
     bridge &&
-    bridgeIn &&
-    bridgeAccount && (
+    bridgeIn && (
       <BridgeInModal
         bridge={bridge}
         provider={bridgeIn}
-        account={bridgeAccount}
-        walletName={bridging.saved?.name ?? l1.walletName ?? "Wallet"}
+        account={l1.account}
+        l1={l1}
+        walletName={l1.walletName ?? "Wallet"}
         handle={handle}
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
@@ -1304,6 +1312,7 @@ function DepositScreenBody({
           else beginFunding()
         }}
         onChangeOrigin={flow?.nav.change}
+        onChangeWallet={flow?.nav.changeWallet}
         crumb={flow?.crumb}
         onBack={flow?.onBack}
         onClose={flow?.onClose ?? (() => setBridging(undefined))}
@@ -1311,7 +1320,9 @@ function DepositScreenBody({
     )
   const switchSheet = (flow?: InFlow) =>
     switching &&
-    l1.account && (
+    l1.account &&
+    // Granted, the effect above carries on; showing it for that render remounts the sheet under it.
+    !permittedAccount(l1.accounts, switching.saved.address) && (
       <SwitchAccountModal
         walletName={l1.walletName ?? switching.saved.name}
         saved={switching.saved.address}
@@ -1451,7 +1462,14 @@ function DepositScreenBody({
           />
         ),
       }
-    const fund = fundSheet({ ...inFlow(() => setFundOpen(false)), onChange: nav.change })
+    // Over the fund or bridge sheet it was asked from.
+    const switchTo = switchSheet(inFlow(() => setSwitching(undefined)))
+    if (switchTo) return { key: "switch", node: switchTo }
+    const fund = fundSheet({
+      ...inFlow(() => setFundOpen(false)),
+      onChange: nav.change,
+      onChangeWallet: nav.changeWallet,
+    })
     if (fund)
       return {
         key: "fund",
@@ -1482,8 +1500,6 @@ function DepositScreenBody({
         },
       }
     }
-    const switchTo = switchSheet(inFlow(() => setSwitching(undefined)))
-    if (switchTo) return { key: "switch", node: switchTo }
     const bridgeNode = bridgeSheet({ ...inFlow(() => setBridging(undefined)), nav })
     if (bridgeNode)
       return {
@@ -1503,8 +1519,7 @@ function DepositScreenBody({
   }
 
   const landingRows = canBridge && savedWallets.length > 0
-  // Bridging starts on Hyperliquid where the profile offers it.
-  const bridgeStart = bridgeChains.find((chain) => /hyper/i.test(chain.name)) ?? bridgeChains[0]
+  const bridgeStart = preferredBridgeChain(bridgeChains)
 
   if (!owed)
     return (
@@ -1611,6 +1626,23 @@ function DepositScreenBody({
             onAddress={() => openSheet(token)}
             onWallet={beginWallet}
             sheet={entrySheet}
+            walletPicker={(done) => (
+              <ChangeWalletPicker
+                l1={l1}
+                saved={savedWallets}
+                onSaved={(saved) => {
+                  done()
+                  if (permittedAccount(l1.accounts, saved.address))
+                    return void pickAccount(l1, saved.address)
+                  // An account of another wallet connects that wallet first.
+                  const inWallet = !!l1.account && savedInWallet(saved.entry, l1.walletName)
+                  if (inWallet) void l1.switchAccount(saved.address)
+                  else l1.connectAnother()
+                  setSwitching({ kind: fundOpen ? "fund" : "bridge", saved })
+                }}
+                onPicked={done}
+              />
+            )}
             onClose={closeEntry}
           />
         )}

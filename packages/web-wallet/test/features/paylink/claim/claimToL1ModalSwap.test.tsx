@@ -14,8 +14,7 @@ vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
 }))
 vi.mock("../../../../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => ({}) }))
-vi.mock("../../../../src/features/withdraw/WithdrawScreen", () => ({ useSavedL1Wallets: () => [] }))
-vi.mock("../../../../src/features/withdraw/WithdrawToWalletModal/WithdrawToWalletModal", () => ({}))
+vi.mock("../../../../src/features/withdraw/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => ({ screener: {}, cleared: true }),
