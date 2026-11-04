@@ -16,7 +16,6 @@ import { BaseError, RpcRequestError, getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import { testCore } from "../../support/page"
-import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 
 const h = vi.hoisted(() => ({
@@ -283,7 +282,7 @@ const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 const signInDeps = {
   accounts,
   get auth() {
-    return session().auth
+    return openTestSession().auth
   },
 }
 

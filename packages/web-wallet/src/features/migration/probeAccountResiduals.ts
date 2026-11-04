@@ -32,7 +32,7 @@ import {
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session as openSession, type Session } from "../../session/session"
+import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
@@ -82,10 +82,10 @@ function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
 export async function reconcilePendingPaylinks(
+  own: Session,
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
 ): Promise<void> {
-  const own = openSession()
   const sec = await chainSeconds(wallet)
   if (sec != null)
     await pendingPaylinkService(own, checkSpent).pendingPaylinks.reconcile(sec, wallet.networkId)
@@ -137,6 +137,7 @@ export interface ResidualDestination {
 }
 
 export async function probeAccountResiduals(
+  own: Session,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
@@ -166,7 +167,6 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const own = openSession()
   const storageId = own.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
@@ -328,7 +328,7 @@ export async function probeAccountResiduals(
         const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
           session.rollupAddress
         }/${tuple.l2Token.toLowerCase()}/tags`
-        const replay = importHistoricActivityOnce(storageId, {
+        const replay = importHistoricActivityOnce(own, storageId, {
           key,
           read: () =>
             readSourceHistory({
@@ -348,7 +348,7 @@ export async function probeAccountResiduals(
         )
         if (!(await own.milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce(storageId)])
+        await Promise.allSettled([replay, importHistoricActivityOnce(own, storageId)])
         await markRefundedSourceLinks({ session, tuple, current, own })
         if (!stillCommitted(own)) return false
         // A link row either import brings in later would miss its refund check.

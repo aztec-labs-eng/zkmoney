@@ -5,7 +5,8 @@ import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it } from "vitest"
 import type { StoredRequest } from "@obsidion/front-core"
 import { useNonContactRequests } from "../../../src/features/requests/useNonContactRequests"
-import { activeNamespace, closeSession, switchSession, session } from "../../../src/session/session"
+import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -32,7 +33,7 @@ function Inbox() {
 describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
-    await session().requests.add(pending)
+    await openTestSession().requests.add(pending)
     // A reload whose requests load before the transfer rows that would pay them.
     closeSession()
     await walletStorage.batch(() =>

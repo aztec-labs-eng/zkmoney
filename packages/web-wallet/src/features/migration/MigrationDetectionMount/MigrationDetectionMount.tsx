@@ -207,14 +207,15 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
+  const obsidionAccount = useResource(own.account)
+  const tokenService = useResource(own.token)
   const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
-    useSession()
+    own
   const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
-  const { notifications, milestones, operations } = useSession()
+  const { notifications, milestones, operations } = own
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -396,6 +397,7 @@ export function MigrationDetectionMount() {
       let found: Awaited<ReturnType<typeof probeAccountResiduals>>
       try {
         found = await probeAccountResiduals(
+          own,
           obsidionWallet,
           obsidionAccount,
           identity.get().value?.handle,
@@ -427,7 +429,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [obsidionWallet, obsidionAccount, identity],
+    [own, obsidionWallet, obsidionAccount, identity],
   )
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
@@ -441,6 +443,7 @@ export function MigrationDetectionMount() {
       if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
       const found = await probeAccountResiduals(
+        own,
         obsidionWallet,
         obsidionAccount,
         identity.get().value?.handle,
@@ -474,7 +477,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [obsidionWallet, obsidionAccount, checks, milestones, identity])
+  }, [own, obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -514,7 +517,7 @@ export function MigrationDetectionMount() {
             account: obsidionAccount,
             deposits: sipaDeposits,
             auth,
-            own: { device, namespace, balanceStore },
+            own,
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -647,10 +650,10 @@ export function MigrationDetectionMount() {
 
   useEffect(() => {
     if (!obsidionWallet) return
-    void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
+    void reconcilePendingPaylinks(own, obsidionWallet, checkSpent).catch((error) =>
       console.warn("[migration] paylink reconcile failed:", error),
     )
-  }, [obsidionWallet, checkSpent, scanRevision])
+  }, [own, obsidionWallet, checkSpent, scanRevision])
 
   // A destination with a metadata registry settles every source through the record update.
   const metadataFlow = !!current?.accountMetadataRegistry
@@ -743,7 +746,7 @@ export function MigrationDetectionMount() {
               account: obsidionAccount,
               deposits: sipaDeposits,
               auth,
-              own: { device, namespace, balanceStore },
+              own,
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -781,6 +784,7 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [
+    own,
     auth,
     device,
     namespace,
@@ -857,7 +861,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace, balanceStore },
+                  own,
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -879,7 +883,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace, balanceStore },
+                  own,
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -1000,7 +1004,7 @@ export function MigrationDetectionMount() {
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace, balanceStore },
+          own,
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1029,7 +1033,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
+  }, [own, auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1460,7 +1464,7 @@ export function MigrationDetectionMount() {
         account: obsidionAccount!,
         deposits: sipaDeposits,
         auth,
-        own: { device, namespace, balanceStore },
+        own,
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1638,7 +1642,7 @@ export function MigrationDetectionMount() {
           account: obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace, balanceStore },
+          own,
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(

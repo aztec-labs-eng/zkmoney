@@ -9,7 +9,7 @@ import { readyValue, type SavingsMoves, type SipaDeposit } from "@obsidion/front
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { getConfig } from "../../../config/env"
 import { getOxideTuple, getRetiredRollupSources, l1PublicClient } from "../../../config/oxideTuple"
-import { session } from "../../../session/session"
+import type { Session } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,
@@ -41,9 +41,11 @@ export interface FrozenDeposit {
  * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
  * migration check may not know the address, so its sweeps go to the refund runtime with it.
  */
-export async function findFrozenDeposit(record: SipaDeposit): Promise<FrozenDeposit | null> {
+export async function findFrozenDeposit(
+  own: Session,
+  record: SipaDeposit,
+): Promise<FrozenDeposit | null> {
   const config = getConfig()
-  const own = session()
   const { sipaDeposits, wallet, account, token, contractService, auth } = own
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)

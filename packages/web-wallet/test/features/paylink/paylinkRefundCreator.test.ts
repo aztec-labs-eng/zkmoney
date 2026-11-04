@@ -34,9 +34,7 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 vi.mock("../../../src/features/fees/fpcRefuel", () => ({ maybeRefuelFpc: vi.fn() }))
 
 const { recoverSponsoredLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
 const link: PaylinkTransaction = {
@@ -94,6 +92,6 @@ describe("recoverSponsoredLink", () => {
       "Only the account that made this link can take it back",
     )
     expect(refund).not.toHaveBeenCalled()
-    expect(await session().transfers.all()).toHaveLength(1)
+    expect(await openTestSession().transfers.all()).toHaveLength(1)
   })
 })

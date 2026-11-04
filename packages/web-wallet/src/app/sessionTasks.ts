@@ -296,7 +296,11 @@ export function sessionTasks(
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(core.savingsMoves, id, (hash) => broadcastState(wallet, hash)),
       }),
-      ...historicImports(wallet, { storageId: signIn.storageId, contacts }, deps),
+      ...historicImports(
+        wallet,
+        { storageId: signIn.storageId, contacts },
+        { ...core, namespace, device: deps.device, sessionLock: deps.sessionLock },
+      ),
       paylinks.task,
       ticketClaim(
         { wallet, account, tokenService: token, teeSigner: core.teeSigner, contractService },

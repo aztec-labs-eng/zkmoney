@@ -11,7 +11,6 @@ import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { session } from "../../../src/session/session"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -274,7 +273,7 @@ const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 const signInDeps = {
   accounts,
   get auth() {
-    return session().auth
+    return h.service as never
   },
 }
 

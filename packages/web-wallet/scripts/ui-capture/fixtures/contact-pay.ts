@@ -34,5 +34,5 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
     })
     return { txHash: TX_HASH }
   }
-  return inOperation("send", `$${args.amountDisplay} to @${args.tag}`, send, (r) => r.txHash)
+  return inOperation(args.own, "send", `$${args.amountDisplay} to @${args.tag}`, send, (r) => r.txHash)
 }

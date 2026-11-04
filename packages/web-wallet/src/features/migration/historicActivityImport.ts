@@ -15,7 +15,7 @@ import {
   type Task,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session, type SessionDeps } from "../../session/session"
+import type { SessionCore, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
@@ -26,15 +26,18 @@ export interface HistoricSource {
   read(): Promise<RetiredDatabase>
 }
 
+type ImportSession = Pick<SessionDeps, "device" | "namespace" | "sessionLock"> &
+  Pick<SessionCore, "transfers" | "sipaDeposits" | "withdrawals" | "savingsMoves">
+
 /** This browser's retired databases, or `from` in their place. */
 export function importHistoricActivityOnce(
+  own: ImportSession,
   storageId: string,
   from?: HistoricSource,
 ): Promise<HistoricActivityImported | null> {
   const memo = `${from?.key ?? ""}\n${storageId}`
   let run = imports.get(memo)
   if (!run) {
-    const own = session()
     run = importHistoricActivity({
       storage: webStorage,
       key: from?.key,
@@ -63,9 +66,9 @@ export function importHistoricActivityOnce(
 export function historicImports(
   wallet: Resource<unknown>,
   { storageId, contacts }: { storageId: string; contacts: Contacts },
-  own: Pick<SessionDeps, "device" | "namespace" | "sessionLock">,
+  own: ImportSession,
   imports = {
-    activity: importHistoricActivityOnce,
+    activity: (storageId: string) => importHistoricActivityOnce(own, storageId),
     contacts: (_storageId: string, contacts: Contacts) =>
       importHistoricContacts({
         storage: webStorage,

@@ -7,7 +7,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { provingProgress } from "@obsidion/proving-progress"
-import { fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
+import { captureOn, fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
@@ -23,10 +23,13 @@ vi.mock("../../src/config/env", async (importOriginal) => ({
   getConfig: () => ({ network: "sandbox" }),
 }))
 
+let own: Session
 const deps = {
   account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
+  get own() {
+    return own
+  },
 } as unknown as SponsoredPaylinkDeps
-let own: Session
 
 function state(value: string) {
   vi.stubGlobal("location", new URL(`http://localhost/?demo=activity&flowFixture=${value}`))
@@ -63,7 +66,9 @@ describe("capture service boundary contracts", () => {
     events.length = 0
     provingProgress.on("signing-start", start)
     provingProgress.on("signing-end", end)
-    own = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    const page = testPage()
+    captureOn(page)
+    own = switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
   })
 
   afterEach(() => {

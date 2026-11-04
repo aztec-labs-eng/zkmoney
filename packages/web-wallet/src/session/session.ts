@@ -578,8 +578,6 @@ function opened(open: Session | null): Session {
   return open
 }
 
-export const session = (): Session => opened(current.get())
-
 /** Commits a sign-in's secret, and hands back the session the commit made current. */
 export async function commitSecret(
   auth: WebAlphaAuthService,

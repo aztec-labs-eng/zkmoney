@@ -10,7 +10,6 @@ import {
   activeNamespace,
   closeSession,
   switchSession,
-  session,
 } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { setActiveRollup } from "../../../src/platform/storage/rollupStorage"
@@ -98,19 +97,19 @@ describe("importHistoricActivityOnce", () => {
 
   it("carries the account's rows from the retired rollup's database into this one, once", async () => {
     await activate("acct1")
-    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    const own = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     const old = dbs.db(OLD_ROLLUP).state
     old.set(scoped("acct1", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xA1")]))
     old.set(scoped("acct1", CURSOR), "10")
     old.set(scoped("acct2", TRANSACTIONS_STORAGE_KEY), JSON.stringify([row("0xB1")]))
 
-    const result = await importHistoricActivityOnce("acct1")
+    const result = await importHistoricActivityOnce(own, "acct1")
 
     expect(result).toMatchObject({ databases: 1, transactions: 1 })
-    await session().transfers.ready
-    const rows = await session().transfers.all()
+    await own.transfers.ready
+    const rows = await own.transfers.all()
     expect(rows.map((r) => [r.txHash, r.networkId])).toEqual([["0xA1", OLD_NETWORK]])
     expect(await webStorage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).not.toBeNull()
-    await expect(importHistoricActivityOnce("acct1")).resolves.toBe(result)
+    await expect(importHistoricActivityOnce(own, "acct1")).resolves.toBe(result)
   })
 })

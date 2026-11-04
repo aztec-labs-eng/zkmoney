@@ -11,7 +11,6 @@ import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, committed, pageOver } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { session } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -85,7 +84,7 @@ const signInDeps = {
     return accounts
   },
   get auth() {
-    return session().auth
+    return h.service as never
   },
 }
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")

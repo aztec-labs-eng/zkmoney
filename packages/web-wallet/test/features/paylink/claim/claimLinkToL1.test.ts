@@ -140,16 +140,15 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -161,7 +160,7 @@ const deps = (node: object = { getContract: async () => ({}) }) =>
   ({
     rollupAddress: {},
     // The session's stores, with the flow's own burn timing and its fakes.
-    own: Object.assign(Object.create(session()), {
+    own: Object.assign(Object.create(openTestSession()), {
       burnDurations: BURNS,
       wallet: fixed("wallet", { networkId: "0xnet", node, pxe: {} }),
       account: fixed("account", { getAddress: () => ({ toString: (): string => "0xuser" }) }),

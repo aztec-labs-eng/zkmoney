@@ -26,9 +26,7 @@ const fakeAuth = () => ({ getSecretKey: async () => undefined })
 const { runBurn } = await import("../../../src/features/withdraw/withdrawGateway")
 const { dropMoveWithSeed } = await import("../../../src/features/savings/savingsGateway")
 const { savingsMoveStatus } = await import("../../../src/features/savings/SavingsMoveRow")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 type Session = import("../../../src/session/session").Session
 beforeEach(
@@ -36,7 +34,7 @@ beforeEach(
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 
 const ESCROW = "0x00000000000000000000000000000000000000ee" as const
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
