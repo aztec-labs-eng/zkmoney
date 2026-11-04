@@ -27,10 +27,11 @@ import {
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "../../contacts/connectReceive"
 import { peekClaimStash } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { InvitationChrome } from "../InvitationChrome"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
-import { ConfirmTagModal } from "../steps/ConfirmTagModal"
-import { CreateWalletStep } from "../steps/CreateWalletStep"
+import { ConfirmTagModal } from "../steps/ConfirmTagModal/ConfirmTagModal"
+import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import copy from "./EnterAppScreen.copy"
 import styles from "./EnterAppScreen.module.css"
 import { openSignInFlow } from "./signInFlow"
@@ -86,8 +87,8 @@ export function EnterAppScreen() {
   const { refusal, confirming, reserved, shown: start, busy } = s
   // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
   // as the step between them and the money rather than an unexplained interruption.
-  const claimPending = !!peekClaimStash()
-  const connectPending = hasConnectStash()
+  const claimPending = !!peekClaimStash(tabStash)
+  const connectPending = hasConnectStash(tabStash)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
   const { back, cancel: cancelSignIn, continueSignup, showPasskeys } = flow
 

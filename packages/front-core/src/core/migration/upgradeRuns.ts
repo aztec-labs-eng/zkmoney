@@ -45,7 +45,7 @@ export const legSettled = (leg: Pick<UpgradeLeg, "arrival">) =>
 export function upgradeRunsOf(items: readonly ActivityItem[]): UpgradeRun[] {
   const deposits = new Map(
     items.flatMap((item) =>
-      item.kind === "bridge.sipaDeposit" && !item.credit
+      item.kind === "bridge.sipaDeposit" && !item.payment
         ? [[item.record.sipaAddress.toLowerCase(), item.record] as const]
         : [],
     ),

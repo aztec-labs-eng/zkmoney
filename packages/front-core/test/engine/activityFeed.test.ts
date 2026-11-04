@@ -1,146 +1,25 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
-import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
-import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { ContactRow } from "../../src/hooks/useContactsDirectory"
-import {
-  selectActivity,
-  selectFeed,
-  selectHome,
-  selectRequests,
-  type FeedContext,
-  type FeedItem,
-  type FeedSources,
-} from "../../src/engine/activityFeed"
-import { depositDetailId, depositDetailItem } from "../../src/engine/feedRules"
-import { resolveRequests, type PaymentRequest } from "../../src/engine/requests"
-import type { Transaction } from "../../src/types/transactions"
+import type { FeedItem } from "../../src/engine/activityFeed"
+import { selectActivity, selectHome, selectRequests } from "../../src/engine/activityFeed"
+import { resolveRequests } from "../../src/engine/requests"
 import type { OperationRecord } from "../../src/engine/operationTransition"
-import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
-
-const NOW = 1_800_000_000_000
-const HOUR = 3_600_000
-const E18 = 10n ** 18n
-const addr = (byte: string) => `0x${byte.repeat(20)}`
-const token = {
-  address: "0xt",
-  name: "DAI",
-  symbol: "DAI",
-  decimals: 18,
-  logo: "",
-  amount: 0,
-  price: 1,
-}
-
-const tx = (over: Partial<Transaction> & { action: string }): Transaction =>
-  ({
-    id: over.txHash ?? "op",
-    token,
-    amountAtomic: 5n * E18,
-    timestamp: NOW - HOUR,
-    status: "success",
-    txHash: "0xaa",
-    ...over,
-  } as Transaction)
-
-const link = (over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
-  id: over.txHash ?? "link",
-  flavor: "direct",
+import {
+  ada,
+  addr,
+  burn,
+  deposit,
+  E18,
+  feedOf,
+  HOUR,
+  kinds,
+  link,
+  NOW,
+  request,
   token,
-  amountAtomic: 5n * E18,
-  timestamp: NOW - HOUR,
-  payToEmailSecret: "0xs",
-  ...over,
-})
-
-const request = (over: Partial<PaymentRequest> = {}): PaymentRequest => ({
-  id: "req",
-  contactTag: "ada",
-  amount: 10,
-  amountAtomic: (10n * E18).toString(),
-  tokenDecimals: 18,
-  asset: "DAI",
-  direction: "incoming",
-  status: "pending",
-  createdAt: NOW - 2 * HOUR,
-  kind: "contact",
-  ...over,
-})
-
-const deposit = (over: Partial<SipaDeposit> = {}): SipaDeposit =>
-  ({
-    sipaAddress: addr("d1"),
-    phase: "claimed",
-    amount: "20",
-    netAmount: (20n * E18).toString(),
-    fee: "0",
-    startTime: NOW - 3 * HOUR,
-    ...over,
-  } as SipaDeposit)
-
-const burn = (over: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
-  ({
-    localId: "w1",
-    recipient: addr("e1"),
-    amount: "7",
-    tokenSymbol: "DAI",
-    phase: "done",
-    startTime: NOW - 4 * HOUR,
-    endTime: NOW - 4 * HOUR,
-    ...over,
-  } as WithdrawalRecord)
-
-const ada: ContactRow = {
-  id: "ada",
-  name: "Ada",
-  tag: "ada",
-  address: "0xada",
-  addressKind: "aztec-l2",
-}
-
-function feedOf(
-  over: Partial<{
-    rows: Transaction[]
-    links: PaylinkRecord[]
-    operations: OperationRecord[]
-    requests: PaymentRequest[]
-    deposits: SipaDeposit[]
-    withdrawals: WithdrawalRecord[]
-    upgrades: UpgradeBatchItem[]
-    upgradesLoaded: boolean
-    oldVersionWithdrawals: OldVersionWithdrawal[]
-    catchingUp: boolean
-  }> = {},
-  ctx: Partial<FeedContext> = {},
-) {
-  const sources: FeedSources = {
-    rows: { records: over.rows ?? [], loaded: true, failed: false },
-    links: { records: over.links ?? [], loaded: true, failed: false },
-    operations: { records: over.operations ?? [], loaded: true, failed: false },
-    requests: over.requests ?? [],
-    deposits: { records: over.deposits ?? [], loaded: true, failed: false },
-    withdrawals: { records: over.withdrawals ?? [], hydrated: true },
-    upgrades: {
-      items: over.upgrades ?? [],
-      recipients: new Set((over.upgrades ?? []).map((b) => b.recipient.toLowerCase())),
-      loaded: over.upgradesLoaded ?? true,
-    },
-    moves: { records: [], hydrated: true },
-    oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
-    processing: new Map(),
-    catchingUp: over.catchingUp ?? false,
-    now: NOW,
-  }
-  return selectFeed(sources, {
-    contacts: { rows: [ada], hydrated: true, failed: false },
-    registrations: { records: [] },
-    ...ctx,
-  })
-}
-
-const kinds = (items: readonly FeedItem[]) => items.map((i) => `${i.kind}:${i.id}`)
+  tx,
+} from "./feedFixtures"
 
 describe("selectFeed", () => {
   it("merges every source newest first, keeping the merge order on a tie", () => {
@@ -380,71 +259,6 @@ describe("selectFeed", () => {
   it("files a SIPA the account pays itself as a migration arrival", () => {
     const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
     expect(item).toMatchObject({ kind: "deposit", intent: "migration" })
-  })
-
-  it("splits another token an address credited into a row of its own, with no tag purchase", () => {
-    const record = deposit({
-      tokenAddress: addr("a1"),
-      registrationFee: (3n * E18).toString(),
-      sweeps: [
-        { tokenAddress: addr("b2"), netAmount: "4000000", tokenDecimals: 6, inboxIndex: "7" },
-      ],
-    } as never)
-    const feed = feedOf(
-      { deposits: [record] },
-      {
-        registrations: {
-          records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
-        },
-      },
-    )
-    const ids = kinds(feed.items)
-    expect(ids).toContain(`deposit:${record.sipaAddress}:${addr("b2")}`)
-    expect(ids.filter((id) => id.startsWith("tagPurchase:"))).toHaveLength(1)
-    const credit = feed.items.find((i) => i.id.endsWith(addr("b2")))
-    expect(credit).toMatchObject({ credit: addr("b2"), record: { phase: "claimed" } })
-  })
-
-  it("opens each credited token's row on that token's detail, and keeps it when its token turns latest", () => {
-    const DAI = addr("da")
-    const SUSDS = addr("5d")
-    const sweep = (inboxIndex: string, tokenAddress: string, tokenSymbol: string, net: bigint) => ({
-      inboxIndex,
-      sweepTxHash: `0x${inboxIndex.repeat(64)}`,
-      netAmount: net.toString(),
-      tokenAddress,
-      tokenSymbol,
-      tokenDecimals: 18,
-    })
-    const twice = deposit({
-      tokenAddress: SUSDS,
-      tokenSymbol: "sUSDS",
-      tokenDecimals: 18,
-      amount: "2",
-      netAmount: (2n * E18).toString(),
-      inboxIndex: "8",
-      sweeps: [sweep("7", DAI, "DAI", 5n * E18), sweep("8", SUSDS, "sUSDS", 2n * E18)],
-    } as never)
-    const feed = feedOf({ deposits: [twice] })
-    const rows = feed.items.flatMap((i) => (i.kind === "deposit" ? [i] : []))
-    const opened = rows.map((row) => depositDetailItem(feed.bridge, depositDetailId(row))?.record)
-    expect(opened.map((r) => [r?.tokenSymbol, r?.amount]).sort()).toEqual([
-      ["DAI", "5"],
-      ["sUSDS", "2"],
-    ])
-
-    const daiId = depositDetailId(rows.find((r) => r.credit)!)
-    const later = deposit({
-      ...twice,
-      tokenAddress: DAI,
-      tokenSymbol: "DAI",
-      amount: "3",
-      netAmount: (3n * E18).toString(),
-      inboxIndex: "9",
-      sweeps: [...(twice.sweeps ?? []), sweep("9", DAI, "DAI", 3n * E18)],
-    } as never)
-    const reopened = depositDetailItem(feedOf({ deposits: [later] }).bridge, daiId)?.record
-    expect([reopened?.tokenSymbol, reopened?.amount]).toEqual(["DAI", "3"])
   })
 
   it("lists an upgrade's direct deposits as its run once this device's runs are read", () => {

@@ -24,5 +24,6 @@ export const useL1Wallet: typeof actual.useL1Wallet = (opts) => {
     connect: async () => { picking = true; notify(); await pause(300); setConnected(true) },
     disconnect: () => setConnected(false),
     switchNetwork: async () => {}, selectAccount: () => {}, switchAccount: async () => {},
+    wagmi: real.wagmi,
   }
 }

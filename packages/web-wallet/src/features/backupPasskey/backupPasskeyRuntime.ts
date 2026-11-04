@@ -17,6 +17,7 @@ import {
   withNotes,
   withOperation,
   type BackupRotationRecord,
+  type BackupRotations,
   type OutcomeNode,
   type PaylinkRecord,
   type RotationFlowDeps,
@@ -97,7 +98,6 @@ import {
 } from "../withdraw/withdrawGateway"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
-import { getBackupRotationStore } from "./backupRotationStore"
 import { rerootToPasskeySet } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -178,13 +178,15 @@ async function sessionRootKey(wallet: ObsidionWallet) {
 
 /**
  * The add's dependencies for the signed-in session and the account the record names: the session
- * key is the root key, the auth service creates the passkey, and the page's store keeps the record.
+ * key is the root key, the auth service creates the passkey, and `rotations` keeps the record.
  * Nothing here reads the account's key list. The add attempt is not reported.
  */
 export async function buildBackupAddDeps(input: {
   wallet: ObsidionWallet
   owner: Address
   choice?: BackupAddChoice
+  /** The session's rotations. */
+  rotations: BackupRotations
 }): Promise<BackupAddDeps> {
   const { auth, identity } = openedStores()
   const { keys } = await sessionRootKey(input.wallet)
@@ -200,7 +202,7 @@ export async function buildBackupAddDeps(input: {
         ...(signal ? { signal } : {}),
       }),
     track: trackBackupPasskeyAdd,
-    store: getBackupRotationStore(),
+    store: input.rotations,
   }
 }
 
@@ -258,6 +260,8 @@ export async function buildBackupFlowDeps(input: {
   owner: Address
   /** Hands the page the two-key account once the re-root switched to it. */
   switchAccount?: (account: ObsidionAccount) => void
+  /** The session's rotations. */
+  rotations: BackupRotations
 }): Promise<BackupFlowDeps> {
   const { wallet, owner } = input
   const config = getConfig()
@@ -275,7 +279,7 @@ export async function buildBackupFlowDeps(input: {
   ])
   const plainWithdrawalExecutor = requireTupleField(envTuple, "plainWithdrawalExecutor") as Address
   const l2Token = requireTupleField(envTuple, "l2Token")
-  const store = getBackupRotationStore()
+  const store = input.rotations
   const contractService = ContractService.getInstance()
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
@@ -405,6 +409,8 @@ export async function buildBackupFlowDeps(input: {
       contractService,
       teeSigner,
       rollupAddress: wallet.networkId,
+      owedClaims: own.owedClaims,
+      burnDurations: own.burnDurations,
     }
   }
   /** Reads pinned to the finalized block, for the portal's release check. */

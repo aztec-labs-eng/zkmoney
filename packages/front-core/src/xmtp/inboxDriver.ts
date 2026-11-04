@@ -28,20 +28,20 @@
  *   - Cursor advances on accepted | rejected | duplicate. On deferred
  *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
- *   - Cursor math is bigint (ns timestamps exceed 2^53); persisted values
- *     stay JSON numbers when losslessly representable, decimal strings
- *     otherwise.
+ *   - Cursor math is bigint (ns timestamps exceed 2^53).
  *   - Request budget is global per pollOnce (10); when exhausted,
  *     the next cycle resumes from `resumeConversationId` so under
  *     sustained backlog every conversation is eventually visited.
  *   - All persistence happens in one storage write at end of cycle.
  *     A mid-cycle crash drops the in-memory advances; reprocessed rows
  *     hit the store-layer idempotency.
+ *   - Cursors that do not load stop every cycle: a cycle over empty
+ *     cursors would replay the inbox.
  */
 
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
-import type { IStorageAdapter } from "../core/storages/adapter"
+import type { XmtpCursorMap, XmtpCursors } from "../engine/xmtpCursors"
 import type { RequestReceiveStatus } from "./requestReceiverTypes"
 import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 
@@ -60,7 +60,6 @@ const POLL_INTERVAL_MS = 5_000
 // Per-cycle cap for payment requests. Each is cheap (a local storage write, no PXE call) and rare,
 // so a small cap is plenty.
 const REQUEST_BUDGET_PER_CYCLE = 10
-const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
 // Stream-driven dirty drain. Coalesce a burst of markDirty() calls into
 // one drain, and cap how many conversations a single drain syncs so an attacker
@@ -103,20 +102,6 @@ interface DriverLogger {
   warn: (...args: unknown[]) => void
 }
 
-interface CursorMap {
-  installationId: string | null
-  cursors: Record<string, bigint> // conversationId -> lastSentNs
-  resumeConversationId?: string
-}
-
-// On-disk shape: cursor values are JSON numbers when losslessly representable,
-// decimal strings otherwise.
-interface PersistedCursorMap {
-  installationId: string | null
-  cursors: Record<string, number | string>
-  resumeConversationId?: string
-}
-
 export interface XmtpInboxReceiverDriverOptions {
   xmtp: XmtpClientManagerLike
   /**
@@ -131,7 +116,7 @@ export interface XmtpInboxReceiverDriverOptions {
    * mid-switch); the driver defers the cycle in that case.
    */
   currentAccount: () => Promise<CurrentAccountInfo | null>
-  asyncStorage: IStorageAdapter
+  cursors: XmtpCursors
   /** Platform logger; defaults to `console`. */
   logger?: DriverLogger
   /** Override for tests; defaults to POLL_INTERVAL_MS. */
@@ -182,8 +167,8 @@ export class XmtpInboxReceiverDriver {
   // concurrency invariant — a second unguarded entry point would race the cursor.
   private running = false
   private currentRun: Promise<void> | null = null
-  private state: CursorMap = { installationId: null, cursors: {} }
-  private loaded = false
+  private state: XmtpCursorMap = { installationId: null, cursors: {} }
+  private loading: Promise<boolean> | null = null
   private historyReplayPending = false
 
   // ── Stream-driven dirty drain ──
@@ -533,7 +518,7 @@ export class XmtpInboxReceiverDriver {
   // ── Internal ──────────────────────────────────────────────────────────
 
   private async runCycle(local = false): Promise<void> {
-    await this.loadIfNeeded()
+    if (!(await this.loadIfNeeded())) return
 
     const currentAccount = await this.opts.currentAccount()
     if (!currentAccount) {
@@ -655,7 +640,7 @@ export class XmtpInboxReceiverDriver {
    * picked up by the trailing-edge re-run.
    */
   private async runDirtyCycle(): Promise<void> {
-    await this.loadIfNeeded()
+    if (!(await this.loadIfNeeded())) return
     const currentAccount = await this.opts.currentAccount()
     if (!currentAccount) return
     if (!this.opts.xmtp.isReady()) return
@@ -922,51 +907,27 @@ export class XmtpInboxReceiverDriver {
     return { requestBudgetRemaining, exhaustedMidConversation: false }
   }
 
-  private async loadIfNeeded(): Promise<void> {
-    if (this.loaded) return
-    this.loaded = true
-    try {
-      const json = await this.opts.asyncStorage.getItem(CURSOR_STORAGE_KEY)
-      if (!json) return
-      const parsed = JSON.parse(json) as PersistedCursorMap
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        parsed.cursors &&
-        typeof parsed.cursors === "object"
-      ) {
-        const cursors: Record<string, bigint> = {}
-        for (const [id, v] of Object.entries(parsed.cursors)) {
-          try {
-            cursors[id] = BigInt(v)
-          } catch {
-            // Unparseable cursor — drop it; the conversation reprocesses and
-            // the store-layer idempotency absorbs duplicates.
-          }
-        }
-        this.state = {
-          installationId: parsed.installationId ?? null,
-          cursors,
-          resumeConversationId: parsed.resumeConversationId,
-        }
-      }
-    } catch (err) {
-      this.warn("loading cursor map failed", err)
-    }
+  /**
+   * False once the saved cursors fail to load. The store never retries its load, so every later
+   * cycle stops here too and the driver receives nothing in this session.
+   */
+  private loadIfNeeded(): Promise<boolean> {
+    return (this.loading ??= this.opts.cursors.load().then(
+      (state) => {
+        this.state = state
+        return true
+      },
+      (err: unknown) => {
+        this.warn("loading cursor map failed", err)
+        this.loading = null
+        return false
+      },
+    ))
   }
 
   private async persist(): Promise<void> {
     try {
-      const cursors: Record<string, number | string> = {}
-      for (const [id, v] of Object.entries(this.state.cursors)) {
-        cursors[id] = serializeNs(v)
-      }
-      const persisted: PersistedCursorMap = {
-        installationId: this.state.installationId,
-        cursors,
-        resumeConversationId: this.state.resumeConversationId,
-      }
-      await this.opts.asyncStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(persisted))
+      await this.opts.cursors.save(this.state)
     } catch (err) {
       this.warn("persisting cursor map failed", err)
     }
@@ -989,12 +950,6 @@ export class XmtpInboxReceiverDriver {
 
 function toNs(v: number | bigint): bigint {
   return typeof v === "bigint" ? v : BigInt(v)
-}
-
-/** Persist a cursor as a JSON number when lossless, else as a decimal string. */
-function serializeNs(v: bigint): number | string {
-  const n = Number(v)
-  return Number.isFinite(n) && BigInt(n) === v ? n : v.toString()
 }
 
 /** First 8 chars of a hex/id-like string + "…" — keeps debug logs compact. */

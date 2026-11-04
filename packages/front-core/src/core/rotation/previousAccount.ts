@@ -9,7 +9,7 @@ import {
   isUnfundedSipaDeposit,
   type SipaDeposit,
 } from "../../engine/sipaDeposits"
-import type { PreviousAccountWatch } from "../storages/PreviousAccountWatchStore"
+import type { PreviousAccountWatch } from "../../engine/previousAccountWatches"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 /** How long the watch stays open after the account last held something or was moved from. */

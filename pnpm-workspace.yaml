@@ -21,6 +21,7 @@ packages:
   - packages/web-faucet
   - packages/web-wallet
   - packages/paylink-web
+  - packages/marketing-web
   - packages/auth-web
   - packages/desktop-download-web
   - packages/design-system

@@ -101,7 +101,7 @@
 - purpose: Data model driving ActivityListRow and TransactionKindChip appearance.
 - anatomy: pure model file, no views.
 - metrics: n/a.
-- colors: `.contact` avatar carries `colors: [Color]` (from React via ContactStorage lookups).
+- colors: `.contact` avatar carries `colors: [Color]` (from React via contact book lookups).
 - typography: n/a.
 - props/variants: **HomeTransactionKind** (String raw): received, sent, deposit, withdraw, incomingRequest, outgoingRequest, outgoingLink — chip appearance per kind specced under TransactionKindChip; row status implications under ActivityListRow (`.incomingRequest` forces "You owe" badge). **HomeTransactionAvatar**: .brandGradient; .brandGradientIcon(systemName: String); .image(assetName: String); .contact(name: String, colors: [Color]); .linkGlyph (paylink rows, chain-link glyph); .walletGlyph (bridge rows, wallet glyph). **TransactionRowAction**: title: String; style: .neutral | .gradient; icon: String? = nil (only "share" today); onTap closure. **HomeTransaction**: id, counterparty, counterpartyBadge: String? (gold text next to name), timestamp: Date, amount: String (signed, built React-side; "+" prefix → green), kind, avatar (default .brandGradient), pending: Bool = false, phaseLabel: String? (values seen: Failed/Cancelled/Owes you/You owe/Pending/Unclaimed/Claimed/Complete/Refunded/Expired plus bridge sublines), actions: [TransactionRowAction] = [].
 - states: n/a.

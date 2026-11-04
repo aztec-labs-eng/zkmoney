@@ -89,9 +89,6 @@ export interface PendingRegistrationRecord {
   lapsedAt?: number
 }
 
-/** The blob older builds kept the records in, keyed by L1 account. */
-export const PENDING_REGISTRATION_STORAGE_KEY = "@obsidion/pending-registration/records"
-
 /** Past either bound the registration reads as escalated: the pending step leads with its retry. */
 export const ESCALATION_MAX_RETRIES = 3
 export const ESCALATION_MAX_AGE_MS = 48 * 60 * 60 * 1000
@@ -190,3 +187,5 @@ export interface RegistrationRefunds {
   txHashes: Hex[]
   amounts?: Record<string, string>
 }
+
+export const registrationId = (sipaAddress: string) => sipaAddress.toLowerCase()

@@ -153,9 +153,7 @@ describe("NonContactRequestsScreen", () => {
     inbox.requests = []
     inbox.unavailable = true
     await mount("/requests/non-contacts", <NonContactRequestsScreen />)
-    expect(container.textContent).toContain(
-      "Requests sent to you can't be loaded right now. Trying again…",
-    )
+    expect(container.querySelector('[data-testid="requests-unavailable"]')).not.toBeNull()
     expect(container.textContent).not.toContain("No requests from people outside your contacts.")
   })
 

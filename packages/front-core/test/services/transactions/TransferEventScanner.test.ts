@@ -79,8 +79,7 @@ function harness(opts: {
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
-  const cursor = async () =>
-    Number(backend.entries.get(`@obsidion/transfer-scan/cursor/v1/net/${ME}`) ?? 0)
+  const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
     source,
     db: transfers.db,
@@ -587,10 +586,10 @@ describe("TransferEventScanner", () => {
 })
 
 describe("TransferEventScanner cursor scope", () => {
-  const UNSCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
-  const SCOPED_KEY = `@obsidion/transfer-scan/cursor/v1/net/A/${ME}`
+  const UNSCOPED_KEY = `acct/transferScanCursor/net/${ME}`
+  const SCOPED_KEY = `acct/transferScanCursor/net/A/${ME}`
   const cursorKeys = (backend: MemoryBackend) =>
-    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/transfer-scan/cursor/"))
+    [...backend.entries.keys()].filter((k) => k.startsWith("acct/transferScanCursor/"))
 
   it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
     const h = harness({ events: [] })

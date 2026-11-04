@@ -5,7 +5,12 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type BackupRotationPhase,
+  type BackupRotationRecord,
+  type RecordSet,
+} from "@obsidion/front-core"
 import type {
   PreviousAccountState,
   PreviousMoveOutcome,
@@ -15,13 +20,9 @@ type MoveOptions = { cap?: bigint; signal?: AbortSignal }
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>()
-  const changed = new Set<(records: unknown[]) => void>()
   const h = {
     state: { signs: false, open: false, moving: false } as PreviousAccountState,
     listeners,
-    changed,
-    hideBal: false,
-    list: (async () => []) as () => Promise<unknown[]>,
     move: vi.fn<(opts: MoveOptions) => Promise<PreviousMoveOutcome>>(),
     refresh: vi.fn(async () => {}),
     watcher: {
@@ -42,19 +43,6 @@ const h = vi.hoisted(() => {
 vi.mock("../../../src/features/backupPasskey/previousAccountWatcher", () => ({
   getPreviousAccountWatcher: () => h.watcher,
 }))
-// The page's rotation store runs as it is, over a store whose saved records the test sets.
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  BackupRotationStore: class {
-    list() {
-      return h.list()
-    }
-    onChanged(listener: (records: unknown[]) => void) {
-      h.changed.add(listener)
-      return () => h.changed.delete(listener)
-    }
-  },
-}))
 vi.mock("../../../src/ui/PasskeysModal", () => ({
   PasskeysModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="passkeys-sheet">
@@ -62,13 +50,17 @@ vi.mock("../../../src/ui/PasskeysModal", () => ({
     </div>
   ),
 }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [h.hideBal, () => {}] }))
 
 import {
   PreviousAccountLine,
   resetPreviousAccountLineForTests,
 } from "../../../src/features/backupPasskey/PreviousAccountLine"
-import { resetBackupRotationStoreForTests } from "../../../src/features/backupPasskey/backupRotationStore"
+import {
+  previousAccountActions,
+  previousAccountCopy,
+} from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import { seedDeviceKeys } from "../../support/page"
+import { openTestSession } from "../../support/session"
 
 const CENT = 10n ** 16n
 const PREVIOUS = `0x${"0a".repeat(32)}`
@@ -99,6 +91,15 @@ const attention = (
   suspended: BackupRotationPhase,
 ): BackupRotationRecord => rotation("attention", { attention: reason, suspended })
 
+/** The session's rotations, whose read the test sets. */
+const rotations = memoryStore<RecordSet<BackupRotationRecord>>({
+  records: [],
+  loaded: true,
+  failed: false,
+})
+const saved = (records: BackupRotationRecord[]) =>
+  rotations.set({ records, loaded: true, failed: false })
+
 let host: HTMLDivElement
 let root: Root
 
@@ -125,14 +126,12 @@ beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
   h.state = { ...ROOT }
-  h.hideBal = false
-  h.list = async () => []
+  saved([])
+  openTestSession({ backupRotations: { view: rotations.readonly } })
   h.listeners.clear()
-  h.changed.clear()
   h.move.mockReset()
   h.refresh.mockClear()
   resetPreviousAccountLineForTests()
-  resetBackupRotationStoreForTests()
 })
 
 afterEach(async () => {
@@ -185,7 +184,7 @@ describe("PreviousAccountLine", () => {
   })
 
   it("masks the amount while Home hides balances", async () => {
-    h.hideBal = true
+    await seedDeviceKeys({ hideBalances: "true" })
     await mount()
     expect(line()).toContain("$•••••• arrived at your previous account")
     expect(line()).not.toContain("12.34")
@@ -204,7 +203,7 @@ describe("PreviousAccountLine", () => {
     ["damaged before done", () => [attention("corrupt", "rerooted")]],
     ["after a done record", () => [rotation("done"), rotation("moved")]],
   ])("sends a rotation %s to Settings instead of moving", async (_name, records) => {
-    h.list = async () => records()
+    saved(records())
     await mount()
     expect(line()).toContain("$12.34 arrived at your previous account")
     expect(buttons()).toEqual(["Resume in Settings"])
@@ -217,38 +216,38 @@ describe("PreviousAccountLine", () => {
   })
 
   it("offers Move them beside a rotation unfinished over another account", async () => {
-    h.list = async () => [rotation("moved", {}, ELSEWHERE)]
+    saved([rotation("moved", {}, ELSEWHERE)])
     await mount()
     expect(buttons()).toEqual(["Move them"])
   })
 
   it("follows the rotation store as its records change", async () => {
-    h.list = async () => [rotation("moved")]
+    saved([rotation("moved")])
     await mount()
     expect(buttons()).toEqual(["Resume in Settings"])
-    await act(async () => {
-      for (const listener of [...h.changed]) listener([rotation("done")])
-    })
+    await act(async () => saved([rotation("done")]))
     expect(buttons()).toEqual(["Move them"])
   })
 
-  it("shows the amount with no action while the rotation store loads or cannot be read", async () => {
-    h.list = () => new Promise(() => {})
+  it("shows the amount with no action while the rotation store loads", async () => {
+    rotations.set({ records: [], loaded: false, failed: false })
     await mount()
     expect(line()).toContain("$12.34 arrived at your previous account")
     expect(buttons()).toEqual([])
-    await unmount()
+  })
 
-    resetBackupRotationStoreForTests()
-    root = createRoot(host)
-    const reads = vi.fn(async () => {
-      throw new Error("storage refused")
-    })
-    h.list = reads
+  it("offers the reload while the rotation store does not read", async () => {
+    rotations.set({ records: [], loaded: true, failed: true })
     await mount()
-    expect(reads).toHaveBeenCalledTimes(1)
     expect(line()).toContain("$12.34 arrived at your previous account")
-    expect(buttons()).toEqual([])
+    expect(buttons()).toEqual([previousAccountActions.reload])
+  })
+
+  it("offers the reload, with no amount, while the watch does not read", async () => {
+    h.state = { signs: false, open: false, moving: false, unreadable: true }
+    await mount()
+    expect(line()).toContain(previousAccountCopy("unreadable", undefined).line)
+    expect(buttons()).toEqual([previousAccountActions.reload])
   })
 
   it("renders nothing with no balance read", async () => {

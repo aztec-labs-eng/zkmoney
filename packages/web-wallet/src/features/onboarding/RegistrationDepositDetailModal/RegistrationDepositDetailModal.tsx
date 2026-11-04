@@ -58,7 +58,7 @@ import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
 import { reservedUntil } from "../../registration/registrationTerms"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice"
+import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
@@ -488,6 +488,7 @@ export function ManualSweepAction({
       // The paid address (typed destination or the connected account) is only known once the
       // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(own, record, {
+        wagmi: l1.wagmi,
         keys,
         ...opts,
         screen: (a) => screener.screen(a),

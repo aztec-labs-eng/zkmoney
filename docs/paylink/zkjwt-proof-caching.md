@@ -20,7 +20,7 @@ higher level architecture see [paylinks.md](paylinks.md).
 
 ## 1. What gets cached
 
-**Web L1 withdrawals do not use this cache.** They call the storage-free `generateZkJwtProof` helper with `EthAddress.toField()` as the caller and a fresh nonce preimage. Google sign-in starts directly from the verification click. The returned proof stays in the active modal attempt's memory and is discarded on address/network/fragment changes, dismissal or completion. This path requires neither an account nor MSK access. The existing OAuth callback's transient localStorage token relay is unchanged; no new persistent proof store is introduced.
+**Web L1 withdrawals do not use this cache.** They call the storage-free `generateZkJwtProof` helper with `EthAddress.toField()` as the caller and a fresh nonce preimage. Google sign-in starts directly from the verification click. The returned proof stays in the active modal attempt's memory and is discarded on address/network/fragment changes, dismissal or completion. This path requires neither an account nor MSK access. The OAuth callback hands its token back over a `BroadcastChannel`; no persistent proof store is introduced.
 
 L2 claims save the helper's proof in the account's `zkJwtProofs` store and reuse it.
 
@@ -77,7 +77,7 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 
 ## 3. Where it lives
 
-`zkJwtProofs` (`packages/front-core/src/engine/zkJwtProofs.ts`) is a persistent store in the account's namespace, `acct/zkJwtProofs/<id>`. Each record holds its save time and the proof sealed with `MskWebCryptoProvider`, under the MSK-derived `zkjwt-store` key, because the proof carries the user's email and Aztec address. Record ids are random, so no key names a commitment. The store keeps the newest 10 proofs. Version 1 opened empty: the older `@obsidion/zkjwt/*` keys are not read, and a lost proof costs one more sign-in.
+`zkJwtProofs` (`packages/front-core/src/engine/zkJwtProofs.ts`) is a persistent store in the account's namespace, `acct/zkJwtProofs/<id>`. Each record holds its save time and the proof sealed with `MskWebCryptoProvider`, under the MSK-derived `zkjwt-store` key, because the proof carries the user's email and Aztec address. Record ids are random, so no key names a commitment. The store keeps the newest 10 proofs. Version 1 opened empty: the older `@obsidion/zkjwt/*` keys are not read, and a lost proof costs one more sign-in. Version 2 removes those keys, with the issued connects and pending connect-backs older builds kept in the namespace.
 
 ## 4. Reuse validation
 
