@@ -7,6 +7,8 @@ import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../../ui/detailRows"
 import { processingCopy } from "../processingCopy"
 import { session } from "../../../session/session"
+import { fmt } from "../../../lib/fmt"
+import copy from "./DepositProcessingNotice.copy"
 
 export function DepositProcessingNotice({
   sipaAddress,
@@ -25,7 +27,7 @@ export function DepositProcessingNotice({
   const [checking, setChecking] = useState(false)
   if (state.reason.kind === "processing" && !state.blocker) return null
 
-  const copy = processingCopy(state, symbol)
+  const notice = processingCopy(state, symbol)
   const checkAgain = async () => {
     setChecking(true)
     try {
@@ -34,7 +36,7 @@ export function DepositProcessingNotice({
       setChecking(false)
     }
   }
-  const detail = copy.lines.map((line) => (
+  const detail = notice.lines.map((line) => (
     <p key={line} className="ww-about-limits__note">
       {line}
     </p>
@@ -42,25 +44,27 @@ export function DepositProcessingNotice({
   return (
     <div className="ww-pending-reason" role="status" data-testid="deposit-pending-reason">
       <span className="ww-pending-reason__head">
-        <b>{copy.headline}</b>
+        <b>{notice.headline}</b>
         {help && <span data-testid="deposit-pending-reason-help">{help(detail)}</span>}
       </span>
-      {copy.funds && <p>{copy.funds}</p>}
+      {notice.funds && <p>{notice.funds}</p>}
       {!help && (
         <>
           {detail}
           {/* The details show their own read time. */}
-          {copy.checkedAt !== undefined && <small>Last checked {whenLabel(copy.checkedAt)}</small>}
+          {notice.checkedAt !== undefined && (
+            <small>{fmt(copy.lastChecked, { when: whenLabel(notice.checkedAt) })}</small>
+          )}
         </>
       )}
-      {copy.canCheckAgain && (
+      {notice.canCheckAgain && (
         <button
           type="button"
           className="zkm-btn-reset ww-deposit__link"
           disabled={checking}
           onClick={() => void checkAgain()}
         >
-          {checking ? "Checking…" : "Check again"}
+          {checking ? copy.checking : copy.checkAgain}
         </button>
       )}
     </div>

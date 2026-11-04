@@ -10,6 +10,7 @@ import { Modal } from "../../../ui/Modal"
 import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import { CoinIcon } from "../DepositAddressSheet/DepositAddressSheet"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
+import copy from "./DepositCoinModal.copy"
 
 /** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
@@ -53,7 +54,7 @@ export function DepositCoinModal({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
         <span className="ww-deposit-coin__icon">
@@ -68,7 +69,7 @@ export function DepositCoinModal({
           <>
             <div className="ww-deposit-coin__fields">
               <div className="ww-deposit-coin__field" ref={anchorRef}>
-                <span id={labelId}>Which coin are you sending?</span>
+                <span id={labelId}>{copy.whichCoin}</span>
                 <button
                   ref={triggerRef}
                   type="button"
@@ -121,7 +122,7 @@ export function DepositCoinModal({
               <div className="ww-deposit-coin__rows">{rows}</div>
             </div>
             <PrimaryGradientButton
-              title="Continue"
+              title={copy.continue}
               testId="deposit-coin-continue"
               isDisabled={!canContinue}
               onClick={onContinue}
@@ -140,8 +141,8 @@ export function DepositCoinModal({
 export function DepositTokensStatus({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return failed ? (
     <div className="ww-deposit__unresolved" role="alert" data-testid="deposit-tokens-failed">
-      <b>Couldn&apos;t load the tokens you can deposit</b>
-      <p>Check your connection. The wallet keeps trying in the background.</p>
+      <b>{copy.tokensFailed}</b>
+      <p>{copy.tokensFailedBody}</p>
       <div className="ww-deposit__unresolved-actions">
         <button
           type="button"
@@ -149,13 +150,13 @@ export function DepositTokensStatus({ failed, onRetry }: { failed: boolean; onRe
           data-testid="deposit-tokens-retry"
           onClick={onRetry}
         >
-          Retry
+          {copy.retry}
         </button>
       </div>
     </div>
   ) : (
     <p className="ww-deposit__note" role="status" data-testid="deposit-tokens-loading">
-      <Spinner size={12} /> Loading the tokens you can deposit…
+      <Spinner size={12} /> {copy.tokensLoading}
     </p>
   )
 }

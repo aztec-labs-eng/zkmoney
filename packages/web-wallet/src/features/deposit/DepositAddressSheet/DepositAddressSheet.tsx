@@ -17,6 +17,8 @@ import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { WaitingBlock } from "../WaitingBlock"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import ethBadge from "../../../assets/deposit/eth-fill.svg"
+import { fmt } from "../../../lib/fmt"
+import copy from "./DepositAddressSheet.copy"
 
 /** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
@@ -91,7 +93,7 @@ export function DepositAddressSheet({
   capacityNote,
   arrivalMinutes,
   onPayWithWallet,
-  walletLabel = "Or connect a wallet to fund",
+  walletLabel = copy.walletLabel,
   readError = false,
   problem,
   limitLabel,
@@ -150,30 +152,38 @@ export function DepositAddressSheet({
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
-  const arrivalPhrase = arrivalMinutes === undefined ? "a few minutes" : `${arrivalMinutes} minutes`
+  const arrivalPhrase =
+    arrivalMinutes === undefined
+      ? copy.arrivalFew
+      : fmt(copy.arrivalMinutes, { minutes: arrivalMinutes })
+  const fundedLabel = tokenAmountLabel(funded ?? 0n, decimals, symbol)
 
   const title =
     phase === "creating"
-      ? "Creating your address..."
+      ? copy.title.creating
       : phase === "ready"
-      ? `Send ${symbol} to this address`
+      ? fmt(copy.title.ready, { symbol })
       : phase === "waiting"
-      ? `Waiting for your ${symbol}`
-      : `${tokenAmountLabel(funded ?? 0n, decimals, symbol)} spotted`
+      ? fmt(copy.title.waiting, { symbol })
+      : fmt(copy.title.spotted, { amount: fundedLabel })
   const subtitle =
     phase === "creating"
-      ? creatingNote ?? "Just a moment. You'll copy it into your exchange or wallet next."
+      ? creatingNote ?? copy.subtitle.creating
       : phase === "ready"
-      ? `Copy it into your exchange or wallet and send ${symbol} on Ethereum. Then wait, we'll tell you when it lands.`
+      ? fmt(copy.subtitle.ready, { symbol })
       : phase === "waiting"
-      ? `Send ${symbol} on Ethereum to the address below. It shows up here as soon as the network sees it.`
+      ? fmt(copy.subtitle.waiting, { symbol })
       : problem === "limit"
-      ? `This deposit is over the ${
-          limitLabel ?? "deposit"
-        } limit, so it can't be credited as is. Recover it to an Ethereum address from Activity.`
+      ? fmt(copy.subtitle.limit, { limit: limitLabel ?? copy.subtitle.limitFallback })
       : problem === "capacity"
-      ? `This deposit is over what the network can take right now. It's credited once capacity frees up, which can take longer than ${arrivalPhrase}.`
-      : `Your funds are on their way to your private balance and should arrive in about ${arrivalPhrase}.`
+      ? fmt(copy.subtitle.capacity, { arrival: arrivalPhrase })
+      : fmt(copy.subtitle.arriving, { arrival: arrivalPhrase })
+  const spottedWhen =
+    problem === "capacity"
+      ? copy.spotted.whenCapacity
+      : arrivalMinutes === undefined
+      ? copy.spotted.whenFew
+      : fmt(copy.spotted.whenMinutes, { minutes: arrivalMinutes })
 
   const showQr = !phone && !!paymentUri
   const copyButton = (className: string, children: ReactNode) =>
@@ -183,14 +193,14 @@ export function DepositAddressSheet({
         className={className}
         data-testid="deposit-address"
         title={address}
-        aria-label={copied ? "Address copied" : "Copy address"}
+        aria-label={copied ? copy.copied : copy.copy}
         disabled={!canCopy}
         onClick={onCopy}
       >
         {children}
       </button>
     ) : (
-      <span className="ww-deposit-sheet__hint">Waiting for address...</span>
+      <span className="ww-deposit-sheet__hint">{copy.waitingForAddress}</span>
     )
   /**
    * The address card; while waiting it also carries the live status, one card for one address. A
@@ -201,18 +211,18 @@ export function DepositAddressSheet({
   const card = (live?: ReactNode) =>
     phone ? (
       <div className="ww-sheet__facts ww-deposit-sheet__rows">
-        <DepositFact label="Network">
+        <DepositFact label={copy.network}>
           <b>{chainName}</b>
         </DepositFact>
-        <DepositFact label="Address">
+        <DepositFact label={copy.address}>
           {copyButton(
             "zkm-btn-reset ww-deposit-sheet__addr ww-deposit-sheet__addr--row",
             address && <L1AddressText address={address} cut />,
           )}
         </DepositFact>
         {address && (
-          <DepositFact label="Status">
-            <span data-testid="deposit-status">Awaiting deposit</span>
+          <DepositFact label={copy.status}>
+            <span data-testid="deposit-status">{copy.awaiting}</span>
           </DepositFact>
         )}
         {live}
@@ -220,7 +230,7 @@ export function DepositAddressSheet({
     ) : (
       <div className={`ww-deposit-sheet__card${live ? " ww-deposit-sheet__card--live" : ""}`}>
         <span className="ww-deposit-sheet__pill">
-          <span>Network</span>
+          <span>{copy.network}</span>
           <b>{chainName}</b>
         </span>
         {phase === "creating" ? (
@@ -232,7 +242,7 @@ export function DepositAddressSheet({
                 className={`ww-deposit-sheet__qr${
                   phase === "waiting" ? " ww-deposit-sheet__qr--pulse" : ""
                 }`}
-                aria-label="Deposit address QR code"
+                aria-label={copy.qr}
               >
                 <StyledQr value={paymentUri} icon={token.icon} />
               </div>
@@ -241,7 +251,7 @@ export function DepositAddressSheet({
                   <span className="ww-deposit-sheet__chip-check">
                     <Icon name="check" size={10} color="#fff" strokeWidth={3} />
                   </span>
-                  Copied
+                  {copy.chip}
                 </span>
               )}
             </div>
@@ -258,12 +268,12 @@ export function DepositAddressSheet({
   return (
     <Modal
       variant="bare"
-      label="Deposit address"
+      label={copy.label}
       className="ww-deposit-warning ww-deposit-sheet"
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-deposit-sheet__head">
         {phase === "waiting" || phase === "creating" ? (
@@ -300,26 +310,23 @@ export function DepositAddressSheet({
             <span className="ww-deposit-sheet__status-text">
               <b>
                 {problem === "limit"
-                  ? "Over the limit"
+                  ? copy.spotted.limit
                   : problem === "capacity"
-                  ? "Waiting for capacity"
-                  : "Arriving in your balance"}
+                  ? copy.spotted.capacity
+                  : copy.spotted.arriving}
               </b>
               <span data-testid="deposit-arriving">
-                {tokenAmountLabel(funded ?? 0n, decimals, symbol)} sent
+                {fmt(copy.spotted.sent, { amount: fundedLabel })}
                 {problem === "limit"
-                  ? " · recovery needed"
-                  : `${arriving ? ` · ${arriving} arriving` : ""} · ${
-                      problem === "capacity"
-                        ? "once capacity frees up"
-                        : arrivalMinutes === undefined
-                        ? "a few min"
-                        : `~${arrivalMinutes} min`
-                    }`}
+                  ? copy.spotted.recovery
+                  : `${arriving ? fmt(copy.spotted.arrivingAmount, { amount: arriving }) : ""}${fmt(
+                      copy.spotted.when,
+                      { when: spottedWhen },
+                    )}`}
               </span>
               {swapInto && problem !== "limit" && (
                 <span data-testid="deposit-swap-line">
-                  Swapped to {swapInto} at the market rate, less the fee.
+                  {fmt(copy.spotted.swap, { token: swapInto })}
                 </span>
               )}
             </span>
@@ -328,16 +335,14 @@ export function DepositAddressSheet({
           {/* Funds wait at the address until its broadcast lands. */}
           {publishing && !problem && address && <BroadcastStatusRow address={address} />}
           <p className="ww-deposit-sheet__note">
-            {problem === "limit"
-              ? "Recovery sends the whole amount to an Ethereum address you choose. The deposit shows in Activity with a Recover button."
-              : "You can close this screen. We'll notify you when the deposit arrives."}
+            {problem === "limit" ? copy.note.limit : copy.note.close}
           </p>
           <button
             type="button"
             className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost"
             onClick={problem === "limit" && onOpenActivity ? onOpenActivity : onClose}
           >
-            {problem === "limit" && onOpenActivity ? "Open Activity" : "Close"}
+            {problem === "limit" && onOpenActivity ? copy.openActivity : copy.close}
           </button>
         </>
       ) : (
@@ -345,7 +350,9 @@ export function DepositAddressSheet({
           {phase === "waiting"
             ? card(
                 <WaitingBlock
-                  line={`Balance at this address: $${tokenAmountLabel(balance, decimals, symbol)}`}
+                  line={fmt(copy.balance, {
+                    amount: tokenAmountLabel(balance, decimals, symbol),
+                  })}
                   lastReadAt={lastReadAt}
                   readError={readError}
                   checking={checking}
@@ -360,7 +367,7 @@ export function DepositAddressSheet({
           )}
           {phase === "creating" ? (
             <PrimaryGradientButton
-              title="Waiting..."
+              title={copy.waiting}
               isDisabled
               className="ww-deposit-sheet__cta"
               onClick={() => {}}
@@ -368,7 +375,7 @@ export function DepositAddressSheet({
           ) : phase === "ready" ? (
             <>
               <PrimaryGradientButton
-                title={copiedNow ? "Address copied!" : "Copy address"}
+                title={copiedNow ? copy.copiedCta : copy.copy}
                 leadingIcon={copiedNow ? "check" : "file-copy"}
                 isDisabled={!canCopy}
                 onClick={onCopy}
@@ -394,7 +401,7 @@ export function DepositAddressSheet({
                 className="zkm-btn-reset zkm-pressable ww-deposit__btn ww-deposit-sheet__ghost ww-deposit-sheet__ghost--wide"
                 onClick={onCopy}
               >
-                {copied ? "Address copied!" : "Copy address again"}
+                {copied ? copy.copiedCta : copy.copyAgain}
               </button>
             </>
           )}
@@ -406,9 +413,9 @@ export function DepositAddressSheet({
                 aria-expanded={limitsOpen}
                 onClick={() => setLimitsOpen((o) => !o)}
               >
-                <span>Limits and fees</span>
+                <span>{copy.limits}</span>
                 <b>
-                  Up to {limitNow} right now
+                  {fmt(copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>
