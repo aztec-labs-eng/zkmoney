@@ -28,6 +28,7 @@ describe("readDesktopSettingsState", () => {
       builtAt: undefined,
       profile: { url: null, overridden: false, baked: null },
       profileProbe: null,
+      tor: null,
     })
   })
 
@@ -47,6 +48,7 @@ describe("readDesktopSettingsState", () => {
         baked: { current: "0.5.1", publishedAt: "2026-08-01T00:00:00.000Z" },
       },
       profileProbe: { state: "ok", detail: null, overridden: true, bakedExpired: false },
+      tor: { saved: true, running: false, state: null },
     }
     inject(state)
     expect(readDesktopSettingsState()).toEqual({
@@ -65,6 +67,7 @@ describe("readDesktopSettingsState", () => {
       builtAt: 5,
       profile: { url: 7, overridden: "no", baked: { current: "0.5.1" } },
       profileProbe: { state: "broken" },
+      tor: { saved: "yes", running: true },
     })
     expect(readDesktopSettingsState()).toEqual({
       token: "t",
@@ -74,6 +77,20 @@ describe("readDesktopSettingsState", () => {
       builtAt: undefined,
       profile: { url: null, overridden: false, baked: null },
       profileProbe: null,
+      tor: null,
     })
+  })
+
+  it("reads the Tor setting and this launch's state, dropping a state it does not know", () => {
+    inject({
+      token: "t",
+      values: { torEnabled: true },
+      sources: { torEnabled: "file" },
+      tor: { saved: true, running: true, state: "rebooting" },
+    })
+    const read = readDesktopSettingsState()!
+    expect(read.values).toEqual({ torEnabled: true })
+    expect(read.sources).toEqual({ torEnabled: "file" })
+    expect(read.tor).toEqual({ saved: true, running: true, state: null })
   })
 })

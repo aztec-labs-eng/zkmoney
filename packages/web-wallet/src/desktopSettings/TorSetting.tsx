@@ -1,0 +1,47 @@
+import type { ReactNode } from "react"
+import type { DesktopTorSetting } from "./state"
+import copy from "./TorSetting.copy"
+
+/** The launcher's Tor setting. It applies at the next launch, so saving a change restarts it. */
+export function TorSetting({
+  tor,
+  checked,
+  disabled,
+  onChange,
+  envWarning,
+}: {
+  tor: DesktopTorSetting
+  checked: boolean
+  disabled: boolean
+  onChange: (checked: boolean) => void
+  envWarning?: ReactNode
+}) {
+  const state = tor.running ? copy.state[tor.state ?? "connected"] : copy.state.off
+  const pending = checked === tor.running ? undefined : checked ? copy.pendingOn : copy.pendingOff
+  return (
+    <section className="ww-dsettings__section" data-testid="dsettings-tor">
+      <h2>{copy.title}</h2>
+      <p className="ww-dsettings__hint">{copy.intro}</p>
+      <label className="ww-dsettings__switch">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {copy.toggle}
+      </label>
+      <p className="ww-dsettings__hint" role="status" data-testid="dsettings-tor-state">
+        {state}
+        {pending && ` ${pending}`}
+      </p>
+      <ul className="ww-dsettings__hint ww-dsettings__list">
+        {copy.changes.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="ww-dsettings__hint ww-dsettings__hint--warn">{copy.outside}</p>
+      {envWarning}
+    </section>
+  )
+}

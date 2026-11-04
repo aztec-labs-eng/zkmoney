@@ -2,11 +2,23 @@
  * What the desktop launcher tells its settings page, injected as `window.__ZKMONEY_DESKTOP_SETTINGS__`
  * on that path only. The token authorizes the page's saves; nothing here is an endpoint.
  */
-export type ConfigKey = "configProfileUrl" | "bootFromBakedProfile"
+import { parseTorState, type DesktopTorState } from "../platform/desktopBridge"
+
+export type ConfigKey = "configProfileUrl" | "bootFromBakedProfile" | "torEnabled"
+
+const CONFIG_KEYS: readonly ConfigKey[] = ["configProfileUrl", "bootFromBakedProfile", "torEnabled"]
 
 export interface ConfigValues {
   configProfileUrl?: string
   bootFromBakedProfile?: boolean
+  torEnabled?: boolean
+}
+
+/** `saved` is the setting the next launch uses; `running` and `state` are this launch's. */
+export interface DesktopTorSetting {
+  saved: boolean
+  running: boolean
+  state: DesktopTorState | null
 }
 
 export interface BakedStamp {
@@ -30,6 +42,8 @@ export interface DesktopSettingsState {
     overridden?: boolean
     bakedExpired?: boolean
   } | null
+  /** Null from a launcher without the Tor setting. */
+  tor: DesktopTorSetting | null
 }
 
 type Json = Record<string, unknown>
@@ -37,8 +51,7 @@ type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => !!value && typeof value === "object"
 const text = (value: unknown) => (typeof value === "string" ? value : undefined)
 const flag = (value: unknown) => (typeof value === "boolean" ? value : undefined)
-const isConfigKey = (value: unknown): value is ConfigKey =>
-  value === "configProfileUrl" || value === "bootFromBakedProfile"
+const isConfigKey = (value: unknown): value is ConfigKey => CONFIG_KEYS.includes(value as ConfigKey)
 
 function readValues(raw: unknown): ConfigValues {
   if (!isObject(raw)) return {}
@@ -46,13 +59,14 @@ function readValues(raw: unknown): ConfigValues {
   const url = text(raw.configProfileUrl)
   if (url) values.configProfileUrl = url
   if (raw.bootFromBakedProfile === true) values.bootFromBakedProfile = true
+  if (raw.torEnabled === true) values.torEnabled = true
   return values
 }
 
 function readSources(raw: unknown): DesktopSettingsState["sources"] {
   if (!isObject(raw)) return {}
   const sources: DesktopSettingsState["sources"] = {}
-  for (const key of ["configProfileUrl", "bootFromBakedProfile"] as const) {
+  for (const key of CONFIG_KEYS) {
     const source = text(raw[key])
     if (source) sources[key] = source
   }
@@ -100,6 +114,13 @@ function readProbe(raw: unknown): DesktopSettingsState["profileProbe"] {
   }
 }
 
+function readTor(raw: unknown): DesktopTorSetting | null {
+  if (!isObject(raw) || typeof raw.saved !== "boolean" || typeof raw.running !== "boolean") {
+    return null
+  }
+  return { saved: raw.saved, running: raw.running, state: parseTorState(raw.state) }
+}
+
 /** The launcher's state, field by field; null without a token, which is what saves need. */
 export function readDesktopSettingsState(): DesktopSettingsState | null {
   const raw = (globalThis as { __ZKMONEY_DESKTOP_SETTINGS__?: unknown })
@@ -115,5 +136,6 @@ export function readDesktopSettingsState(): DesktopSettingsState | null {
     builtAt: text(raw.builtAt),
     profile: readProfile(raw.profile),
     profileProbe: readProbe(raw.profileProbe),
+    tor: readTor(raw.tor),
   }
 }
