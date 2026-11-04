@@ -31,6 +31,7 @@ import {
   stashClaimLink,
   stashTicketSignup,
 } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
@@ -122,7 +123,7 @@ export function PaylinkVisitorScreen({
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
   useEffect(() => {
-    stashClaimLink(link.fragment)
+    stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
   useEffect(() => reportLanding("paylink"), [])
 
@@ -132,7 +133,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
-      if (!ticketSignupCommitted(link.fragment)) clearTicketSignup()
+      if (!ticketSignupCommitted(link.fragment)) clearTicketSignup(tabStash)
     }
   }, [ticketSignup, link.fragment])
 
@@ -227,7 +228,7 @@ export function PaylinkVisitorScreen({
     if (ticket && paid && amount === undefined) return false
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
     if (ticket) {
-      stashTicketSignup({
+      stashTicketSignup(tabStash, {
         fragment: link.fragment,
         ...(paid || !offer
           ? { paid: true as const, schedule: NAME_SCHEDULE }
@@ -241,7 +242,7 @@ export function PaylinkVisitorScreen({
         ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
         ...(link.txHash ? { txHash: link.txHash } : {}),
       })
-    } else clearTicketSignup()
+    } else clearTicketSignup(tabStash)
     if (ticket && paid) reportTicketStart()
     if (ticket) markTicketChannel()
     setTicketSignup(ticket)
@@ -260,7 +261,7 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return
-    if (resumable && peekTicketSignup()?.fragment === link.fragment) {
+    if (resumable && peekTicketSignup(tabStash)?.fragment === link.fragment) {
       resumed.current = true
       markTicketChannel()
       setTicketSignup(true)

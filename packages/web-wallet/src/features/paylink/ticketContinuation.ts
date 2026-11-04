@@ -21,6 +21,7 @@ import { getConfig } from "../../config/env"
 import { session } from "../../session/session"
 import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
 import type { Claims } from "./claims"
@@ -46,7 +47,7 @@ function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStas
     ...(terms.paylinkAmount !== undefined ? { amount: terms.paylinkAmount } : {}),
     ...(terms.paylinkSender !== undefined ? { senderTag: terms.paylinkSender } : {}),
   }
-  const marker = peekTicketSignup()
+  const marker = peekTicketSignup(tabStash)
   if (marker && marker.fragment === fragment)
     return {
       ...marker,
@@ -71,7 +72,7 @@ function markerFor(terms: RegistrationTerms, fragment: string): TicketSignupStas
 export function boundTicketSignup(
   terms: RegistrationTerms | null | undefined,
 ): TicketSignupStash | null {
-  const fragment = peekClaimStash()
+  const fragment = peekClaimStash(tabStash)
   if (!terms || fragment === null) return null
   return markerFor(terms, fragment)
 }
@@ -325,7 +326,7 @@ export function ticketHoldNotice(
  * what the bell's row and the hero open. False when the bound link is not on this tab.
  */
 export function openTicketClaimReview(claims: Pick<Claims, "request">): boolean {
-  const stash = peekClaimStash()
+  const stash = peekClaimStash(tabStash)
   if (!stash || !ticketSignupCommitted(stash)) return false
   claims.request(stash)
   return true

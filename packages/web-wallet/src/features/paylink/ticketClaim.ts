@@ -26,6 +26,7 @@ import { latestChainSeconds } from "./chainTime"
 import { claimWaitSeconds, withExpiry } from "./claimWindow"
 import type { Claims, ClaimsState } from "./claims"
 import { peekClaimStash } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
 import { linkClaimed, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
@@ -177,7 +178,7 @@ export function ticketClaim(
     whenHidden: TICKET_CLAIM_MS,
     backoff: { baseMs: TICKET_CLAIM_MS, maxMs: 60_000 },
     async run({ signal, wallet, account, tokenService, teeSigner, contractService }) {
-      const fragment = peekClaimStash()
+      const fragment = peekClaimStash(tabStash)
       if (!fragment) return
       const linkId = claimLinkId(fragment)
       const ended = () => {
