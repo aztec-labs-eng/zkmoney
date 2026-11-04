@@ -23,7 +23,7 @@ interface RpcBody {
   params: unknown[]
 }
 
-let posts: { url: string; upstream: string | null; body: RpcBody[] }[]
+let posts: { url: string; upstream: string | null; redirect?: RequestRedirect; body: RpcBody[] }[]
 
 beforeEach(() => {
   posts = []
@@ -33,7 +33,7 @@ beforeEach(() => {
       const parsed = JSON.parse(init.body as string) as RpcBody | RpcBody[]
       const body = Array.isArray(parsed) ? parsed : [parsed]
       const upstream = new Headers(init.headers).get("X-Obsidion-L1-Upstream")
-      posts.push({ url: String(url), upstream, body })
+      posts.push({ url: String(url), upstream, redirect: init.redirect, body })
       const answers = body.map(({ id }) => ({ jsonrpc: "2.0", id, result: "0x1" }))
       return new Response(JSON.stringify(Array.isArray(parsed) ? answers : answers[0]), {
         headers: { "Content-Type": "application/json" },
@@ -197,7 +197,7 @@ describe("l1Transport under the launcher's /svc/l1 proxy", () => {
     expect(paths).toContain(`deposit:${A}`)
     expect(paths.filter((p) => /^once:[0-9a-f]{16}$/.test(p))).toHaveLength(2)
     expect(new Set(paths).size).toBe(3)
-    expect(posts.every((p) => p.upstream === RPC)).toBe(true)
+    expect(posts.every((p) => p.upstream === RPC && p.redirect === "error")).toBe(true)
     expect(posts.find((p) => p.url.endsWith(A))!.body).toHaveLength(2)
   })
 
