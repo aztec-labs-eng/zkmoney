@@ -68,6 +68,9 @@ export function unresolvedSendState(view: RecordSet<UnresolvedSend>): Unresolved
   return send ? { status: "held", send } : { status: "none" }
 }
 
+/** New funding starts only once the saved holds are read and none stands. */
+export const depositsOffered = (state: UnresolvedSendState): boolean => state.status === "none"
+
 /**
  * The deposit that ended a hold: funds reached its address. A published address already has an
  * unfunded record from discovery, which proves nothing.

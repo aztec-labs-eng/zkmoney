@@ -5,6 +5,7 @@ import { loadRecords } from "../../src/engine/persistentStore"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import {
   createUnresolvedSends,
+  depositsOffered,
   holdArrival,
   unresolvedSendState,
   unresolvedSendTransition,
@@ -104,6 +105,17 @@ describe("createUnresolvedSends", () => {
     expect(unresolvedSendState(holds.view.get())).toEqual({ status: "held", send })
     await holds.apply({ type: "cleared", only: { submission: "s1" } })
     expect(unresolvedSendState(holds.view.get())).toEqual({ status: "none" })
+  })
+})
+
+describe("depositsOffered", () => {
+  it.each([
+    [{ status: "loading" }, false],
+    [{ status: "unreadable" }, false],
+    [{ status: "held", send }, false],
+    [{ status: "none" }, true],
+  ] as const)("is %j: %s", (state, open) => {
+    expect(depositsOffered(state)).toBe(open)
   })
 })
 

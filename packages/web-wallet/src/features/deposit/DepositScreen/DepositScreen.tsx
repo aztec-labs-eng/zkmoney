@@ -4,6 +4,7 @@ import { formatUnits } from "viem"
 import {
   bestEffort,
   broadcastJobs,
+  depositsOffered,
   holdArrival,
   maximumCreditAtomic,
   maximumSendAtomic,
@@ -267,6 +268,8 @@ function DepositScreenBody({
     : unresolved
     ? { status: "held" as const, send: unresolved }
     : saved
+  // Nothing new is offered while the saved holds are still being read.
+  const offering = depositsOffered(hold)
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -467,11 +470,11 @@ function DepositScreenBody({
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
-    if (fee == null || (claiming && !target)) return
+    if (!offering || fee == null || (claiming && !target)) return
     // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return void setFundOpen(true)
     if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
-  }, [fee, shown, generating, resolveAddress, claiming, target])
+  }, [offering, fee, shown, generating, resolveAddress, claiming, target])
 
   // `l1.connect` only opens the wallet picker; the account lands renders later, so the click that
   // asked to fund would otherwise stop at "Wallet connected" and need a second one. A picker that
@@ -765,6 +768,7 @@ function DepositScreenBody({
   }
   /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
   const openSheet = (next: DepositTokenOption) => {
+    if (!offering) return
     setSheetOpen(true)
     // Spotted funds belong to the coin they were read in.
     if (funded != null) return
@@ -840,7 +844,7 @@ function DepositScreenBody({
         className="zkm-btn-reset ww-deposit__link"
         data-testid="deposit-connect-link"
         // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
-        disabled={fee == null || (claiming && !target) || (owed && !tagConfirmed)}
+        disabled={!offering || fee == null || (claiming && !target) || (owed && !tagConfirmed)}
         onClick={() => {
           if (!canFund) {
             setFundOnConnect(true)
@@ -1103,7 +1107,7 @@ function DepositScreenBody({
               </>
             }
             status={claimingBlock || holdBlock || undefined}
-            canContinue={shownCoin && !(busy && !shown)}
+            canContinue={shownCoin && offering && !(busy && !shown)}
             onContinue={() => openSheet(token)}
             onClose={onClose}
           />
@@ -1159,7 +1163,7 @@ function DepositScreenBody({
                         type="button"
                         className="zkm-btn-reset ww-deposit__coin"
                         data-testid={`deposit-coin-${t.symbol}`}
-                        disabled={busy && !shown}
+                        disabled={!offering || (busy && !shown)}
                         onClick={() => openSheet(t)}
                       >
                         <CoinIcon token={t} />
