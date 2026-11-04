@@ -90,7 +90,7 @@ export function NewLinkScreen() {
   const [expiryDays, setExpiryDays] = useState(DEFAULT_CLAIM_WINDOW_DAYS)
   const [protectEnabled, setProtectEnabled] = useState(false)
   const [email, setEmail] = useState("")
-  const { identity } = useSession()
+  const { identity, paylinkSweep } = useSession()
   const [handle] = useState(() => identity.get().value?.handle)
   const [showTag, setShowTag] = useState(true)
   const senderTag = handle && showTag ? handle : undefined
@@ -111,6 +111,8 @@ export function NewLinkScreen() {
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
     const state = link.current ? { openPaylink: paylinkRowUrl(link.current.fragment) } : undefined
+    // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
+    if (state) paylinkSweep.recheck()
     navigate("/activity", { replace: true, state })
   }
 
