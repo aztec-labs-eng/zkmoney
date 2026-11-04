@@ -39,9 +39,7 @@ async function mount(s: DesktopSettingsState) {
 const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
 const torSwitch = () => byId("dsettings-tor")!.querySelector<HTMLInputElement>("input")!
 const torState = () => byId("dsettings-tor-state")?.textContent
-const saveButton = () =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Save & relaunch"))!
-const save = () => act(async () => saveButton().click())
+const save = () => act(async () => (byId("dsettings-save") as HTMLElement).click())
 const toggle = () => act(() => torSwitch().click())
 
 beforeEach(() => {
@@ -112,10 +110,7 @@ describe("the Tor setting", () => {
 
   it("a reset turns it off", async () => {
     await mount(state({ tor: ON }))
-    const reset = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Reset all to defaults",
-    )!
-    act(() => reset.click())
+    act(() => (byId("dsettings-reset") as HTMLElement).click())
     expect(torSwitch().checked).toBe(false)
     await save()
     expect(calls[0].body.torEnabled).toBe(false)

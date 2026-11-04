@@ -31,7 +31,7 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
-const { createIsolatingProxy } = require("./proxy")
+const { createIsolatingProxy, createTorRoute, torFetch } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const {
   BOOTSTRAP_TIMEOUT_MS,
@@ -47,6 +47,7 @@ const { createWalletSession } = require("./walletSession")
 let localServer = null
 let l1SubmitServer = null
 let l1Proxy = null
+let torRoute = null
 let walletSession = null
 let tor = null
 let quitting = false
@@ -105,6 +106,7 @@ async function stopEverything() {
   }
 
   l1Proxy?.destroy()
+  torRoute?.destroy()
 }
 
 function readJsonResource(filePath) {
@@ -396,6 +398,8 @@ async function start() {
     defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
     torUp: torStatus.up,
   })
+  // The launcher's own requests: the configured proxies and the profile probe.
+  torRoute = createTorRoute({ socksPort: torSocksPort, torUp: torStatus.up })
 
   localServer = createLocalHttpsServer({
     hostname: config.hostname,
@@ -415,6 +419,7 @@ async function start() {
       tor: { state: torStatus.state() },
     }),
     l1Proxy,
+    torRoute,
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),
@@ -444,7 +449,10 @@ async function start() {
   // is still bad lands back on the page with the verdict, not on the wallet's boot
   // error. The outage flow needs no user knowledge of the page's existence.
   const chooseStartPath = async () => {
-    const profileVerdict = profile.url ? await probeConfigProfile(profile.url) : null
+    const probeOptions = torRoute ? { fetchImpl: torFetch(torRoute) } : {}
+    const profileVerdict = profile.url
+      ? await probeConfigProfile(profile.url, probeOptions)
+      : null
     // The automatic fallback runs the shipped copy through the same expiry check as
     // a served document, so an expired copy is as good as none.
     const bakedExpired =

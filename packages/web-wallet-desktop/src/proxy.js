@@ -37,8 +37,14 @@ function filterHeaders(headers) {
 }
 
 // A network error or timeout answers 502; an upstream 5xx is relayed as-is.
-function proxyRequest(request, response, { prefix, target }) {
+// With `tor` (createTorRoute), the request goes through Tor and is refused while Tor is down.
+function proxyRequest(request, response, { prefix, target }, tor = null) {
   const targetUrl = new URL(target)
+  if (tor && !tor.up()) {
+    sendText(response, 503, "Tor is not connected")
+    request.resume()
+    return
+  }
   const headers = filterHeaders(request.headers)
   headers.host = targetUrl.host
 
@@ -60,6 +66,7 @@ function proxyRequest(request, response, { prefix, target }) {
       path: upstreamPathFor(request.url, prefix, targetUrl),
       method: request.method,
       headers,
+      ...(tor ? { agent: tor.agentFor(targetUrl) } : {}),
     },
     (upstreamResponse) => {
       const outHeaders = filterHeaders(upstreamResponse.headers)
@@ -151,6 +158,77 @@ class SocksHttpsAgent extends https.Agent {
       (error) => callback(error),
     )
   }
+}
+
+// Plain http through Tor, for a non-loopback http target.
+class SocksHttpAgent extends http.Agent {
+  constructor({ socksPort, ...options }) {
+    super(options)
+    this.socks = { host: "127.0.0.1", port: socksPort, type: 5 }
+  }
+
+  createConnection(options, callback) {
+    SocksClient.createConnection({
+      proxy: this.socks,
+      command: "connect",
+      destination: { host: options.host, port: Number(options.port) },
+      timeout: L1_DEADLINE_MS,
+    }).then(
+      ({ socket }) => callback(null, socket),
+      (error) => callback(error),
+    )
+  }
+}
+
+/**
+ * The launcher's own traffic under Tor: the configured proxies and the profile probe. It dials
+ * through the SOCKS port with no username, so it shares one circuit, as Chrome does. A loopback
+ * http target never leaves the machine and is dialed directly. Null with Tor off.
+ */
+function createTorRoute({ socksPort, torUp, agentOptions = {} }) {
+  if (socksPort === null || socksPort === undefined) return null
+  const options = { keepAlive: true, ...agentOptions }
+  const httpsAgent = new SocksHttpsAgent({ ...options, socksPort })
+  const httpAgent = new SocksHttpAgent({ ...options, socksPort })
+  return {
+    up: torUp,
+    agentFor(url) {
+      if (url.protocol === "https:") return httpsAgent
+      return LOOPBACK_HOSTS.has(url.hostname) ? undefined : httpAgent
+    },
+    destroy() {
+      httpsAgent.destroy()
+      httpAgent.destroy()
+    },
+  }
+}
+
+// The fetch subset the profile probe uses, over the Tor route; refused while Tor is down.
+function torFetch(tor) {
+  return (url, { headers = {}, signal } = {}) =>
+    new Promise((resolve, reject) => {
+      if (!tor.up()) {
+        reject(new Error("Tor is not connected"))
+        return
+      }
+      const target = new URL(url)
+      const request = (target.protocol === "https:" ? https : http).request(
+        target,
+        { headers, signal, agent: tor.agentFor(target) },
+        (response) => {
+          const chunks = []
+          response.on("data", (chunk) => chunks.push(chunk))
+          response.on("error", reject)
+          response.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8")
+            const status = response.statusCode || 0
+            resolve({ status, ok: status >= 200 && status < 300, json: async () => JSON.parse(text) })
+          })
+        },
+      )
+      request.on("error", reject)
+      request.end()
+    })
 }
 
 /**
@@ -315,6 +393,8 @@ function createIsolatingProxy({
 module.exports = {
   L1_PROXY_PREFIX,
   createIsolatingProxy,
+  createTorRoute,
+  torFetch,
   matchProxy,
   parseL1Upstream,
   proxyRequest,

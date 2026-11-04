@@ -8,7 +8,7 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const selfsigned = require("selfsigned")
-const { createIsolatingProxy } = require("../src/proxy")
+const { createIsolatingProxy, createTorRoute, torFetch } = require("../src/proxy")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
 const { createTorStatus } = require("../src/tor")
 
@@ -77,9 +77,13 @@ async function startSocks() {
     const onData = (chunk) => {
       buffer = Buffer.concat([buffer, chunk])
       if (stage === "greeting" && buffer.length >= 2 && buffer.length >= 2 + buffer[1]) {
+        const methods = [...buffer.subarray(2, 2 + buffer[1])]
         buffer = buffer.subarray(2 + buffer[1])
-        client.write(Buffer.from([5, 2]))
-        stage = "auth"
+        // A client that offers no username/password gets no-auth, recorded as a null username.
+        const auth = methods.includes(2)
+        client.write(Buffer.from([5, auth ? 2 : 0]))
+        if (!auth) usernames.push(null)
+        stage = auth ? "auth" : "request"
       }
       if (stage === "auth" && buffer.length >= 2) {
         const ulen = buffer[1]
@@ -330,4 +334,92 @@ test("the local server routes /svc/l1/ ahead of the plain proxies, from the wall
   assert.equal(await send({ "Sec-Fetch-Site": "same-origin" }), 204)
   assert.equal(await send({ "Sec-Fetch-Site": "cross-site" }), 403)
   assert.deepEqual(taken, ["/svc/l1/shared"])
+})
+
+test("with Tor on, a configured proxy dials the SOCKS port with no username, and answers 503 while Tor is down", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  let up = true
+  const torRoute = createTorRoute({
+    socksPort: socks.port,
+    torUp: () => up,
+    agentOptions: { rejectUnauthorized: false },
+  })
+  after(() => torRoute.destroy())
+  const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-route-"))
+  after(() => fs.rmSync(webRoot, { recursive: true, force: true }))
+  const server = createLocalHttpsServer({
+    hostname: "localhost",
+    webRoot,
+    certPem: cert,
+    keyPem: key,
+    proxies: { "/svc/predicate": upstream.url },
+    torRoute,
+  })
+  const port = await listenOnLoopback(server)
+  after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const send = () =>
+    new Promise((resolve, reject) => {
+      const request = https.request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: "/svc/predicate/check",
+          method: "POST",
+          rejectUnauthorized: false,
+          agent: false,
+          headers: { Host: "localhost" },
+        },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode)
+        },
+      )
+      request.on("error", reject)
+      request.end('{"address":"0xa1"}')
+    })
+
+  assert.equal(await send(), 200)
+  assert.deepEqual(socks.usernames, [null])
+  assert.equal(upstream.seen.requests.at(-1).path, "/check")
+
+  up = false
+  const before = upstream.seen.requests.length
+  assert.equal(await send(), 503)
+  assert.equal(upstream.seen.requests.length, before)
+})
+
+test("with Tor on, the profile probe's fetch goes through the SOCKS port and is refused while Tor is down", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  let up = true
+  const torRoute = createTorRoute({
+    socksPort: socks.port,
+    torUp: () => up,
+    agentOptions: { rejectUnauthorized: false },
+  })
+  after(() => torRoute.destroy())
+  const fetchTor = torFetch(torRoute)
+
+  const response = await fetchTor(`${upstream.url}/profile.json`, {
+    headers: { accept: "application/json" },
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(socks.usernames, [null])
+
+  up = false
+  await assert.rejects(fetchTor(`${upstream.url}/profile.json`), /Tor is not connected/)
+  assert.deepEqual(socks.usernames, [null])
+})
+
+test("with Tor off there is no route, and a loopback http target is dialed directly", () => {
+  assert.equal(createTorRoute({ socksPort: null, torUp: () => true }), null)
+  const torRoute = createTorRoute({ socksPort: 9, torUp: () => true })
+  assert.equal(torRoute.agentFor(new URL("http://localhost:5060")), undefined)
+  assert.ok(torRoute.agentFor(new URL("https://wallet.zk.money")))
+  assert.ok(torRoute.agentFor(new URL("http://enclave.example")))
+  torRoute.destroy()
 })
