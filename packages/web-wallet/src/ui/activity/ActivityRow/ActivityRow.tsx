@@ -45,7 +45,7 @@ import {
   upgradeRowStatusLabel,
 } from "../../screens/activityView"
 import copy from "../ActivityRow.copy"
-import { withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
+import { backupFundingTitle, withdrawalHeroAmount } from "../../screens/WithdrawalDetailModal"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
 type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
@@ -200,11 +200,10 @@ function TxRow({ item }: { item: Of<"tx"> }) {
 
 function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   const host = useActivityHost()
-  const { record, intent, exit, registrationTag, delayed, recovery, cost } = item
+  const { record, intent, exit, registrationTag, delayed, recovery, added, cost } = item
   const migration = intent === "migration"
   // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
-  const stopped = !!recovery && recovery.state !== "unread"
   const ensName = useEnsName(record.recipient, ensClient)
   const hash = record.l2TxHash
   return (
@@ -213,9 +212,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
         migration
           ? copy.counterparty.upgrade
           : backup
-          ? stopped
-            ? recoveryCopy.activity.notAdded
-            : copy.counterparty.backupPasskeyAdded
+          ? backupFundingTitle(recovery, added)
           : registrationTag
           ? fmt(copy.counterparty.tag, { tag: registrationTag })
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
@@ -331,7 +328,9 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           : intent === "backup"
           ? item.stopped
             ? recoveryCopy.activity.notAdded
-            : copy.counterparty.backupPasskeyAdded
+            : item.added
+            ? copy.counterparty.backupPasskeyAdded
+            : copy.counterparty.backupPasskeyFunding
           : copy.counterparty.deposit
       }
       counterpartyBadge={

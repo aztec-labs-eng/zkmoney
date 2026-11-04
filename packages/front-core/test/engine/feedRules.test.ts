@@ -8,6 +8,7 @@ import type { SipaProcessingState } from "../../src/core/services/deposits/sipaP
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
   backupAddCost,
+  backupAdded,
   canSelfSweep,
   depositDetailOffer,
   depositExitOffer,
@@ -260,6 +261,54 @@ describe("fundingRecovery", () => {
     // Money paid after the change ran, then recovered, was never this funding's.
     const swept = { ...held, sweepTxHash: "0x01", recoveryTxHash: recovery.txHash } as SipaDeposit
     expect(of([], swept)).toBeUndefined()
+  })
+})
+
+describe("backupAdded", () => {
+  const funding = {
+    localId: "wdraw_backup_a1",
+    intent: "backup",
+    phase: "done",
+  } as WithdrawalRecord
+  const attempt = (over: Partial<BackupRotationRecord>) =>
+    ({
+      attemptId: "a1",
+      fundings: [{ attemptId: "a1", localId: funding.localId, outcome: "mined" }],
+      ...over,
+    } as BackupRotationRecord)
+  const unswept = { ...stuck, intent: "user-op", phase: "funded" } as SipaDeposit
+  const swept = { ...unswept, phase: "claimed", sweepTxHash: "0x01" } as SipaDeposit
+
+  it("reads added once the attempt passed the account change", () => {
+    for (const phase of ["swept", "installed", "rerooted", "moved", "done"] as const) {
+      expect(backupAdded(funding, [attempt({ phase })], unswept)).toBe(true)
+    }
+    const move = attempt({ phase: "attention", attention: "move", suspended: "moved" })
+    expect(backupAdded(funding, [move], unswept)).toBe(true)
+  })
+
+  it("reads not added while the funding releases, after it failed, or before the sweep", () => {
+    const done = [attempt({ phase: "done" })]
+    expect(backupAdded({ ...funding, phase: "finalizing_l1" }, done, swept)).toBe(false)
+    expect(backupAdded({ ...funding, phase: "failed" }, done, swept)).toBe(false)
+    expect(backupAdded(funding, [attempt({ phase: "funded" })], swept)).toBe(false)
+    // Parked on a route that does not pay, the change has not run.
+    const route = attempt({ phase: "attention", attention: "route", suspended: "funded" })
+    expect(backupAdded(funding, [route], unswept)).toBe(false)
+    expect(backupAdded(funding, [attempt({ phase: "recovered" })], unswept)).toBe(false)
+  })
+
+  // The Recovered card's Done removes the attempt's record; the deposit address outlives it.
+  it("reads the deposit address once no attempt holds the funding", () => {
+    expect(backupAdded(funding, [], swept)).toBe(true)
+    expect(backupAdded(funding, "unread", swept)).toBe(true)
+    expect(backupAdded(funding, [], unswept)).toBe(false)
+    expect(backupAdded(funding, "unread", undefined)).toBe(false)
+  })
+
+  it("reads nothing for a burn that paid for something else", () => {
+    const done = [attempt({ phase: "done" })]
+    expect(backupAdded({ ...funding, intent: "registration" }, done, swept)).toBe(false)
   })
 })
 

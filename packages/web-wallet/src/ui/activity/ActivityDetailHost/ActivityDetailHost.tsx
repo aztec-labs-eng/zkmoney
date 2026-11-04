@@ -506,6 +506,7 @@ export function ActivityDetailHost({
             intent={intent}
             amount={withdrawalHeroAmount(record, cost)}
             cost={cost}
+            added={item?.added}
             recovery={recovery}
             onOpenPasskeys={
               recovery && recovery.state !== "recovered"

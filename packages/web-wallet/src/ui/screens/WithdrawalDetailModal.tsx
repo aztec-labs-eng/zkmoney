@@ -35,6 +35,7 @@ import {
   withdrawalReceiveAsset,
 } from "../../features/withdraw/withdrawAssets"
 import { l2TxUrl } from "../../lib/explorer"
+import rowCopy from "../activity/ActivityRow.copy"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { tokenAmount, usdFigure } from "../format"
 import { L1AddressLabel } from "../L1AddressLabel"
@@ -94,11 +95,18 @@ export function withdrawalHeroAmount(
   return `-${usdFigure(cost?.costDisplay ?? record.amount)}`
 }
 
+/** A backup passkey funding's title, for its row and sheet: added only once the add ran. */
+export function backupFundingTitle(recovery: FundingRecovery | undefined, added?: true): string {
+  if (recovery && recovery.state !== "unread") return recoveryCopy.activity.notAdded
+  return added ? rowCopy.counterparty.backupPasskeyAdded : rowCopy.counterparty.backupPasskeyFunding
+}
+
 export function WithdrawalDetailModal({
   record,
   intent = record.intent,
   amount,
   cost,
+  added,
   onCheckAgain,
   exit,
   recovery,
@@ -114,6 +122,8 @@ export function WithdrawalDetailModal({
   /** Headline figure, as the feed row shows it. */
   amount: string
   cost?: BackupAddCost
+  /** A backup passkey funding whose add ran. */
+  added?: true
   /** The re-check the row offers, if any. */
   onCheckAgain?: () => void
   /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
@@ -173,9 +183,7 @@ export function WithdrawalDetailModal({
         registration
           ? "Registration details"
           : backup
-          ? recovery && recovery.state !== "unread"
-            ? recoveryCopy.activity.notAdded
-            : "Backup passkey added"
+          ? backupFundingTitle(recovery, added)
           : record.source === "paylink"
           ? "Paylink withdrawal details"
           : "Withdrawal details"

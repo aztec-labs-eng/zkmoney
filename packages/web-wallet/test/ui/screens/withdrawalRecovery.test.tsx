@@ -9,6 +9,7 @@ import { parseUnits, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { FundingRecovery, WithdrawalRecord } from "@obsidion/front-core"
 import { recoveryCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
+import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
 import { shortAddr } from "../../../src/ui/format"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
@@ -52,13 +53,18 @@ describe("WithdrawalDetailModal for a stopped backup passkey attempt", () => {
       (button) => button.textContent === recoveryCopy.activity.openPasskeys,
     )
 
-  const show = async (recovery: FundingRecovery, onOpenPasskeys?: () => void) => {
+  const show = async (
+    recovery: FundingRecovery | undefined,
+    onOpenPasskeys?: () => void,
+    added?: true,
+  ) => {
     await act(async () => {
       root.render(
         <WithdrawalDetailModal
           record={funding}
           amount="-$2"
           recovery={recovery}
+          added={added}
           onOpenPasskeys={onOpenPasskeys}
           onClose={vi.fn()}
         />,
@@ -103,8 +109,15 @@ describe("WithdrawalDetailModal for a stopped backup passkey attempt", () => {
     await show({ state: "unread" }, vi.fn())
     expect(text()).toContain(recoveryCopy.badge.unread)
     expect(text()).toContain(recoveryCopy.activity.line.unread)
-    expect(title()).not.toBe(recoveryCopy.activity.notAdded)
+    expect(title()).toBe(rowCopy.counterparty.backupPasskeyFunding)
     expect(openPasskeys()).toBeDefined()
+  })
+
+  it("says added only once the add ran", async () => {
+    await show(undefined)
+    expect(title()).toBe(rowCopy.counterparty.backupPasskeyFunding)
+    await show(undefined, undefined, true)
+    expect(title()).toBe(rowCopy.counterparty.backupPasskeyAdded)
   })
 
   it("shows the recovery transaction once sent, and what went back once recovered", async () => {

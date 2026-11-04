@@ -285,6 +285,36 @@ export const isStoppedBackupDeposit = (deposit: SipaDeposit) =>
   !swept(deposit) &&
   (neverCreditsL2(deposit.phase) || deposit.phase === "failed")
 
+/** A backup passkey's deposit address that was swept: the add ran. */
+export const isAddedBackupDeposit = (deposit: SipaDeposit) =>
+  isAccountMoveSipa(deposit) && swept(deposit)
+
+/** This device's attempt holding the funding, once the attempts are read. */
+const attemptOf = (
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[] | "unread",
+) =>
+  rotations === "unread"
+    ? undefined
+    : rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
+
+/**
+ * Whether a backup passkey funding's add ran: the burn landed and its attempt passed the account
+ * change, or, with no attempt here, its deposit address was swept. Until then the funding may still
+ * be releasing, have failed, or wait on the sweep, so the row does not say added.
+ */
+export function backupAdded(
+  record: WithdrawalRecord,
+  rotations: readonly BackupRotationRecord[] | "unread",
+  deposit: SipaDeposit | undefined,
+): boolean {
+  if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return false
+  const rotation = attemptOf(record, rotations)
+  if (!rotation) return !!deposit && swept(deposit)
+  const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
+  return !!phase && BACKUP_ADDED.includes(phase)
+}
+
 /**
  * A paid backup passkey funding whose attempt stopped without adding the backup: its money waits
  * at the deposit address, so the row reads the rotation's recovery instead of Paid. The Passkeys
@@ -296,10 +326,7 @@ export function fundingRecovery(
   deposit: SipaDeposit | undefined,
 ): FundingRecovery | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
-  const rotation =
-    rotations === "unread"
-      ? undefined
-      : rotations.find((r) => r.fundings.some((f) => f.localId === record.localId))
+  const rotation = attemptOf(record, rotations)
   if (rotation) {
     const { suspended, plan, recovery } = rotation
     if (suspended && BACKUP_ADDED.includes(suspended)) return undefined

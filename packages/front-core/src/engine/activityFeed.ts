@@ -57,9 +57,11 @@ import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
   backupAddCost,
+  backupAdded,
   bridgeItemTime,
   depositExitOffer,
   fundingRecovery,
+  isAddedBackupDeposit,
   isSavingsMoveSettled,
   isStoppedBackupDeposit,
   migrationAmounts,
@@ -199,6 +201,8 @@ export type FeedItem = Base &
         /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
+        /** A backup passkey funding whose add ran, as {@link backupAdded} reads it. */
+        added?: true
         /** A backup passkey funding, once its deposit address credited the rest back. */
         cost?: BackupAddCost
       }
@@ -211,6 +215,8 @@ export type FeedItem = Base &
         intent: "deposit" | "registration" | "migration" | "backup"
         /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
         stopped?: true
+        /** A backup passkey's deposit that was swept: the add ran. */
+        added?: true
         tag?: string
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -545,7 +551,8 @@ function withdrawalItem(
   const recipient = sources.deposits.records.find(
     (d) => lower(d.sipaAddress) === lower(record.recipient),
   )
-  const recovery = fundingRecovery(record, sources.rotations ?? [], recipient)
+  const rotations = sources.rotations ?? []
+  const recovery = fundingRecovery(record, rotations, recipient)
   return {
     ...base,
     kind: "withdrawal",
@@ -562,6 +569,7 @@ function withdrawalItem(
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
+    ...(backupAdded(record, rotations, recipient) ? { added: true as const } : {}),
     cost: backupAddCost(record, recipient),
   }
 }
@@ -635,7 +643,11 @@ function depositItems(
         : isAccountMoveSipa(record)
         ? "backup"
         : "deposit",
-      ...(isStoppedBackupDeposit(record) ? { stopped: true as const } : {}),
+      ...(isStoppedBackupDeposit(record)
+        ? { stopped: true as const }
+        : isAddedBackupDeposit(record)
+        ? { added: true as const }
+        : {}),
       tag,
       offer,
       subline,

@@ -10,6 +10,8 @@ export default {
     unknownSender: "Unknown sender",
     tag: "@{tag}",
     backupPasskeyAdded: "Backup passkey added",
+    // Proposed: a backup passkey funding's title until its add runs.
+    backupPasskeyFunding: "Backup passkey funding",
   },
   badge: {
     leftOldVersion: "Left old version",

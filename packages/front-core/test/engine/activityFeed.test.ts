@@ -360,10 +360,14 @@ describe("selectFeed", () => {
     expect(shown({ ...stalled, intent: undefined })).toHaveLength(1)
   })
 
-  it("files a SIPA the account pays itself as a backup passkey's arrival", () => {
-    const [item] = feedOf({ deposits: [deposit({ intent: "user-op" })] }).items
+  it("files a SIPA the account pays itself as a backup passkey's arrival, added once swept", () => {
+    const arrival = deposit({ intent: "user-op" })
+    const [item] = feedOf({ deposits: [arrival] }).items
     expect(item).toMatchObject({ kind: "deposit", intent: "backup" })
     expect(item).not.toHaveProperty("stopped")
+    expect(item).not.toHaveProperty("added")
+    const [swept] = feedOf({ deposits: [{ ...arrival, claimedInboxIndexes: ["1"] }] }).items
+    expect(swept).toMatchObject({ kind: "deposit", intent: "backup", added: true })
   })
 
   // The funding row carries a stopped add's recovery; the deposit alone must not claim the add.
@@ -378,6 +382,16 @@ describe("selectFeed", () => {
     // Paid again after its sweep: the change ran, so the reopened deposit surfaces as the add.
     const reopened = { ...held, sweepTxHash: `0x${"01".repeat(32)}` as Hex }
     expect(shown(reopened)).toEqual([expect.not.objectContaining({ stopped: true })])
+  })
+
+  it("marks a backup funding added once its add ran, not while its sweep waits", () => {
+    const funding = burn({ localId: "wdraw_backup_a1", recipient: addr("08"), intent: "backup" })
+    const attempt = (phase: BackupRotationRecord["phase"]) =>
+      ({ attemptId: "a1", phase, fundings: [{ localId: funding.localId }] } as BackupRotationRecord)
+    const item = (rotations: readonly BackupRotationRecord[]) =>
+      feedOf({ withdrawals: [funding], rotations }).items.find((i) => i.kind === "withdrawal")
+    expect(item([attempt("funded")])).not.toHaveProperty("added")
+    expect(item([attempt("done")])).toMatchObject({ kind: "withdrawal", added: true })
   })
 
   it("reads a stopped backup attempt's paid funding from its recovery, pending while sent", () => {
