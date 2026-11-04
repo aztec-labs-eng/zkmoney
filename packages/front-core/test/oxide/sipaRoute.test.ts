@@ -25,29 +25,29 @@ describe("sipaRoute", () => {
   it("names every factory intent a row prices", () => {
     expect(sipaIntentName(SipaIntent.Deposit)).toBe("deposit")
     expect(sipaIntentName(SipaIntent.Registration)).toBe("registration")
-    expect(sipaIntentName(SipaIntent.UserOp)).toBe("user-op")
+    expect(sipaIntentName(SipaIntent.AddPasskey)).toBe("user-op")
     expect(() => sipaIntentName(SipaIntent.None)).toThrow(/no forwarding-table row/)
   })
 
   it("maps a record's intent to the factory intent its address commits to", () => {
     expect(sipaRecordIntent(undefined)).toBe(SipaIntent.Deposit)
     expect(sipaRecordIntent("registration")).toBe(SipaIntent.Registration)
-    expect(sipaRecordIntent("user-op")).toBe(SipaIntent.UserOp)
+    expect(sipaRecordIntent("user-op")).toBe(SipaIntent.AddPasskey)
   })
 
   it("records a factory intent only when the wallet pays it", () => {
     expect(sipaRecordIntentOf(SipaIntent.Deposit)).toBeUndefined()
     expect(sipaRecordIntentOf(SipaIntent.Registration)).toBe("registration")
-    expect(sipaRecordIntentOf(SipaIntent.UserOp)).toBe("user-op")
-    expect(sipaRecordIntentOf(SipaIntent.UpdateMetadata)).toBeNull()
+    expect(sipaRecordIntentOf(SipaIntent.AddPasskey)).toBe("user-op")
+    expect(sipaRecordIntentOf(3 as SipaIntent)).toBeNull()
     expect(sipaRecordIntentOf(SipaIntent.None)).toBeNull()
   })
 
   it("settles a user operation on the fee token's row, whatever token funds it", () => {
-    expect(deploymentSipaRoute(TUPLE, SipaIntent.UserOp, SUSDS)).toEqual({
+    expect(deploymentSipaRoute(TUPLE, SipaIntent.AddPasskey, SUSDS)).toEqual({
       forwardingTable: FORWARDING_TABLE,
       token: DAI,
-      intent: SipaIntent.UserOp,
+      intent: SipaIntent.AddPasskey,
     })
     expect(deploymentSipaRoute(TUPLE, SipaIntent.Deposit, SUSDS).token).toBe(SUSDS)
   })
@@ -68,7 +68,7 @@ describe("sipaRoute", () => {
     const userOp = sipaRecordRoute({ origin, intent: "user-op" })
     const deposit = sipaRecordRoute({ origin, intent: undefined })
 
-    expect(userOp).toEqual({ forwardingTable: FORWARDING_TABLE, intent: SipaIntent.UserOp })
+    expect(userOp).toEqual({ forwardingTable: FORWARDING_TABLE, intent: SipaIntent.AddPasskey })
     expect(sipaRouteKey(userOp!)).not.toBe(sipaRouteKey(deposit!))
   })
 })

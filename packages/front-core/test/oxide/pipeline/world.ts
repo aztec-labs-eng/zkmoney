@@ -47,7 +47,7 @@ export const FEE = 10n ** 17n
 export const CAP = 10n ** 24n
 export const DEPOSIT = 1n
 export const REGISTRATION = 2n
-export const USER_OP = 3n
+export const USER_OP = 4n
 
 const MSK = new Fr(7n)
 export const RECIPIENT = AztecAddress.fromBigIntUnsafe(0xbeefn)
@@ -91,11 +91,11 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     l1.token(t.address, t.symbol, t.decimals)
   l1.implementations.set(1, DEPOSIT_IMPL)
   l1.implementations.set(2, REGISTRATION_IMPL)
-  l1.bless(3, USER_OP_IMPL, 1n)
+  l1.bless(4, USER_OP_IMPL, 1n)
   for (const row of rows) {
     l1.caps.set(row.portal.toLowerCase(), CAP)
     for (const t of [row.token, ...row.swapped])
-      for (const intent of [1, 2, 3])
+      for (const intent of [1, 2, 4])
         l1.row(t.address, intent, { portal: row.portal, sweepTip: FEE })
   }
   const db = openDatabase(memoryBackend())

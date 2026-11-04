@@ -27,8 +27,8 @@ const FORGER = "0x00000000000000000000000000000000000000ff" as Address
 /** One user operation's event, and the addresses it can resolve to. */
 async function userOp(w: PipelineWorld, earlierBlessed = false) {
   if (earlierBlessed) {
-    w.l1.bless(3, EARLIER_IMPL, 0n)
-    w.l1.implementations.set(3, USER_OP_IMPL)
+    w.l1.bless(4, EARLIER_IMPL, 0n)
+    w.l1.implementations.set(4, USER_OP_IMPL)
   }
   const registration = await w.announced(1, {
     intentHash: USER_OP_HASH,
@@ -74,7 +74,7 @@ describe("user-op SIPAs", () => {
       origin: expect.objectContaining({ implementation: USER_OP_IMPL }),
       sweeps: [expect.objectContaining({ inboxIndex: "5", messageKey: key })],
     })
-    expect(intents).toContain(3)
+    expect(intents).toContain(4)
   })
 
   it("reads the blessed list once a pass, from the pass's history start, and none for plain deposits", async () => {
@@ -404,7 +404,7 @@ describe("strays", () => {
     const w = await pipelineWorld()
     blessedListDown(w)
     const { earlier } = await stray(w)
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 3)
+    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
 
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
     expect(await w.get(earlier.address)).toMatchObject({
@@ -417,7 +417,7 @@ describe("strays", () => {
   it("leaves a stray whose intent the factory did not answer for the next pass", async () => {
     const w = await pipelineWorld()
     const { earlier } = await stray(w)
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 3)
+    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
     let failures = 1
     w.l1.failing = (c) => c.fn === "sipaIntentOf" && failures-- > 0
 
@@ -431,7 +431,7 @@ describe("strays", () => {
   it("adopts the stray's clone the factory vouches for, past a forged sweep log ahead of it", async () => {
     const w = await pipelineWorld()
     const { earlier } = await stray(w, { forger: true })
-    w.l1.intentOf.set(earlier.address.toLowerCase(), 3)
+    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
 
     expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(FORGER)).toBeUndefined()

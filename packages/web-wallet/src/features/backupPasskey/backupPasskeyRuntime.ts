@@ -41,6 +41,7 @@ import {
   readSpendShape,
   readTokenBalanceAt,
   RotationRouteNotLiveError,
+  rotationUserOpHash,
   UnprofitableSweepError,
   verifyPersistedRotation,
   type BackupPasskeyAdd,
@@ -51,12 +52,7 @@ import {
   type PersistedRotation,
   type RotationIntent,
 } from "@obsidion/sdk"
-import {
-  CANONICAL_ENTRY_POINT_V08,
-  getUserOpHash,
-  predictAccountAddressLocally,
-  userOpOfIntent,
-} from "@oxide/l1-contracts"
+import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import { getConfig } from "../../config/env"
 import { getWebOxideToken } from "../../config/classArtifacts"
@@ -282,7 +278,7 @@ export async function buildBackupFlowDeps(input: {
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
-    getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, userOpOfIntent(rotation.intent))
+    rotationUserOpHash(client, rotation.intent, tuple)
   /** The persisted change in the shape the sdk's readers take. */
   const rotationIntent = async (rotation: PersistedRotation): Promise<RotationIntent> => {
     const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(rotation.add))
@@ -292,7 +288,7 @@ export async function buildBackupFlowDeps(input: {
       intent: rotation.intent,
       deployArgs: rotation.deployArgs,
       sipa: rotation.sipa,
-      userOpHash: await userOpHash(rotation),
+      userOpHash: userOpHash(rotation),
     }
   }
   const liveFunding = () => fundingAmount(client, { tuple, plainWithdrawalExecutor, proverTip: 0n })
@@ -441,6 +437,7 @@ export async function buildBackupFlowDeps(input: {
         add: rotation.add,
         implementation: rotation.implementation,
         sipaFactory: tuple.factory,
+        metadataRegistry: tuple.metadataRegistry,
       }),
     // The sweep is quoted over what the deposit address holds once the saved funding is released,
     // against the route's charges read live.
@@ -589,7 +586,7 @@ export async function buildBackupFlowDeps(input: {
       const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(prepared.add))
       return signAccountUserOp(
         { client, passkey },
-        { intent: prepared.intent, userOpHash: await userOpHash(prepared) },
+        { intent: prepared.intent, userOpHash: userOpHash(prepared) },
         {
           owner,
           metadataRegistry: tuple.metadataRegistry,

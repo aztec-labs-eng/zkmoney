@@ -1,8 +1,8 @@
 /**
  * Adding a backup passkey is one user operation the root passkey signs: install the key, point the
- * record at the two-key address, notify the name portal. A user-op SIPA runs it when the relayer
- * sweeps the SIPA, so the wallet prepares and signs it ahead of time, keeps it, checks the account
- * against it before funding anything, and builds the sweep that runs it.
+ * record at the two-key address, notify the name portal. An add-passkey SIPA builds and runs it when
+ * the relayer sweeps the SIPA, so the wallet prepares and signs it ahead of time, keeps it, checks
+ * the account against it before funding anything, and builds the sweep that runs it.
  */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -17,29 +17,36 @@ import {
   OxideAccountAbi,
   SIPAFactoryAbi,
   SipaIntent as OxideSipaIntent,
-  conditionHash,
+  computeUserOpHash,
   encodeAddAuthKey,
-  encodeUserOpIntentData,
+  encodeAddPasskeyIntentData,
+  encodeExecuteBatch,
+  encodeSetUserRecord,
   getAuthKeys,
-  getUserOpHash,
   getUserRecord,
   hasUserRecord,
+  packU128LimbsToBytes32,
   readBlessedIntent,
   readSIPAImplementation,
-  userOpOfIntent,
+  type AddPasskeyIntent,
   type AuthKeyEntry,
+  type PackedUserOperation,
   type R1PublicKeyArg,
   type SipaDeployArgs,
-  type UserOpIntent,
   type UserRecordArg,
 } from "@oxide/l1-contracts"
+import {
+  buildAddPasskeySipa,
+  buildAddPasskeySweep,
+  passkeyMetadata,
+  type AddPasskeySipa,
+} from "@oxide/oxide-client/add_passkey.js"
 import { readPlainWithdrawalFee } from "@oxide/oxide-client/executors/plain_withdrawal_executor.js"
 import {
-  buildRotationIntent,
-  buildRotationSweep,
-  passkeyMetadata,
-  type RotationIntent,
-} from "@oxide/oxide-client/passkey_rotation.js"
+  USER_OP_VERIFICATION_GAS,
+  configuredChainId,
+  recordUpdateCalls,
+} from "@oxide/oxide-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
@@ -52,7 +59,6 @@ import {
   concatHex,
   decodeAbiParameters,
   encodeFunctionData,
-  encodeFunctionResult,
   hexToBytes,
   isAddress,
   isHex,
@@ -71,6 +77,9 @@ import {
   readSweepRouteLiveness,
   readUserOpSIPAImplementation,
 } from "./sipa/sipaIntents.js"
+
+/** An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. */
+export type RotationIntent = AddPasskeySipa
 
 /** The deployment a rotation runs on. A `MetadataDestination` satisfies it. */
 export interface BackupRotationTuple {
@@ -152,7 +161,7 @@ export interface PreparedBackupRotation {
   implementation: Address
   /** The factory `implementation` was read from. */
   sipaFactory: Address
-  /** The record the intent was built over; the precondition hashes it. */
+  /** The record the intent was built over; the operation rewrites only its address. */
   builtOver: UserRecordArg
   add: BackupPasskeyAdd
 }
@@ -257,7 +266,7 @@ export async function prepareBackupRotation(
   if (keys.length !== 1 || !sameKey(keys[0]!.key, args.rootKey)) {
     throw new BackupSetConflictError("the keys are not the root key alone", [args.rootKey], keys)
   }
-  const rotation = await buildRotationIntent(client, {
+  const rotation = await buildAddPasskeySipa(client, {
     sipaFactory: tuple.factory,
     implementation,
     forwardingTable: tuple.forwardingTable,
@@ -267,14 +276,11 @@ export async function prepareBackupRotation(
     owner,
     record,
     recipient: args.recipient,
-    add: [
-      {
-        passkey: add.pubkey,
-        credentialId: add.credentialId,
-        encryptedWalletKey: backupKeyPayload(add),
-      },
-    ],
-    remove: [],
+    add: {
+      passkey: add.pubkey,
+      credentialId: add.credentialId,
+      encryptedWalletKey: backupKeyPayload(add),
+    },
   })
   return {
     rotation,
@@ -425,14 +431,14 @@ export async function readRotationFundability(
   prepared: Pick<
     PreparedBackupRotation,
     "rotation" | "expectedKeys" | "builtOver" | "add" | "implementation" | "sipaFactory"
-  >,
+  > & { metadataRegistry: Address },
   options: { at?: "latest" | "finalized" } = {},
 ): Promise<RotationFundability> {
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
   const fundable = async (): Promise<RotationFundability> =>
     sameHex(
-      await readSIPAImplementation(client, sipaFactory, OxideSipaIntent.UserOp),
+      await readSIPAImplementation(client, sipaFactory, OxideSipaIntent.AddPasskey),
       implementation,
     )
       ? "fundable"
@@ -459,7 +465,7 @@ export async function readRotationFundability(
   }
   const readAt = async (at: "latest" | "finalized") => {
     const state = await readAccountState(client, intent.owner, {
-      metadataRegistry: intent.precondition.target,
+      metadataRegistry: prepared.metadataRegistry,
       at,
     })
     return { state, verdict: classify(state) }
@@ -494,7 +500,7 @@ export async function readRotationFundability(
 /** The rotation as a device keeps it between signing and the sweep. */
 export interface PersistedRotation {
   owner: Address
-  intent: UserOpIntent
+  intent: AddPasskeyIntent
   sharedSecretSalt: Fr
   nonce: bigint
   builtOver: UserRecordArg
@@ -530,11 +536,11 @@ export type PersistedRotationVerdict =
   | { verdict: "corrupt"; reason: string }
 
 /**
- * Is the persisted record well formed and the root key's? The intent is rebuilt over the record's
- * own inputs and must match it in every field the chain or the salt does not set; those fields are
- * checked from the persisted inputs. Live nonce, keys and record are not judged here. A read that
- * does not complete throws `VerificationUnavailableError`; only a completed read that disagrees
- * makes the record corrupt.
+ * Is the persisted record well formed and the root key's? Every field is judged against the record's
+ * own inputs, the tuple and the local truth: the intent must be the one the wallet would build over
+ * them, and the signature must cover its hash over the tuple's registry and portal. Live nonce, keys
+ * and record are not judged here. A read that does not complete throws
+ * `VerificationUnavailableError`; only a completed read that disagrees makes the record corrupt.
  */
 export async function verifyPersistedRotation(
   client: PublicClient,
@@ -568,7 +574,7 @@ export async function verifyPersistedRotation(
     })
     encodeAddAuthKey(record.add.pubkey, backupKeyEntry(record.add).metadata)
     for (const expected of record.expectedKeys) encodeAddAuthKey(expected.key, expected.metadata)
-    encodeUserOpIntentData(record.intent)
+    encodeAddPasskeyIntentData(record.intent)
     encodeFunctionData({
       abi: SIPAFactoryAbi,
       functionName: "predictSIPA",
@@ -601,7 +607,7 @@ export async function verifyPersistedRotation(
   if (!sameHex(rootExpected.metadata, rootKey.metadata)) {
     return corrupt("the root key's metadata is not the account's")
   }
-  if (blessedAs !== OxideSipaIntent.UserOp) {
+  if (blessedAs !== OxideSipaIntent.AddPasskey) {
     return corrupt("the implementation is not a blessed user-op clone")
   }
 
@@ -609,49 +615,7 @@ export async function verifyPersistedRotation(
     truth.derive([rootKey.key, record.add.pubkey]),
     truth.derive([rootKey.key]),
   ])
-  const rebuilt = await unavailable("the rotation's rebuild", () =>
-    buildRotationIntent(client, {
-      sipaFactory: tuple.factory,
-      implementation: record.implementation,
-      forwardingTable: tuple.forwardingTable,
-      metadataRegistry: tuple.metadataRegistry,
-      namePortal: tuple.namePortal,
-      rollupVersion: tuple.rollupVersion,
-      owner: record.owner,
-      record: record.builtOver,
-      recipient,
-      add: [
-        {
-          passkey: record.add.pubkey,
-          credentialId: record.add.credentialId,
-          encryptedWalletKey: backupKeyPayload(record.add),
-        },
-      ],
-      remove: [],
-    }),
-  )
-
   const { intent, builtOver } = record
-  const other = rebuilt.intent
-  if (intent.rollupVersion !== other.rollupVersion) return corrupt("the rollup version")
-  if (!sameHex(intent.owner, other.owner)) return corrupt("the owner")
-  if (!sameHex(intent.callData, other.callData)) return corrupt("the call data")
-  if (!sameWord(intent.accountGasLimits, other.accountGasLimits)) return corrupt("the gas limits")
-  if (
-    !sameHex(intent.precondition.target, other.precondition.target) ||
-    !sameHex(intent.precondition.data, other.precondition.data)
-  ) {
-    return corrupt("the precondition call")
-  }
-  if (
-    !sameHex(intent.postcondition.target, other.postcondition.target) ||
-    !sameHex(intent.postcondition.data, other.postcondition.data) ||
-    !sameWord(intent.postcondition.resultHash, other.postcondition.resultHash)
-  ) {
-    return corrupt("the postcondition")
-  }
-  if (intent.nonce !== record.nonce) return corrupt("the nonce")
-
   if (!sameWord(builtOver.l2Address, oneKey.toString() as Hex)) {
     return corrupt("the record built over names another address")
   }
@@ -661,20 +625,10 @@ export async function verifyPersistedRotation(
   if (builtOver.publicKey.x !== truth.publicKey.x || builtOver.publicKey.y !== truth.publicKey.y) {
     return corrupt("the record built over names another public key")
   }
-  const preconditionHash = conditionHash(
-    encodeFunctionResult({
-      abi: AccountMetadataRegistryAbi,
-      functionName: "getUserRecord",
-      result: builtOver,
-    }),
-  )
-  if (
-    BigInt(intent.precondition.resultHash) === 0n ||
-    !sameWord(intent.precondition.resultHash, preconditionHash)
-  ) {
-    return corrupt("the precondition hash")
-  }
 
+  if (!sameHex(intent.owner, record.owner)) return corrupt("the owner")
+  if (intent.rollupVersion !== tuple.rollupVersion) return corrupt("the rollup version")
+  if (intent.nonce !== record.nonce) return corrupt("the nonce")
   const recipientCommitment = await computeRecipientCommitment(record.sharedSecretSalt, recipient)
   if (!sameWord(intent.recipientCommitment, recipientCommitment.toString() as Hex)) {
     return corrupt("the recipient commitment")
@@ -686,7 +640,7 @@ export async function verifyPersistedRotation(
   if (!sameWord(deployArgs.recoveryCommitment, recoveryCommitment.toString() as Hex)) {
     return corrupt("the recovery commitment")
   }
-  const intentHash = keccak256(encodeUserOpIntentData(intent))
+  const intentHash = keccak256(encodeAddPasskeyIntentData(intent))
   if (!sameHex(deployArgs.implementation, record.implementation)) {
     return corrupt("the deploy args' implementation")
   }
@@ -709,9 +663,18 @@ export async function verifyPersistedRotation(
   })
   if (!sameHex(sipa.toString(), record.sipa)) return corrupt("the SIPA address")
 
-  const userOpHash = await unavailable("the user operation hash", () =>
-    getUserOpHash(client, CANONICAL_ENTRY_POINT_V08, userOpOfIntent(intent)),
-  )
+  // The intent fields the wallet sets, against what it would build over the record's own inputs.
+  const newRecord: UserRecordArg = { ...builtOver, l2Address: recipient.toString() as Hex }
+  if (!sameUserRecord(intent.record, newRecord)) return corrupt("the record")
+  if (!sameWord(intent.namePortalRecipient, recipient.toString() as Hex)) {
+    return corrupt("the name-portal recipient")
+  }
+  if (!sameKey(intent.key, record.add.pubkey)) return corrupt("the key")
+  if (!sameHex(intent.metadata, backupKeyEntry(record.add).metadata)) return corrupt("the metadata")
+  const gasLimits = packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, ADD_PASSKEY_CALL_GAS)
+  if (!sameWord(intent.accountGasLimits, gasLimits)) return corrupt("the gas limits")
+
+  const userOpHash = rotationUserOpHash(client, intent, tuple)
   const check = verifyWebAuthnUserOpSignature(record.signature, rootKey.key, userOpHash)
   if (!check.valid) return corrupt(`the signature: ${check.reason}`)
   if (check.keyIndex !== BigInt(keyIndex)) return corrupt("the signature's key index")
@@ -720,7 +683,7 @@ export async function verifyPersistedRotation(
     verdict: "verified",
     rotation: {
       sharedSecretSalt: record.sharedSecretSalt,
-      newRecord: rebuilt.newRecord,
+      newRecord,
       intent,
       deployArgs,
       sipa: record.sipa,
@@ -730,6 +693,63 @@ export async function verifyPersistedRotation(
     rootKey,
     keyIndex: BigInt(keyIndex),
   }
+}
+
+/**
+ * The call gas limit an add-passkey operation declares: oxide's `CALL_GAS`, private to
+ * `oxide-client/src/add_passkey.ts`, copied under the gas-table exception in `docs/account/secret-key.md`.
+ */
+const ADD_PASSKEY_CALL_GAS = 400_000n
+
+/** The clone's immutable targets: the registry the record is written to and the portal it notifies. */
+export interface RotationTargets {
+  metadataRegistry: Address
+  namePortal: Address
+}
+
+/**
+ * The unsigned user operation an add-passkey SIPA submits for `intent`, as `AddPasskeySIPA._handleOp`
+ * builds it. A copy of oxide's private `buildAddPasskeyUserOp` (`oxide-client/src/add_passkey.ts`);
+ * `docs/account/secret-key.md` records the exception and when it goes.
+ */
+export function rotationUserOp(
+  intent: AddPasskeyIntent,
+  targets: RotationTargets,
+): PackedUserOperation {
+  return {
+    sender: intent.owner,
+    nonce: intent.nonce,
+    initCode: "0x",
+    callData: encodeExecuteBatch([
+      { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
+      ...recordUpdateCalls({
+        owner: intent.owner,
+        metadataRegistry: targets.metadataRegistry,
+        writeData: encodeSetUserRecord(intent.owner, intent.record),
+        namePortal: targets.namePortal,
+        namePortalRecipient: intent.namePortalRecipient,
+        rollupVersion: intent.rollupVersion,
+      }),
+    ]),
+    accountGasLimits: intent.accountGasLimits,
+    preVerificationGas: 0n,
+    gasFees: `0x${"00".repeat(32)}`,
+    paymasterAndData: "0x",
+    signature: "0x",
+  }
+}
+
+/** The hash the root key signs: the canonical entry point's, over the operation for `targets`. */
+export function rotationUserOpHash(
+  client: PublicClient,
+  intent: AddPasskeyIntent,
+  targets: RotationTargets,
+): Hex {
+  return computeUserOpHash(
+    configuredChainId(client),
+    CANONICAL_ENTRY_POINT_V08,
+    rotationUserOp(intent, targets),
+  )
 }
 
 const WEBAUTHN_GET = new TextEncoder().encode('"type":"webauthn.get"')
@@ -833,7 +853,7 @@ export async function buildBackupSweep(
   signature: Hex,
   tuple: BackupRotationTuple,
 ): Promise<BroadcastL1Operation> {
-  const operation = buildRotationSweep(rotation, signature, {
+  const operation = buildAddPasskeySweep(rotation, signature, {
     sipaFactory: tuple.factory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
@@ -846,9 +866,9 @@ export async function buildBackupSweep(
   await assertSubsidySweepsSipa(client, {
     routes: [{ portal: tuple.portal, depositSubsidy: tuple.depositSubsidy }],
     sipaFactory: tuple.factory,
-    intent: OxideSipaIntent.UserOp,
+    intent: OxideSipaIntent.AddPasskey,
     deployArgs: rotation.deployArgs,
-    intentData: encodeUserOpIntentData(rotation.intent),
+    intentData: encodeAddPasskeyIntentData(rotation.intent),
     sipa: rotation.sipa,
   })
   return operation
@@ -889,7 +909,7 @@ export async function fundingAmount(
       forwardingTable: tuple.forwardingTable,
       token: tuple.token,
       depositSubsidy: tuple.depositSubsidy,
-      intent: OxideSipaIntent.UserOp,
+      intent: OxideSipaIntent.AddPasskey,
     }),
   ])
   if (!route.live) throw new RotationRouteNotLiveError(route.reason)
@@ -913,5 +933,3 @@ export async function fundingAmount(
     },
   }
 }
-
-export type { RotationIntent }

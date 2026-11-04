@@ -36,7 +36,7 @@ import {
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
-import { encodeUserOpIntentData, encodeUserOpProofs } from "@oxide/l1-contracts"
+import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
@@ -141,10 +141,10 @@ export function rotationExecutor(
         sipa,
         deployed,
         sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-        intent: OxideSipaIntent.UserOp,
+        intent: OxideSipaIntent.AddPasskey,
         deployArgs: rotation.deployArgs,
-        intentData: encodeUserOpIntentData(rotation.intent),
-        proofs: encodeUserOpProofs(rotation.signature),
+        intentData: encodeAddPasskeyIntentData(rotation.intent),
+        proofs: encodeAddPasskeyProofs(rotation.signature),
         operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
         chainId: BigInt(config.l1ChainId),
         routes,

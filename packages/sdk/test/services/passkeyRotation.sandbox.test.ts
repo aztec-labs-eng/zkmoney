@@ -2,7 +2,7 @@
  * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack with their
  * own deposit subsidy and executor, no PXE. The sweep that installs the key, the direct run that
  * leaves the sweep nothing to do, the consumed nonce that makes a conflict, and the revert that keeps
- * the funds when the postcondition no longer holds.
+ * the funds when the record check fails.
  *
  * Run:
  *   pnpm test:sandbox test/services/passkeyRotation.sandbox.test.ts
@@ -25,14 +25,14 @@ import {
   OxideAccountAbi,
   OxidePortalEventsAbi,
   SIPAFactoryAbi,
+  ADD_PASSKEY_SWEEP_FEE,
   SipaIntent,
-  USER_OP_SWEEP_FEE,
   blessSIPAImplementation,
   claimName,
   deployAccount,
+  deployAddPasskeySIPA,
   deployDepositSubsidy,
   deployOperationExecutor,
-  deployUserOpSIPA,
   encodeAddAuthKey,
   encodeExecuteBatch,
   encodeR1UserOpSignature,
@@ -43,7 +43,6 @@ import {
   setUserRecord,
   signDomainAuth,
   updateRegistrationController,
-  userOpOfIntent,
   type PackedUserOperation,
   type R1PublicKeyArg,
   type UserRecordArg,
@@ -88,6 +87,7 @@ import {
   prepareBackupRotation,
   readAccountState,
   readRotationFundability,
+  rotationUserOp,
   verifyPersistedRotation,
   verifyWebAuthnUserOpSignature,
   type BackupPasskeyAdd,
@@ -115,7 +115,7 @@ import {
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
 const ONE_ETH = 10n ** 18n
-const TIP = USER_OP_SWEEP_FEE
+const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
@@ -193,7 +193,7 @@ const liveness = () =>
     forwardingTable: l1.forwardingTable,
     token: l1.testToken,
     depositSubsidy,
-    intent: SipaIntent.UserOp,
+    intent: SipaIntent.AddPasskey,
   })
 
 interface NamedAccount {
@@ -494,7 +494,11 @@ const quote = (rotation: Rotation) =>
     funding: rotation.held,
   })
 
-const fundability = (rotation: Rotation) => readRotationFundability(publicClient, rotation.prepared)
+const fundability = (rotation: Rotation) =>
+  readRotationFundability(publicClient, {
+    ...rotation.prepared,
+    metadataRegistry: l1.accountMetadataRegistry,
+  })
 
 const verify = (rotation: Rotation) =>
   verifyPersistedRotation(publicClient, rotation.persisted, tuple, rotation.account.truth)
@@ -769,15 +773,16 @@ describe("backup passkey rotation on the sandbox L1", () => {
         const subsidyBefore = await tokenBalance(depositSubsidy)
         const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
         const paid = subsidyBefore - (await tokenBalance(depositSubsidy))
-        const read = (functionName: string) =>
+        const read = (functionName: string, args: unknown[] = []) =>
           publicClient.readContract({
             address: depositSubsidy,
             abi: DepositSubsidyAbi,
             functionName,
+            args,
             blockNumber: receipt.blockNumber,
           } as never) as Promise<bigint>
         const [ceiling, allowance] = await Promise.all([
-          read("SWEEP_GAS_USER_OP_CEILING"),
+          read("$sweepGasCeilings", [SipaIntent.AddPasskey]),
           read("SWEEP_GAS_DEPLOY_ALLOWANCE"),
         ])
         // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
@@ -816,7 +821,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
     async () => {
       const { account, prepared, backup } = one
       const hash = prepared.rotation.userOpHash
-      const op = { ...userOpOfIntent(prepared.rotation.intent), signature: "0x" as Hex }
+      const op = { ...rotationUserOp(prepared.rotation.intent, tuple), signature: "0x" as Hex }
       const keys = await getAuthKeys(publicClient, account.owner)
       const auth = await webAuthnAuthArg(account.rootKey, hash)
       const withFlags = (flags: number) =>
@@ -1023,7 +1028,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         relayerWallet,
         publicClient,
         CANONICAL_ENTRY_POINT_V08,
-        [{ ...userOpOfIntent(prepared.rotation.intent), signature }],
+        [{ ...rotationUserOp(prepared.rotation.intent, tuple), signature }],
         relayer,
         { waitForReceipt: true },
       )
@@ -1060,7 +1065,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a consumed nonce is a conflict, and a forced sweep fails its postcondition and keeps the funds",
+    "a consumed nonce is a conflict, and a forced sweep fails its record check and keeps the funds",
     async () => {
       const three = await rotationFor(await namedAccount())
       const { account, prepared } = three
@@ -1104,12 +1109,61 @@ describe("backup passkey rotation on the sandbox L1", () => {
         prepared.rotation.sipa,
         three.held,
       )
-      expect(await sweepRevert(three.operation)).toBe("UserOpSIPA__PostconditionFailed")
+      expect(await sweepRevert(three.operation)).toBe("AddPasskeySIPA__RecordNotSet")
       const forced = await forcedSweep(three.operation)
       expect(forced.status).toBe("reverted")
       expect(await tokenBalance(prepared.rotation.sipa)).toBe(three.held)
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(1)
       expect(await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)).toEqual([])
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "a record rewritten after the build is overwritten by the sweep: only the nonce guards the operation",
+    async () => {
+      const four = await rotationFor(await namedAccount())
+      const { account, prepared } = four
+
+      // The controller rewrites the record between the build and the sweep; the nonce stands.
+      const rewritten: UserRecordArg = { ...account.record, resolverOperator: domainOwner.address }
+      await updateRegistrationController(
+        relayerWallet,
+        publicClient,
+        l1.nameRegistry,
+        domainOwner.address,
+      )
+      await setUserRecord(
+        asDomainOwner,
+        publicClient,
+        l1.accountMetadataRegistry,
+        account.owner,
+        rewritten,
+      )
+      await updateRegistrationController(
+        relayerWallet,
+        publicClient,
+        l1.nameRegistry,
+        l1.registrationController!,
+      )
+
+      await mintTestTokens(
+        relayerWallet,
+        publicClient,
+        l1.testToken,
+        prepared.rotation.sipa,
+        four.held,
+      )
+      const receipt = await executeSweep(four.operation)
+      expect(receipt.status).toBe("success")
+      expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
+      const { record } = await readAccountState(publicClient, account.owner, {
+        metadataRegistry: l1.accountMetadataRegistry,
+      })
+      expect(record?.l2Address.toLowerCase()).toBe(account.twoKey.toString().toLowerCase())
+      expect(same(record!.resolverOperator, relayer)).toBe(true)
+      const sweeps = await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)
+      expect(sweeps.map((sweep) => sweep.amount)).toEqual([four.credited])
     },
     TIMEOUT,
   )
@@ -1138,7 +1192,11 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const previous = l1.userOpSIPAImplementation
       // Prepared on the implementation about to be superseded, not yet funded.
       const stale = await rotationFor(await namedAccount())
-      const next = await deployUserOpSIPA(relayerWallet, publicClient)
+      const next = await deployAddPasskeySIPA(relayerWallet, publicClient, {
+        accountFactory: l1.accountFactory!,
+        nameRegistry: l1.nameRegistry,
+        namePortal: l1.namePortal!,
+      })
       await blessSIPAImplementation(relayerWallet, publicClient, l1.sipaFactory, next)
 
       expect(same(await readUserOpSIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
@@ -1147,7 +1205,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const blessed = await readBlessedImplementations(
         publicClient,
         l1.sipaFactory,
-        SipaIntent.UserOp,
+        SipaIntent.AddPasskey,
         deployBlock,
       )
       expect(blessed.map((a) => a.toLowerCase())).toEqual([
