@@ -232,9 +232,9 @@ describe("createNode with a route", () => {
       Promise.resolve(Response.json({ error: { message: "down" } }, { status: 503 })),
     )
 
-    const error = await createNode("http://127.0.0.1:1/svc/node", undefined, 0, route)
+    const error = (await createNode("http://127.0.0.1:1/svc/node", undefined, 0, route)
       .getBlockNumber()
-      .catch((e: unknown) => e as Error)
+      .catch((e: unknown) => e)) as Error
 
     expect(error.message).toContain("http://127.0.0.1:1/svc/node")
     expect(`${error.message}${error.stack}`).not.toContain("tx:0xabc")
