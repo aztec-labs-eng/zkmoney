@@ -23,12 +23,14 @@ concurrency:
 jobs:
   deploy:
     name: Deploy (${{ inputs.target }})
-    # Prod publishes only reviewed code.
-    if: inputs.target != 'prod' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 15
     steps:
+      - name: Prod publishes only reviewed code
+        if: inputs.target == 'prod' && github.ref != 'refs/heads/main'
+        run: echo "::error::prod publishes only from main, got ${GITHUB_REF}" && exit 1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
