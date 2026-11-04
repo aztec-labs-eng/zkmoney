@@ -446,7 +446,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           timestamp={rowTimestamp(item.ts + 1)}
           amount={`-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`}
           avatarIcon="at"
-          onClick={() => host.open({ kind: "tag", address: item.record.sipaAddress })}
+          onClick={() => host.open({ kind: "tag", address: depositDetailId(item) })}
           ariaLabel={copy.aria.tagPurchase}
         />
       )

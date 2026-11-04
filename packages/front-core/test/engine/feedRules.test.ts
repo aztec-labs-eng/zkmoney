@@ -5,12 +5,16 @@ import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
 import {
+  bridgeDetailTarget,
   canSelfSweep,
   depositDetailOffer,
   depositExitOffer,
+  findBridgeItem,
   migrationAmounts,
   recoveryReasonFor,
   registrationTagForDeposit,
+  savingsMoveExitOffer,
+  type ActivityItem,
   type RegistrationRef,
 } from "../../src/engine/feedRules"
 
@@ -208,5 +212,104 @@ describe("migrationAmounts", () => {
 
   it("prices nothing while a fee is missing", () => {
     expect(migrationAmounts({ amount: "85", relayerTip: "1", tokenDecimals: 18 })).toBeUndefined()
+  })
+})
+
+describe("notification target -> bridge row", () => {
+  // Bridge targets carry the producer's lowercased SIPA address; records keep it checksummed.
+  const SIPA = "0xAbCdEf0000000000000000000000000000000001"
+  const items = [
+    { kind: "bridge.withdrawal", record: { localId: "w1", l2TxHash: "0xBurn" } },
+    { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA } },
+    { kind: "transfer", record: { txHash: "0xt" } },
+  ] as unknown as ActivityItem[]
+
+  it("finds the bridge row, matching SIPA addresses case-insensitively", () => {
+    expect(findBridgeItem(items, { openWithdrawalId: "w1" })?.kind).toBe("bridge.withdrawal")
+    expect(findBridgeItem(items, { openDepositAddress: SIPA.toLowerCase() })?.kind).toBe(
+      "bridge.sipaDeposit",
+    )
+    expect(findBridgeItem(items, { openWithdrawalId: "nope" })).toBeUndefined()
+  })
+
+  it("opens an address's own record, not a past payment to it", () => {
+    const credited = [
+      {
+        kind: "bridge.sipaDeposit",
+        record: { sipaAddress: SIPA, tokenSymbol: "DAI" },
+        payment: "7",
+      },
+      { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA, tokenSymbol: "sUSDS" } },
+    ] as unknown as ActivityItem[]
+    const hit = findBridgeItem(credited, { openDepositAddress: SIPA })
+    expect(hit?.record).toMatchObject({ tokenSymbol: "sUSDS" })
+  })
+
+  it("opens a Savings move's burn in the Savings detail its row opens, and a fresh leg as its group", () => {
+    const withdrawal = (record: object) => ({ kind: "bridge.withdrawal", record } as never)
+    expect(
+      bridgeDetailTarget(withdrawal({ localId: "m1", skyMove: { direction: "out" } })),
+    ).toEqual({ kind: "savings", id: "m1" })
+    expect(bridgeDetailTarget(withdrawal({ localId: "w2", groupId: "g1" }))).toEqual({
+      kind: "withdrawal",
+      id: "g1",
+    })
+    expect(bridgeDetailTarget(withdrawal({ localId: "w3" }))).toEqual({
+      kind: "withdrawal",
+      id: "w3",
+    })
+    expect(bridgeDetailTarget(items[1] as never)).toEqual({ kind: "deposit", address: SIPA })
+  })
+
+  it("resolves a reorg notice's tx hash to the bridge row it was taken from", () => {
+    expect(findBridgeItem(items, { openTxHash: "0xburn" })?.kind).toBe("bridge.withdrawal")
+    expect(findBridgeItem(items, { openTxHash: "0xt" })).toBeUndefined()
+    expect(findBridgeItem(items, {})).toBeUndefined()
+  })
+})
+
+describe("savingsMoveExitOffer", () => {
+  it("offers a stalled move's finalize in either direction, then the escrow's run once it is funded", () => {
+    const later = Date.now() + 365 * 24 * 3_600_000
+    const sky = {
+      direction: "out",
+      factory: "0x00000000000000000000000000000000000000fa",
+      recipientCommitment: `0x${"02".repeat(32)}`,
+      recoveryCommitment: `0x${"03".repeat(32)}`,
+      relayerTip: "1",
+      nonce: `0x${"01".repeat(32)}`,
+    }
+    const burn = (extra: object) =>
+      ({
+        localId: "w1",
+        l2TxHash: "0xburn",
+        startTime: 0,
+        phaseEnteredAt: 0,
+        skyMove: sky,
+        ...extra,
+      } as never)
+    const move = (direction: "in" | "out", extra: object = {}) =>
+      ({
+        direction,
+        withdrawalLocalId: "w1",
+        escrow: "0x00000000000000000000000000000000000000ee",
+        nonce: sky.nonce,
+        ...extra,
+      } as never)
+    for (const direction of ["in", "out"] as const)
+      expect(savingsMoveExitOffer(move(direction), burn({ phase: "finalizing_l1" }), later)).toBe(
+        "finalize",
+      )
+    expect(savingsMoveExitOffer(move("out"), burn({ phase: "done", endTime: 0 }), later)).toBe(
+      "run",
+    )
+    expect(
+      savingsMoveExitOffer(
+        move("out", { deposit: { inboxIndex: "1", amount: "1", claimed: false } }),
+        burn({ phase: "done", endTime: 0 }),
+        later,
+      ),
+    ).toBeNull()
+    expect(savingsMoveExitOffer(move("in"), burn({ phase: "finalizing_l1" }), 1)).toBeNull()
   })
 })

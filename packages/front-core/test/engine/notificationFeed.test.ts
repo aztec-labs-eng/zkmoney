@@ -229,6 +229,9 @@ describe("bridge entries", () => {
       kind: "bridgeEnded",
       item: { record: { inboxIndex: "3", sweepTxHash: "0xs3" } },
     })
+    // Opening the earlier claim opens its own payment's row, not the address's latest.
+    expect(earlier.target).toMatchObject({ sourceId: `${addr("d1")}:3` })
+    expect(shown.find((e) => e.id === done("4"))!.target).toMatchObject({ sourceId: addr("d1") })
   })
 
   it("reports an earlier claim in the token it credited, whatever funded the address since", () => {
@@ -245,6 +248,19 @@ describe("bridge entries", () => {
     expect(earlier.about).toMatchObject({ item: { record: { netAmount: first.netAmount } } })
     const record = (earlier.about as { item: { record: SipaDeposit } }).item.record
     expect(isNativeEth(record.tokenAddress)).toBe(false)
+  })
+
+  it("reports a later payment recovered unswept apart from the claim before it", () => {
+    const first = { inboxIndex: "3", sweepTxHash: "0xs3", netAmount: (20n * E18).toString() }
+    const recovered = deposit({
+      phase: "recovered",
+      amount: "0.05",
+      netAmount: undefined,
+      claimedInboxIndexes: ["3"],
+      sweeps: [first],
+    } as never)
+    const done = (index: string) => `bridge:sipaDeposit:${addr("d1")}:${index}:done`
+    expect(ids(sources({ deposits: loaded([recovered]) }))).toEqual([done("3"), done("")])
   })
 
   it("states a waiting deposit's reason on its live row once shown", () => {
