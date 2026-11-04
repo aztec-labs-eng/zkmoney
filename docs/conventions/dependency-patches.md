@@ -61,7 +61,7 @@ The deployment planner (`planDeployment`) has a page of its own:
   instead). The multi-map, which looks rows up by value hash, is unchanged.
 - **Why**: `ohash` walks the whole value in JavaScript, which takes seconds for a contract artifact
   and dominates an E2E test's onboarding.
-- **Gate**: off unless the page sets the switch; the E2E world's init script does.
+- **Gate**: off unless the page sets the switch; the E2E world's init script does. Every web wallet build but an E2E one (`VITE_E2E_WALLET_HOOK`) replaces the switch with `false` (`define` in `vite.config.ts`), so no other bundle can turn it on.
 - **Test**: the web wallet E2E tests, whose onboarding times out without it on a loaded host.
 - **Upstream**: an issue proposing the same change for every store, since the column carries
   nothing for these row kinds.
