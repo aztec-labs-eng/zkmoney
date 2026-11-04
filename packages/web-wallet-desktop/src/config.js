@@ -217,6 +217,27 @@ function torEnabled(config, endpointState) {
   return endpointState.endpoints.torEnabled === true
 }
 
+// This launch's Tor, and the SOCKS port the L1 proxy and Chrome share; null with Tor off.
+function torLaunch(config, endpointState) {
+  const enabled = torEnabled(config, endpointState)
+  return { enabled, socksPort: enabled ? config.tor.proxy.port : null }
+}
+
+// A settings-page save. The page sends `torEnabled` only when the user changed the box; otherwise,
+// and whenever the environment decides Tor, the file keeps its own value, never one the
+// environment or the build default put on the page.
+function settingsSaveValues(endpointsFilePath, body, endpointState, rules = {}) {
+  if (endpointState.sources.torEnabled !== "env" && "torEnabled" in body) return body
+  let saved
+  try {
+    saved = normalizeSetting("torEnabled", readJson(endpointsFilePath).torEnabled, rules)
+  } catch {
+    saved = undefined
+  }
+  const { torEnabled: _ignored, ...rest } = body
+  return saved === undefined ? rest : { ...rest, torEnabled: saved }
+}
+
 // The wallet's __ZKMONEY_ENDPOINTS__. The switch wins over a URL: it boots without fetching.
 function injectedEndpoints(endpoints) {
   if (endpoints.bootFromBakedProfile) return { bootFromBakedProfile: true }
@@ -339,7 +360,9 @@ module.exports = {
   normalizeStartPath,
   saveEndpoints,
   settingsPageState,
+  settingsSaveValues,
   torEnabled,
+  torLaunch,
   updateEndpoints,
   validateEndpointUrl,
   validateHostname,

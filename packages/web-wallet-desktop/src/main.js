@@ -16,7 +16,9 @@ const {
   loadEndpoints,
   saveEndpoints,
   settingsPageState,
+  settingsSaveValues,
   torEnabled,
+  torLaunch,
   updateEndpoints,
 } = require("./config")
 const { createL1SubmitBridge } = require("./l1SubmitBridge")
@@ -196,7 +198,8 @@ async function start() {
   let profile = profileState()
 
   // This launch's Tor; a saved change applies at the next launch.
-  const torOn = torEnabled(config, endpointState)
+  const { enabled: torOn, socksPort: torSocksPort } = torLaunch(config, endpointState)
+  // Off in the file starts the next launch without Tor only when the environment does not turn it on.
   if (torOn && endpointState.sources.torEnabled === "file") {
     turnTorOff = () => updateEndpoints(endpointsFilePath, { torEnabled: false }, settingRules)
   }
@@ -226,7 +229,6 @@ async function start() {
     enabled: torOn,
     reachable: () => Boolean(torProxy?.reachable()),
   })
-  const torSocksPort = torOn ? config.tor.proxy.port : null
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
   // Set by a settings relaunch that changes Tor: the wallet's Chrome closes, then the launcher.
@@ -253,7 +255,11 @@ async function start() {
         tor: { saved: torEnabled(config, endpointState), running: torOn, state: torStatus.state() },
       }),
     save: async (body) => {
-      saveEndpoints(endpointsFilePath, body, settingRules)
+      saveEndpoints(
+        endpointsFilePath,
+        settingsSaveValues(endpointsFilePath, body, endpointState, settingRules),
+        settingRules,
+      )
       endpointState = loadEndpoints(endpointsFilePath, settingRules)
       profile = profileState()
     },
@@ -261,13 +267,14 @@ async function start() {
     relaunch: async () => {
       if (torEnabled(config, endpointState) === torOn) return walletSession.relaunch()
       restartOnClose = true
+      let status
       try {
-        const status = await walletSession.close()
-        return status === "accepted" ? "restarting" : status
-      } catch (error) {
-        restartOnClose = false
-        throw error
+        status = await walletSession.close()
+      } finally {
+        // Only a close this call started may restart the launcher.
+        restartOnClose = status === "accepted"
       }
+      return status === "accepted" ? "restarting" : status
     },
   }
 

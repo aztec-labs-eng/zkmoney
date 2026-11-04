@@ -8,7 +8,15 @@ const http = require("node:http")
 const https = require("node:https")
 const { once } = require("node:events")
 const { composeLauncherConfig, writeLauncherConfig } = require("./compose-config")
-const { loadConfig, loadEndpoints, torEnabled, updateEndpoints } = require("../src/config")
+const {
+  loadConfig,
+  loadEndpoints,
+  settingsSaveValues,
+  torEnabled,
+  torLaunch,
+  updateEndpoints,
+} = require("../src/config")
+const { buildChromeArguments } = require("../src/chrome")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
 const { loadOrCreateCertificate } = require("../src/tls")
 const defaults = require("../config/default.json")
@@ -95,6 +103,54 @@ test("the Tor setting: environment, then the saved value; off by default", () =>
   } finally {
     if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
     else process.env.OBSIDION_TOR_ENABLED = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a saved on gives Chrome the proxy flags", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-chrome-"))
+  const previous = process.env.OBSIDION_TOR_ENABLED
+  const file = path.join(root, "endpoints.json")
+  const proxied = async () => {
+    const { socksPort } = torLaunch({ tor: { proxy: { port: 9150 } } }, loadEndpoints(file))
+    return buildChromeArguments({
+      hostname: "wallet.zk.money",
+      localPort: 4443,
+      spkiSha256: "spki",
+      profilePath: "/tmp/profile",
+      startPath: "/",
+      torSocksPort: socksPort,
+    }).includes("--proxy-server=socks5://127.0.0.1:9150")
+  }
+  try {
+    delete process.env.OBSIDION_TOR_ENABLED
+    assert.equal(await proxied(), false)
+    updateEndpoints(file, { torEnabled: true })
+    assert.equal(await proxied(), true)
+    process.env.OBSIDION_TOR_ENABLED = "0"
+    assert.equal(await proxied(), false)
+  } finally {
+    if (previous === undefined) delete process.env.OBSIDION_TOR_ENABLED
+    else process.env.OBSIDION_TOR_ENABLED = previous
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a settings save keeps the file's Tor value unless the user changed it outside an env override", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tor-save-"))
+  const file = path.join(root, "endpoints.json")
+  const fromFile = { sources: { torEnabled: "file" } }
+  const fromEnv = { sources: { torEnabled: "env" } }
+  try {
+    assert.deepEqual(settingsSaveValues(file, { torEnabled: true }, fromFile), { torEnabled: true })
+    assert.deepEqual(settingsSaveValues(file, { torEnabled: true }, fromEnv), {})
+    fs.writeFileSync(file, JSON.stringify({ torEnabled: true }))
+    assert.deepEqual(settingsSaveValues(file, { configProfileUrl: "" }, fromFile), {
+      configProfileUrl: "",
+      torEnabled: true,
+    })
+    assert.deepEqual(settingsSaveValues(file, { torEnabled: false }, fromEnv), { torEnabled: true })
+  } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

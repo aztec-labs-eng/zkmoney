@@ -1,8 +1,11 @@
 import type { ReactNode } from "react"
-import type { DesktopTorSetting } from "./state"
+import type { DesktopTorSetting } from "../state"
 import copy from "./TorSetting.copy"
 
-/** The launcher's Tor setting. It applies at the next launch, so saving a change restarts it. */
+/**
+ * The launcher's Tor setting. It applies at the next launch, so saving a change restarts it. An
+ * environment override (`envWarning`) decides it, so the box is locked and promises no change.
+ */
 export function TorSetting({
   tor,
   checked,
@@ -17,7 +20,8 @@ export function TorSetting({
   envWarning?: ReactNode
 }) {
   const state = tor.running ? copy.state[tor.state ?? "connected"] : copy.state.off
-  const pending = checked === tor.running ? undefined : checked ? copy.pendingOn : copy.pendingOff
+  const pending =
+    envWarning || checked === tor.running ? undefined : checked ? copy.pendingOn : copy.pendingOff
   return (
     <section className="ww-dsettings__section" data-testid="dsettings-tor">
       <h2>{copy.title}</h2>
@@ -26,7 +30,7 @@ export function TorSetting({
         <input
           type="checkbox"
           checked={checked}
-          disabled={disabled}
+          disabled={disabled || Boolean(envWarning)}
           onChange={(e) => onChange(e.target.checked)}
         />
         {copy.toggle}
@@ -40,7 +44,12 @@ export function TorSetting({
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <p className="ww-dsettings__hint ww-dsettings__hint--warn">{copy.outside}</p>
+      <p
+        className="ww-dsettings__hint ww-dsettings__hint--warn"
+        data-testid="dsettings-tor-outside"
+      >
+        {copy.outside}
+      </p>
       {envWarning}
     </section>
   )

@@ -12,7 +12,7 @@ import {
   type DesktopSettingsState,
 } from "./state"
 import { useDomEffect } from "../ui/useDomEffect"
-import { TorSetting } from "./TorSetting"
+import { TorSetting } from "./TorSetting/TorSetting"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
@@ -233,7 +233,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       const answer = await post("/desktop-settings/save", {
         configProfileUrl: typedUrl,
         bootFromBakedProfile: shipped,
-        ...(state.tor ? { torEnabled: tor } : {}),
+        // Only a change the user made; the launcher keeps the file value otherwise.
+        ...(state.tor && tor !== saved.tor ? { torEnabled: tor } : {}),
       })
       if (answer === "no-answer") {
         return fail(
@@ -296,7 +297,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         value built into the app.
       </p>
 
-      <EndpointFields editor={editor} disabled={busy || relaunching} torNote={state.tor === null} />
+      <EndpointFields editor={editor} disabled={busy || relaunching} torNote={false} />
 
       <h2>Contract configuration</h2>
       <p className="ww-dsettings__hint">
