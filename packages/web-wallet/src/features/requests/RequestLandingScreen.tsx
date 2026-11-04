@@ -37,6 +37,7 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { accountGroup } from "../../config/isolation"
 import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analytics"
 import { usdBalance, usdFigure } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
@@ -411,7 +412,7 @@ function AccountlessRequest({
         try {
           const publicClient = createPublicClient({
             chain: config.l1Chain,
-            transport: l1Transport(config),
+            transport: l1Transport(config, accountGroup()),
           }) as PublicClient
           const tupleRead = readyValue(chain.oxideTuple)
           // A standing packet's one check is its payee, which the resolve pins too, so both start at

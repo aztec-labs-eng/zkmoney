@@ -32,7 +32,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Config } from "wagmi"
-import type { WebBootConfig, WebWalletConfig } from "../config/env"
+import { teeRegistryTransport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
@@ -202,7 +202,7 @@ export function openPage(
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource =>
     (oxideSource ??= createOxideTeeSignerSource({
-      l1RpcUrl: config.l1RpcUrl,
+      l1Transport: teeRegistryTransport(config),
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),

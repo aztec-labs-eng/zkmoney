@@ -29,7 +29,8 @@ import {
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http } from "viem"
+import { http, type HttpTransport } from "viem"
+import { groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -604,9 +605,44 @@ export async function resolveBootConfig(
 }
 
 /**
- * The L1 transport every browser-side public client shares — one seam for endpoint policy.
- * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
+ * The L1 transport for requests of `group` — one seam for endpoint policy. Same-tick requests
+ * coalesce into one JSON-RPC batch, so parallel reads cost one round trip. The Desktop build keeps
+ * one transport per group, whose batches hold that group alone; other builds share one batch.
  */
-export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+export function l1Transport(config: WebWalletConfig, group: IsolationGroup): HttpTransport {
+  if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  const key = `${config.l1RpcUrl}|${group}`
+  let transport = groupTransports.get(key)
+  if (!transport) {
+    transport = ownBatch(http(config.l1RpcUrl, { timeout: 15_000, batch: true }))
+    groupTransports.set(key, transport)
+  }
+  return transport
+}
+
+// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+const groupTransports = new Map<string, HttpTransport>()
+
+/** The TEE registry reads' transport: unbatched under a 10 s bound outside the Desktop build. */
+export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
+  return groupsIsolated() ? l1Transport(config, SHARED) : http(config.l1RpcUrl, { timeout: 10_000 })
+}
+
+/**
+ * viem batches every transport of one URL and abort signal together, so each group's requests carry
+ * a signal of their own that never aborts.
+ */
+function ownBatch(base: HttpTransport): HttpTransport {
+  const own = new AbortController().signal
+  return (params) => {
+    const transport = base(params)
+    return {
+      ...transport,
+      request: (args, options) =>
+        transport.request(args, {
+          ...options,
+          signal: options?.signal ? AbortSignal.any([own, options.signal]) : own,
+        }),
+    }
+  }
 }

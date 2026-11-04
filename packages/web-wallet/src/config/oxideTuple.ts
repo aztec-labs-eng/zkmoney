@@ -17,6 +17,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
+import { SHARED, type IsolationGroup } from "./isolation"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -131,11 +132,16 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
   return value
 }
 
-/** One L1 public client over the configured chain + RPC. */
+/** One L1 public client over the configured chain + RPC, for data that names no user. */
 export function l1PublicClient(config: WebWalletConfig): PublicClient {
+  return l1GroupClient(config, SHARED)
+}
+
+/** An L1 public client whose requests travel in `group`. */
+export function l1GroupClient(config: WebWalletConfig, group: IsolationGroup): PublicClient {
   return createPublicClient({
     chain: config.l1Chain,
-    transport: l1Transport(config),
+    transport: l1Transport(config, group),
   }) as PublicClient
 }
 
@@ -147,7 +153,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
   }
   return createPublicClient({
     chain,
-    transport: l1Transport(config),
+    transport: l1Transport(config, SHARED),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.
     batch: { multicall: { wait: 50, batchSize: 16_384 } },
   }) as PublicClient

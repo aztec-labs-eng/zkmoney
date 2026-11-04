@@ -21,17 +21,22 @@ const key = (address: Address) => getAddress(address)
 
 /**
  * The tracker's L1 readers over `tuple`; null when the tuple lacks the oxide-rails coordinates,
- * where withdrawals are unavailable.
+ * where withdrawals are unavailable. With `clientFor`, each record reads through its own client.
  */
-export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): TrackerRails | null {
+export function trackerRails(
+  client: PublicClient,
+  tuple: OxideEnvTuple,
+  clientFor?: (localId: string) => PublicClient,
+): TrackerRails | null {
   const wiring = resolveWithdrawalWiring(tuple)
-  const publicClient = client as unknown as ConstructorParameters<
-    typeof L1WithdrawalFinalizationReader
-  >[0]
-  const readerFor = (d: { portal: Hex }) =>
-    new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-  return (
-    wiring && {
+  if (!wiring) return null
+  const over = (c: PublicClient): TrackerRails => {
+    const publicClient = c as unknown as ConstructorParameters<
+      typeof L1WithdrawalFinalizationReader
+    >[0]
+    const readerFor = (d: { portal: Hex }) =>
+      new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
+    return {
       finalizationReader: readerFor(wiring),
       deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
       // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
@@ -43,7 +48,15 @@ export function trackerRails(client: PublicClient, tuple: OxideEnvTuple): Tracke
       l1BlockAt: async (ms) =>
         findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
     }
-  )
+  }
+  if (!clientFor) return over(client)
+  const perRecord = new Map<string, TrackerRails>()
+  const forRecord = (localId: string) => {
+    let own = perRecord.get(localId)
+    if (!own) perRecord.set(localId, (own = over(clientFor(localId))))
+    return own
+  }
+  return { ...over(client), forRecord }
 }
 
 /** The page's reads of executor and escrow-factory immutables, each read once. */

@@ -25,10 +25,12 @@ import {
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
-import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { l1ChainFor, l1Transport, teeRegistryTransport, type WebWalletConfig } from "../config/env"
+import { accountGroup, groupsIsolated, withdrawalGroup } from "../config/isolation"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
+  l1GroupClient,
   l1PublicClient,
   loadManifestBridges,
   loadManifestDeployments,
@@ -132,7 +134,7 @@ export function createPageChain(
   const txAmountCap = keyedResource("txAmountCap", (portal: Address, publicClient?: PublicClient) =>
     readWithRetry(() => portalContract(publicClient ?? client(), portal).getTxAmountCap()),
   )
-  const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
+  const connect = fleetSignerConnector(teeRegistryTransport(config), config.l1Chain)
   const portalTerms = keyedResource(
     "sipaPortalTerms",
     async (_row: string, route: SipaRecordRoute, token: string | undefined) => {
@@ -270,7 +272,11 @@ export function createPageChain(
       keep: 0,
     }),
     withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
-      trackerRails(client(), await readyValue(tuple)),
+      trackerRails(
+        client(),
+        await readyValue(tuple),
+        groupsIsolated() ? (id) => l1GroupClient(config, withdrawalGroup(id)) : undefined,
+      ),
     ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
@@ -313,7 +319,7 @@ export function createPageChain(
     ensClient: () => {
       const chain = l1ChainFor(config.l1ChainId)
       if (!chain.contracts?.ensUniversalResolver) return null
-      return createPublicClient({ chain, transport: l1Transport(config) })
+      return createPublicClient({ chain, transport: l1Transport(config, accountGroup()) })
     },
     ensName: ensNames(() => reads.ensClient()),
     scans,
