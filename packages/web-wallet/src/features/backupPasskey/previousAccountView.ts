@@ -1,9 +1,29 @@
 import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
-import { previousAccountCopy as copy, type PreviousAccountView } from "./backupPasskeyCopy"
 import type { BackupRotations } from "./backupRotationStore"
 import type { PreviousAccountState, PreviousHolding } from "./previousAccountWatcher"
 
 const MAX_REFUSALS = 3
+
+/**
+ * Where the Passkeys panel's previous-account row stands: `unread` before a check read it,
+ * `incomplete` or `backupUnclaimed` when it found nothing but deposits may wait unclaimed,
+ * `rotationsUnread` while this device's rotations cannot be read, `resume` while an unfinished
+ * rotation still moves the balance itself, `refused` after a spend refusal, `stuck` once its
+ * retries ran out, `failed` after any other failed move.
+ */
+export type PreviousAccountView =
+  | "unread"
+  | "empty"
+  | "incomplete"
+  | "backupUnclaimed"
+  | "moving"
+  | "move"
+  | "resume"
+  | "rotationsUnread"
+  | "backupSession"
+  | "refused"
+  | "stuck"
+  | "failed"
 
 /** A rotation that no longer moves its one-key account's balance. */
 const finished = (record: BackupRotationRecord) =>
@@ -13,7 +33,9 @@ const finished = (record: BackupRotationRecord) =>
   (record.phase === "attention" &&
     (record.suspended === "done" || record.suspended === "recovered"))
 
-const held = (holding: PreviousHolding) => !isDust(holding.amount, holding.dust)
+/** What a check found worth a move, Main first. */
+export const heldHoldings = (holdings: readonly PreviousHolding[] | undefined) =>
+  (holdings ?? []).filter((holding) => !isDust(holding.amount, holding.dust))
 
 export function previousAccountView(
   state: PreviousAccountState,
@@ -21,9 +43,11 @@ export function previousAccountView(
 ): PreviousAccountView {
   if (state.moving) return "moving"
   const { holdings, address } = state
+  const found = heldHoldings(holdings).length > 0
+  if (!found && state.checkFailed) return "incomplete"
   if (!holdings || !address) return "unread"
   // A backup session cannot claim the account's deposits: its check falls short while one waits.
-  if (!holdings.some(held)) {
+  if (!found) {
     if (!state.claimsIncomplete) return "empty"
     return state.signs ? "incomplete" : "backupUnclaimed"
   }
@@ -38,20 +62,4 @@ export function previousAccountView(
   if (last?.kind === "refused" && last.reason === "spend") return "refused"
   if (last?.kind === "refused" || last?.kind === "failed") return "failed"
   return "move"
-}
-
-/** What a check found, as the row shows it: Main's amount, then Savings' value. */
-export function heldAmounts(
-  holdings: readonly PreviousHolding[],
-  amount: (atomic: bigint) => string,
-): string {
-  return holdings
-    .filter(held)
-    .map((holding) => {
-      if (holding.kind === "main") return amount(holding.amount)
-      return holding.value === undefined
-        ? copy.savingsUnpriced
-        : copy.inSavings(amount(holding.value))
-    })
-    .join(" and ")
 }

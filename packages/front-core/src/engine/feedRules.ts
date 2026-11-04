@@ -36,9 +36,8 @@ import type { TokenTransaction, Transaction } from "../types/transactions"
  */
 export function isMoveFromPrevious(tx: Transaction, previousAccount?: string): boolean {
   if (!previousAccount || tx.action !== "receive") return false
-  const previous = previousAccount.toLowerCase()
-  const { from, senderL2Address } = tx as TokenTransaction
-  return from?.toLowerCase() === previous || senderL2Address?.toLowerCase() === previous
+  const { senderL2Address } = tx as TokenTransaction
+  return senderL2Address?.toLowerCase() === previousAccount.toLowerCase()
 }
 
 /**

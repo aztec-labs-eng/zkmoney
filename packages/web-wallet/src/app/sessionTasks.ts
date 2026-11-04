@@ -253,16 +253,15 @@ export function sessionTasks(
     ]
     const previous = signIn.previousAccount
     if (previous) {
-      stops.push(() => previous.stop())
       tasks.push(
         previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
-        previousAccountHistory({ wallet, account, read: () => previous.readHistory() }),
+        previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
         previousAccountScan({
           wallet,
           account,
           token,
           contractService,
-          previousAccount: () => previous.registeredAddress(),
+          previousAccount: (ready) => previous.registeredAddress(ready),
           tag: () => core.identity.get().value?.handle,
           endpointScope: () => deps.endpointScope,
           scanner: ({ wallet, token, contractService }, address) =>
@@ -347,6 +346,16 @@ export function sessionTasks(
           },
         })
       : null
+  const previous = signIn?.previousAccount
+  if (previous) {
+    stops.push(
+      previous.serve({
+        saved: core.savedPreviousAccount,
+        pipeline,
+        savings: work?.savings ?? null,
+      }),
+    )
+  }
   const railPending = memoryStore<RailPending>(undefined)
   const sipaAddresses =
     sipaKeys &&

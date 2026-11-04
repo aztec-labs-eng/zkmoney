@@ -17,6 +17,7 @@ import {
   valueOf,
   type PreviousMoveDeps,
   type PreviousMoveResult,
+  type SavedPreviousAccount,
 } from "@obsidion/front-core"
 import {
   ContractService,
@@ -29,8 +30,7 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { getConfig } from "../../config/env"
-import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import { openedSession, session as current } from "../../session/session"
+import { session as current, type PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -63,6 +63,9 @@ export interface PreviousAccountState {
   holdings?: readonly PreviousHolding[]
   /** The last check's claims pass fell short, so deposits may still wait there unclaimed. */
   claimsIncomplete?: boolean
+  checking: boolean
+  /** The last check threw before it finished. */
+  checkFailed?: boolean
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
@@ -72,7 +75,7 @@ export interface PreviousAccountState {
   cap?: bigint
 }
 
-const NONE: PreviousAccountState = { signs: false, moving: false, refusals: 0 }
+const NONE: PreviousAccountState = { signs: false, moving: false, checking: false, refusals: 0 }
 
 /** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
@@ -109,6 +112,7 @@ interface HeldToken {
 interface Life {
   wallet: ObsidionWallet
   signer?: AlphaAuthProvider
+  parts: PreviousAccountParts
   found: Promise<Previous | undefined>
 }
 
@@ -117,15 +121,28 @@ export class PreviousAccountWatcher {
   /** What the Passkeys panel shows. */
   readonly state = this.store.readonly
   private life?: Life
+  private parts?: PreviousAccountParts
+  /** The check running, joined by a second call; dropped when the session ends. */
+  private checkRun?: Promise<void>
   /** The move run, held until all its work settled, across a stop and the next session. */
   private running?: Promise<PreviousMoveOutcome>
   /** The running move once its session ended: waited out, never joined or shown. */
   private stale?: Promise<PreviousMoveOutcome>
   private abortRun?: AbortController
 
+  /** Serves the session whose parts these are. The answer lets go of it. */
+  serve(parts: PreviousAccountParts): () => void {
+    this.parts = parts
+    return () => {
+      if (this.parts === parts) this.parts = undefined
+      this.stop()
+    }
+  }
+
   /** Lets go of the session: a running move stops before its next prompt. */
   stop(): void {
     this.life = undefined
+    this.checkRun = undefined
     this.endRun()
     this.store.set(NONE)
   }
@@ -139,15 +156,12 @@ export class PreviousAccountWatcher {
    * The previous account once registered under the session's key, so the PXE reads its events.
    * Throws when a new session takes over meanwhile: its answer comes soon, not at the next cadence.
    */
-  async registeredAddress(): Promise<string | undefined> {
-    const resource = openedSession.get()?.wallet
-    const wallet = resource && valueOf(resource)
-    if (!wallet) return undefined
+  async registeredAddress(wallet: ObsidionWallet): Promise<string | undefined> {
     const life = await this.current(wallet)
     const previous = await life.found
     if (!previous) return undefined
     await this.registered(previous)
-    if (life !== this.life) throw new SessionChangedError()
+    if (life !== this.life) throw new WalletError("aborted", "a new session took over")
     return previous.address.toString()
   }
 
@@ -155,35 +169,31 @@ export class PreviousAccountWatcher {
    * The deposits the account was paid, recorded for Activity with nothing claimed or published;
    * answers whether the scan read all. A wallet with no previous account has nothing to read.
    */
-  async readHistory(): Promise<boolean> {
-    const resource = openedSession.get()?.wallet
-    const wallet = resource && valueOf(resource)
-    if (!wallet) return false
-    const previous = await (await this.current(wallet)).found
+  async readHistory(wallet: ObsidionWallet): Promise<boolean> {
+    const life = await this.current(wallet)
+    const previous = await life.found
     if (!previous) return true
     await this.registered(previous)
-    const history = await openedSession.get()?.sipaPipeline?.historyFor(previous.address)
+    const history = await life.parts.pipeline?.historyFor(previous.address)
     return !!history?.completed
   }
 
   /**
-   * The claims pass for the account's deposit addresses, then what it holds; answers whether both
-   * read all. A wallet with no previous account has nothing to read.
+   * The claims pass for the account's deposit addresses, then what it holds, published with how the
+   * check went. A check already running is joined.
    */
-  async check(wallet: ObsidionWallet): Promise<boolean> {
-    const life = await this.current(wallet)
-    const previous = await life.found
-    if (!previous) return true
-    const account = await this.registered(previous)
-    const claims = await openedSession
-      .get()
-      ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
-        l2TokenService(wallet, account, l2Token),
-      )
-    const claimed = !!claims?.completed
-    const read = await this.read(life, previous, account)
-    if (life === this.life) this.patch({ claimsIncomplete: !claimed })
-    return read && claimed
+  check(wallet: ObsidionWallet): Promise<void> {
+    if (this.checkRun) return this.checkRun
+    const run: Promise<void> = bestEffort("balance.unread", this.claimAndRead(wallet)).then(
+      (read) => {
+        if (this.checkRun !== run) return
+        this.checkRun = undefined
+        this.patch({ checking: false, checkFailed: !read })
+      },
+    )
+    this.checkRun = run
+    this.patch({ checking: true })
+    return run
   }
 
   /**
@@ -217,7 +227,7 @@ export class PreviousAccountWatcher {
             ? { moving }
             : { lastResult: outcome, moving, ...streak(this.state.get(), outcome) },
         )
-        void this.refresh()
+        void bestEffort("balance.unread", this.refresh())
         return outcome
       })
     this.running = run
@@ -226,13 +236,29 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  /** The life of the session signed in on `wallet`; a new signer starts a new one. */
+  /** The check's claims pass, then its read. A wallet with no previous account has nothing to read. */
+  private async claimAndRead(wallet: ObsidionWallet): Promise<true> {
+    const life = await this.current(wallet)
+    const previous = await life.found
+    if (!previous) return true
+    const account = await this.registered(previous)
+    const claims = await life.parts.pipeline?.passFor(previous.address, (l2Token) =>
+      l2TokenService(wallet, account, l2Token),
+    )
+    await this.read(life, previous, account)
+    if (life === this.life) this.patch({ claimsIncomplete: !claims?.completed })
+    return true
+  }
+
+  /** The life of the session signed in on `wallet`; a new signer or session starts a new one. */
   private async current(wallet: ObsidionWallet): Promise<Life> {
     const signer = (await current().auth.sessionKeys())?.authProvider
+    const parts = this.parts
+    if (!parts) throw new WalletError("invariant", "the previous-account watcher serves no session")
     const life = this.life
-    if (life?.wallet === wallet && life.signer === signer) return life
+    if (life?.wallet === wallet && life.signer === signer && life.parts === parts) return life
     if (life) this.endRun()
-    const next: Life = { wallet, signer, found: Promise.resolve(undefined) }
+    const next: Life = { wallet, signer, parts, found: Promise.resolve(undefined) }
     this.life = next
     next.found = this.find(next)
     // A failed search is the caller's error; the next call searches again.
@@ -248,10 +274,9 @@ export class PreviousAccountWatcher {
   }
 
   /** Clears the state and the saved address: the session's record names no previous account. */
-  private forget(life: Life): void {
-    if (life !== this.life) return
-    if (this.state.get() !== NONE) this.store.set(NONE)
-    saveFound(undefined)
+  private async forget(life: Life): Promise<void> {
+    await life.parts.saved.save(undefined)
+    if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
   }
 
   /** The previous account of the session's record. */
@@ -265,12 +290,12 @@ export class PreviousAccountWatcher {
     const record = await current().auth.accountRecord(session.toString())
     const root = record && previousRootKey(record)
     if (!record || !root) {
-      this.forget(life)
+      await this.forget(life)
       return undefined
     }
     const address = await life.wallet.deriveAccountAddress(keys.secretKey, [root])
     if (address.equals(session)) {
-      this.forget(life)
+      await this.forget(life)
       return undefined
     }
     const previous: Previous = {
@@ -282,9 +307,9 @@ export class PreviousAccountWatcher {
       signs: normalizePubkeyHex(keys.pubkeyHex) === root,
       dust: new Map(),
     }
+    const key = address.toString()
+    await life.parts.saved.save(key)
     if (life === this.life) {
-      const key = address.toString()
-      saveFound(key)
       const { holdings, claimsIncomplete } =
         this.state.get().address === key ? this.state.get() : NONE
       this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs })
@@ -310,40 +335,30 @@ export class PreviousAccountWatcher {
     )
   }
 
-  /** What the account holds of each token, which syncs its notes; answers whether all was read. */
-  private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<boolean> {
-    try {
-      const holdings = await Promise.all(
-        (
-          await tokensOf(previous)
-        ).map(async (token): Promise<PreviousHolding> => {
-          const service = await l2TokenService(previous.wallet, account, token.l2Token)
-          const [amount, dust] = await Promise.all([
-            service.getBalance(),
-            dustOf(previous, account, token),
-          ])
-          const value = token.kind === "savings" ? await savingsValue(amount) : undefined
-          return { kind: token.kind, amount, dust, ...(value === undefined ? {} : { value }) }
-        }),
-      )
-      if (life === this.life) this.patch({ holdings })
-      return true
-    } catch (err) {
-      console.warn("[previousAccount] balance read failed", err)
-      return false
-    }
+  /** What the account holds of each token, which syncs its notes. */
+  private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<void> {
+    const holdings = await Promise.all(
+      (
+        await tokensOf(previous)
+      ).map(async (token): Promise<PreviousHolding> => {
+        const service = await l2TokenService(previous.wallet, account, token.l2Token)
+        const [amount, dust] = await Promise.all([
+          service.getBalance(),
+          dustOf(previous, account, token),
+        ])
+        const value =
+          token.kind === "savings" ? await savingsValue(life.parts.savings, amount) : undefined
+        return { kind: token.kind, amount, dust, ...(value === undefined ? {} : { value }) }
+      }),
+    )
+    if (life === this.life) this.patch({ holdings })
   }
 
   /** Reads the holdings again once a move ends. */
   private async refresh(): Promise<void> {
     const life = this.life
-    if (!life) return
-    try {
-      const previous = await life.found
-      if (previous) await this.read(life, previous, await this.registered(previous))
-    } catch (err) {
-      console.warn("[previousAccount] balance read failed", err)
-    }
+    const previous = await life?.found
+    if (life && previous) await this.read(life, previous, await this.registered(previous))
   }
 
   private async runMove(
@@ -353,11 +368,12 @@ export class PreviousAccountWatcher {
   ): Promise<PreviousMoveResult> {
     if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const previous = await life.found
-    if (!previous) throw new Error("no previous account to move from")
-    if (!previous.signs) throw new Error("the first passkey must be signed in to move the balance")
+    // The panel offers the move only once a check found funds there, on the first passkey.
+    if (!previous) throw new WalletError("invariant", "no previous account to move from")
+    if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
     for (const token of await tokensOf(previous)) {
-      const deps = await moveDeps(previous, account, token, cap, signal)
+      const deps = await moveDeps(life.parts.saved, previous, account, token, cap, signal)
       const result = await movePreviousBalance(deps, signal)
       if (result.kind !== "done") return result
     }
@@ -379,12 +395,6 @@ function streak(
     return { refusals: state.refusals + 1, cap: outcome.amount / 2n }
   }
   return { refusals: state.refusals, cap: state.cap }
-}
-
-/** Saves what the session's search found, so the next session's feed and bell know it at once. */
-function saveFound(address: string | undefined): void {
-  const saved = openedSession.get()?.savedPreviousAccount
-  if (saved) void bestEffort("unknown", saved.save(address))
 }
 
 /** The tokens a backup add moves, Main's first: the ones the previous account can hold. */
@@ -414,16 +424,14 @@ function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken):
 }
 
 /** Savings' `shares` priced through the session's Savings; undefined where it has no price. */
-async function savingsValue(shares: bigint): Promise<bigint | undefined> {
+async function savingsValue(
+  source: PreviousAccountParts["savings"],
+  shares: bigint,
+): Promise<bigint | undefined> {
   if (shares === 0n) return 0n
-  const resource = openedSession.get()?.savings
-  const savings = resource && valueOf(resource)
+  const savings = source && valueOf(source)
   if (!savings) return undefined
-  try {
-    return (await savings.quote("out", shares)).value
-  } catch {
-    return undefined
-  }
+  return (await bestEffort("balance.unread", savings.quote("out", shares)))?.value
 }
 
 /**
@@ -432,6 +440,7 @@ async function savingsValue(shares: bigint): Promise<bigint | undefined> {
  * source, and be the account the L1 user record names.
  */
 async function moveDeps(
+  saved: SavedPreviousAccount,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
@@ -441,12 +450,16 @@ async function moveDeps(
   const { wallet } = previous
   const session = await unlockedSessionKeys(wallet)
   if (!session) throw new WalletError("account.locked", "no unlocked session to move into")
-  if (session.authProvider !== previous.signer) throw new SessionChangedError()
+  if (session.authProvider !== previous.signer)
+    throw new WalletError("aborted", "a new session took over")
   const destination = session.account.getAddress()
   const contractService = ContractService.getInstance()
   const node = walletOutcomeNode(wallet)
   let named: Promise<boolean> | undefined
   return {
+    saved,
+    address: previous.address.toString(),
+    destination: destination.toString(),
     shape: async () =>
       readSpendShape(
         wallet,
@@ -460,7 +473,7 @@ async function moveDeps(
         sponsoredTokenService(wallet, account, token.l2Token),
         claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTERED),
       ])
-      if (signal.aborted) throw new Error("the move was stopped")
+      if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
       await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
         userAccount: account,
         useRawAmount: true,

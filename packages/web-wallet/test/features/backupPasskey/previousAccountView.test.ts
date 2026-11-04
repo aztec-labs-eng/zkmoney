@@ -2,9 +2,8 @@
 /** Where the Passkeys panel's previous-account row stands, and what it says a check found. */
 import { describe, expect, it } from "vitest"
 import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core"
-import { previousAccountCopy as copy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import {
-  heldAmounts,
+  heldHoldings,
   previousAccountView,
 } from "../../../src/features/backupPasskey/previousAccountView"
 import type { PreviousAccountState } from "../../../src/features/backupPasskey/previousAccountWatcher"
@@ -17,6 +16,7 @@ const FOUND: PreviousAccountState = {
   holdings: [main(1234n * CENT)],
   signs: true,
   moving: false,
+  checking: false,
   refusals: 0,
 }
 const rotation = (phase: BackupRotationPhase, source = PREVIOUS) =>
@@ -38,6 +38,12 @@ describe("previousAccountView", () => {
     expect(view({ claimsIncomplete: true })).toBe("move")
   })
 
+  it("says the check could not finish when it failed with nothing found, even before a read", () => {
+    expect(view({ holdings: undefined, address: undefined, checkFailed: true })).toBe("incomplete")
+    expect(view({ holdings: [main(0n)], checkFailed: true, signs: false })).toBe("incomplete")
+    expect(view({ checkFailed: true })).toBe("move")
+  })
+
   it("offers the move only on a root session no unfinished rotation of this account moves", () => {
     expect(view({})).toBe("move")
     expect(view({ signs: false })).toBe("backupSession")
@@ -57,12 +63,13 @@ describe("previousAccountView", () => {
   })
 })
 
-describe("heldAmounts", () => {
-  it("leaves out dust, and names Savings without an amount while its shares have no price", () => {
-    const amount = (atomic: bigint) => String(atomic / CENT)
-    expect(heldAmounts([main(1234n * CENT), main(CENT - 1n)], amount)).toBe("1234")
-    expect(heldAmounts([{ kind: "savings", amount: 4n * CENT, dust: CENT }], amount)).toBe(
-      copy.savingsUnpriced,
-    )
+describe("heldHoldings", () => {
+  it("leaves out dust, keeping a Savings holding without a price", () => {
+    const savings = { kind: "savings" as const, amount: 4n * CENT, dust: CENT }
+    expect(heldHoldings([main(1234n * CENT), main(CENT - 1n), savings])).toEqual([
+      main(1234n * CENT),
+      savings,
+    ])
+    expect(heldHoldings(undefined)).toEqual([])
   })
 })

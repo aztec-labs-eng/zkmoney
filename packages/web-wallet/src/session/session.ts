@@ -43,6 +43,8 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
+  type SavedPreviousAccount,
+  type SavingsSource,
   type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
@@ -61,6 +63,7 @@ import type {
   ObsidionWallet,
   TokenService,
 } from "@obsidion/sdk"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
 import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -81,6 +84,21 @@ export const namespaceOf = (id: string | null): Namespace => ({
 export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
   namespaceOf(device.get().storageId)
 
+/** The session parts a rotated wallet's previous-account watcher reads and saves. */
+export interface PreviousAccountParts {
+  saved: SavedPreviousAccount
+  /** The session's SIPA passes over another account of its key; null for a visitor. */
+  pipeline: {
+    passFor(
+      recipient: AztecAddress,
+      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    ): Promise<{ completed: boolean }>
+    historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
+  } | null
+  /** Prices Savings' shares; null where the session has none. */
+  savings: Resource<SavingsSource | null> | null
+}
+
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
@@ -93,14 +111,14 @@ export interface SignInDeps {
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
+    /** Serves the session whose parts these are; the answer lets go of it. */
+    serve(parts: PreviousAccountParts): () => void
     /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
     locate(wallet: ObsidionWallet): Promise<string | undefined>
     /** The account once the PXE can read its events; undefined while there is none. */
-    registeredAddress(): Promise<string | undefined>
+    registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
     /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
-    readHistory(): Promise<boolean>
-    /** Lets go of the session: a running move stops before its next prompt. */
-    stop(): void
+    readHistory(wallet: ObsidionWallet): Promise<boolean>
   }
 }
 
