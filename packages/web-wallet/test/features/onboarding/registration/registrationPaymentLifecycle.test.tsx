@@ -98,7 +98,7 @@ import {
   type RequiredCredit,
 } from "@obsidion/front-core"
 import { CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
-import { closeSession, openedSession } from "../../../../src/session/session"
+import { closeSession } from "../../../../src/session/session"
 import copy from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress.copy"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
@@ -357,7 +357,7 @@ it("after a reload, reads the sender and nonce of a transfer saved by hash alone
   await pay()
   await reload()
   const saved = () =>
-    registrationAt(openedSession.get()!.registrations.view.get().records, target.address)
+    registrationAt(openTestSession().registrations.view.get().records, target.address)
       ?.submittedFunding
   const txHash = h.receipt.mock.calls[0][0].hash
   expect(saved()).toEqual({ txHash })
@@ -369,7 +369,7 @@ it("after a reload, reads the sender and nonce of a transfer saved by hash alone
 it("after a reload, stops waiting on a replaced transfer; its funding ends the payment", async () => {
   await payThenLoseIt()
   await pay()
-  const own = openedSession.get()!
+  const own = openTestSession()
   const saved = registrationAt(own.registrations.view.get().records, target.address)
   expect(saved?.submittedFunding).toBeUndefined()
   // The replacement paid the address, and detection stamps the record funded.
@@ -387,7 +387,7 @@ it("after a reload, reads a replaced transfer that already paid the address as s
   await pay()
   expect(el.textContent).toContain(title.sent)
   expect(button().disabled).toBe(true)
-  const own = openedSession.get()!
+  const own = openTestSession()
   const saved = registrationAt(own.registrations.view.get().records, target.address)
   expect(saved?.submittedFunding).toBeDefined()
   await pay()
@@ -415,7 +415,7 @@ it("after a reload, offers a top-up again when its replaced transfer left the ea
   expect(h.writeContract).toHaveBeenCalledTimes(2)
 })
 it("pays again once a refund settles the saved transfer", async () => {
-  const own = openedSession.get()!
+  const own = openTestSession()
   await act(async () => {
     await own.registrations.apply(target.address, {
       type: "fundingSubmitted",

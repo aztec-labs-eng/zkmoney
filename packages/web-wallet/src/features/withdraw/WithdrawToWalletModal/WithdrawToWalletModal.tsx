@@ -106,10 +106,11 @@ export function WithdrawToWalletModal({
   onDone: () => void
 }) {
   const txAmountCap = useTxAmountCap()
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const { balances, contacts, burnDurations } = useSession()
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
+  const obsidionAccount = useResource(own.account)
+  const tokenService = useResource(own.token)
+  const { balances, contacts, burnDurations } = own
   const { contractService } = useContractServiceContext()
   const wallet = useStore(balances.view)
   const decimals = tokenService?.metadata.decimals ?? DEFAULT_DECIMALS
@@ -259,6 +260,7 @@ export function WithdrawToWalletModal({
           tokenService: tokenService!,
           contractService: contractService!,
           screener,
+          own,
         },
         recipient,
         formatUnits(burnAtomic, DEFAULT_DECIMALS),

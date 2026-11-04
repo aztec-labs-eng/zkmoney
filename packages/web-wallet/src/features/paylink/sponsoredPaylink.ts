@@ -194,6 +194,8 @@ export interface SponsoredPaylinkDeps {
   owedClaims: OwedClaims
   /** How long this device's burns take to mine. */
   burnDurations: BurnDurations
+  /** The session the flow runs in: a task's core, or the screen's session. */
+  own: Pick<Session, "operations">
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -690,6 +692,7 @@ export function createSponsoredLink(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
+    deps.own.operations,
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -851,6 +854,7 @@ export async function claimSponsoredLink(
   const release = opts?.fundRegistration ? holdSigningFlow("onboarding") : undefined
   try {
     return await runOperation(
+      deps.own.operations,
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -1414,6 +1418,7 @@ export function claimLinkToL1(
   if (live) return live
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
   const run = runOperation(
+    deps.own.operations,
     { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim-l1", summary },
     (op) =>
       claimLinkToL1Flow(
@@ -1608,6 +1613,7 @@ export async function recoverSponsoredLink(
 ): Promise<string> {
   const params = decodePaylinkInline(fragment)
   return runOperation(
+    deps.own.operations,
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",

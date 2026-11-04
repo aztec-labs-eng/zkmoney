@@ -472,15 +472,15 @@ export function ManualSweepAction({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attempt.current = signIn
-      const keys = await signIn.run((own) =>
+      const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: signedInAccount },
+          { auth, accounts: () => signedInAccount(own) },
           record.l2Address,
           undefined,
           gate,
           signal,
-          own,
+          scope,
         ),
       )
       if (reloadIfSessionSwitched(own, record.l2Address)) return

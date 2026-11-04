@@ -257,6 +257,7 @@ export function sessionTasks(
           contractService,
           refreshBalance: () => scan.refreshBalance(),
           moves: core.savingsMoves,
+          own: core,
         }),
     )
     const paylinks = paylinkSweep(

@@ -264,15 +264,15 @@ export function DepositExitModal({
       const signal = op.current.signal
       const signIn = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
       attemptRef.current = signIn
-      const keys = await signIn.run((own) =>
+      const keys = await signIn.run((scope) =>
         reusePasskeyAccount(
           obsidionWallet,
-          { auth, accounts: signedInAccount },
+          { auth, accounts: () => signedInAccount(own) },
           reg.l2Address,
           undefined,
           gate,
           signal,
-          own,
+          scope,
         ),
       )
       // The page is reloading: nothing settles before it goes.

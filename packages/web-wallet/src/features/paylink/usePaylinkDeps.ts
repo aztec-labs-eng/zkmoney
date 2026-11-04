@@ -14,12 +14,13 @@ export type PaylinkKit = Omit<SponsoredPaylinkDeps, "account">
  * page, where the PXE is up but the passkey has not been reused yet.
  */
 export function usePaylinkKit(): PaylinkKit | undefined {
-  const obsidionWallet = useResource(useSession().wallet)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
   const rollupAddress = obsidionWallet?.networkId
-  const tokenService = useResource(useSession().token)
-  const teeSigner = useResource(useSession().teeSigner)
-  const { owedClaims, burnDurations } = useSession()
-  const contacts = useSession().contacts ?? undefined
+  const tokenService = useResource(own.token)
+  const teeSigner = useResource(own.teeSigner)
+  const { owedClaims, burnDurations } = own
+  const contacts = own.contacts ?? undefined
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
@@ -33,6 +34,7 @@ export function usePaylinkKit(): PaylinkKit | undefined {
             contacts,
             owedClaims,
             burnDurations,
+            own,
           }
         : undefined,
     [
@@ -44,6 +46,7 @@ export function usePaylinkKit(): PaylinkKit | undefined {
       contacts,
       owedClaims,
       burnDurations,
+      own,
     ],
   )
 }
@@ -66,17 +69,18 @@ export function usePaylinkDeps(): SponsoredPaylinkDeps | undefined {
  * no account, since the whole point is a holder who has none. Undefined until the enclave connects.
  */
 export function useLinkExitDeps(): PaylinkExitDeps | undefined {
-  const obsidionWallet = useResource(useSession().wallet)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
   const rollupAddress = obsidionWallet?.networkId
-  const teeSigner = useResource(useSession().teeSigner)
-  const { owedClaims } = useSession()
+  const teeSigner = useResource(own.teeSigner)
+  const { owedClaims } = own
   const { contractService } = useContractServiceContext()
   return useMemo(
     () =>
       obsidionWallet && teeSigner && contractService
-        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress, owedClaims }
+        ? { wallet: obsidionWallet, contractService, teeSigner, rollupAddress, owedClaims, own }
         : undefined,
-    [obsidionWallet, teeSigner, contractService, rollupAddress, owedClaims],
+    [obsidionWallet, teeSigner, contractService, rollupAddress, owedClaims, own],
   )
 }
 

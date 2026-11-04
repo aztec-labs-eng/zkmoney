@@ -356,6 +356,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   } as never
   const refused = () =>
     runOperation(
+      session().operations,
       { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
       async (op) => {
         await claimNote(

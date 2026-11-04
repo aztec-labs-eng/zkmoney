@@ -522,8 +522,9 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, database, device, identity, backupRotations } = useSession()
-  const obsidionWallet = useResource(useSession().wallet)
+  const own = useSession()
+  const { auth, database, device, identity, backupRotations } = own
+  const obsidionWallet = useResource(own.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
   const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
@@ -580,7 +581,7 @@ export function PasskeysModal({
     buildBackupFlowDeps({
       wallet: obsidionWallet,
       owner: record.owner as Address,
-      switchAccount: handOffAccount,
+      switchAccount: (account) => handOffAccount(own, account),
       rotations: accountRotations({ backupRotations }),
     }).then(
       (built) => {
@@ -596,7 +597,7 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun, backupRotations])
+  }, [record, obsidionWallet, depsRun, backupRotations, own])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account

@@ -382,7 +382,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     attempts.set(attempt, op)
     return attempt.run((scope) => fn(scope, attempt)).finally(() => attempts.delete(attempt))
   }
-  const handOff = (keys: OnboardingKeys) => (own = handOffAccount(keys.account))
+  const handOff = (keys: OnboardingKeys) => (own = handOffAccount(own, keys.account))
   const reuse = (
     address: string,
     hints: Parameters<typeof reusePasskeyAccount>[3],
@@ -393,7 +393,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     return passkeyAttempt(REUSE_PASSKEY, (scope) =>
       io.reuse(
         wallet,
-        { auth: own.auth, accounts: signedInAccount },
+        { auth: own.auth, accounts: () => signedInAccount(own) },
         address,
         hints,
         live().gate.gate,
@@ -863,7 +863,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         }
         if (!wallet) throw new WalletError("wallet.missing")
         const built = await io.createAccount(
-          { wallet, authService: own.auth, accounts: signedInAccount },
+          { wallet, authService: own.auth, accounts: () => signedInAccount(own) },
           AUTH_TYPE.WEB_AUTHN,
           statusForAttempt(scope),
           handle,
@@ -885,7 +885,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
               : {}),
           },
         )
-        own = handOffAccount(built)
+        own = handOffAccount(own, built)
         return built
       })
       dispatch({ type: "keys", created: account.getAddress().toString(), recovered: s().recovered })
@@ -1195,7 +1195,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const kit = live().paylinkKit
     const signer = account ?? (own.account && valueOf(own.account))
     if (!kit || !signer) throw new WalletError("wallet.notReady")
-    const paying: SponsoredPaylinkDeps = { ...kit, account: signer }
+    const paying: SponsoredPaylinkDeps = { ...kit, account: signer, own }
     // Home offers no prompt for a link this claim is spending, and starts no claim of its own, even
     // once the wizard has gone.
     claims.start(fragment)

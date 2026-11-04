@@ -57,6 +57,7 @@ it("reads the link as refunding from the tap, before any chain read", async () =
       node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
     },
     account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
+    own,
     tokenService: {
       fetchTokenInformation: async () => ({
         address: "0xdai",

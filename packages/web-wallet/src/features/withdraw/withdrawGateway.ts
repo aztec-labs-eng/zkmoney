@@ -66,7 +66,7 @@ import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
@@ -273,6 +273,7 @@ export interface WithdrawDeps {
   tokenService: TokenService
   contractService: ContractService
   screener: AddressScreener
+  own: Session
 }
 
 /**
@@ -292,6 +293,7 @@ export function submitSponsoredWithdrawal(
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(amountDisplay)} to ${recipientAlias?.trim() || "Ethereum"}`
   return runOperation(
+    deps.own.operations,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     (op) =>
       submitSponsoredWithdrawalFlow(

@@ -63,6 +63,7 @@ const deps = (account: string) =>
       },
     },
     account: { getAddress: () => ({ toString: () => account }) },
+    own: session(),
     tokenService: {
       tokenAddressOrNull: undefined,
       fetchTokenInformation: async () => ({

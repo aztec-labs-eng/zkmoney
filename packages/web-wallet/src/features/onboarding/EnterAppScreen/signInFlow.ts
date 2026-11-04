@@ -357,7 +357,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     method: LoginMethod = "chooser",
   ) => {
     if (!ours()) return
-    await saveIdentity(handOffAccount(account), { ...entered, claimedAt: Date.now() }, ours)
+    await saveIdentity(handOffAccount(own, account), { ...entered, claimedAt: Date.now() }, ours)
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -400,7 +400,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
     if (record) await result.own.confirmTag(record)
     if (!ours()) return
     const identity = { handle: tag, address, claimedAt: Date.now(), pending: true }
-    await saveIdentity(handOffAccount(result.account), identity, ours)
+    await saveIdentity(handOffAccount(result.own, result.account), identity, ours)
     if (!ours()) return
     io.fireOnboarding("login_succeeded", { method })
     intoWallet()
@@ -603,7 +603,7 @@ export function openSignInFlow(deps: SignInDeps, live: () => SignInInputs) {
           (scope) =>
             io.enterWithPasskey(wallet, config, tag || undefined, {
               auth,
-              accounts: signedInAccount,
+              accounts: () => signedInAccount(own),
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,

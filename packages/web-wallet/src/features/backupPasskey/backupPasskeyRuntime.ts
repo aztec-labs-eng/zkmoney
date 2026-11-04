@@ -411,6 +411,7 @@ export async function buildBackupFlowDeps(input: {
       rollupAddress: wallet.networkId,
       owedClaims: own.owedClaims,
       burnDurations: own.burnDurations,
+      own,
     }
   }
   /** Reads pinned to the finalized block, for the portal's release check. */
@@ -632,6 +633,7 @@ export async function buildBackupFlowDeps(input: {
         currentDeployment(envTuple),
       ])
       const { result } = await runOperation(
+        own.operations,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",
@@ -695,7 +697,7 @@ export async function buildBackupFlowDeps(input: {
           },
           account: (authProvider) => wallet.createObsidionAccount(keys.secretKey, authProvider),
           persist: async (account) => {
-            const accounts = signedInAccount()
+            const accounts = signedInAccount(own)
             const stored = await accounts.get()
             await accounts.save({
               completeAddress: account.getCompleteAddress().toString(),

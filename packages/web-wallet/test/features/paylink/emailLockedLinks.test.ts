@@ -25,12 +25,12 @@ describe("email-locked links", () => {
   })
 
   it("createSponsoredLink refuses an email lock before any work, and lets a direct link through", async () => {
-    openTestSession()
+    const own = openTestSession()
     await expect(
-      createSponsoredLink({} as never, "5", vi.fn(), { email: "friend@example.com" }),
+      createSponsoredLink({ own } as never, "5", vi.fn(), { email: "friend@example.com" }),
     ).rejects.toBeInstanceOf(EmailPaylinkUnsupportedError)
     expect(runUserFlow).not.toHaveBeenCalled()
-    void createSponsoredLink({} as never, "5", vi.fn(), {})
+    void createSponsoredLink({ own } as never, "5", vi.fn(), {})
     expect(runUserFlow).toHaveBeenCalledOnce()
   })
 })

@@ -25,7 +25,7 @@ import {
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
 import { runOperation, type OperationHandle } from "../operations/operations"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 import {
   getXmtpSender,
   getXmtpUiState,
@@ -45,6 +45,7 @@ export interface ContactPayDeps {
   tokenService: TokenService
   contractService: ContractService
   contacts: Pick<Contacts, "addEntry" | "addOrMergeContact" | "approveAutoAdded" | "removeEntry">
+  own: Session
 }
 
 /** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
@@ -107,6 +108,7 @@ export function sendToContact(
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
+    deps.own.operations,
     { operationId, flow: "send", summary: `$${args.amountDisplay} to @${args.tag}` },
     (op) => sendToContactFlow(op, deps, args, onStage),
     (r) => r.txHash,

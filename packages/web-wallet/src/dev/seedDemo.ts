@@ -93,7 +93,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount().save({
+  await signedInAccount(session()).save({
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signKeyConfig: {
       type: AUTH_TYPE.WEB_AUTHN,

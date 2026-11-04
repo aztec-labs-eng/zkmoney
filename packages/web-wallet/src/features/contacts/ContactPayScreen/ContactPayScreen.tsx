@@ -246,6 +246,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
                 tokenService,
                 contractService,
                 contacts: accountContacts(session),
+                own: session,
               },
               tag,
               senderTag,

@@ -528,11 +528,12 @@ export function switchSession(
   return next
 }
 
-/** Gives the account a sign-in built to the committed account's session, which it returns. */
-export function handOffAccount(account: ObsidionAccount): Session {
-  const open = session()
-  return switchSession(activeNamespace(open.device), open.page, account)
-}
+/**
+ * Gives the account a sign-in built to the committed account's session, which it returns: a flow
+ * that started in `own` carries on in that one.
+ */
+export const handOffAccount = (own: Session, account: ObsidionAccount): Session =>
+  switchSession(activeNamespace(own.device), own.page, account)
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
 export function stopSession(): void {
@@ -593,17 +594,16 @@ export const accountsOfSession = () => current.get()?.accountRecord ?? null
 
 /**
  * The committed account's record. A sign-in commits before the page switches to it, so a commit
- * of another account than the open session's writes to that account's own namespace.
+ * of another account than `own`'s writes to that account's own namespace.
  */
-export function signedInAccount(): AccountRecord {
-  const open = session()
-  const committed = activeNamespace(open.device)
+export function signedInAccount(own: Session): AccountRecord {
+  const committed = activeNamespace(own.device)
   const record =
-    open.namespace.prefix === committed.prefix
-      ? open.accountRecord
+    own.namespace.prefix === committed.prefix
+      ? own.accountRecord
       : committed.id === null
       ? null
-      : createAccountRecord({ db: open.database.scoped(committed.prefix) })
+      : createAccountRecord({ db: own.database.scoped(committed.prefix) })
   if (!record) throw new WalletError("wallet.notReady", "no account session")
   return record
 }

@@ -111,6 +111,7 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
     screener: { screen: vi.fn(screen) },
+    own: session(),
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),

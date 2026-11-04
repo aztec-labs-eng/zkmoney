@@ -166,6 +166,7 @@ const deps = () =>
     teeSigner: {},
     rollupAddress: {},
     burnDurations: BURNS,
+    own: session(),
   } as unknown as Parameters<typeof claimLinkToL1>[0])
 /** The flow's own burn timing, apart from the session's. */
 const BURNS = { add: async () => {}, samples: async () => [] }

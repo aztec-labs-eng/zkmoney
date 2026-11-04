@@ -42,6 +42,7 @@ export function inOperation<T>(
 ): Promise<T> {
   const operationId = `capture-op-${++operationSequence}`
   return runOperation(
+    session().operations,
     { operationId, flow, summary },
     async (op) => {
       current = operationId
