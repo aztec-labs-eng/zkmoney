@@ -5,11 +5,10 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { formatUnits, isAddress, type Address, type Hex } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { isAddress, type Address, type Hex } from "viem"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
-import daiIcon from "../../assets/deposit/dai.svg"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
 import { showReportableError } from "../../errors/errorModal"
@@ -364,7 +363,7 @@ export function OldVersionWithdrawScreen() {
             ? "…"
             : received(
                 net(quote.moving.main, quote.tips.main),
-                net(quote.moving.savings, quote.tips.savings),
+                shareUsd(net(quote.moving.savings, quote.tips.savings)),
                 savingsSymbol,
               ),
       }}
@@ -382,7 +381,7 @@ export function OldVersionWithdrawScreen() {
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n
   const receive = funds
-    ? received(funds.main.refundable, savingsFunds?.refundable ?? 0n, savingsSymbol)
+    ? received(funds.main.refundable, shareUsd(savingsFunds?.refundable ?? 0n), savingsSymbol)
     : "…"
   const notes = [
     ...(missing
@@ -473,18 +472,10 @@ export function OldVersionWithdrawScreen() {
   )
 }
 
-/** sUSDS share count, to two decimals. */
-const shares = (amount: bigint) => Number(formatUnits(amount, DEFAULT_DECIMALS)).toFixed(2)
-
 const net = (gross: bigint, tip: bigint) => (gross > tip ? gross - tip : 0n)
 
-function received(dai: bigint, savings: bigint, symbol: string) {
-  const savingsShares = `${shares(savings)} ${symbol}`
-  if (savings && !dai) return savingsShares
-  return (
-    <span className="ww-cutover__token">
-      <img src={daiIcon} alt="DAI" width={16} height={16} />
-      {savings ? `${usdAtomicFloor(dai)} in DAI + ${savingsShares}` : usdAtomicFloor(dai)}
-    </span>
-  )
-}
+const received = (dai: bigint, savingsUsd: bigint, symbol: string) =>
+  [
+    ...(dai || !savingsUsd ? [`${usdAtomicFloor(dai)} DAI`] : []),
+    ...(savingsUsd ? [`${usdAtomicFloor(savingsUsd)} ${symbol}`] : []),
+  ].join(" + ")

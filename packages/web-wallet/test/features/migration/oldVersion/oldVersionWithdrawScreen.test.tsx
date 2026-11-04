@@ -281,27 +281,34 @@ describe("withdrawing an old version's funds", () => {
     tips: { main: 35n * 10n ** 16n, savings: 35n * 10n ** 16n },
   }
   it.each([
-    ["Privately", "Main", [], TIPS, "$9.65"],
-    ["Privately", "Main and Savings", [SAVINGS], BOTH, "$9.65 in DAI + 9.65 sUSDS"],
-    ["Publicly", "Main", [], TIPS, "$10.00"],
-    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "$10.00 in DAI + 10.00 sUSDS"],
-  ])("shows the DAI logo in the %s review of %s", async (route, _, extra, quote, receive) => {
-    m.zk = { fee: vi.fn(async () => quote), run: vi.fn() }
-    m.extra = extra
-    m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
-    await render()
-    await act(async () => radio(route).click())
-    await press("Continue")
-    if (route === "Privately") {
-      await type(ADDRESS)
-      await tick()
+    ["Privately", "Main", [], TIPS, "$9.65 DAI"],
+    ["Privately", "Main and Savings", [SAVINGS], BOTH, "$9.65 DAI + $9.65 sUSDS"],
+    ["Publicly", "Main", [], TIPS, "$10.00 DAI"],
+    ["Publicly", "Main and Savings", [SAVINGS], TIPS, "$10.00 DAI + $10.00 sUSDS"],
+  ])(
+    "names each token received in the %s review of %s",
+    async (route, _, extra, quote, receive) => {
+      m.zk = { fee: vi.fn(async () => quote), run: vi.fn() }
+      m.extra = extra
+      m.l1 = {
+        connect: vi.fn(),
+        account: ADDRESS,
+        walletName: "Rainbow",
+        wrongChain: false,
+      } as never
+      await render()
+      await act(async () => radio(route).click())
       await press("Continue")
-    }
-    expect(received().textContent).toBe(receive)
-    expect(received().querySelector("img")?.getAttribute("alt")).toBe("DAI")
-    m.extra = []
-    m.l1 = { connect: vi.fn() }
-  })
+      if (route === "Privately") {
+        await type(ADDRESS)
+        await tick()
+        await press("Continue")
+      }
+      expect(received().textContent).toBe(receive)
+      m.extra = []
+      m.l1 = { connect: vi.fn() }
+    },
+  )
 
   it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }

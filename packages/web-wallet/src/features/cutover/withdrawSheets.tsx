@@ -95,7 +95,7 @@ export interface ReviewFigures {
   savings: string
   /** "-$0.35" from the amount, or "~$1.65" in ETH. */
   fee: string
-  receive: ReactNode
+  receive: string
 }
 
 /**
