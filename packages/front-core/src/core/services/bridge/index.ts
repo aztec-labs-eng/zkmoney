@@ -68,3 +68,10 @@ export type {
   WithdrawalSpeedupInput,
   WithdrawalSpeedupNode,
 } from "./withdrawalSpeedup"
+
+export { runWithdrawalBurn } from "./runWithdrawalBurn"
+export type {
+  WithdrawalBurnInput,
+  WithdrawalBurnOutcome,
+  WithdrawalBurnResult,
+} from "./runWithdrawalBurn"

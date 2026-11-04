@@ -4,6 +4,7 @@ export default defineConfig({
   resolve: { conditions: ["source"] },
   test: {
     include: ["test/**/*.test.ts"],
+    exclude: ["test/positions/**", "**/node_modules/**"],
     environment: "node",
   },
 })

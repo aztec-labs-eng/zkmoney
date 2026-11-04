@@ -1,0 +1,117 @@
+import { describe, expect, it, vi } from "vitest"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { startRuntime } from "../../../src/engine/runtime"
+import { openPositions } from "../../../src/core/services/positions/openPositions"
+import type { PositionsService } from "../../../src/core/services/positions/openPositions"
+import { settlePositionMoves } from "../../../src/core/services/positions/settlePositionMoves"
+import { waitForMoveState } from "../../../src/core/services/positions/waitForMoveState"
+import { later, periodicSteps, sessions, table } from "../../engine/taskTable"
+import { DAI, DEPLOYMENT, deposited, harness, LISTINGS, VAULT } from "./fixtures"
+import type { Harness } from "./fixtures"
+
+function open(h: Harness, wallet = later<unknown>("wallet").resource): PositionsService {
+  const { conversions, routes, account, db, moves, withdrawals, node, operationId, wake, now } =
+    h.deps
+  return openPositions({
+    conversions,
+    routes,
+    account,
+    db,
+    moves,
+    withdrawals,
+    node,
+    operationId,
+    wake,
+    now,
+    wallet,
+    listings: LISTINGS,
+    deployment: DEPLOYMENT,
+    pinned: { portal: DEPLOYMENT.bridges[0]!.portal },
+  })
+}
+
+describe("openPositions", () => {
+  it("lists the profile's positions, ready where a conversion reaches the vault", () => {
+    const listed = open(harness()).list()
+    expect(listed.map((p) => [p.featureId, p.name, p.conversion, p.availability])).toEqual([
+      ["fea-vault-mock", "fea-vault-mock", "None", "ready"],
+      ["fea-vault-psm", "fea-vault-psm", "Psm", "noRoute"],
+      ["fea-vault-absent", undefined, undefined, "unlisted"],
+      ["fea-vault-mock", undefined, undefined, "mismatch"],
+    ])
+  })
+
+  it("reads both bridges and prices the shares on the vault", async () => {
+    expect(await open(harness()).balance("fea-vault-mock")).toEqual({
+      featureId: "fea-vault-mock",
+      vault: VAULT,
+      asset: DAI,
+      shares: 40n,
+      assets: 80n,
+      main: 500n,
+    })
+  })
+
+  it("refuses to recover a move it does not hold, and names what recovery needs", async () => {
+    const h = harness()
+    const positions = open(h)
+    const { id } = await positions.add("fea-vault-mock", 100n)
+    const to = "0x00000000000000000000000000000000000000ab"
+    await expect(positions.recover("fea-vault-mock", "nope", to)).rejects.toMatchObject({
+      code: "position.moveUnknown",
+    })
+    await expect(positions.recover("fea-vault-mock", id, to)).rejects.toMatchObject({
+      code: "position.recoveryUnavailable",
+    })
+  })
+})
+
+describe("waitForMoveState", () => {
+  it("resolves once the move reads the state, from the stores alone", async () => {
+    const h = harness()
+    const positions = open(h)
+    const { id } = await positions.add("fea-vault-mock", 100n)
+    const done = waitForMoveState(positions, id, "done", { ms: 5_000 })
+
+    await h.deps.withdrawals.apply(id, { type: "patch", fields: { phase: "done" } })
+    h.l1.deposit = deposited()
+    await settlePositionMoves(h.deps)
+    expect(await done).toEqual({ kind: "done" })
+  })
+
+  it("ends on its timeout", async () => {
+    const h = harness()
+    const positions = open(h)
+    const { id } = await positions.add("fea-vault-mock", 100n)
+    await expect(waitForMoveState(positions, id, "done", { ms: 10 })).rejects.toMatchObject({
+      code: "timeout",
+    })
+  })
+})
+
+describe("positionsSettle", () => {
+  it("settles every 10 s while visible and the wallet is ready", async () => {
+    vi.useFakeTimers()
+    const h = harness(memoryBackend())
+    const wallet = later<unknown>("wallet")
+    const positions = open(h, wallet.resource)
+    const passes = vi.fn()
+    const moves = h.deps.moves
+    const open_ = moves.open
+    moves.open = async () => {
+      passes()
+      return open_()
+    }
+    const s = sessions(startRuntime)
+    s.tasks.push(...positions.tasks)
+    try {
+      await table(
+        periodicSteps(s, () => wallet.ready("w"), 10_000),
+        () => passes.mock.calls.length,
+      )
+    } finally {
+      s.end()
+      vi.useRealTimers()
+    }
+  })
+})
