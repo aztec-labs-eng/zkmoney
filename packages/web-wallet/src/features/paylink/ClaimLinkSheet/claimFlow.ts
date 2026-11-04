@@ -415,7 +415,9 @@ export function openClaimFlow(
             // the note twice.
             if (e instanceof TxInFlightError) return onScreen() && handOff()
             const reason = claimFailureReason(e)
-            if (reason !== undefined) own.claims.failed(fragment, reason)
+            // A closed prompt stops Home's own claim of the link too: the tap is the retry.
+            if (reason === undefined) own.claims.decline(fragment)
+            else own.claims.failed(fragment, reason)
             // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })

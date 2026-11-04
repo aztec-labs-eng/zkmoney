@@ -209,6 +209,18 @@ describe("Home's claim sheet", () => {
     off()
   })
 
+  it("stops Home's own claim again when the user closes a tapped claim's prompt", async () => {
+    const h = await sheet({ requested: true })
+    session().claims.decline(PAYLINK_FRAGMENT)
+    h.reads.answer(fresh())
+    h.flow.claim(false, Promise.resolve())
+    expect(h.claims().declined.has(PAYLINK_FRAGMENT)).toBe(false)
+    h.claim.end(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
+    await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
+    expect(h.claims().declined.has(PAYLINK_FRAGMENT)).toBe(true)
+    expect(h.claims().reasons.size).toBe(0)
+  })
+
   it("hands a claim the node already has off with no failure", async () => {
     const h = await sheet()
     h.reads.answer(fresh())
