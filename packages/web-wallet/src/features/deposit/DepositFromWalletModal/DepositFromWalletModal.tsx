@@ -1,8 +1,8 @@
-import { Modal } from "../../ui/Modal"
+import { Modal } from "../../../ui/Modal"
 import { useEffect, useState } from "react"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import { Network } from "@obsidion/sdk"
-import { errorMessage } from "../../errors/catalog"
+import { errorMessage } from "../../../errors/catalog"
 import {
   depositLimits,
   floorToTypeable,
@@ -10,66 +10,68 @@ import {
   type UsdValuation,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { amountError, decimalInput, parseAmount, shortL1Addr, tokenFigure } from "../../ui/format"
-import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
+import { getConfig } from "../../../config/env"
+import { showReportableError } from "../../../errors/errorModal"
+import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
+import {
+  amountError,
+  decimalInput,
+  parseAmount,
+  shortL1Addr,
+  tokenFigure,
+} from "../../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import {
   DesktopBridgeUpdateRequiredError,
   DesktopRecheckTimeoutError,
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
   isDesktopL1SubmitActive,
-} from "../../platform/desktopBridge"
-import { useCopy } from "../../ui/hooks"
+} from "../../../platform/desktopBridge"
+import { useCopy } from "../../../ui/hooks"
 import {
   amountExceedsBalance,
   InsufficientL1BalanceError,
   type L1TokenBalance,
-} from "./l1DepositTokenBalance"
-import { isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
-import { browserSubmission, holdEnds } from "./fundDeposit"
+} from "../l1DepositTokenBalance"
+import { isWalletRejection, type useL1Wallet } from "../../../session/l1Wallet"
+import { browserSubmission, holdEnds } from "../fundDeposit"
 import {
   depositCreditNote,
   settlementOf,
   useDepositTokens,
   type DepositTokenOption,
-} from "../sipa/loadDepositFacts"
-import { session } from "../../session/session"
-import type { DepositStage } from "./sipaAddresses"
-import type { DepositAddress } from "../sipa/depositTarget"
-import type { DepositTarget } from "../sipa/depositTarget"
-import ethIcon from "../../assets/deposit/ethereum.webp"
-import { useL1TokenBalance } from "./useL1TokenBalance"
-import { FundingCapacityPanel } from "./FundingCapacityPanel"
-import type { UnknownCapacityPolicy } from "./fundingCapacity"
-import { FundingPreflightError, runFundingPreflight } from "./fundingPreflight"
-import { useFundingCapacity } from "./useFundingCapacity"
+} from "../../sipa/loadDepositFacts"
+import { session } from "../../../session/session"
+import type { DepositStage } from "../sipaAddresses"
+import type { DepositAddress } from "../../sipa/depositTarget"
+import type { DepositTarget } from "../../sipa/depositTarget"
+import ethIcon from "../../../assets/deposit/ethereum.webp"
+import { useL1TokenBalance } from "../useL1TokenBalance"
+import { FundingCapacityPanel } from "../FundingCapacityPanel"
+import type { UnknownCapacityPolicy } from "../fundingCapacity"
+import { FundingPreflightError, runFundingPreflight } from "../fundingPreflight"
+import { useFundingCapacity } from "../useFundingCapacity"
 import {
   useWalletPrompt,
   useWalletPromptStall,
   WalletPromptNote,
   WalletPromptOpenError,
   type WalletPromptToken,
-} from "./walletPrompt"
+} from "../walletPrompt"
 import {
   LimitNotice,
   OperationLimits,
   usdFigureGrouped,
   type LimitProblem,
-} from "../limits/publicLimit"
-import { LimitsInfoButton, WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
+} from "../../limits/publicLimit"
+import { LimitsInfoButton, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import { fmt } from "../../../lib/fmt"
+import copy from "./DepositFromWalletModal.copy"
+import styles from "./DepositFromWalletModal.module.css"
 
-const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
-  "connecting": "Connecting your wallet",
-  "minting": "Minting test tokens",
-  "sending": "Approve the transfer in your wallet",
-  "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for Ethereum confirmation",
-  "done": "Done",
-}
+const STAGE_LABEL: Partial<Record<DepositStage, string>> = copy.stages
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
@@ -176,7 +178,7 @@ export function DepositFromWalletModal({
   const [aboutLimits, setAboutLimits] = useState(false)
   // Why the last send stopped before any transfer, until the amount changes.
   const [preflightNote, setPreflightNote] = useState<string>()
-  const { copied, copy } = useCopy()
+  const { copied, copy: copyText } = useCopy()
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
@@ -401,18 +403,21 @@ export function DepositFromWalletModal({
     if (phase !== "depositing") onClose()
   }
 
-  const receiveLabel = payee ? `@${payee} receives` : "You receive"
+  const receiveLabel = payee ? fmt(copy.payeeReceives, { payee }) : copy.youReceive
   const from = bridgeMode
-    ? "Your browser wallet"
-    : `${l1.walletName ?? "Wallet"} · ${l1.account ? shortL1Addr(l1.account) : ""}`
+    ? copy.browserWallet
+    : fmt(copy.from, {
+        wallet: l1.walletName ?? copy.walletFallback,
+        address: l1.account ? shortL1Addr(l1.account) : "",
+      })
   const breakdown = (
     <>
       <div className="ww-deposit__fact">
-        <span>You send</span>
+        <span>{copy.youSend}</span>
         <b>{charged ? tokenFigure(charged, token.symbol) : "--"}</b>
       </div>
       <div className="ww-deposit__fact">
-        <span>Fee</span>
+        <span>{copy.fee}</span>
         <b data-testid="fund-fee">{fee != null ? tokenFigure(fee, capacitySymbol) : "—"}</b>
       </div>
       <hr className="ww-divider" />
@@ -430,8 +435,10 @@ export function DepositFromWalletModal({
       <PrimaryGradientButton
         title={
           l1.connecting
-            ? "Switching…"
-            : `Switch to ${isSandbox ? "the sandbox network" : config.l1Chain.name}`
+            ? copy.switching
+            : fmt(copy.switchTo, {
+                network: isSandbox ? copy.sandboxNetwork : config.l1Chain.name,
+              })
         }
         isLoading={l1.connecting}
         onClick={l1.switchNetwork}
@@ -439,7 +446,7 @@ export function DepositFromWalletModal({
       />
     ) : phase === "form" ? (
       <PrimaryGradientButton
-        title={payee ? "Continue" : "Deposit funds"}
+        title={payee ? copy.continue : copy.depositFunds}
         isDisabled={!canSubmit}
         onClick={() => setPhase("confirm")}
         style={{ width: "100%", height: 48 }}
@@ -448,10 +455,10 @@ export function DepositFromWalletModal({
       <PrimaryGradientButton
         title={
           phase === "depositing"
-            ? STAGE_LABEL[stage ?? "connecting"] ?? "Working…"
+            ? STAGE_LABEL[stage ?? "connecting"] ?? copy.working
             : payee
-            ? "Confirm payment"
-            : "Confirm deposit"
+            ? copy.confirmPayment
+            : copy.confirmDeposit
         }
         isLoading={phase === "depositing"}
         isDisabled={phase === "confirm" && !canSubmit}
@@ -464,12 +471,12 @@ export function DepositFromWalletModal({
     <>
       <Modal
         variant="bare"
-        label="Deposit from wallet"
+        label={copy.label}
         className="ww-deposit-warning ww-fund"
         onClose={phase === "depositing" ? undefined : onClose}
       >
         <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+          <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={dismiss} />
         </div>
         <span className="ww-deposit__connect-icon">
           <Icon name="coins" size={24} color="#fff" />
@@ -480,17 +487,21 @@ export function DepositFromWalletModal({
             <div>
               <GradientText size={24} weight={700}>
                 {payee
-                  ? `Pay @${payee}`
-                  : `Deposit from ${bridgeMode ? "your browser" : l1.walletName ?? "wallet"}`}
+                  ? fmt(copy.pay, { payee })
+                  : fmt(copy.depositFrom, {
+                      wallet: bridgeMode ? copy.yourBrowser : l1.walletName ?? copy.walletLower,
+                    })}
               </GradientText>
               <div className="ww-fund__addr">{l1.account ? shortL1Addr(l1.account) : ""}</div>
             </div>
             <div className="ww-fund__fields">
-              <div className="ww-fund__label-row">
-                <span className="ww-fund__label">{payee ? receiveLabel : "Amount to receive"}</span>
+              <div className={styles.labelRow}>
+                <span className="ww-fund__label">
+                  {payee ? receiveLabel : copy.amountToReceive}
+                </span>
                 {!isSandbox && ceiling && (
                   <span className="ww-fund__label">
-                    Balance:{" "}
+                    {copy.balance}{" "}
                     <b>
                       {usdFigureGrouped(
                         formatUnits(
@@ -505,16 +516,16 @@ export function DepositFromWalletModal({
               <label className="ww-deposit__input ww-fund__amount">
                 <span>
                   <input
-                    aria-label="Amount to receive"
+                    aria-label={copy.amountToReceive}
                     readOnly={!!fixedAmount}
                     inputMode="decimal"
-                    placeholder={`Minimum ${usdFigureGrouped(String(minimum))}`}
+                    placeholder={fmt(copy.minimum, { amount: usdFigureGrouped(String(minimum)) })}
                     value={amount}
                     onChange={(e) => enterAmount(decimalInput(e.target.value))}
                   />
                   <small>
                     {overspent
-                      ? "Not enough funds in your wallet"
+                      ? copy.notEnough
                       : amountError(amount) ??
                         usdFigureGrouped(String(Number.isFinite(parsed) ? parsed : 0))}
                   </small>
@@ -525,7 +536,7 @@ export function DepositFromWalletModal({
                     className="zkm-btn-reset ww-pay__max"
                     onClick={() => enterAmount(maxToReceive)}
                   >
-                    MAX
+                    {copy.max}
                   </button>
                 )}
                 <span className="ww-deposit__pill">
@@ -539,7 +550,7 @@ export function DepositFromWalletModal({
                 info={
                   <LimitsInfoButton
                     topic="limit"
-                    label="About the deposit limit"
+                    label={copy.aboutLimit}
                     capacity={capacitySource}
                     settlementSymbol={capacitySymbol}
                   />
@@ -563,9 +574,9 @@ export function DepositFromWalletModal({
               {l1.account && !cleared && (
                 <ScreeningNotice
                   verdict={verdict}
-                  checkingCopy="Checking your wallet…"
-                  blockedFallback="This wallet can't be used to deposit. Connect a different one."
-                  errorCopy="Couldn't verify your wallet. Check your internet connection or try another wallet."
+                  checkingCopy={copy.checkingWallet}
+                  blockedFallback={copy.walletBlocked}
+                  errorCopy={copy.walletUnverified}
                   onRetry={rescreen}
                 />
               )}
@@ -577,26 +588,26 @@ export function DepositFromWalletModal({
               <GradientText size={32} weight={700}>
                 {usdFigureGrouped(amount)}
               </GradientText>
-              <div className="ww-fund__addr">{payee ? "Payment" : "Deposit"}</div>
+              <div className="ww-fund__addr">{payee ? copy.payment : copy.deposit}</div>
             </div>
             <div className="ww-fund__fields">
               <div className="ww-deposit__facts">
                 <div className="ww-deposit__fact">
-                  <span>From</span>
+                  <span>{copy.fromLabel}</span>
                   <b>{from}</b>
                 </div>
                 <div className="ww-deposit__fact">
-                  <span>Token</span>
+                  <span>{copy.token}</span>
                   <b>
                     <img src={token.icon} alt="" width={16} height={16} />
                     {token.symbol}
                   </b>
                 </div>
                 <div className="ww-deposit__fact">
-                  <span>Network</span>
+                  <span>{copy.network}</span>
                   <b>
                     <img src={ethIcon} alt="" width={16} height={16} />
-                    Ethereum (ERC20)
+                    {copy.networkName}
                   </b>
                 </div>
                 {breakdown}
@@ -608,15 +619,15 @@ export function DepositFromWalletModal({
               />
               {stage === "awaiting-browser" && submitUrl && (
                 <p className="ww-deposit__note">
-                  A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
+                  {copy.browserPage} <code>{submitUrl}</code> —{" "}
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => copy(submitUrl)}
+                    onClick={() => copyText(submitUrl)}
                   >
-                    {copied ? "copied" : "copy link"}
+                    {copied ? copy.copiedLink : copy.copyLink}
                   </button>{" "}
-                  and open it there yourself if nothing appeared.
+                  {copy.browserPageEnd}
                 </p>
               )}
             </div>

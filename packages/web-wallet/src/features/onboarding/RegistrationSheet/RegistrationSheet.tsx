@@ -3,34 +3,35 @@ import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
-import type { PaylinkSignupQuote } from "../paylink/paylinkSignupQuote"
-import { OnboardingCard } from "./OnboardingCard"
-import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
+import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import { OnboardingCard } from "../OnboardingCard"
+import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
   DepositPayBlock,
   registrationOverLimit,
   useRegistrationFunding,
-} from "./steps/DepositAddress/DepositAddress"
-import { AddressCapacityPanel } from "../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
-import { CheckAgainPill, WaitingBlock } from "../deposit/WaitingBlock"
-import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../limits/capacitySources"
-import { InfoButton } from "../limits/InfoButton"
-import type { LimitsTopic } from "../limits/aboutLimitsView"
+} from "../steps/DepositAddress/DepositAddress"
+import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
+import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { CheckAgainPill, WaitingBlock } from "../../deposit/WaitingBlock"
+import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { sourceFromTarget } from "../../limits/capacitySources"
+import { InfoButton } from "../../limits/InfoButton"
+import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import {
   DepositTermsRows,
   formatDepositAmount,
   fundingAssetsLabel,
-} from "../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue, formatDepositSeen } from "../registration/depositAmounts"
-import { PaylinkSignupRows } from "./steps/PaylinkSignupRows"
-import { useDepositTokens } from "../sipa/loadDepositFacts"
-import { useRowTxAmountCap } from "../token/useTxAmountCap"
-import ethIcon from "../../assets/deposit/ethereum.webp"
-
-const PUBLISHING_NOTE = "Getting your fresh deposit address ready."
+} from "../../deposit/DepositTermsRows/DepositTermsRows"
+import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
+import { useDepositTokens } from "../../sipa/loadDepositFacts"
+import { useRowTxAmountCap } from "../../token/useTxAmountCap"
+import ethIcon from "../../../assets/deposit/ethereum.webp"
+import { fmt, fmtNodes } from "../../../lib/fmt"
+import copy from "./RegistrationSheet.copy"
+import styles from "./RegistrationSheet.module.css"
 
 /** The caller's check of the registration, run from the pill under the address. */
 export interface RegistrationCheck {
@@ -120,20 +121,23 @@ export function RegistrationSheet({
 }: RegistrationSheetProps) {
   return (
     <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose} onBack={onBack}>
-      <div className="ww-reg-sheet__card">
+      <div className={`ww-reg-sheet__card ${styles.card}`}>
         {title && (
-          <div className="ww-reg-sheet__head">
-            <span className="ww-invite-modal-badge ww-invite-modal-badge--brand">
+          <div className={styles.head}>
+            <span className={`ww-invite-modal-badge ${styles.badgeBrand}`}>
               <Icon name="wallet" size={32} color="#fff" />
             </span>
             <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{title}</h2>
             <span className="ww-tag-pill">
-              <strong>@{tag}</strong>
-              <span>.zk.money</span>
+              <strong>{fmt(copy.tag, { tag })}</strong>
+              <span>{copy.domain}</span>
             </span>
             {reservedUntil !== undefined && (
-              <span className="ww-reserved-until">
-                Reserved until {formatDateLabel(reservedUntil)}, {formatTimeLabel(reservedUntil)}
+              <span className={styles.reservedUntil}>
+                {fmt(copy.reservedUntil, {
+                  date: formatDateLabel(reservedUntil),
+                  time: formatTimeLabel(reservedUntil),
+                })}
               </span>
             )}
           </div>
@@ -172,7 +176,7 @@ function RegistrationSheetPayment({
   const fundingTokens = useDepositTokens("registration")
   const address = reserved
   const free = kind === "earned_tag"
-  const fmt = (v: bigint) => formatDepositAmount(v, tokenDecimals)
+  const figure = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
   const seen = received !== undefined && received > 0n ? received : undefined
@@ -206,14 +210,14 @@ function RegistrationSheetPayment({
   if (funded || covered) {
     return (
       <>
-        <div className="ww-deposit-panel ww-deposit-panel--funded">
+        <div className={`${styles.panel} ${styles.funded}`}>
           <Icon name="check-circle" size={20} color="var(--accent-green)" />
-          <span>Deposit received{seen ? `: ${got(seen)}` : ""}. Confirming your name.</span>
+          <span>{seen ? fmt(copy.receivedAmount, { amount: got(seen) }) : copy.received}</span>
         </div>
         {/* Funds wait at the address until its broadcast lands. */}
         {publishing && address && (
           <div data-testid="registration-address-publishing">
-            <BroadcastStatusRow address={address} fallback={PUBLISHING_NOTE} />
+            <BroadcastStatusRow address={address} fallback={copy.publishing} />
           </div>
         )}
         {check && (
@@ -233,9 +237,9 @@ function RegistrationSheetPayment({
   // A swapped token's arrival sets the opening balance at the market rate.
   const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
   const warning = swapped && (
-    <p className="ww-reg-sheet__warn">
+    <p className={styles.warn} data-testid="registration-swap-warning">
       <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-      <span>Your opening balance is set when your {tokenSymbol} arrives.</span>
+      <span>{fmt(copy.openingBalance, { symbol: tokenSymbol })}</span>
     </p>
   )
 
@@ -246,55 +250,54 @@ function RegistrationSheetPayment({
         <span>
           {total === undefined ? (
             <>
-              {free ? "The tag is free. " : ""}
-              {seen !== undefined ? `${got(seen)} received. ` : ""}
-              Confirming your deposit amount.
+              {free ? copy.summary.tagFree : ""}
+              {seen !== undefined ? fmt(copy.summary.seen, { amount: got(seen) }) : ""}
+              {copy.summary.confirming}
             </>
           ) : remaining ? (
-            <>
-              {got(seen!)} of {due(total)} received. Send at least <strong>{due(remaining)}</strong>{" "}
-              more to the address below.
-            </>
+            fmtNodes(copy.summary.remaining, {
+              seen: got(seen!),
+              total: due(total),
+              remaining: <strong>{due(remaining)}</strong>,
+            })
           ) : scheduleUnavailable ? (
             // No schedule, so no fee to name: the ask alone, and whether the tag is paid for.
             free ? (
-              <>Send at least {due(total)} to activate your account. The tag is free.</>
+              fmt(copy.summary.free, { amount: due(total) })
             ) : (
-              <>Send at least {due(total)} to claim your tag and activate your account.</>
+              fmt(copy.summary.claim, { amount: due(total) })
             )
           ) : free ? (
-            <>
-              Send at least {due(total)} to activate your account. The tag is free
-              {sweepFee !== undefined && sweepFee > 0n
-                ? `, and ${fmt(sweepFee)} is network funding`
-                : ""}
-              .
-            </>
+            sweepFee !== undefined && sweepFee > 0n ? (
+              fmt(copy.summary.freeFunding, { amount: due(total), funding: figure(sweepFee) })
+            ) : (
+              fmt(copy.summary.free, { amount: due(total) })
+            )
           ) : (
-            <>Send at least {due(total)} to claim your tag and activate your account.</>
+            fmt(copy.summary.claim, { amount: due(total) })
           )}
           {/* What and where, with logos, right under the ask: readers looked for it here. */}
-          <span className="ww-reg-sheet__fund" data-testid="registration-sheet-funding">
-            <span className="ww-reg-sheet__fund-row">
-              <span className="ww-reg-sheet__fund-logos">
+          <span className={styles.fund} data-testid="registration-sheet-funding">
+            <span className={styles.fundRow}>
+              <span className={styles.fundLogos}>
                 {fundingTokens?.offered.map((t) => (
                   <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
                 ))}
               </span>
               {fundingAssetsLabel(fundingTokens)}
             </span>
-            <span className="ww-reg-sheet__fund-row">
-              on <img src={ethIcon} alt="" width={20} height={20} /> {chainLabel}
+            <span className={styles.fundRow}>
+              {fmtNodes(copy.network, {
+                logo: <img src={ethIcon} alt="" width={20} height={20} />,
+                chain: chainLabel,
+              })}
             </span>
-            <span className="ww-reg-sheet__fund-note">
-              Other tokens need manual recovery from Settings. Other networks can&apos;t be
-              recovered.
-            </span>
+            <span className={styles.fundNote}>{copy.otherTokens}</span>
           </span>
         </span>
       </p>
 
-      <div className="ww-reg-sheet__details">
+      <div className={styles.details}>
         {address && (
           <>
             <DepositAddressRow
@@ -304,10 +307,12 @@ function RegistrationSheetPayment({
                   <WaitingBlock
                     line={
                       remaining
-                        ? `${got(seen!)} of ${due(total!)} received · Send at least ${due(
-                            remaining,
-                          )} more`
-                        : `Balance at this address: ${got(seen ?? 0n)}`
+                        ? fmt(copy.waitingRemaining, {
+                            seen: got(seen!),
+                            total: due(total!),
+                            remaining: due(remaining),
+                          })
+                        : fmt(copy.balance, { amount: got(seen ?? 0n) })
                     }
                     lastReadAt={check.lastCheckedAt}
                     checking={check.busy}
@@ -327,12 +332,12 @@ function RegistrationSheetPayment({
             />
           </>
         )}
-        <div className="ww-reg-sheet__amounts">
+        <div className={styles.amounts}>
           <DepositTermsRows
             {...terms}
             networkLabel={chainLabel}
             limitInfo={
-              <InfoButton label="About the deposit limit" onClick={() => setAboutLimits("limit")} />
+              <InfoButton label={copy.aboutLimit} onClick={() => setAboutLimits("limit")} />
             }
           />
         </div>
@@ -384,13 +389,10 @@ function PaylinkSettlementBlock({
     <>
       <p className="ww-reg-sheet__summary">
         <Icon name="coins" size={20} color="#fff" />
-        <span>
-          The fees come out of the payment to register your tag; the remainder stays in your wallet.
-          Registration can take up to 40 minutes.
-        </span>
+        <span>{copy.paylink}</span>
       </p>
-      <div className="ww-reg-sheet__details">
-        <div className="ww-reg-sheet__amounts">
+      <div className={styles.details}>
+        <div className={styles.amounts}>
           <PaylinkSignupRows
             quote={quote}
             tokenSymbol={tokenSymbol}

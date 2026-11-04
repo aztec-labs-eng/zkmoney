@@ -1,10 +1,11 @@
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { BrandLockup } from "../../../ui/BrandLockup"
-import { PRIVACY_URL, TERMS_URL } from "../../../lib/links"
-import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
-import { LandingFeatureCards, useLandingRate } from "./LandingFeatureCards"
-import { BootSplash } from "../../../ui/PxeBoot"
+import { BrandLockup } from "../../../../ui/BrandLockup"
+import { PRIVACY_URL, TERMS_URL } from "../../../../lib/links"
+import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
+import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
+import { BootSplash } from "../../../../ui/PxeBoot"
 import copy from "./CreateWalletStep.copy"
+import styles from "./CreateWalletStep.module.css"
 
 /** The landing for a visitor with nothing here yet: the claim server draws their tag. */
 export function CreateWalletStep({
@@ -29,9 +30,9 @@ export function CreateWalletStep({
   if (!rate.ready) return <BootSplash />
   const loginFirst = returning && !busy
   return (
-    <div className="ww-landing">
+    <div className={styles.landing}>
       <LandingFeatureCards apy={rate.apy} />
-      <div className="ww-invite__content ww-landing__form">
+      <div className={`ww-invite__content ${styles.form}`}>
         <div style={{ marginBottom: 32 }}>
           <BrandLockup />
         </div>
@@ -85,7 +86,7 @@ export function CreateWalletStep({
             </button>
           </p>
         )}
-        <nav className="ww-landing__legal">
+        <nav className={styles.legal}>
           <a href={TERMS_URL} target="_blank" rel="noreferrer">
             {copy.terms}
           </a>

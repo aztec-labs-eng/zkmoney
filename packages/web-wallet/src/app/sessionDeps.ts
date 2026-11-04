@@ -24,6 +24,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
@@ -48,6 +49,7 @@ import {
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
+import type { AuthConfig } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
   accountsOfSession,
@@ -156,13 +158,17 @@ export interface Page {
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  config: Parameters<typeof createAuthService>[0],
+  config: AuthConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
-  const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
+  const auth = createAuthService(
+    { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
+    core,
+    () => followSavedSession(core.device, sessions),
+  )
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource => {

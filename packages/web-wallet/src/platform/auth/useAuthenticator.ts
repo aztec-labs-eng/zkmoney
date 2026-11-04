@@ -16,7 +16,6 @@ import {
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {
@@ -50,12 +49,15 @@ function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): Passk
   }
 }
 
+/** The page's relying party and network. */
+export type AuthConfig = { network: Network; rpId: string; rpName: string }
+
 /**
  * The page's auth service over its database, device keys and session lock: `onSessionSaved`
- * follows each saved session change.
+ * follows each saved session change. `backupPasskeySettings` says a backup passkey can be added.
  */
 export function createAuthService(
-  config: { network: Network; rpId: string; rpName: string },
+  config: AuthConfig & { backupPasskeySettings: boolean },
   page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock">,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
@@ -82,7 +84,7 @@ export function createAuthService(
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
     // Windows Hello keeps the only copy, so it is offered only where a backup can be added.
-    withdrawnManagers: backupPasskeySettingsEnabled ? undefined : ["windows_hello"],
+    withdrawnManagers: config.backupPasskeySettings ? undefined : ["windows_hello"],
     onSessionSaved,
   })
 }

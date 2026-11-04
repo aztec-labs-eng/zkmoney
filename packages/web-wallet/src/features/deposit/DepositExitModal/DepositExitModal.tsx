@@ -63,7 +63,7 @@ import {
   WalletPromptOpenError,
   type WalletPromptToken,
 } from "../walletPrompt"
-import { DepositProcessingNotice } from "../DepositProcessingNotice"
+import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../sipaProcessing"
 import { heldDepositLine } from "../processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"

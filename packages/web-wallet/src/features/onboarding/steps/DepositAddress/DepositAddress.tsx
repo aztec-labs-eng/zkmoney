@@ -33,7 +33,7 @@ import {
   useL1Wallet,
 } from "../../../../session/l1Wallet"
 import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
-import { DepositTokensStatus } from "../../../deposit/DepositCoinModal"
+import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
   capacityHold,
   registrationRequiredCredit,

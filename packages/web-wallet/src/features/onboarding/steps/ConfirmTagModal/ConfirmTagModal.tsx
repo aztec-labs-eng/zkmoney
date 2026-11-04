@@ -2,10 +2,13 @@ import { type ReactNode, useState } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { normalizeTag } from "@obsidion/front-core"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
-import type { RememberedAccount } from "../../../platform/auth/WebPasskeyIdentityMap"
-import { KeyCards } from "../../identity/KeyCards"
-import { OnboardingCard } from "../OnboardingCard"
-import { tagError } from "../../registration/tagError"
+import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIdentityMap"
+import { KeyCards } from "../../../identity/KeyCards"
+import { OnboardingCard } from "../../OnboardingCard"
+import { tagError } from "../../../registration/tagError"
+import { fmt, fmtNodes } from "../../../../lib/fmt"
+import copy from "./ConfirmTagModal.copy"
+import styles from "./ConfirmTagModal.module.css"
 
 /** What a typed tag came to, shown under the field: a row it duplicates, or what the L1 read said. */
 export type ByTagNotice =
@@ -19,24 +22,7 @@ export type ByTagNotice =
   | { kind: "lookupFailed"; tag: string }
 
 export function noticeText(notice: ByTagNotice): string {
-  switch (notice.kind) {
-    case "listed":
-      return `@${notice.tag} is already on this browser — choose it in the list above, or`
-    case "inconclusive":
-      return `@${notice.tag}'s account has more passkeys than this version can read. Sign in on the device you registered on.`
-    case "notFound":
-      return `No registered account for @${notice.tag} yet. If you just signed up, continue with Show passkeys; otherwise check the spelling.`
-    case "reserved":
-      return `@${notice.tag} is reserved but not active yet. Tap Show passkeys and pick the passkey you reserved it with. Until its deposit lands, the network can't find @${notice.tag} by name.`
-    case "staleRollup":
-      return `@${notice.tag} was registered on an earlier version of the network. Sign in on the device you registered on to move it.`
-    case "noKeyInstalled":
-      return `@${notice.tag}'s account has no passkey key installed yet. Continue with Show passkeys and sign in with the passkey you registered with.`
-    case "unreadable":
-      return `@${notice.tag}'s passkey couldn't be read from the network. Continue with Show passkeys.`
-    case "lookupFailed":
-      return `Couldn't reach the network to look up @${notice.tag}.`
-  }
+  return fmt(copy.notice[notice.kind], { tag: notice.tag })
 }
 
 /** A selected row's keys, shown in place of Login: read from L1 when this browser lacks a record for one. */
@@ -96,25 +82,25 @@ function RowKeysAction({
   if (rowKeys.reading) {
     return (
       <p
-        className="ww-invite__checking ww-key-choice__status"
+        className={`ww-invite__checking ${styles.keyStatus}`}
         role="status"
         data-testid="sign-in-account-keys-reading"
       >
-        Finding your passkeys…
+        {copy.keysReading}
       </p>
     )
   }
   if (rowKeys.failed) {
     return (
       <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-account-keys-failed">
-        Couldn't find this account's passkeys on the network.{" "}
+        {copy.keysFailed}{" "}
         <button
           type="button"
           className="zkm-btn-reset ww-invite__link"
           data-testid="sign-in-account-keys-again"
           onClick={onAgain}
         >
-          Try again
+          {copy.tryAgain}
         </button>
       </p>
     )
@@ -122,7 +108,7 @@ function RowKeysAction({
   return (
     <KeyCards
       caption={caption}
-      verb="Log in"
+      verb={copy.logIn}
       choices={rowKeys.choices}
       disabled={disabled}
       onChoose={onChoose}
@@ -153,32 +139,32 @@ function AccountRow({
     <li>
       <button
         type="button"
-        className={`zkm-btn-reset zkm-pressable ww-account-row${
-          picked ? " ww-account-row--selected" : ""
+        className={`zkm-btn-reset zkm-pressable ${styles.row}${
+          picked ? ` ${styles.selected}` : ""
         }`}
         data-testid="sign-in-account"
-        aria-label={`Sign in as @${candidate.usertag}${
-          backupNote ? " with the backup passkey" : ""
-        }`}
+        aria-label={fmt(backupNote ? copy.signInAsBackup : copy.signInAs, {
+          tag: candidate.usertag,
+        })}
         aria-pressed={keyed ? picked : undefined}
         disabled={disabled}
         onClick={() => onPick(candidate)}
       >
-        <span className="ww-account-row__tag">
-          @{candidate.usertag}
-          <span className="ww-account-row__domain">.zk.money</span>
+        <span className={styles.tag}>
+          {fmt(copy.tag, { tag: candidate.usertag })}
+          <span className={styles.domain}>{copy.domain}</span>
           {backupNote && (
-            <span className="ww-account-row__note" data-testid="sign-in-account-backup">
-              Backup passkey
+            <span className={styles.note} data-testid="sign-in-account-backup">
+              {copy.backupPasskey}
             </span>
           )}
         </span>
         {picked ? (
-          <span className="ww-account-row__check" aria-hidden="true">
+          <span className={styles.check} aria-hidden="true">
             <Icon name="check" size={12} color="#fff" strokeWidth={3} />
           </span>
         ) : (
-          <span className="ww-account-row__go" aria-hidden="true">
+          <span className={styles.go} aria-hidden="true">
             ›
           </span>
         )}
@@ -220,7 +206,7 @@ function SignInAction({
       <>
         <RowKeysAction
           rowKeys={start.rowKeys}
-          caption={`Log in as @${selected.usertag} with`}
+          caption={fmt(copy.logInAs, { tag: selected.usertag })}
           disabled={disabled}
           onChoose={start.onRowKey}
           onAgain={start.onRowKeysAgain}
@@ -234,8 +220,8 @@ function SignInAction({
     return (
       <>
         <KeyCards
-          caption="Log in with"
-          verb="Log in"
+          caption={copy.logInWith}
+          verb={copy.logIn}
           choices={tagKeys}
           disabled={disabled}
           onChoose={start.onTagKey}
@@ -250,7 +236,7 @@ function SignInAction({
     return (
       <>
         <PrimaryGradientButton
-          title="Show passkeys"
+          title={copy.showPasskeys}
           testId="sign-in-show-passkeys"
           isDisabled={start.prepared !== "ready"}
           isLoading={start.busy}
@@ -258,7 +244,7 @@ function SignInAction({
         />
         <button
           type="button"
-          className="zkm-btn-reset zkm-pressable ww-invite-pill ww-sign-in__alt"
+          className={`zkm-btn-reset zkm-pressable ww-invite-pill ${styles.alt}`}
           data-testid="sign-in-login"
           disabled={!canSubmit}
           onClick={submit}
@@ -296,7 +282,7 @@ function SignInAction({
 export function ConfirmTagModal({
   initialHandle = "",
   error,
-  submitTitle = "Login",
+  submitTitle = copy.login,
   start,
   onConfirm,
   onShowPasskeys,
@@ -329,7 +315,7 @@ export function ConfirmTagModal({
   const submit = () => canSubmit && onConfirm(typed)
   const endpointsFoot = start?.onEndpoints && (
     <p className="ww-invite-modal-foot">
-      Using your own node?{" "}
+      {copy.ownNode}{" "}
       <button
         type="button"
         className="zkm-btn-reset ww-invite__link"
@@ -337,13 +323,13 @@ export function ConfirmTagModal({
         disabled={busy}
         onClick={start.onEndpoints}
       >
-        Endpoints
+        {copy.endpoints}
       </button>
     </p>
   )
   const foot = start ? (
     <p className="ww-invite-modal-foot">
-      Can't find your account?{" "}
+      {copy.cantFind}{" "}
       <button
         type="button"
         className="zkm-btn-reset ww-invite__link"
@@ -351,19 +337,19 @@ export function ConfirmTagModal({
         disabled={!prepared || busy}
         onClick={onShowPasskeys}
       >
-        Show passkeys
+        {copy.showPasskeys}
       </button>
     </p>
   ) : (
     <p className="ww-invite-modal-foot">
-      Not your account?{" "}
+      {copy.notYours}{" "}
       <button
         type="button"
         className="zkm-btn-reset ww-invite__link"
         data-testid="confirm-back"
         onClick={onBack}
       >
-        Go back
+        {copy.goBack}
       </button>
     </p>
   )
@@ -381,24 +367,13 @@ export function ConfirmTagModal({
             <Icon name="user-search" size={28} color="#fff" />
           </span>
           <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
-            {start ? (
-              "Type your @tag"
-            ) : (
-              <>
-                Confirm by typing <br />
-                your @tag
-              </>
-            )}
+            {start ? copy.typeTag : fmtNodes(copy.confirmTag, { br: <br /> })}
           </h2>
         </div>
         {start && start.candidates.length > 0 && (
           <div className="ww-invite-field">
-            <span className="ww-invite-field__label">Accounts on this browser</span>
-            <ul
-              className="ww-account-list"
-              data-testid="sign-in-accounts"
-              aria-label="Accounts on this browser"
-            >
+            <span className="ww-invite-field__label">{copy.accounts}</span>
+            <ul className={styles.list} data-testid="sign-in-accounts" aria-label={copy.accounts}>
               {start.candidates.map((candidate) => {
                 const keyed = start.keyed.has(candidate.credentialId)
                 return (
@@ -416,12 +391,12 @@ export function ConfirmTagModal({
           </div>
         )}
         <label className="ww-invite-field">
-          <span className="ww-invite-field__label">Your tag</span>
+          <span className="ww-invite-field__label">{copy.yourTag}</span>
           <span className="ww-invite-field__input">
-            <span>@</span>
+            <span>{copy.at}</span>
             <input
-              aria-label="Your tag"
-              placeholder="tag"
+              aria-label={copy.yourTag}
+              placeholder={copy.placeholder}
               value={typed}
               autoFocus
               data-autofocus
@@ -433,7 +408,7 @@ export function ConfirmTagModal({
               }}
               onBlur={start?.onTagBlur}
             />
-            <span>.zk.money</span>
+            <span>{copy.domain}</span>
           </span>
         </label>
         {start && typed && !valid && !start.notice && (
@@ -441,7 +416,7 @@ export function ConfirmTagModal({
             {tagError(typed)}
           </p>
         )}
-        {start?.resolving && <p className="ww-invite__checking">Finding your passkey…</p>}
+        {start?.resolving && <p className="ww-invite__checking">{copy.findingPasskey}</p>}
         {start?.notice && (
           <p
             className="ww-invite-modal-error"
@@ -459,7 +434,7 @@ export function ConfirmTagModal({
                   disabled={busy}
                   onClick={start.onDifferentPasskey}
                 >
-                  use a different passkey
+                  {copy.differentPasskey}
                 </button>
                 .
               </>
@@ -473,23 +448,23 @@ export function ConfirmTagModal({
                   data-testid="by-tag-retry"
                   onClick={start.onTagBlur}
                 >
-                  Try again
+                  {copy.tryAgain}
                 </button>{" "}
-                or continue with Show passkeys.
+                {copy.orShowPasskeys}
               </>
             )}
           </p>
         )}
         {start?.prepared === "failed" && (
           <p className="ww-invite-modal-error" role="alert" data-testid="sign-in-unprepared">
-            Couldn't reach the network.{" "}
+            {copy.unprepared}{" "}
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
               data-testid="sign-in-prepare-again"
               onClick={start.onPrepareAgain}
             >
-              Try again
+              {copy.tryAgain}
             </button>
           </p>
         )}
