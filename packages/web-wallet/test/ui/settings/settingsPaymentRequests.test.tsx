@@ -56,10 +56,6 @@ vi.mock("../../../src/features/limits/AboutLimitsSheet", () => ({
   WalletAboutLimitsSheet: () => null,
 }))
 vi.mock("../../../src/ui/ContractAddressesModal", () => ({ ContractAddressesModal: () => null }))
-vi.mock("../../../src/ui/AccountHistorySheet/AccountHistorySheet", () => ({ // slice-check-ignore: this suite stubs every Settings sheet and each hook that reads the session
-  AccountHistorySheet: () => null,
-  useAccountHistory: () => ({ kind: "none" }),
-}))
 vi.mock("../../../src/dev/ConfigProfileModal", () => ({ ConfigProfileModal: () => null }))
 vi.mock("../../../src/ui/EndpointsModal", () => ({
   EndpointsModal: () => null,

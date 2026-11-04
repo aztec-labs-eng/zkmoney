@@ -11,11 +11,15 @@ import {
   createAccountRecord,
   createIdentity,
   type AccountRecord,
-  createActivity,
+  createTransfers,
+  createOperations,
+  createPaylinks,
   createBalances,
   createMilestones,
   createNotifications,
   createNameClaims,
+  createUnresolvedSends,
+  createZkJwtProofs,
   createRegistrations,
   createSavedPreviousAccount,
   createSipaDeposits,
@@ -34,7 +38,6 @@ import {
   type CatchUp,
   type ContactStorage,
   type Database,
-  type OperationStore,
   type PendingRegistrationRecord,
   type RegistrationChange,
   type ReadonlyStore,
@@ -43,6 +46,8 @@ import {
   type SipaDeposit,
   type Resource,
   type Runtime,
+  type SavedPreviousAccount,
+  type SavingsSource,
   type BroadcastExecutors,
   type SipaBroadcastsDeps,
   type SipaProcessingObserver,
@@ -61,6 +66,7 @@ import type {
   ObsidionWallet,
   TokenService,
 } from "@obsidion/sdk"
+import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
 import { getConfig } from "../config/env"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -81,6 +87,21 @@ export const namespaceOf = (id: string | null): Namespace => ({
 export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =>
   namespaceOf(device.get().storageId)
 
+/** The session parts a rotated wallet's previous-account watcher reads and saves. */
+export interface PreviousAccountParts {
+  saved: SavedPreviousAccount
+  /** The session's SIPA passes over another account of its key; null for a visitor. */
+  pipeline: {
+    passFor(
+      recipient: AztecAddress,
+      tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    ): Promise<{ completed: boolean }>
+    historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
+  } | null
+  /** Prices Savings' shares; null where the session has none. */
+  savings: Resource<SavingsSource | null> | null
+}
+
 /** What an account's session reads beside what every session does. */
 export interface SignInDeps {
   storageId: string
@@ -93,14 +114,14 @@ export interface SignInDeps {
   handoff?: ObsidionAccount
   /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
+    /** Serves the session whose parts these are; the answer lets go of it. */
+    serve(parts: PreviousAccountParts): () => void
     /** Finds the account and saves it for the feed and the bell; undefined while there is none. */
     locate(wallet: ObsidionWallet): Promise<string | undefined>
     /** The account once the PXE can read its events; undefined while there is none. */
-    registeredAddress(): Promise<string | undefined>
+    registeredAddress(wallet: ObsidionWallet): Promise<string | undefined>
     /** Records the deposits it was paid, claiming nothing; answers whether the scan read all. */
-    readHistory(): Promise<boolean>
-    /** Lets go of the session: a running move stops before its next prompt. */
-    stop(): void
+    readHistory(wallet: ObsidionWallet): Promise<boolean>
   }
 }
 
@@ -122,7 +143,6 @@ export interface SessionDeps {
   endpointScope: string | undefined
   catchUp: CatchUp
   teeSignerSource: TeeSignerSource
-  operations: OperationStore
   /** When this tab became the active one: the interrupted-operations sweep ends what started before. */
   readonly activeSince: number
   withdrawalRails(): Promise<TrackerRails | null>
@@ -209,13 +229,22 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
-  const identity = createIdentity({
-    db,
-    legacy: deps.database,
-    opened: () => {
-      const { storageId, passkeyMap, credentialId } = deps.device.get()
-      if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
-      return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  const transfers = createTransfers({ db })
+  const zkJwtProofs = createZkJwtProofs({ db })
+  /** The account's address as this browser's passkey map records it, at the session's open. */
+  const opened = () => {
+    const { storageId, passkeyMap, credentialId } = deps.device.get()
+    if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
+    return recordAddress(passkeyMap, getConfig().rpId, credentialId)
+  }
+  const identity = createIdentity({ db, legacy: deps.database, opened })
+  const unresolvedSends = createUnresolvedSends({
+    page: deps.database,
+    namespace: namespace.prefix,
+    // Older builds kept the hold under the page's root, by network and account.
+    legacyKey: () => {
+      const address = opened()?.toLowerCase()
+      return address && `webwallet.deposit.unresolved-send.${getConfig().network}.${address}`
     },
   })
   let observer: SipaProcessingObserver | undefined
@@ -239,12 +268,20 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
-    activity: createActivity({ db }),
+    transfers,
+    operations: createOperations({
+      db,
+      legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      transfers,
+    }),
+    paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     sipaDeposits,
     registrations,
     nameClaims,
+    zkJwtProofs,
     identity,
+    unresolvedSends,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications(db),
@@ -274,7 +311,7 @@ export function openSession(deps: SessionDeps) {
     (task) => runtime.wake(task),
     () => void runtime.wake(tasks.registrationDetection),
   )
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const { teeSigner, accountRecord, account, token, withdrawalTracker: tracker } = core
   let balances: Balances | undefined
   const features = deps.features(core)
@@ -299,7 +336,11 @@ export function openSession(deps: SessionDeps) {
     },
     /** The account's database: a scan cursor kept here saves with the rows. */
     db,
-    activity,
+    transfers,
+    /** This namespace's user transactions. */
+    operations: core.operations,
+    /** The links this account made. */
+    paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** The account's SIPA deposits; a page with no account files none. */
@@ -308,6 +349,10 @@ export function openSession(deps: SessionDeps) {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
+    /** The account's sealed zkJWT proofs for email-locked links. */
+    zkJwtProofs: core.zkJwtProofs,
+    /** The account's desktop deposit approved with no known hash, if one is held. */
+    unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
@@ -372,6 +417,10 @@ export function openSession(deps: SessionDeps) {
     },
     get bell() {
       return features.views().bell
+    },
+    /** Settings → Account history. */
+    get accountHistory() {
+      return features.views().accountHistory
     },
     /** Stops the session's tasks, watchers and resources; its namespace stops hearing commits. */
     close: () => {

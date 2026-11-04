@@ -6,14 +6,19 @@ import {
   backupLinks,
   deriveBootstrapKey,
   deriveStealthKey,
+  FUNDING_STATUS,
+  loadRecords,
   observeSipas,
+  operationIndex,
   pubkeyToR1KeyArg,
   signAccountUserOp,
+  stampWithdrawal,
   unreadDeposits,
   withNotes,
+  withOperation,
   type BackupRotationRecord,
   type OutcomeNode,
-  type PaylinkTransaction,
+  type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
 } from "@obsidion/front-core"
@@ -77,7 +82,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
 import {
-  creatorRowFor,
+  creatorLinkFor,
   linkRefundable,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
@@ -369,18 +374,22 @@ export async function buildBackupFlowDeps(input: {
     sipaFactory: tuple.factory,
     accountFactory: await ownerFactory(),
   })
-  /** The paylinks `account` made that the add takes back, from this device's rows. */
+  /** The paylinks `account` made that the add takes back, from this device's links. */
   const linksOf = async (account: string) => {
-    const { activity } = openedStores()
-    await activity.ready
-    return backupLinks(await activity.all(), {
+    const { paylinks, operations } = openedStores()
+    const [links, ops] = await Promise.all([
+      loadRecords(paylinks.view),
+      loadRecords(operations.view),
+    ])
+    const index = operationIndex(ops)
+    return backupLinks(links, (link) => FUNDING_STATUS[withOperation(link, index).funding], {
       account,
       network: wallet.networkId,
       token: l2Token,
       nowSec: Math.floor(Date.now() / 1000),
     })
   }
-  const fragmentOf = (row: PaylinkTransaction) => (row.paylink ? linkFragmentOf(row.paylink) : null)
+  const fragmentOf = (link: PaylinkRecord) => (link.paylink ? linkFragmentOf(link.paylink) : null)
   /** Paylink calls as the one-key account: only the link's creator can take it back. */
   const linkDeps = async (): Promise<SponsoredPaylinkDeps> => {
     const account = await oneKeyAccount((await signedChange()).source)
@@ -507,14 +516,11 @@ export async function buildBackupFlowDeps(input: {
             }
           : undefined
       },
+      // The funding's burn runs as an operation, whose hash commits with the row's.
       stamp: async (localId, txHash) => {
-        const rows = openedStores().withdrawals
-        await rows.ready
-        if (!(await rows.get(localId))) throw new Error(`no withdrawal record ${localId} to stamp`)
-        await rows.apply(localId, {
-          type: "patch",
-          fields: { phase: "submitting", l2TxHash: txHash as Hex },
-        })
+        const own = openedStores()
+        await own.withdrawals.ready
+        await stampWithdrawal(own, localId, txHash)
       },
     },
 
@@ -744,22 +750,26 @@ export async function buildBackupFlowDeps(input: {
           sending = undefined
         }
       },
-      // The row is found by the link's secret, which a refund and a rebuilt history both keep. A
+      // The link is found by its secret, which a refund and a rebuilt history both keep. A
       // claimed link is listed while no checkpoint holds its claim, so the flow waits on it.
       links: async () => {
         const { open, claimed } = await linksOf((await signedChange()).source)
         const unsettled = await Promise.all(
-          claimed.map(async (row) => {
-            const fragment = fragmentOf(row)
+          claimed.map(async (link) => {
+            const fragment = fragmentOf(link)
             const spend =
-              fragment && (await linkRefundable({ wallet, contractService }, row, fragment))
+              fragment && (await linkRefundable({ wallet, contractService }, link, fragment))
             return spend && spend !== "spent" ? fragment : null
           }),
         )
         return [...open.map(fragmentOf), ...unsettled].filter((f): f is string => !!f)
       },
       refundable: async (fragment) =>
-        linkRefundable({ wallet, contractService }, await creatorRowFor(fragment), fragment),
+        linkRefundable(
+          { wallet, contractService },
+          await creatorLinkFor(openedStores(), fragment),
+          fragment,
+        ),
       refund: async (fragment, onTxHash, signal) => {
         sending = signal
         try {

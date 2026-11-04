@@ -173,7 +173,7 @@ type Scanner = Pick<TransferEventScanner, "pass">
 
 export type PreviousAccountScanDeps = { [K in keyof Ready]: Resource<Ready[K]> } & {
   /** The previous account once the PXE can read its events; undefined while there is none. */
-  previousAccount(): Promise<string | undefined>
+  previousAccount(wallet: ObsidionWallet): Promise<string | undefined>
   /** The account's display tag; a nameless account shows its address. */
   tag(): string | undefined
   endpointScope?(): string | undefined
@@ -213,7 +213,9 @@ export function previousAccountScan(deps: PreviousAccountScanDeps): Task {
       const fresh = passedAt !== undefined && Date.now() - passedAt < PREVIOUS_ACCOUNT_SCAN_MS
       if (woken && fresh && built?.token === ctx.token) return
       passedAt = undefined
-      const previous = await within(deps.previousAccount(), "previousAccount", { signal })
+      const previous = await within(deps.previousAccount(ctx.wallet), "previousAccount", {
+        signal,
+      })
       if (!previous) return
       const key = previous.toLowerCase()
       if (built?.previous !== key || built.token !== ctx.token)
@@ -240,7 +242,7 @@ export interface PreviousAccountHistoryDeps {
   wallet: Resource<ObsidionWallet>
   account: Resource<ObsidionAccount>
   /** One scan of the account's deposit addresses, with no claim; answers whether it read all. */
-  read(): Promise<boolean>
+  read(wallet: ObsidionWallet): Promise<boolean>
 }
 
 /**
@@ -255,8 +257,8 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
     after: PREVIOUS_ACCOUNT_SCAN_AFTER,
     every: "once",
     backoff: { baseMs: 60_000, maxMs: 60 * 60_000 },
-    async run() {
-      if (!(await deps.read())) throw new WalletError("scan.incomplete")
+    async run({ wallet }) {
+      if (!(await deps.read(wallet))) throw new WalletError("scan.incomplete")
     },
   })
 }

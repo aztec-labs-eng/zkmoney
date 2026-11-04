@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testCore, testPage } from "../support/page"
-import { ContactStorage, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
+import { ContactStorage, operationRows, type IStorageAdapter, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession, session } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
@@ -151,15 +151,22 @@ describe("capture service boundary contracts", () => {
     }, (stage) => { if (stage === "proving") throw cancelled }))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBe(cancelled)
-    expect((await session().activity.all())).toEqual([])
+    expect(session().operations.view.get().records).toEqual([])
     expect(events).toEqual([])
   })
 
   it("a later capture send failure updates only its own operation id", async () => {
-    await session().activity.insertPending({
-      id: "unrelated-send", operationId: "unrelated-send", networkId: "0xnet", action: "send",
-      token: { address: "unrelated", name: "DAI", symbol: "DAI", decimals: 18, amount: 7, price: 1, logo: "" },
-      amountAtomic: 7n, timestamp: Date.now(), status: "pending", txHash: "", to: "other",
+    const { operations } = session()
+    await operations.begin({ operationId: "unrelated-send", flow: "send", summary: "$7" })
+    await operations.apply("unrelated-send", {
+      type: "transfer",
+      transfer: {
+        kind: "send",
+        payload: {
+          networkId: "0xnet", amountAtomic: "7", to: "other",
+          token: { address: "unrelated", name: "DAI", symbol: "DAI", decimals: 18, amount: 7, price: 1, logo: "" },
+        },
+      },
     })
     state("signing-failure")
     const result = handled(runCaptureContactPay({
@@ -167,16 +174,17 @@ describe("capture service boundary contracts", () => {
     }, () => {}))
     await vi.advanceTimersByTimeAsync(6000)
     expect((await result).error).toBeInstanceOf(Error)
-    const rows = (await session().activity.all())
-    expect(rows).toHaveLength(2)
-    expect(rows.find((row) => row.id === "unrelated-send")?.status).toBe("pending")
-    const failed = rows.find((row) => row.id.startsWith("capture-send-"))!
-    expect(failed.status).toBe("failed")
+    const sends = operations.view.get().records.filter((op) => op.kind === "send")
+    expect(sends).toHaveLength(2)
+    expect(sends.find((op) => op.operationId === "unrelated-send")?.state).toBe("local")
+    const failed = sends.find((op) => op.operationId.startsWith("capture-op-"))!
+    expect(failed.state).toBe("failed")
     expect(failed.txHash).toBeFalsy()
     expect(events).toEqual([
-      { kind: "start", operationId: failed.id },
-      { kind: "end", operationId: failed.id, failed: true },
+      { kind: "start", operationId: failed.operationId },
+      { kind: "end", operationId: failed.operationId, failed: true },
     ])
+    operations.release("unrelated-send")
   })
 
   it("a desktop send saves its hold at the helper's approval, after the recheck, then ends unresolved", async () => {
@@ -267,9 +275,13 @@ describe("capture service boundary contracts", () => {
     await vi.advanceTimersByTimeAsync(6000)
     const { value, error } = await result
     expect(error).toBeUndefined()
-    const rows = (await session().activity.all()) as PaylinkTransaction[]
+    // The claim's operation is its only record: the chain files no row for it.
+    expect(await session().transfers.all()).toEqual([])
+    const { operations } = session()
+    expect(operations.view.get().records.map((op) => op.kind)).toEqual(["paylink-claim"])
+    const rows = operationRows(operations.view.get()).records as PaylinkTransaction[]
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ kind: "paylink-claim", emailPaymentAction: PaylinkActionEnum.CLAIM, status: "success", txHash: value, token: { amount: 100 } })
+    expect(rows[0]).toMatchObject({ emailPaymentAction: PaylinkActionEnum.CLAIM, status: "success", txHash: value, token: { amount: 100 } })
     expect(value).toMatch(/^0x[0-9a-f]{64}$/)
     expect(value).not.toBe(funding)
     expect(fixture === "no-signing" ? events.length : events.filter((event) => event.failed === false).length).toBe(fixture === "no-signing" ? 0 : 1)

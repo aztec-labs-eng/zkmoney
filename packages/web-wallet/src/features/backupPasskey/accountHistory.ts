@@ -44,7 +44,7 @@ const finished = (record: BackupRotationRecord) =>
 const worthMoving = (holding: PreviousHolding) => !isDust(holding.amount, holding.dust)
 
 /** `saved` is the earlier address an earlier session found, known before this one finds it. */
-export function accountHistory(
+export function selectAccountHistory(
   state: PreviousAccountState,
   saved: string | undefined,
   rotations: BackupRotations,
@@ -60,18 +60,15 @@ function checkStatus(
   rotations: BackupRotations,
 ): CheckStatus {
   if (state.moving) return { kind: "moving" }
-  if (state.check === "running") return { kind: "checking" }
+  if (state.checking) return { kind: "checking" }
   const held = (state.holdings ?? []).filter(worthMoving)
   if (held.length === 0) {
-    // A cut-short check can't tell an empty address from one it failed to read, and a check
-    // that found no account read none.
-    if (state.check === "complete" && state.address) return { kind: "empty" }
+    if (state.checkFailed) return { kind: "incomplete" }
+    if (!state.holdings || !state.address) return { kind: "unchecked" }
+    // A claims pass that fell short can't tell an empty address from one with deposits waiting.
+    if (!state.claimsIncomplete) return { kind: "empty" }
     // Only the first passkey claims the account's deposits, so a backup session can't finish.
-    if (state.check === "incomplete" && state.holdings && state.claimsIncomplete && !state.signs) {
-      return { kind: "unclaimed" }
-    }
-    if (state.check === "incomplete") return { kind: "incomplete" }
-    return { kind: "unchecked" }
+    return state.signs ? { kind: "incomplete" } : { kind: "unclaimed" }
   }
   const found = (note?: FoundNote, action?: "move" | "retry"): CheckStatus => ({
     kind: "found",
@@ -94,8 +91,14 @@ function checkStatus(
   return found(undefined, "move")
 }
 
+/** What the Settings row shows: no event, one, or one whose check found funds. */
+export function selectHistoryRow(history: AccountHistory): "none" | "one" | "found" {
+  if (history.kind === "none") return "none"
+  return history.status.kind === "found" ? "found" : "one"
+}
+
 /** What the found funds are worth in Main's unit; undefined while Savings' shares have no price. */
-export function heldTotal(held: readonly PreviousHolding[]): bigint | undefined {
+export function selectHeldTotal(held: readonly PreviousHolding[]): bigint | undefined {
   let total = 0n
   for (const holding of held) {
     const value = holding.kind === "main" ? holding.amount : holding.value

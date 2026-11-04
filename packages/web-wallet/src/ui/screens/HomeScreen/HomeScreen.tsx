@@ -31,11 +31,7 @@ import { useActionGuard } from "../../../features/actionGate"
 import { getConfig } from "../../../config/env"
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
-import {
-  takeClaimPromptRequest,
-  useClaimPromptRequest,
-} from "../../../features/paylink/claimPrompt"
-import { useClaimLinkFlow } from "../../../features/paylink/useClaimLinkFlow"
+import { ClaimLinkSheet } from "../../../features/paylink/ClaimLinkSheet/ClaimLinkSheet"
 import { AccountSwitcher, type SavingsAccount } from "../../../features/savings/AccountSwitcher"
 import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
@@ -47,7 +43,7 @@ import {
   useSavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice"
-import { usdAtomicFloor } from "../../format"
+import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
 import { useHideBalances } from "../../prefs"
 import { BalanceSkeleton } from "../../Skeletons"
 import { customEndpointsLabel } from "../../EndpointsModal"
@@ -201,8 +197,6 @@ function QuickActions() {
   )
 }
 
-const HIDDEN = "$••••••"
-
 /** Stays up while any endpoint is not the default; leads to where the endpoints are set. */
 function CustomEndpointsPill({
   label,
@@ -315,7 +309,11 @@ function Home() {
     lock: { checked: lock.checked, held: frozen, main: frozen ? lock.main : undefined },
     upgradesLoaded,
   })
-  const mainText = hideBal ? HIDDEN : mainShown === undefined ? "—" : usdAtomicFloor(mainShown)
+  const mainText = hideBal
+    ? HIDDEN_BALANCE
+    : mainShown === undefined
+    ? "—"
+    : usdAtomicFloor(mainShown)
   // The last read value; the ticking figures carry it to now in their own components.
   const estimate = useSavingsEstimate(savings.position, false)
   const savingsShown = savingsFrozen
@@ -328,7 +326,7 @@ function Home() {
     savingsShown !== undefined && mainKnown && mainShown !== undefined
       ? mainShown + savingsShown
       : undefined
-  const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
+  const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
   // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
   // Shown once the position's value is read, while there is a position or a counted move.
   const earnable =
@@ -380,7 +378,11 @@ function Home() {
     // Keyed on what the line would say, so it prints once per change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenKey])
-  const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
+  const totalText = hideBal
+    ? HIDDEN_BALANCE
+    : totalValue === undefined
+    ? "—"
+    : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
@@ -391,22 +393,9 @@ function Home() {
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   // An activation surface asked for the claim of a link that funds the pending name: its review
   // opens whatever the claim's state, as the place that reports it.
-  const requestedClaim = useClaimPromptRequest()
-  const [claimAsked, setClaimAsked] = useState(false)
-  useEffect(() => {
-    if (!requestedClaim) return
-    setClaimFragment(takeClaimPromptRequest())
-    setClaimAsked(true)
-  }, [requestedClaim])
-  const claim = useClaimLinkFlow(
-    claimFragment,
-    () => {
-      setClaimFragment(null)
-      setClaimAsked(false)
-    },
-    claimAsked,
-    () => setClaimAsked(false),
-  )
+  const { claims } = useSession()
+  const requestedClaim = useStore(claims.state, (s) => s.requested)
+  const shownClaim = requestedClaim ?? claimFragment
   const customEndpoints = customEndpointsLabel(getConfig().endpoints)
   const { requests: requestItems, feed: feedItems } = selectHome(feed)
 
@@ -712,7 +701,21 @@ function Home() {
         )}
       </div>
 
-      {claim.modal}
+      {shownClaim && (
+        <ClaimLinkSheet
+          key={shownClaim}
+          fragment={shownClaim}
+          requested={requestedClaim !== null}
+          onDone={() => {
+            claims.request(null)
+            setClaimFragment(null)
+          }}
+          onReviewClosed={() => {
+            setClaimFragment(shownClaim)
+            claims.request(null)
+          }}
+        />
+      )}
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
       )}

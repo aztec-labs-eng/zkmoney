@@ -16,7 +16,7 @@ import {
   type SavingsMoveRecord,
   type WithdrawalRecord,
 } from "../../src/core"
-import { createActivity } from "../../src/engine/activity"
+import { createTransfers } from "../../src/engine/transfers"
 import { openDatabase } from "../../src/engine/database"
 import { memoryBackend } from "../../src/engine/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -121,7 +121,7 @@ const readOf =
 
 function setup() {
   const storage = new InMemoryStorageAdapter()
-  const transactions = createActivity({ db: openDatabase(memoryBackend()) })
+  const transactions = createTransfers({ db: openDatabase(memoryBackend()) })
   const sipaBackend = memoryBackend()
   const sipaDeposits = createSipaDeposits({ db: openDatabase(sipaBackend), account: true })
   const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()) })

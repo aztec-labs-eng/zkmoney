@@ -19,6 +19,7 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../support/submitBoundary"
+import { operationRecord, testOperations } from "../../support/operations"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -115,8 +116,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
-
-const { getOperationStore } = await import("../../../src/features/operations/operations")
 const { activeNamespace, closeSession, switchSession, session } = await import(
   "../../../src/session/session"
 )
@@ -229,9 +228,9 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
     expect((await withdrawals().get(record.localId))?.failure).toBeUndefined()
     // Left to the chain: the operation is sent, and no flow owns it any more.
-    const ops = getOperationStore()
-    expect(ops.get(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
-    expect(ops.isLive(record.operationId!)).toBe(false)
+    const ops = testOperations()
+    expect(operationRecord(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    expect(ops.live.get().has(record.operationId!)).toBe(false)
   })
 
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
@@ -293,9 +292,9 @@ describe("submitSponsoredWithdrawal", () => {
       0,
     )
     expect(
-      getOperationStore()
-        .list()
-        .filter((op) => op.state === "local"),
+      testOperations()
+        .view.get()
+        .records.filter((op) => op.state === "local"),
     ).toHaveLength(0)
   })
 })

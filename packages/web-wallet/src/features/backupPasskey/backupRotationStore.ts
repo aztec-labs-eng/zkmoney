@@ -1,9 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react"
 import {
   BackupRotationStore,
+  legacyStore,
   movesBalance,
   rerootAhead,
   type BackupRotationRecord,
+  type ReadonlyStore,
+  type Sourced,
 } from "@obsidion/front-core"
 import { createExternalState } from "../../lib/externalState"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -80,15 +83,23 @@ export function useBackupRotation(owner?: string): BackupRotationState {
 }
 
 /**
- * Every rotation record on this device, kept current, whatever the settings flag says. A mount
- * reads again a store that could not be read.
+ * Every rotation record on this device as a store, whatever the settings flag says. Each first
+ * watcher reads them afresh, so a store that could not be read is read again.
  */
-export function useBackupRotations(): BackupRotations {
-  useEffect(() => {
-    getBackupRotationStore()
-    if (records.get() === "unreadable") rereadBackupRotation()
-  }, [])
-  return useSyncExternalStore(records.subscribe, records.get, records.get)
+export function backupRotationRecords(): ReadonlyStore<Sourced<BackupRotations>> {
+  return legacyStore<BackupRotations>(
+    {
+      read: () =>
+        getBackupRotationStore()
+          .list()
+          .then(
+            (next): BackupRotations => next,
+            (): BackupRotations => "unreadable",
+          ),
+      subscribe: (listener) => getBackupRotationStore().onChanged(listener),
+    },
+    "loading",
+  )
 }
 
 /**

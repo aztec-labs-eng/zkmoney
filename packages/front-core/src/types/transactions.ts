@@ -137,6 +137,12 @@ export type PaylinkTransaction = BaseTransaction & {
   isMigrated?: boolean
 }
 
+/** A created link's own facts, as its record and an older build's row both hold them. */
+export type LinkFacts = Omit<
+  PaylinkTransaction,
+  Exclude<keyof BaseTransaction, "networkId"> | "action" | "emailPaymentAction"
+>
+
 export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction {
   return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }

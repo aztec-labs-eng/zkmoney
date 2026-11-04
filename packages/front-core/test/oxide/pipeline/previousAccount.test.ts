@@ -12,6 +12,8 @@ const ONE = 10n ** 18n
 const feed = (deposit: SipaDeposit, now: number) => {
   const sources: FeedSources = {
     rows: { records: [], loaded: true, failed: false },
+    links: { records: [], loaded: true, failed: false },
+    operations: { records: [], loaded: true, failed: false },
     requests: [],
     deposits: { records: [deposit], loaded: true, failed: false },
     withdrawals: { records: [], hydrated: true },
@@ -19,7 +21,6 @@ const feed = (deposit: SipaDeposit, now: number) => {
     moves: { records: [], hydrated: true },
     oldVersionWithdrawals: [],
     processing: new Map(),
-    refunding: new Set(),
     catchingUp: false,
     now,
   }

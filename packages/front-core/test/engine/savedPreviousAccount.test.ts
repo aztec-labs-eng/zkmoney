@@ -4,6 +4,13 @@ import { memoryBackend } from "../../src/engine/memoryBackend"
 import { createSavedPreviousAccount } from "../../src/engine/savedPreviousAccount"
 
 const PREVIOUS = `0x${"0d".repeat(32)}`
+const OTHER = `0x${"0c".repeat(32)}`
+const move = (txHash: string) => ({
+  destination: `0x${"0e".repeat(32)}`,
+  txHash,
+  expiresAtMs: 1_000,
+  amount: 10n ** 18n,
+})
 
 /** The address a session opened on `backend` reads once its load lands. */
 async function reopened(backend: ReturnType<typeof memoryBackend>) {
@@ -26,5 +33,24 @@ describe("createSavedPreviousAccount", () => {
     await saved.save(undefined)
     await vi.waitFor(() => expect(saved.address.get()).toBeUndefined())
     off()
+  })
+
+  it("keeps the chunk in flight across a reopen, clears it only by its hash, and drops it for a new address", async () => {
+    const backend = memoryBackend()
+    await createSavedPreviousAccount(openDatabase(backend)).saveMove(PREVIOUS, move("0x01"))
+    const saved = createSavedPreviousAccount(openDatabase(backend))
+    expect(await saved.move(PREVIOUS)).toEqual(move("0x01"))
+    expect(await saved.move(OTHER)).toBeUndefined()
+
+    await saved.clearMove(PREVIOUS, "0x02")
+    expect(await saved.move(PREVIOUS)).toEqual(move("0x01"))
+    await saved.save(PREVIOUS)
+    expect(await saved.move(PREVIOUS)).toEqual(move("0x01"))
+
+    await saved.save(OTHER)
+    expect(await saved.move(PREVIOUS)).toBeUndefined()
+    await saved.saveMove(OTHER, move("0x03"))
+    await saved.clearMove(OTHER, "0x03")
+    expect(await saved.move(OTHER)).toBeUndefined()
   })
 })
