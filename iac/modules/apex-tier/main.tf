@@ -1,6 +1,6 @@
-# A zone apex (plus any sibling hosts) on one distribution answered by its viewer-request
-# function: short links redirect to the wallet's pages, everything else to the wallet's root.
-# The origin is a placeholder no request reaches. function/apex-links.test.mjs exercises the function.
+# A zone apex (plus any sibling hosts) on one distribution. Short links redirect to the wallet's
+# pages. With serve_site, everything else is the site in the bucket (function/apex-site.js);
+# without it, everything else redirects to the wallet's root and the origin is a placeholder.
 
 terraform {
   required_version = ">= 1.10"
@@ -15,15 +15,29 @@ terraform {
 }
 
 locals {
-  apex = var.hosts[0]
+  apex      = var.hosts[0]
+  origin_id = var.serve_site ? "site" : "placeholder"
 }
 
 resource "aws_cloudfront_function" "apex_links" {
   name    = "${replace(local.apex, ".", "-")}-apex-links"
   runtime = "cloudfront-js-2.0"
-  comment = "${local.apex} apex: short links to the wallet's pages, the rest to its root"
+  comment = "${local.apex} apex: short links to the wallet's pages, the rest to ${var.serve_site ? "the site" : "its root"}"
   publish = true
-  code    = file("${path.module}/function/apex-links.js")
+  code = var.serve_site ? templatefile("${path.module}/function/apex-site.js", {
+    wallet_origin = "https://${var.wallet_host}"
+    # A JS literal: null, or a string holding the JSON document.
+    asset_links = length(var.android_apps) == 0 ? "null" : jsonencode(jsonencode([
+      for app in var.android_apps : {
+        relation = ["delegate_permission/common.get_login_creds"]
+        target = {
+          namespace                = "android_app"
+          package_name             = app.package_name
+          sha256_cert_fingerprints = app.sha256_cert_fingerprints
+        }
+      }
+    ]))
+  }) : file("${path.module}/function/apex-links.js")
 }
 
 resource "aws_acm_certificate" "apex" {
@@ -55,31 +69,47 @@ resource "aws_acm_certificate_validation" "apex" {
 }
 
 resource "aws_cloudfront_distribution" "apex" {
-  enabled         = true
-  is_ipv6_enabled = true
-  http_version    = "http2and3"
-  price_class     = "PriceClass_100"
-  comment         = var.comment
-  aliases         = var.hosts_live ? var.hosts : []
+  enabled             = true
+  is_ipv6_enabled     = true
+  http_version        = "http2and3"
+  price_class         = "PriceClass_100"
+  comment             = var.comment
+  aliases             = var.hosts
+  default_root_object = var.serve_site ? "index.html" : null
 
-  origin {
-    origin_id   = "placeholder"
-    domain_name = var.wallet_host
+  dynamic "origin" {
+    for_each = var.serve_site ? [] : [1]
+    content {
+      origin_id   = local.origin_id
+      domain_name = var.wallet_host
 
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "https-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "https-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+      }
+    }
+  }
+
+  dynamic "origin" {
+    for_each = aws_s3_bucket.site
+    content {
+      origin_id                = local.origin_id
+      domain_name              = origin.value.bucket_regional_domain_name
+      origin_access_control_id = aws_cloudfront_origin_access_control.site[0].id
     }
   }
 
   default_cache_behavior {
-    target_origin_id       = "placeholder"
+    target_origin_id       = local.origin_id
     viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    allowed_methods        = var.serve_site ? ["GET", "HEAD"] : ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods         = ["GET", "HEAD"]
-    cache_policy_id        = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # Managed-CachingDisabled
+    cache_policy_id = (var.serve_site
+      ? "658327ea-f89d-4fab-a63d-7e88639e58f6" # Managed-CachingOptimized
+      : "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # Managed-CachingDisabled
+    )
 
     function_association {
       event_type   = "viewer-request"
@@ -100,9 +130,9 @@ resource "aws_cloudfront_distribution" "apex" {
   }
 }
 
-# Alias records, not CNAMEs: the apex can't CNAME. Off until the hosts are on this distribution.
+# Alias records, not CNAMEs: the apex can't CNAME.
 resource "aws_route53_record" "apex" {
-  for_each = var.hosts_live ? toset(flatten([for h in var.hosts : ["${h}/A", "${h}/AAAA"]])) : toset([])
+  for_each = toset(flatten([for h in var.hosts : ["${h}/A", "${h}/AAAA"]]))
 
   zone_id = var.zone_id
   name    = split("/", each.key)[0]
@@ -113,4 +143,68 @@ resource "aws_route53_record" "apex" {
     zone_id                = aws_cloudfront_distribution.apex.hosted_zone_id
     evaluate_target_health = false
   }
+}
+
+# ─── Site bucket (serve_site) ────────────────────────────────────────────────
+# Populated by the publish script, not Terraform.
+
+resource "aws_s3_bucket" "site" {
+  count  = var.serve_site ? 1 : 0
+  bucket = "${replace(local.apex, ".", "-")}-apex-site"
+}
+
+resource "aws_s3_bucket_public_access_block" "site" {
+  count                   = var.serve_site ? 1 : 0
+  bucket                  = aws_s3_bucket.site[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_cloudfront_origin_access_control" "site" {
+  count                             = var.serve_site ? 1 : 0
+  name                              = "${replace(local.apex, ".", "-")}-apex-site-oac"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+# ListBucket makes a missing key a 404 instead of a 403.
+data "aws_iam_policy_document" "site" {
+  count = var.serve_site ? 1 : 0
+
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.site[0].arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.apex.arn]
+    }
+  }
+
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.site[0].arn]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.apex.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "site" {
+  count  = var.serve_site ? 1 : 0
+  bucket = aws_s3_bucket.site[0].id
+  policy = data.aws_iam_policy_document.site[0].json
 }
