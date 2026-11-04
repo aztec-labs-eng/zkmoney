@@ -1,3 +1,5 @@
+import { bytesToHex, keccak256, stringToHex } from "viem"
+
 /**
  * Isolation groups: which L1 requests may travel together. With Tor on, the Desktop build gives each
  * group its own transport, so a JSON-RPC batch never names two groups, and a client made without a
@@ -7,6 +9,7 @@
 export type IsolationGroup =
   | `deposit:${string}`
   | `withdrawal:${string}`
+  | `once:${string}`
   | typeof ACCOUNT
   | typeof SHARED
 
@@ -24,4 +27,23 @@ export function depositGroup(address: string): IsolationGroup {
 /** One withdrawal record, by its local id. */
 export function withdrawalGroup(recordId: string): IsolationGroup {
   return `withdrawal:${recordId}`
+}
+
+/** A group of its own, for a client made without one. */
+export function onceGroup(): IsolationGroup {
+  return `once:${bytesToHex(crypto.getRandomValues(new Uint8Array(8))).slice(2)}`
+}
+
+const PATH_SAFE = /^[a-z]+(?::[A-Za-z0-9_-]{1,80})?$/
+
+/**
+ * The group as the launcher's `/svc/l1/<group>` path accepts it. An id outside that alphabet is
+ * replaced by its hash, which keeps groups distinct; a kind outside it hashes the whole group.
+ */
+export function groupPath(group: IsolationGroup): string {
+  if (PATH_SAFE.test(group)) return group
+  const hash = (value: string) => keccak256(stringToHex(value)).slice(2, 42)
+  const colon = group.indexOf(":")
+  const kind = colon > 0 ? group.slice(0, colon) : ""
+  return /^[a-z]+$/.test(kind) ? `${kind}:${hash(group.slice(colon + 1))}` : `group:${hash(group)}`
 }

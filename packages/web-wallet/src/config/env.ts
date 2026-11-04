@@ -36,7 +36,7 @@ import {
 } from "@obsidion/front-core"
 import { http, type HttpTransport } from "viem"
 import { groupFetch, groupsIsolated } from "../platform/groupFetch"
-import type { IsolationGroup } from "./isolation"
+import { groupPath, onceGroup, type IsolationGroup } from "./isolation"
 import { spreadOver } from "../lib/jitter"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
@@ -616,14 +616,14 @@ export async function resolveBootConfig(
  * batch. With groups isolated, each call returns a new transport that batches only its own
  * requests, so a batch never mixes groups. Otherwise the group is ignored.
  */
-export function l1Transport(config: WebWalletConfig, _group?: IsolationGroup): HttpTransport {
+export function l1Transport(config: WebWalletConfig, group?: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
-  return groupTransport(config.l1RpcUrl)
+  return groupTransport(config.l1RpcUrl, group ?? onceGroup())
 }
 
 /** The `fetch` for one L1 request made outside viem: in a group of its own when isolated. */
 export function l1Fetch(): typeof fetch {
-  return groupsIsolated() ? groupFetch("l1") : fetch
+  return groupsIsolated() ? groupFetch("l1", groupPath(onceGroup())) : fetch
 }
 
 /**
@@ -654,9 +654,13 @@ export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
  * requests get their own signal, which never aborts, so groups never share a batch. A request that
  * brings its own signal is sent unbatched. viem does not retry, so retries stay in one layer.
  */
-function groupTransport(url: string): HttpTransport {
+function groupTransport(url: string, group: IsolationGroup): HttpTransport {
   const own = new AbortController().signal
-  const base = http(url, { batch: true, retryCount: 0, fetchFn: groupFetch("l1") })
+  const base = http(url, {
+    batch: true,
+    retryCount: 0,
+    fetchFn: groupFetch("l1", groupPath(group)),
+  })
   return (params) => {
     const transport = base(params)
     return {
