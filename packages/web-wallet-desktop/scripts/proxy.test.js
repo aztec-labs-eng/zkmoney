@@ -10,6 +10,7 @@ const path = require("node:path")
 const selfsigned = require("selfsigned")
 const { createIsolatingProxy } = require("../src/proxy")
 const { createLocalHttpsServer, listenOnLoopback } = require("../src/server")
+const { createTorStatus } = require("../src/torProxy")
 
 function listen(server) {
   return new Promise((resolve) =>
@@ -21,26 +22,49 @@ const { cert, private: key } = selfsigned.generate([{ name: "commonName", value:
   keySize: 2048,
 })
 
-// A JSON-RPC upstream that counts TLS connections and echoes each body.
+// A JSON-RPC upstream that counts TLS connections and their closes, and echoes each body. Path
+// /redirect answers 307, /hang never answers, and /hold answers when `release()` is called.
 async function startUpstream() {
-  const seen = { connections: 0, requests: [] }
+  const seen = { connections: 0, closed: 0, requests: [] }
+  const held = []
   const server = https.createServer({ cert, key }, (request, response) => {
     const chunks = []
     request.on("data", (chunk) => chunks.push(chunk))
     request.on("end", () => {
-      seen.requests.push({
-        path: request.url,
-        headers: request.headers,
-        body: Buffer.concat(chunks),
-      })
-      response.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": "a=b" })
-      response.end(Buffer.concat(chunks))
+      const body = Buffer.concat(chunks)
+      seen.requests.push({ path: request.url, headers: request.headers, body })
+      if (request.url === "/hang") return
+      if (request.url === "/redirect") {
+        response.writeHead(307, { Location: "https://elsewhere.example.invalid/" })
+        response.end()
+        return
+      }
+      const answer = () => {
+        response.writeHead(200, {
+          "Content-Type": "application/json",
+          "Set-Cookie": "a=b",
+          "Clear-Site-Data": '"*"',
+        })
+        response.end(body)
+      }
+      if (request.url === "/hold") held.push(answer)
+      else answer()
     })
   })
-  server.on("secureConnection", () => seen.connections++)
+  server.on("secureConnection", (socket) => {
+    seen.connections++
+    socket.on("close", () => seen.closed++)
+  })
   const port = await listen(server)
-  after(() => server.close())
-  return { url: `https://127.0.0.1:${port}`, seen, server }
+  after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const release = () => held.splice(0).forEach((answer) => answer())
+  const waitFor = async (check) => {
+    while (!check()) await new Promise((resolve) => setImmediate(resolve))
+  }
+  return { url: `https://127.0.0.1:${port}`, seen, server, release, held, waitFor }
 }
 
 // A SOCKS5 server that requires username/password auth, records each connection's username and
@@ -164,6 +188,8 @@ test("one group reuses its connection, and the body and path pass through unchan
   assert.equal(first.body, body)
   assert.equal(first.headers["cache-control"], "no-store")
   assert.equal(first.headers["set-cookie"], undefined)
+  assert.equal(first.headers["clear-site-data"], undefined)
+  assert.equal(first.headers["content-type"], "application/json")
   assert.deepEqual(socks.usernames, ["withdrawal:wdraw_1"])
   assert.equal(upstream.seen.connections, 1)
   assert.equal(upstream.seen.requests[0].path, "/v2/key?x=1")
@@ -230,6 +256,60 @@ test("evicts the least recently used group past the bound", async () => {
   }
   // a stays pooled across the run; b and c each dial once.
   assert.equal(upstream.seen.connections, 3)
+})
+
+test("eviction closes an idle group's socket and lets an in-flight request finish", async () => {
+  const upstream = await startUpstream()
+  const port = await startProxy({ maxAgents: 1 })
+  await post(port, "/svc/l1/a", upstream.url)
+  // b evicts the idle a: its pooled socket closes.
+  const held = post(port, "/svc/l1/b", `${upstream.url}/hold`)
+  await upstream.waitFor(() => upstream.seen.closed === 1 && upstream.held.length === 1)
+  // c evicts b while b's request is in flight.
+  await post(port, "/svc/l1/c", upstream.url)
+  assert.equal(upstream.seen.closed, 1)
+  upstream.release()
+  assert.equal((await held).status, 200)
+  // b's agent closes once its last request ends.
+  await upstream.waitFor(() => upstream.seen.closed === 2)
+})
+
+test("refuses an upstream redirect", async () => {
+  const upstream = await startUpstream()
+  const port = await startProxy({})
+  const response = await post(port, "/svc/l1/shared", `${upstream.url}/redirect`)
+  assert.equal(response.status, 502)
+  assert.equal(response.headers.location, undefined)
+})
+
+test("refuses a body over the cap", async () => {
+  const upstream = await startUpstream()
+  const port = await startProxy({ bodyLimit: 16 })
+  const response = await post(port, "/svc/l1/shared", upstream.url, "x".repeat(17))
+  assert.equal(response.status, 413)
+  assert.equal(upstream.seen.requests.length, 0)
+})
+
+test("gives up at the deadline", async () => {
+  const upstream = await startUpstream()
+  const port = await startProxy({ deadlineMs: 50 })
+  assert.equal((await post(port, "/svc/l1/shared", `${upstream.url}/hang`)).status, 504)
+})
+
+test("the launcher's Tor status fails closed while the Tor proxy is unreachable", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  let reachable = false
+  const status = createTorStatus({ enabled: true, reachable: () => reachable })
+  const port = await startProxy({ socksPort: socks.port, torUp: status.up })
+  const send = async () => (await post(port, "/svc/l1/shared", upstream.url)).status
+
+  assert.equal(await send(), 503)
+  reachable = true
+  assert.equal(await send(), 200)
+  reachable = false
+  assert.equal(await send(), 503)
+  assert.equal(status.state(), "unreachable")
 })
 
 test("the local server routes /svc/l1/ ahead of the plain proxies, from the wallet alone", async () => {

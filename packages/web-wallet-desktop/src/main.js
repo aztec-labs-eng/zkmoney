@@ -29,7 +29,7 @@ const {
 const { probeConfigProfile } = require("./probe")
 const { createIsolatingProxy } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
-const { checkProxy, watchProxy } = require("./torProxy")
+const { checkProxy, createTorStatus, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
@@ -187,8 +187,11 @@ async function start() {
     torProxy = watchProxy(config.tor.proxy)
   }
 
-  // "off" or "connected"; injected into the page with the bridge.
-  const torState = config.tor.enabled ? "connected" : "off"
+  // Injected into the page with the bridge; gates the L1 proxy.
+  const torStatus = createTorStatus({
+    enabled: config.tor.enabled,
+    reachable: () => Boolean(torProxy?.reachable()),
+  })
   const torSocksPort = config.tor.enabled ? config.tor.proxy.port : null
 
   const settingsToken = crypto.randomBytes(16).toString("hex")
@@ -236,7 +239,7 @@ async function start() {
     socksPort: torSocksPort,
     password: crypto.randomBytes(16).toString("hex"),
     defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
-    torUp: () => Boolean(torProxy?.reachable()),
+    torUp: torStatus.up,
   })
 
   localServer = createLocalHttpsServer({
@@ -254,7 +257,7 @@ async function start() {
       l1SubmitPath: L1_SUBMIT_PATH,
       settingsPath: SETTINGS_PATH,
       capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
-      tor: { state: torState },
+      tor: { state: torStatus.state() },
     }),
     l1Proxy,
     l1Submit: {

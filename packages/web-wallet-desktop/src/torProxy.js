@@ -58,4 +58,17 @@ function watchProxy(proxy, { intervalMs = WATCH_INTERVAL_MS, check = checkProxy 
   }
 }
 
-module.exports = { DEFAULT_TOR_PROXY, checkProxy, parseProxyAddress, watchProxy }
+// The launcher's view of the Tor proxy: "off", "connected" or "unreachable". The L1 proxy forwards
+// requests only while it is "connected".
+function createTorStatus({ enabled, reachable }) {
+  const state = () => (!enabled ? "off" : reachable() ? "connected" : "unreachable")
+  return { state, up: () => state() === "connected" }
+}
+
+module.exports = {
+  DEFAULT_TOR_PROXY,
+  checkProxy,
+  createTorStatus,
+  parseProxyAddress,
+  watchProxy,
+}
