@@ -23,4 +23,4 @@ The wallet identifies these devices by a Mac user agent with `navigator.maxTouch
 
 ## Removal
 
-Upstream gap: the iOS check in `AztecProtocol/aztec-packages` (`ipc-runtime/ts/src/wasm/browser/platform.ts` and `barretenberg/ts/bb.js/src/barretenberg/index.ts`) matches only `iPad|iPhone`. [ZKM-1779](https://linear.app/aztec-labs/issue/ZKM-1779) changes it. When the second drift test fails, delete `IOS_SETTINGS`, the device check, their tests and this file. Owner: the wallet team.
+Upstream gap: the iOS checks in `AztecProtocol/aztec-packages` match only `iPad|iPhone`. [ZKM-1779](https://linear.app/aztec-labs/issue/ZKM-1779) changes the memory check in `ipc-runtime/ts/src/wasm/browser/platform.ts` ([#25760](https://github.com/AztecProtocol/aztec-packages/pull/25760)). [ZKM-1782](https://linear.app/aztec-labs/issue/ZKM-1782) changes the SRS check in `barretenberg/ts/bb.js/src/barretenberg/index.ts` ([#25761](https://github.com/AztecProtocol/aztec-packages/pull/25761)). When the second drift test fails, delete `IOS_SETTINGS`, the device check, their tests and this file. Owner: the wallet team.

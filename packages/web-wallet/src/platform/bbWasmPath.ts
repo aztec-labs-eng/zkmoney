@@ -4,7 +4,8 @@ import type { BackendOptions } from "@aztec-foundation/bb.js"
 declare const __BB_WASM_PATH__: string | undefined
 
 // bb.js gives these iPhone settings only to an iPhone or iPad user agent, and iPadOS and a
-// desktop-mode iPhone send a Mac one. Remove them when the bb.js pin includes ZKM-1779.
+// desktop-mode iPhone send a Mac one. Remove them when the bb.js pin includes ZKM-1779 and
+// ZKM-1782.
 const IOS_SETTINGS = { memory: { maximum: 2 ** 14 }, srsSize: 2 ** 18 }
 
 const iosWithMacUserAgent = () =>
