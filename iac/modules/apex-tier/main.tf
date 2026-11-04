@@ -1,36 +1,47 @@
-# zk.money and www.zk.money: a distribution answered entirely by its viewer-request function, which
-# redirects short links to the wallet's pages and everything else to the wallet's root. The origin
-# is a placeholder no request reaches. function/apex-links.test.mjs exercises the function.
+# A zone apex (plus any sibling hosts) on one distribution answered by its viewer-request
+# function: short links redirect to the wallet's pages, everything else to the wallet's root.
+# The origin is a placeholder no request reaches. function/apex-links.test.mjs exercises the function.
+
+terraform {
+  required_version = ">= 1.10"
+
+  required_providers {
+    aws = {
+      source                = "hashicorp/aws"
+      version               = "~> 6.0"
+      configuration_aliases = [aws.us_east_1]
+    }
+  }
+}
+
 locals {
-  apex_hosts = [var.domain_name, "www.${var.domain_name}"]
+  apex = var.hosts[0]
 }
 
 resource "aws_cloudfront_function" "apex_links" {
-  name    = "zk-money-apex-links"
+  name    = "${replace(local.apex, ".", "-")}-apex-links"
   runtime = "cloudfront-js-2.0"
-  comment = "zk.money apex: short links to the wallet's pages, the rest to its root"
+  comment = "${local.apex} apex: short links to the wallet's pages, the rest to its root"
   publish = true
   code    = file("${path.module}/function/apex-links.js")
 }
 
 resource "aws_acm_certificate" "apex" {
   provider                  = aws.us_east_1
-  domain_name               = var.domain_name
-  subject_alternative_names = ["www.${var.domain_name}"]
+  domain_name               = local.apex
+  subject_alternative_names = slice(var.hosts, 1, length(var.hosts))
   validation_method         = "DNS"
 
   lifecycle { create_before_destroy = true }
 }
 
-# The apex's validation record is the one the prod tier's *.zk.money certificate already publishes
-# (iac/modules/app-tier/dns.tf), so only www's is created here.
 resource "aws_route53_record" "apex_cert_validation" {
   for_each = {
     for dvo in aws_acm_certificate.apex.domain_validation_options :
-    dvo.domain_name => dvo if dvo.domain_name != var.domain_name
+    dvo.domain_name => dvo if !contains(var.skip_validation_names, dvo.domain_name)
   }
 
-  zone_id = aws_route53_zone.zk_money.zone_id
+  zone_id = var.zone_id
   name    = each.value.resource_record_name
   type    = each.value.resource_record_type
   records = [each.value.resource_record_value]
@@ -48,12 +59,12 @@ resource "aws_cloudfront_distribution" "apex" {
   is_ipv6_enabled = true
   http_version    = "http2and3"
   price_class     = "PriceClass_100"
-  comment         = "zk.money + www: short links and everything else to the wallet"
-  aliases         = local.apex_hosts
+  comment         = var.comment
+  aliases         = var.hosts_live ? var.hosts : []
 
   origin {
     origin_id   = "placeholder"
-    domain_name = "wallet.${var.domain_name}"
+    domain_name = var.wallet_host
 
     custom_origin_config {
       http_port              = 80
@@ -86,5 +97,20 @@ resource "aws_cloudfront_distribution" "apex" {
     acm_certificate_arn      = aws_acm_certificate_validation.apex.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
+  }
+}
+
+# Alias records, not CNAMEs: the apex can't CNAME. Off until the hosts are on this distribution.
+resource "aws_route53_record" "apex" {
+  for_each = var.hosts_live ? toset(flatten([for h in var.hosts : ["${h}/A", "${h}/AAAA"]])) : toset([])
+
+  zone_id = var.zone_id
+  name    = split("/", each.key)[0]
+  type    = split("/", each.key)[1]
+
+  alias {
+    name                   = aws_cloudfront_distribution.apex.domain_name
+    zone_id                = aws_cloudfront_distribution.apex.hosted_zone_id
+    evaluate_target_health = false
   }
 }
