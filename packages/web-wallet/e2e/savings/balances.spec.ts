@@ -198,10 +198,11 @@ const last = (samples: Sample[], key: Figure) =>
 
 /** The figure as a number: its cents and the ticking digits after them are one decimal. */
 const amount = (figure: string) => Number.parseFloat(figure.replace(/[^0-9.-]/g, ""))
+const wholeCents = (figure: string) => Math.floor(amount(figure) * 100 + 1e-6)
 
 /**
- * Where `key` breaks its role: funds `landing` may only climb, to `ceiling` at most (a whole cent
- * above it allows the ticking digits); funds `leaving` may only fall.
+ * Where `key` breaks its role: funds `landing` may only climb, to `ceiling` at most; funds `leaving`
+ * may only fall. A whole cent either way allows the yield, which a re-priced share rounds to a cent.
  */
 function problems(
   samples: Sample[],
@@ -217,7 +218,7 @@ function problems(
     if (value === null || value.includes("•")) continue
     if (prev !== undefined && role === "landing" && amount(value) < amount(prev))
       out.push(`${sample.at}ms ${key}: ${prev} -> ${value} (down)`)
-    if (prev !== undefined && role === "leaving" && amount(value) > amount(prev))
+    if (prev !== undefined && role === "leaving" && wholeCents(value) > wholeCents(prev) + 1)
       out.push(`${sample.at}ms ${key}: ${prev} -> ${value} (up)`)
     if (role === "landing" && amount(value) > max)
       out.push(`${sample.at}ms ${key}: ${value} above ${ceiling}`)
