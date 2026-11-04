@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import type { DesktopTorSetting } from "../state"
 import copy from "./TorSetting.copy"
+import styles from "./TorSetting.module.css"
 
 /**
  * The launcher's Tor setting. It applies at the next launch, so saving a change restarts it. An
@@ -23,7 +24,7 @@ export function TorSetting({
   const pending =
     envWarning || checked === tor.running ? undefined : checked ? copy.pendingOn : copy.pendingOff
   return (
-    <section className="ww-dsettings__section" data-testid="dsettings-tor">
+    <section className={styles.section} data-testid="dsettings-tor">
       <h2>{copy.title}</h2>
       <p className="ww-dsettings__hint">{copy.intro}</p>
       <label className="ww-dsettings__switch">
@@ -39,7 +40,7 @@ export function TorSetting({
         {state}
         {pending && ` ${pending}`}
       </p>
-      <ul className="ww-dsettings__hint ww-dsettings__list">
+      <ul className={`ww-dsettings__hint ${styles.list}`}>
         {copy.changes.map((line) => (
           <li key={line}>{line}</li>
         ))}

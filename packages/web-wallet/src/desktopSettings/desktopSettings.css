@@ -98,15 +98,6 @@
   margin-top: 5px;
   accent-color: #ad33ff;
 }
-.ww-dsettings__section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-dsettings__list {
-  margin: 0;
-  padding-left: 20px;
-}
 .ww-dsettings__actions {
   display: flex;
   flex-direction: column;

@@ -6,16 +6,7 @@ import { Network } from "@obsidion/core/constants"
 import type { DesktopSettingsState } from "../../src/desktopSettings/state"
 import copy from "../../src/desktopSettings/TorSetting/TorSetting.copy"
 
-vi.mock("@obsidion/web-ds", () => ({
-  Icon: () => null,
-  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
-    <button data-testid="dsettings-save" onClick={onClick}>
-      {title}
-    </button>
-  ),
-}))
-
-const { DesktopSettingsScreen } = await import("../../src/desktopSettings/DesktopSettingsScreen")
+import { DesktopSettingsScreen } from "../../src/desktopSettings/DesktopSettingsScreen"
 
 const OFF = { saved: false, running: false, state: null }
 const ON = { saved: true, running: true, state: "connected" as const }
@@ -48,7 +39,9 @@ async function mount(s: DesktopSettingsState) {
 const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
 const torSwitch = () => byId("dsettings-tor")!.querySelector<HTMLInputElement>("input")!
 const torState = () => byId("dsettings-tor-state")?.textContent
-const save = () => act(async () => (byId("dsettings-save") as HTMLButtonElement).click())
+const saveButton = () =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Save & relaunch"))!
+const save = () => act(async () => saveButton().click())
 const toggle = () => act(() => torSwitch().click())
 
 beforeEach(() => {
@@ -89,13 +82,14 @@ describe("the Tor setting", () => {
     relaunchStatus = "restarting"
     await mount(state())
     toggle()
-    expect(torState()).toBe(`${copy.state.off} ${copy.pendingOn}`)
+    expect(torState()).toBe([copy.state.off, copy.pendingOn].join(" "))
     await save()
     expect(calls.map((c) => c.path)).toEqual([
       "/desktop-settings/save",
       "/desktop-settings/relaunch",
     ])
     expect(calls[0].body.torEnabled).toBe(true)
+    // slice-check-ignore: the screen's status lines have no copy module yet
     expect(byId("dsettings-status")!.textContent).toContain("Restarting zk.money Desktop")
   })
 
