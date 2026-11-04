@@ -157,12 +157,7 @@ describe("versions", () => {
     const doc = stagingDoc()
     const version = doc.versions["0.0.2"]
 
-    for (const field of [
-      "nodeUrl",
-      "l1RpcUrl",
-      "accountServiceUrl",
-      "paylinkDomain",
-    ]) {
+    for (const field of ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "paylinkDomain"]) {
       expect(version[field]).toMatch(/^https?:\/\//)
       delete version[field]
       expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
@@ -286,8 +281,25 @@ describe("versions", () => {
         /assets/,
       ],
       ["has a malformed portal", [DAI, { ...sUSDS, portal: "0x1234" }], /assets/],
+      [
+        "names an asset by neither a symbol nor a tag",
+        [DAI, { ...sUSDS, symbol: "Steak-USDC" }],
+        /assets/,
+      ],
+      [
+        "names an asset by a tag over 32",
+        [DAI, { ...sUSDS, symbol: `v${"-x".repeat(16)}` }],
+        /assets/,
+      ],
     ])("refuses a version whose assets %s", (_, assets, error) => {
       expect(() => parseConfigProfile(withAssets(assets))).toThrow(error)
+    })
+
+    it("names a vault's share asset by its tag", () => {
+      const tagged = { ...sUSDS, symbol: "steakhouse-prime-usdc" }
+      expect(parseConfigProfile(withAssets([DAI, tagged])).versions["0.0.2"]).toMatchObject({
+        assets: [DAI, tagged],
+      })
     })
 
     it("requires each asset's oxide cut on mainnet", () => {

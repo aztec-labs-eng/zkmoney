@@ -78,7 +78,7 @@ export interface SandboxProfileInputs {
   /** Parsed sandbox oxide manifest. */
   manifest: unknown
   endpoints: SandboxEndpoints
-  /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
+  /** The ERC-20 symbol of an L1 token: the profile names each other bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
   /** sandbox-env's `vaults.json`, which names each vault position `fea-vault-<tag>-<label>`. */
   vaults?: readonly SandboxVaultName[]
@@ -231,11 +231,14 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       "sandbox profile: the deployment has other bridges and no reader for their symbols",
     )
   }
+  // A vault's own share bridge is named by its tag: two vaults' shares may share a symbol.
+  const vaultTag = (bridge: { id?: string }) =>
+    input.vaults?.find(({ tag }) => bridge.id === `brg-${tag}-${deployment.label}`)?.tag
   const assets = [
     { symbol: WALLET_TOKEN_SYMBOL, ...pinned({ portal, gitSha: tuple.gitSha }) },
     ...(await Promise.all(
       others.map(async (bridge) => ({
-        symbol: await input.readSymbol!(bridge.underlying),
+        symbol: vaultTag(bridge) ?? (await input.readSymbol!(bridge.underlying)),
         ...pinned(bridge.tuple),
       })),
     )),

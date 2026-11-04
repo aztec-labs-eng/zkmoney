@@ -534,8 +534,15 @@ describe("assets", () => {
       { tag: "svdai", name: "Sandbox Vault", riskText: "Mock risk." },
       { tag: "sky", name: "Sky Savings (route)", riskText: "Sky risk." },
     ]
-    const symbols = async (t: string) => (t === VAULT ? "svDAI" : readSymbol(t))
+    // The vault's share has sUSDS's symbol; its own bridge's asset takes the vault's tag.
+    const symbols = async (t: string) => (t === VAULT ? "sUSDS" : readSymbol(t))
     const version = liveVersion(await build({ manifest, readSymbol: symbols, vaults }))
+    expect(version.assets?.map((asset) => [asset.symbol, asset.portal])).toEqual(
+      expect.arrayContaining([
+        ["sUSDS", SKY_PORTAL],
+        ["svdai", VAULT_PORTAL],
+      ]),
+    )
     expect(version.positions).toEqual([
       expect.objectContaining({
         featureId: "fea-vault-svdai-v4",
