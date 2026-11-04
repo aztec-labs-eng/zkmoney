@@ -15,6 +15,26 @@ export type OperationState = "local" | "sent" | "settled" | "failed"
 export type OperationFailureCause = "interrupted" | "dropped"
 
 /**
+ * The fields only an operation holds. A domain record that names its operation by `operationId`
+ * declares none of them: see {@link DomainRecord}.
+ */
+export type Lifecycle =
+  | "state"
+  | "status"
+  | "detailedStatus"
+  | "progress"
+  | "failure"
+  | "error"
+  | "cause"
+  | "startedAt"
+  | "endedAt"
+  | "startTime"
+  | "endTime"
+
+/** A record type that keeps its domain facts and leaves the lifecycle to its operation. */
+export type DomainRecord<T extends { [K in keyof T]: K extends Lifecycle ? never : unknown }> = T
+
+/**
  * The one record of a user-started transaction, from its first proof to its fate on chain. Every
  * surface that says whether the tab may close (the flow's modal, the bell, the leave guard) reads
  * it, the notifications panel lists it running and ended, and one boot pass settles it after a

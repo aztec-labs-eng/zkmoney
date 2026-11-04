@@ -27,7 +27,6 @@ import {
   WATCH_CHECK_MS,
   watchCheckDue,
   type MovedTokenRow,
-  type PaylinkTransaction,
   type PreviousAccountWatch,
   type PreviousMoveDeps,
   type PreviousMoveResult,
@@ -498,14 +497,14 @@ export class PreviousAccountWatcher {
     const deposits = openedSession.get()?.sipaDeposits
     const records = deposits && (await bestEffort("unknown", deposits.byRecipient(address)))
     const recordHolds = !!records?.some((record) => recordHoldsMoney(record, previous.row, dust))
-    const activity = openedSession.get()?.activity
-    const links = activity
-      ? await loadRecords(activity.query("link", {})).catch((err: unknown) => {
+    const paylinks = openedSession.get()?.paylinks
+    const links = paylinks
+      ? await loadRecords(paylinks.view).catch((err: unknown) => {
           console.warn("[previousAccount] paylink rows unread", err)
           return undefined
         })
       : undefined
-    const refunding = !!links?.some((row) => refundOnItsWay(row as PaylinkTransaction, address))
+    const refunding = !!links?.some((link) => refundOnItsWay(link, address))
     const observation = {
       completed: passCompleted && complete && !!links && !!records,
       held: read.some(holds) || recordHolds || refunding,

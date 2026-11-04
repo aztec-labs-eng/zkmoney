@@ -1,14 +1,16 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  PaylinkClaimReconciler,
   bestEffort,
   checkSpentViaPaylinkService,
   createTransferEventSource,
   memoryStore,
   rebuildPaylinks,
+  sweepLinks,
   task,
   within,
   type Activity,
+  type Operations,
+  type Paylinks,
   type After,
   type Database,
   type ReadonlyStore,
@@ -99,6 +101,8 @@ export function paylinkSweep(
 
 export interface ChainPassDeps {
   activity: Activity
+  paylinks: Paylinks
+  operations: Pick<Operations, "view">
   db: Database
   /** The cached master secret; undefined while the account is locked, which skips the rebuild. */
   secretKey(): Promise<Fr | undefined>
@@ -132,15 +136,22 @@ export const chainPass =
           paylinkService,
           linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
           store: deps.activity,
+          links: deps.paylinks,
           db: deps.db,
           token: { address: info.address, symbol: info.symbol, decimals: info.decimals },
         })
         return complete
       },
       reconcile: (signal) =>
-        new PaylinkClaimReconciler({
-          checkSpent: checkSpentViaPaylinkService(paylinkService),
-          storage: deps.activity,
-        }).reconcile(wallet.networkId, signal),
+        sweepLinks(
+          {
+            checkSpent: checkSpentViaPaylinkService(paylinkService),
+            links: deps.paylinks,
+            operations: deps.operations,
+            activity: deps.activity,
+          },
+          wallet.networkId,
+          signal,
+        ),
     }
   }

@@ -64,6 +64,7 @@ vi.mock("../../../src/session/session", async () => {
   const none = { records: [], hydrated: true }
   const sources = {
     rows: [],
+    links: [],
     oldVersionWithdrawals: [],
     deposits: { records: [], loaded: true, failed: false },
     withdrawals: none,

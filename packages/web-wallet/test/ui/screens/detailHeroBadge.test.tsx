@@ -12,7 +12,7 @@ import type { Hex } from "viem"
 import {
   PAYLINK_STATUS_LABEL,
   type PaylinkStatusKind,
-  type PaylinkTransaction,
+  type PaylinkRecord,
   type TransactionStatus,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -60,7 +60,7 @@ const creatorRow = (
     fromClaimable: 0,
     untilClaimable: Math.floor(CREATED_MS / 1000) + 86_400,
     token: { symbol: "DAI", amount: 30 },
-  } as unknown as PaylinkTransaction,
+  } as unknown as PaylinkRecord,
 })
 
 const withdrawal = (phase: WithdrawalRecord["phase"]): WithdrawalRecord =>

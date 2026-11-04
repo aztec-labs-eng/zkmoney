@@ -39,16 +39,12 @@ export {
   PaylinkWindowClosedError,
 } from "./refundRevert"
 export {
-  PaylinkClaimReconciler,
   checkSpentViaPaylinkService,
   demotePaylinkClaim,
   markPaylinkMigrated,
+  sweepLinks,
 } from "./PaylinkClaimReconciler"
-export type {
-  CheckSpent,
-  ReconcilerStorage,
-  PaylinkClaimReconcilerDeps,
-} from "./PaylinkClaimReconciler"
+export type { CheckSpent, LinkSweepDeps, SpendCheckInput } from "./PaylinkClaimReconciler"
 export {
   PendingPaylinkMigrationStore,
   PENDING_PAYLINK_MIGRATION_STORAGE_KEY,

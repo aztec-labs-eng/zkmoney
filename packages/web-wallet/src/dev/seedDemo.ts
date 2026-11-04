@@ -8,14 +8,17 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
   BalanceStorage,
   ContactStorage,
   TokenStorage,
+  fundingOf,
   readIdentity,
+  recordOf,
+  type PaylinkTransaction,
   type SipaDeposit,
   type Transaction,
   type WithdrawalRecord,
@@ -137,10 +140,20 @@ async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
 }
 
-/** Past-dated history, written as the rows themselves so every fixture keeps its own time. */
+/**
+ * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
+ * link's row files its link and keeps its funding transfer.
+ */
 async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { activity } = session()
-  for (const row of rows) await activity.insertPending({ ...row, networkId: DEMO_NETWORK_ID })
+  const { activity, paylinks } = session()
+  for (const tx of rows) {
+    const row = { ...tx, networkId: DEMO_NETWORK_ID }
+    const link = row as PaylinkTransaction
+    if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
+      await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
+      await activity.insertPending({ ...fundingOf(row), networkId: DEMO_NETWORK_ID })
+    } else await activity.insertPending(row)
+  }
 }
 
 async function seedContactsAndRequests(

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createActivity,
+  createPaylinks,
+  fundingOf,
+  recordOf,
   encodeRecord,
   loadRecords,
   memoryBackend,
@@ -220,12 +223,13 @@ describe("switchSession", () => {
       expect(await bellRows(db)).toEqual(["0xold"])
     })
   })
-  it("holds for Home its window, pending rows and escrowed links, never an old settled link", async () => {
+  it("holds for Home its window and pending rows, and every link apart from its funding row", async () => {
     const { db } = page()
     const now = Date.now()
     const activity = createActivity({ db: db.scoped("a.") })
-    const link = (txHash: string, over: object) =>
-      activity.record({
+    const paylinks = createPaylinks({ db: db.scoped("a."), activity })
+    const link = async (txHash: string, over: object) => {
+      const row = {
         id: txHash,
         networkId: "0xnet",
         action: "Pay To Email",
@@ -236,8 +240,12 @@ describe("switchSession", () => {
         token,
         amountAtomic: 1n,
         timestamp: now - 90 * 24 * 60 * 60 * 1000,
+        payToEmailSecret: txHash,
         ...over,
-      } as never)
+      } as never
+      await paylinks.put(recordOf(row))
+      await activity.record(fundingOf(row))
+    }
     await link("0xescrowed", {})
     await link("0xclaimed", { isClaimed: true, claimedAt: now - 60 * 24 * 60 * 60 * 1000 })
     for (let i = 0; i < 12; i++) {
@@ -258,9 +266,11 @@ describe("switchSession", () => {
     const stop = open.feed.subscribe(() => {})
     await vi.waitFor(() => expect(open.feed.get().rows.loaded).toBe(true))
     const ids = open.feed.get().rows.records.map((row) => row.id)
-    expect(ids).toHaveLength(11)
-    expect(ids).toContain("0xescrowed")
-    expect(ids).not.toContain("0xclaimed")
+    expect(ids).toHaveLength(10)
+    expect(ids).not.toContain("0xescrowed")
+    await vi.waitFor(() => expect(open.feed.get().links.loaded).toBe(true))
+    const links = open.feed.get().links.records.map((l) => l.txHash)
+    expect(links.sort()).toEqual(["0xclaimed", "0xescrowed"])
     stop()
   })
 })

@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client"
 import {
   clearRefundInFlight,
   markRefundInFlight,
+  type PaylinkRecord,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
@@ -240,7 +241,7 @@ describe("TxDetailModal", () => {
       paylink,
       untilClaimable: Math.floor(Date.now() / 1000) + 86_400,
       ...over,
-    } as PaylinkTransaction,
+    } as unknown as PaylinkRecord,
   })
 
   it("pending creator paylink: the banner follows the link's operation, not the row", async () => {

@@ -105,9 +105,9 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { db, activity, paylinks, withdrawals, sipaDeposits, notifications, milestones } = core
   const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const reads = activityReads(activity)
+  const reads = activityReads(activity, paylinks)
   const requests = createRequests({
     db,
     payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
@@ -118,8 +118,8 @@ function views(core: SessionCore) {
     })),
     legacyUnlisted,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
-  const rows = bellRows(activity, notifications, reads.open)
+  const base = feedBase(requests, withdrawals, sipaDeposits, processing, paylinks, core.operations)
+  const rows = bellRows(activity, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
     rows,
@@ -128,8 +128,8 @@ function views(core: SessionCore) {
     core.registrations.view,
     core.operations,
   )
-  // Home: the window, with every pending row, escrowed link and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
+  // Home: the window, with every pending row and request payment.
+  const homeRows = mergedRows([activity.view, reads.pending, reads.paying])
   return {
     requests,
     reads,
@@ -226,6 +226,8 @@ export function sessionTasks(
       { wallet, account, token, contractService },
       chainPass({
         activity,
+        paylinks: core.paylinks,
+        operations: core.operations,
         db,
         secretKey: () => deps.auth.getSecretKey(),
         endpointScope: () => deps.endpointScope,

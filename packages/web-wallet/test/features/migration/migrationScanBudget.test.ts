@@ -19,6 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  memoryStore,
   registrationCommitments,
   resetDeploymentScanRangeForTests,
 } from "@obsidion/front-core"
@@ -182,6 +183,8 @@ vi.mock("../../../src/session/session", () => ({
     namespace: { id: "acct" },
     device: { get: () => ({ storageId: "acct" }) },
     activity: { all: async () => [] },
+    paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+    operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
     withdrawals: { ready: Promise.resolve(), all: async () => [] },
     notifications: {},
     auth: { getSecretKey: async () => "0x01" },

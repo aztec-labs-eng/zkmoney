@@ -51,7 +51,13 @@ import type {
   PaylinkTransaction,
   TokenTransaction,
   Transaction,
+  TransactionStatus,
 } from "../types/transactions"
+import { FUNDING_STATUS, operationIndex, withOperation } from "./operations"
+import type { Funding, OperationIndex } from "./operations"
+import type { OperationRecord } from "./operationTransition"
+import type { PaylinkRecord } from "./paylinkTransition"
+import { fundingKeys, isLinkFunding } from "./paylinks"
 import { normalizeTag } from "../utils/normalizeTag"
 import { isZeroAddress, validateAddress } from "../utils/validate"
 import {
@@ -82,10 +88,14 @@ export interface Money {
 /** The stored records the feed reads, and wall time. */
 export interface FeedSources {
   /**
-   * The activity rows the feed lists, with every pending row, paylink row and request payment, so
-   * lookups by hash, link or request find theirs. `loaded` once every read landed.
+   * The transfers the feed lists, with every pending one and
+   * request payment, so lookups by hash or request find theirs. `loaded` once every read landed.
    */
   rows: RecordSet<Transaction>
+  /** The links the feed lists; their funding transfers among `rows` show as the link. */
+  links: RecordSet<PaylinkRecord>
+  /** Every operation: a link's funding and refund state are its operations'. */
+  operations: RecordSet<OperationRecord>
   /** The time of the oldest row listed while older rows are not read: older items wait for them. */
   cutoff?: number
   requests: readonly PaymentRequest[]
@@ -164,9 +174,19 @@ export type FeedItem = Base &
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
         counterpartyTag?: string
+        /** A claim of a link: what its row shows. */
         link?: PaylinkRowView
-        paylinkStatus?: PaylinkStatusKind
-        refundStatus?: Transaction["status"]
+      }
+    | {
+        kind: "link"
+        link: PaylinkRecord
+        funding: Funding
+        /** The operation that funded it, while this device keeps it. */
+        op?: OperationRecord
+        amount: Money
+        view: PaylinkRowView
+        paylinkStatus: PaylinkStatusKind
+        refundStatus?: TransactionStatus
         creatorAction?: CreatorLinkAction
       }
     | { kind: "upgrade"; run: UpgradeRun }
@@ -324,51 +344,92 @@ type VisibleTx = TokenTransaction | FaucetTransaction | PaylinkTransaction
 const isVisible = (tx: Transaction): tx is VisibleTx =>
   "token" in tx && tx.token != null && VISIBLE_ACTIONS.has(tx.action)
 
-function txItems(
-  rows: readonly Transaction[],
-  requests: readonly PaymentRequest[],
-  directory: TxContactDirectory,
+/** The state of the transaction `txHash`, as its operation or its row has it. */
+function statusOf(
+  txHash: string | undefined,
+  ops: OperationIndex,
+  rows: ReadonlyMap<string, TransactionStatus>,
+): TransactionStatus | undefined {
+  if (!txHash) return undefined
+  const { op, funding } = withOperation({ txHash }, ops)
+  return op ? FUNDING_STATUS[funding] : rows.get(lower(txHash))
+}
+
+function linkItems(
+  links: readonly PaylinkRecord[],
+  ops: OperationIndex,
+  statusByHash: ReadonlyMap<string, TransactionStatus>,
   sources: Pick<FeedSources, "refunding" | "now">,
   ctx: Pick<FeedContext, "chainNowSec" | "activeNetworkId" | "account">,
 ): FeedItem[] {
   const { chainNowSec } = ctx
+  const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
+  return links.map((link): FeedItem => {
+    const { op, funding } = withOperation(link, ops)
+    const status = FUNDING_STATUS[funding]
+    const linkStatus = paylinkStatusFor(link, clockSec)
+    const refundStatus = statusOf(link.refundTxHash, ops, statusByHash)
+    const view = paylinkRowView(link, {
+      status,
+      create: true,
+      linkStatus,
+      offer:
+        chainNowSec != null
+          ? creatorLinkAction(link, status, {
+              nowSec: chainNowSec,
+              liveStatus: linkStatus,
+              account: ctx.account,
+            })
+          : null,
+      refundStatus,
+      refundStarting: sources.refunding.has(link.payToEmailSecret),
+      retired: isOtherRollupLink(link, ctx.activeNetworkId),
+      nowSec: clockSec,
+    })
+    const paylinkStatus = view.refunded ? "refunded" : linkStatus
+    return {
+      kind: "link",
+      id: link.txHash ? lower(link.txHash) : link.id,
+      ts: link.timestamp,
+      direction: "out",
+      pending: status === "pending" || (status === "success" && paylinkStatus === "awaitingClaim"),
+      link,
+      funding,
+      op,
+      amount: { atomic: link.amountAtomic, decimals: link.token?.decimals ?? DEFAULT_DECIMALS },
+      view,
+      paylinkStatus,
+      refundStatus,
+      creatorAction: view.recovery ?? undefined,
+    }
+  })
+}
+
+function txItems(
+  rows: readonly Transaction[],
+  requests: readonly PaymentRequest[],
+  directory: TxContactDirectory,
+  funded: ReadonlySet<string>,
+  nowSec: number,
+): FeedItem[] {
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
     requests.flatMap((r) =>
       isPaidLink(r) && r.fulfillmentTxHash ? [lower(r.fulfillmentTxHash)] : [],
     ),
   )
-  const statusByHash = new Map(
-    rows.flatMap((tx) => (tx.txHash ? [[tx.txHash, tx.status] as const] : [])),
-  )
-  const clockSec = chainNowSec ?? Math.floor(sources.now / 1000)
   return rows
     .filter(isVisible)
+    .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
+      // A created link's row with no link record: one an older build never finished.
       const create = tx.action === PaylinkActionEnum.PAY
-      const isLink = create || tx.action === PaylinkActionEnum.CLAIM
-      const link = isLink ? (tx as PaylinkTransaction) : undefined
-      const linkStatus = create ? paylinkStatusFor(link!, clockSec) : undefined
-      const refundStatus = link?.refundTxHash ? statusByHash.get(link.refundTxHash) : undefined
-      const view = link
-        ? paylinkRowView(link, {
-            linkStatus,
-            offer:
-              linkStatus && chainNowSec != null
-                ? creatorLinkAction(link, {
-                    nowSec: chainNowSec,
-                    liveStatus: linkStatus,
-                    account: ctx.account,
-                  })
-                : null,
-            refundStatus,
-            refundStarting: sources.refunding.has(link.payToEmailSecret ?? ""),
-            retired: isOtherRollupLink(link, ctx.activeNetworkId),
-            nowSec: clockSec,
-          })
-        : undefined
+      const view =
+        create || tx.action === PaylinkActionEnum.CLAIM
+          ? paylinkRowView(tx as PaylinkTransaction, { status: tx.status, create, nowSec })
+          : undefined
       let contact: ContactRow | undefined
       let counterpartyTag: string | undefined
       if (!view && tx.action === "send") {
@@ -386,23 +447,17 @@ function txItems(
         counterpartyTag =
           from && !validateAddress(from) ? normalizeTag(from) ?? undefined : undefined
       }
-      const paylinkStatus = view?.refunded ? "refunded" : linkStatus
-      const out = tx.action === "send" || create
       return {
         kind: "tx",
         id: tx.txHash || tx.id,
         ts: tx.timestamp,
-        direction: out ? "out" : "in",
-        pending:
-          tx.status === "pending" || (tx.status === "success" && paylinkStatus === "awaitingClaim"),
+        direction: tx.action === "send" || create ? "out" : "in",
+        pending: tx.status === "pending",
         tx,
         amount: { atomic: tx.amountAtomic, decimals: tx.token?.decimals ?? DEFAULT_DECIMALS },
         contact,
         counterpartyTag: contact?.addressKind === "aztec-l2" ? contact.tag : counterpartyTag,
         link: view,
-        paylinkStatus,
-        refundStatus,
-        creatorAction: view?.recovery ?? undefined,
       }
     })
 }
@@ -758,9 +813,18 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     withdrawals.filter((r) => r.intent === "registration").map((r) => lower(r.recipient)),
   )
   const { registration } = ctx
+  const ops = operationIndex(sources.operations.records)
+  const links = sources.links.records
+  const statusByHash = new Map(
+    rows.flatMap((tx) => (tx.txHash ? [[lower(tx.txHash), tx.status] as const] : [])),
+  )
+  // A listed link's funding transfer shows as the link.
+  const funded = fundingKeys(links)
+  const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now),
-    ...txItems(rows, sources.requests, directory, sources, ctx),
+    ...linkItems(links, ops, statusByHash, sources, ctx),
+    ...txItems(rows, sources.requests, directory, funded, clockSec),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",
@@ -822,6 +886,10 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
     hydrated:
       sources.rows.loaded &&
       !sources.rows.failed &&
+      sources.links.loaded &&
+      !sources.links.failed &&
+      sources.operations.loaded &&
+      !sources.operations.failed &&
       sources.requestsLoaded !== false &&
       sources.deposits.loaded &&
       !sources.deposits.failed &&
@@ -850,7 +918,15 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       hydrated: sources.moves.hydrated,
       ledger: sources.moves.hydrated ? savingsLedger([...moves], burns) : undefined,
     },
-    csv: { transactions: rows, items: bridge, requests: sources.requests },
+    csv: {
+      transactions: rows,
+      links: links.map((link) => ({
+        link,
+        status: FUNDING_STATUS[withOperation(link, ops).funding],
+      })),
+      items: bridge,
+      requests: sources.requests,
+    },
     savingsCsv: { moves, burns },
   }
 }

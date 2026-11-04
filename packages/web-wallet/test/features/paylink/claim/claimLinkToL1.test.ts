@@ -3,6 +3,7 @@
  * withdrawal: the burn pays the planned escrow, the sdk pairs its swap with the release in the same
  * tx, and the record carries the escrow args plus the confirm-time quote the detail sheet renders.
  */
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
@@ -43,6 +44,16 @@ const link = () => ({
   rollupVersion: 1,
 })
 const linkParams = link()
+/** A create's link as the sdk prepares it. */
+const prepared = {
+  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+  secret: Fr.random(),
+  fallbackSecret: Fr.random(),
+  fallbackKeyHash: Fr.random(),
+  classId: Fr.ZERO,
+  chainId: 31337,
+  rollupVersion: 1,
+}
 // The escrow note the burn spends; the link itself carries no amount.
 let escrowAmount = parseUnits("120", 18)
 
@@ -457,9 +468,10 @@ describe("a link's submit boundary", () => {
   const flows = [
     {
       name: "a create",
-      key: "activity",
+      key: "operations",
       sdk: sends.createSponsoredPaylink,
       at: 2,
+      prepared,
       result: L2_TX,
       send: () => createSponsoredLink(on(), "25"),
     },
@@ -501,9 +513,9 @@ describe("a link's submit boundary", () => {
     const db = watchWalletDb()
     let heldAtNode: boolean | undefined
     sdk.mockImplementationOnce(async (...args: unknown[]) => {
-      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, () => {
-        heldAtNode = db.holds(key, L2_TX)
-      })
+      const options = args[at] as WalletSendOptions
+      const prepared = "prepared" in flow ? flow.prepared : undefined
+      await sendLikeTheWallet(options, L2_TX, () => (heldAtNode = db.holds(key, L2_TX)), prepared)
       return result as never
     })
     await run(send)
@@ -515,7 +527,8 @@ describe("a link's submit boundary", () => {
     watchWalletDb().refuse(key, L2_TX)
     const sent = vi.fn()
     sdk.mockImplementationOnce(async (...args: unknown[]) => {
-      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent)
+      const prepared = "prepared" in flow ? flow.prepared : undefined
+      await sendLikeTheWallet(args[at] as WalletSendOptions, L2_TX, sent, prepared)
       return result as never
     })
     const err = await run(send)

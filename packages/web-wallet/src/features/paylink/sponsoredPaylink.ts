@@ -23,8 +23,11 @@ import {
   broadcastJob,
   isRefundInFlight,
   withdrawalFailure,
+  linkIdFor,
+  linkIdOf,
   loadRecords,
   paylinkIdentity,
+  type PaylinkRecord,
   type Write,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
@@ -50,6 +53,7 @@ import {
   ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
+  type PaylinkParams,
   type ObsidionWallet,
   type RegisteredTeeSigner,
   type TokenService,
@@ -69,8 +73,7 @@ import {
   parseEscrowAmount,
   PaylinkWindowClosedError,
   toFailure,
-  type PaylinkTransaction,
-  type Transaction,
+  type TokenInTxService,
   newWithdrawalLocalId,
   upsertSavedL1WalletContact,
   type AddressScreener,
@@ -96,7 +99,7 @@ import {
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session } from "../../session/session"
+import { session, type Session } from "../../session/session"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import {
@@ -261,43 +264,50 @@ async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> 
   walletStorage.setItem(PENDING_DEPOSITS_KEY, JSON.stringify(remaining))
 }
 
+/** The wallet token as a link's record, and its claim's or refund's row, show it. */
+async function linkToken(
+  deps: SponsoredPaylinkDeps,
+  amount: { atomic: bigint; human: number } | undefined,
+): Promise<TokenInTxService> {
+  const token = await deps.tokenService.fetchTokenInformation()
+  return {
+    symbol: token.symbol,
+    name: token.name,
+    address: token.address,
+    logo: "",
+    amount: amount?.human ?? 0,
+    decimals: token.decimals,
+    // Single USD-pegged asset; the activity feed multiplies amount × price.
+    price: 1,
+    hasUnknownAmount: amount === undefined,
+  }
+}
+
 /**
- * A link's activity row: pending before sign/prove, keyed by its operation, its txHash written at
- * the submit boundary (`saveRowTxHash`), paylink fields patched after. The flow settles it as soon
- * as the sponsored call resolves, or the chain does after a reload.
+ * A claim's or refund's activity row: pending before sign/prove, keyed by its operation, its txHash
+ * written at the submit boundary. The flow settles it as soon as the sponsored call resolves, or
+ * the chain does after a reload.
  */
 export async function startPaylinkRow(
+  stores: LinkStores,
   deps: SponsoredPaylinkDeps,
-  kind: "paylink-create" | "paylink-claim" | "paylink-refund",
-  action: PaylinkActionEnum.PAY | PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
+  kind: "paylink-claim" | "paylink-refund",
+  action: PaylinkActionEnum.CLAIM | PaylinkActionEnum.CLAIM_BACK,
   amount: { atomic: bigint; human: number } | undefined,
-  opts?: { flavor?: LinkFlavor; to?: string; memo?: string; operationId?: string },
+  opts: { flavor: LinkFlavor; operationId: string },
 ): Promise<{ operationId: string }> {
-  const token = await deps.tokenService.fetchTokenInformation()
-  // One id for the row and the wallet call both: the submit boundary's hash is matched by it.
-  const operationId = opts?.operationId ?? nextOperationId(kind)
+  const token = await linkToken(deps, amount)
+  const { operationId } = opts
   const now = Date.now()
-  await session().activity.insertPending({
+  await stores.activity.insertPending({
     id: operationId,
     operationId,
     networkId: deps.wallet.networkId,
     action,
     emailPaymentAction: action,
-    flavor: opts?.flavor ?? "direct",
+    flavor: opts.flavor,
     kind,
-    ...(opts?.to !== undefined ? { to: opts.to } : {}),
-    ...(opts?.memo !== undefined ? { memo: opts.memo } : {}),
-    token: {
-      symbol: token.symbol,
-      name: token.name,
-      address: token.address,
-      logo: "",
-      amount: amount?.human ?? 0,
-      decimals: token.decimals,
-      // Single USD-pegged asset; the activity feed multiplies amount × price.
-      price: 1,
-      hasUnknownAmount: amount === undefined,
-    },
+    token,
     amountAtomic: amount?.atomic ?? 0n,
     timestamp: now,
     status: "pending",
@@ -316,62 +326,108 @@ function linkSummary(amount: string | number | null | undefined): string {
   return amount == null ? "Paylink" : `$${amount} paylink`
 }
 
-/** The row's `onTxHash`: the hash is saved before the node takes the tx, so a reload finds it. */
-function saveRowTxHash(operationId: string) {
-  return async (txHash: string): Promise<void> => {
-    await session().activity.setHash(operationId, txHash)
-  }
-}
+/** The stores a link's writes commit to together. */
+export type LinkStores = Pick<Session, "activity" | "paylinks" | "operations" | "db">
 
-type PaylinkRowFields = Partial<
-  Pick<
-    PaylinkTransaction,
-    | "payToEmailSecret"
-    | "paylink"
-    | "fallbackSecret"
-    | "fromClaimable"
-    | "untilClaimable"
-    | "refundableUntil"
-  >
->
+type PaylinkRowFields = Pick<
+  PaylinkRecord,
+  "fallbackSecret" | "fromClaimable" | "untilClaimable" | "refundableUntil" | "paylink"
+> & { payToEmailSecret: string }
 
-function patchPaylinkRow(operationId: string, fields: PaylinkRowFields, w?: Write) {
-  return session().activity.patch(operationId, (row) => ({ ...row, ...fields } as Transaction), w)
-}
+/** What a create knows of its link before the link's secrets exist. */
+export type LinkDraft = Omit<PaylinkRecord, "id" | keyof PaylinkRowFields>
 
-/** Saves a prepared link on its row before signing, so a funded link keeps its refund details. */
-export async function savePreparedLink(
+/** The link this operation creates, once prepared. */
+async function linkOfOperation(
+  { paylinks }: LinkStores,
   operationId: string,
+): Promise<PaylinkRecord | undefined> {
+  const [link] = await loadRecords(paylinks.query("operation", operationId.toLowerCase()))
+  return link
+}
+
+/** Runs `fn` in one write, once the activity and link stores are open. */
+async function writing<T>(
+  { activity, operations, paylinks, db }: LinkStores,
+  fn: (w: Write) => Promise<T>,
+): Promise<T> {
+  await Promise.all([activity.ready, operations.ready, paylinks.ready])
+  return db.write(fn)
+}
+
+/**
+ * Files a prepared link before signing, so a funded link keeps its refund details. An earlier
+ * create that never sent can leave a link at the same slot: this one takes its place.
+ */
+export async function savePreparedLink(
+  stores: LinkStores,
+  draft: LinkDraft,
   fields: PaylinkRowFields,
 ): Promise<void> {
-  await patchPaylinkRow(operationId, fields)
+  const { paylinks } = stores
+  const id = linkIdOf({ ...draft, ...fields })
+  await writing(stores, async (w) => {
+    if (await paylinks.get(id, w)) await paylinks.remove(id, w)
+    await paylinks.put({ ...draft, ...fields, id }, w)
+  })
 }
 
-/** Settles the row once the link's tx is out; a failed save is logged, never the flow's failure. */
-export async function finishPaylinkRow(
-  operationId: string,
-  txHash: string,
-  paylinkFields?: PaylinkRowFields,
-): Promise<void> {
-  const { activity, db } = session()
-  const settle = async () => {
-    await activity.ready
-    await db.write(async (w) => {
-      if (paylinkFields) await patchPaylinkRow(operationId, paylinkFields, w)
-      await activity.apply(operationId, { type: "settled", at: Date.now(), txHash }, w)
+/**
+ * The create's `onTxHash`: its operation and its link take the hash in one write, before the node
+ * takes the tx, so a reload finds both.
+ */
+export function saveLinkTxHash(stores: LinkStores, operationId: string) {
+  return async (txHash: string): Promise<void> => {
+    const { operations, paylinks } = stores
+    const link = await linkOfOperation(stores, operationId)
+    await writing(stores, async (w) => {
+      const held = link && ((await paylinks.apply(link.id, { type: "sent", txHash }, w)) ?? link)
+      const sent = await operations.apply(operationId, { type: "sent", txHash }, w)
+      if (!sent || held?.txHash !== txHash)
+        throw new WalletError("invariant", "paylink create: no record for its hash")
     })
   }
-  await bestEffort("unknown", settle())
 }
 
-export async function failPaylinkRow(operationId: string, error: unknown): Promise<void> {
-  const { activity, db } = session()
+/** Settles a claim's or refund's row once its tx is out; a failed save is logged. */
+export async function finishPaylinkRow(
+  stores: LinkStores,
+  operationId: string,
+  txHash: string,
+): Promise<void> {
+  const settle = stores.activity.settle(operationId, txHash)
+  await bestEffort("unknown", settle)
+}
+
+/**
+ * Puts the create's tx-bearing `paylink` on its link once the tx is out; a failed save is logged,
+ * never the flow's failure.
+ */
+export async function fundLink(
+  stores: LinkStores,
+  operationId: string,
+  paylink: string,
+): Promise<void> {
+  const fund = async () => {
+    const link = await linkOfOperation(stores, operationId)
+    if (link) await stores.paylinks.apply(link.id, { type: "funded", paylink })
+  }
+  await bestEffort("unknown", fund())
+}
+
+export async function failPaylinkRow(
+  stores: LinkStores,
+  operationId: string,
+  error: unknown,
+): Promise<void> {
+  const { activity, paylinks } = stores
   const fail = async () => {
-    await activity.ready
-    await db.write(async (w) => {
-      // A closed passkey prompt before submit sent nothing: the row goes.
+    const link = await linkOfOperation(stores, operationId)
+    await writing(stores, async (w) => {
+      // A closed passkey prompt before submit sent nothing: the row, or the prepared link, goes.
       if (isPasskeyCancelled(error) && !(await activity.get(operationId, w))?.txHash) {
         await activity.remove(operationId, w)
+        if (link && !link.txHash) await paylinks.remove(link.id, w)
         return
       }
       const failure = toFailure(error, "tx.failed")
@@ -387,6 +443,7 @@ export async function failPaylinkRow(operationId: string, error: unknown): Promi
  * to report as such; otherwise the row is failed and the transport error stands.
  */
 export async function paylinkFailure(
+  stores: LinkStores,
   operationId: string,
   error: unknown,
   submission: Pick<SubmissionTracker, "survived">,
@@ -394,110 +451,91 @@ export async function paylinkFailure(
 ): Promise<unknown> {
   const inFlight = await submission.survived(node)
   if (inFlight) return new TxInFlightError(inFlight, error)
-  await failPaylinkRow(operationId, error)
+  await failPaylinkRow(stores, operationId, error)
   return error
 }
 
 /**
- * Predicate for THIS link's create row. Match secret and flavor: flavor is part of the row
- * identity, and of the key hash, so same-day direct and email links never share a secret.
+ * The link `account` made that `params` names. The flavor and the rollup are part of its identity,
+ * so same-day direct and email links, and two rollups' links, never share one.
  */
-function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) {
-  return (tx: unknown): boolean => {
-    const ptx = tx as Partial<PaylinkTransaction> & { flavor?: LinkFlavor }
-    return (
-      ptx.emailPaymentAction === PaylinkActionEnum.PAY &&
-      ptx.payToEmailSecret === secret &&
-      ptx.flavor === flavor &&
-      (account === undefined || ptx.obsidionAccountAddress === account)
-    )
-  }
-}
-
-/** This account's create row for the link, when it has one. */
-async function createRow(
-  secret: string,
-  flavor: LinkFlavor,
+async function createdLink(
+  { paylinks }: LinkStores,
+  params: PaylinkParams,
   account?: string,
   w?: Write,
-): Promise<PaylinkTransaction | undefined> {
-  const { activity } = session()
-  const rows = await loadRecords(activity.query("link", secret.toLowerCase()))
-  const id = rows.find(createRowMatcher(secret, flavor, account))?.id
-  const row = id === undefined ? undefined : await activity.get(id, w)
-  return row && createRowMatcher(secret, flavor, account)(row)
-    ? (row as PaylinkTransaction)
+): Promise<PaylinkRecord | undefined> {
+  const link = await paylinks.get(linkIdFor(params), w)
+  return link && (account === undefined || link.obsidionAccountAddress === account)
+    ? link
     : undefined
 }
 
-/** When this account created the link, flip its PAY row to claimed. */
-export async function markCreateRowClaimed(
-  secret: string,
-  flavor: LinkFlavor,
+/** When this account created the link, marks it claimed by this account. */
+export async function markLinkClaimed(
+  stores: LinkStores,
+  params: PaylinkParams,
   account: string,
 ): Promise<void> {
-  const row = await createRow(secret, flavor, account)
-  if (!row) return
-  await session().activity.apply(row.id, {
+  const secret = params.secret.toString()
+  const link = await createdLink(stores, params, account)
+  if (!link) return
+  await stores.paylinks.apply(link.id, {
     type: "claimed",
     at: Date.now(),
-    epoch: row.reorgEpoch,
+    epoch: link.reorgEpoch,
     refundInFlight: isRefundInFlight(secret),
     by: "self",
   })
 }
 
-/**
- * Flip the creator's PAY row to refunded, stamping the refund
- * transaction on it — that row is the only record of the round trip, so it carries both hashes.
- */
-export async function markCreateRowRefunded(
-  secret: string,
-  flavor: LinkFlavor,
+/** Marks the creator's link refunded, with the refund's hash: the link carries the round trip. */
+export async function markLinkRefunded(
+  stores: LinkStores,
+  params: PaylinkParams,
   account: string,
   refundTxHash?: string,
   refundKind?: PaylinkRecovery,
 ): Promise<void> {
-  const row = await createRow(secret, flavor, account)
-  if (!row) return
-  await session().activity.apply(row.id, { type: "refunded", refundTxHash, refundKind })
+  const link = await createdLink(stores, params, account)
+  if (!link) return
+  await stores.paylinks.apply(link.id, { type: "refunded", refundTxHash, refundKind })
 }
 
 /**
- * Saves a submitted refund's hash on its own row and on the creator's PAY row in one write; the
- * claim reconciler settles the link from that pair.
+ * Saves a submitted refund's hash on its own row and on the creator's link in one write; the
+ * sweep settles the link from that pair. A refund by fragment alone has no link here.
  */
 export async function saveRefundSubmitted(
+  stores: LinkStores,
   operationId: string,
-  secret: string,
-  flavor: LinkFlavor,
+  params: PaylinkParams,
   account: string,
   refundTxHash: string,
   refundKind: PaylinkRecovery,
 ): Promise<void> {
-  const { activity, db } = session()
-  await activity.ready
-  await db.write(async (w) => {
-    await activity.apply(operationId, { type: "sent", txHash: refundTxHash }, w)
-    const row = await createRow(secret, flavor, account, w)
-    if (row) await activity.apply(row.id, { type: "refundSubmitted", refundTxHash, refundKind }, w)
+  const { activity, paylinks } = stores
+  await writing(stores, async (w) => {
+    if (!(await activity.setHash(operationId, refundTxHash, w)))
+      throw new WalletError("invariant", "paylink refund: its row is missing")
+    const link = await createdLink(stores, params, account, w)
+    if (link)
+      await paylinks.apply(link.id, { type: "refundSubmitted", refundTxHash, refundKind }, w)
   })
 }
 
-/**
- * This device's create row for a link, keyed by the fragment's secret + flavor — presence marks
- * the viewer as the creator; the full row feeds front-core's `paylinkRefundEligibility`.
- */
-export async function creatorRowFor(fragment: string): Promise<PaylinkTransaction | null> {
+/** This device's link for a fragment: presence marks the viewer as the creator. */
+export async function creatorLinkFor(
+  stores: LinkStores,
+  fragment: string,
+): Promise<PaylinkRecord | null> {
   let params
   try {
     params = decodePaylinkInline(fragment)
   } catch {
     return null
   }
-  const flavor: LinkFlavor =
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  return (await createRow(params.secret.toString(), flavor)) ?? null
+  return (await createdLink(stores, params)) ?? null
 }
 
 /**
@@ -694,7 +732,8 @@ async function createSponsoredLinkFlow(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const masterSecret = await session().auth.getSecretKey()
+  const stores = session()
+  const masterSecret = await stores.auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
   // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
@@ -714,14 +753,23 @@ async function createSponsoredLinkFlow(
   }
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
-  const { operationId } = await startPaylinkRow(
-    deps,
-    "paylink-create",
-    PaylinkActionEnum.PAY,
-    { atomic: amount, human },
-    { flavor, to: email, memo, operationId: op.operationId },
-  )
-  // The row keeps the full link: refunds, migration and status reads decode it. Shares convert it.
+  const { operationId } = op
+  const token = await linkToken(deps, { atomic: amount, human })
+  const draft: LinkDraft = {
+    timestamp: Date.now(),
+    operationId,
+    networkId: deps.wallet.networkId.toLowerCase(),
+    kind: "paylink-create",
+    amountAtomic: amount,
+    token,
+    tokenAddress: token.address,
+    flavor,
+    obsidionAccountAddress: deps.account.getAddress().toString(),
+    ...(email !== undefined ? { to: email } : {}),
+    ...(memo !== undefined ? { memo } : {}),
+  }
+  // The link record keeps the full link: refunds, migration and status reads decode it. Shares
+  // convert it.
   const rowFields = (p: { secret: Fr; fallbackSecret: Fr }, link: PaymentLink) => ({
     payToEmailSecret: p.secret.toString(),
     fallbackSecret: p.fallbackSecret.toString(),
@@ -755,16 +803,16 @@ async function createSponsoredLinkFlow(
       {
         // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
         operationId,
-        onTxHash: saveRowTxHash(operationId),
+        onTxHash: saveLinkTxHash(stores, operationId),
         // The fragment needs nothing from the funding tx, so the link exists before the passkey
-        // prompt: the pending row carries it from here, and the caller can show it while the
+        // prompt: its record carries it from here, and the caller can show it while the
         // proof runs.
         onPrepared: async (prepared) => {
           link = {
             ...linkShape(encodePaylinkInline(prepared), amount, decimals, flavor, email),
             memo,
           }
-          await savePreparedLink(operationId, rowFields(prepared, link))
+          await savePreparedLink(stores, draft, rowFields(prepared, link))
           opts.onLink?.(link)
         },
       },
@@ -773,11 +821,11 @@ async function createSponsoredLinkFlow(
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     if (!link) throw new Error("sponsored paylink create never prepared its link")
-    // The row now carries the tx-bearing link: later copies let a claimer read the memo.
+    // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
     link = { ...linkShape(encodePaylinkInline(params), amount, decimals, flavor, email), memo }
-    await finishPaylinkRow(operationId, params.txHash, rowFields(params, link))
+    await fundLink(stores, operationId, paylinkRowUrl(link.fragment))
   } catch (e) {
-    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
   } finally {
     submission.stop()
   }
@@ -846,6 +894,7 @@ async function claimSponsoredLinkFlow(
   opts?: ClaimSponsoredLinkOptions,
 ): Promise<string> {
   onStage?.("building")
+  const stores = session()
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -868,6 +917,7 @@ async function claimSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = await startPaylinkRow(
+    stores,
     deps,
     "paylink-claim",
     PaylinkActionEnum.CLAIM,
@@ -901,10 +951,10 @@ async function claimSponsoredLinkFlow(
         // The claim's row and the burn riding it hold the hash, in one write, before the node
         // takes it.
         onTxHash: async (hash) => {
-          const { activity, db } = session()
-          await activity.ready
-          await db.write(async (w) => {
-            await activity.setHash(operationId, hash, w)
+          const { activity } = stores
+          await writing(stores, async (w) => {
+            if (!(await activity.setHash(operationId, hash, w)))
+              throw new WalletError("invariant", "paylink claim: its row is missing")
             await burn?.stamp(hash, w)
           })
         },
@@ -945,14 +995,14 @@ async function claimSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    await finishPaylinkRow(operationId, txHash)
+    await finishPaylinkRow(stores, operationId, txHash)
     await bestEffort(
       "unknown",
-      markCreateRowClaimed(params.secret.toString(), flavor, deps.account.getAddress().toString()),
+      markLinkClaimed(stores, params, deps.account.getAddress().toString()),
     )
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
   } finally {
     submission.stop()
   }
@@ -1538,11 +1588,7 @@ async function claimLinkToL1Flow(
     }
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
-    await markCreateRowClaimed(
-      params.secret.toString(),
-      flavor,
-      deps.account.getAddress().toString(),
-    )
+    await markLinkClaimed(session(), params, deps.account.getAddress().toString())
     void upsertSavedL1WalletContact({ address: recipient, name: recipientAlias })
   } catch (e) {
     console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
@@ -1588,7 +1634,7 @@ export function recoverSponsoredLink(
  */
 export async function linkRefundable(
   deps: ViewLinkDeps,
-  row: PaylinkTransaction | null,
+  row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
 ): Promise<"now" | "later" | "spending" | "spent"> {
   const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
@@ -1607,7 +1653,7 @@ export async function linkRefundable(
  */
 export async function refundDepsForRow(
   deps: SponsoredPaylinkDeps,
-  row: PaylinkTransaction | null,
+  row: Pick<PaylinkRecord, "tokenAddress"> | null,
 ): Promise<{ deps: SponsoredPaylinkDeps; tuple?: OxideEnvTuple }> {
   const tokenAddress = row?.tokenAddress
   const current = deps.tokenService.tokenAddressOrNull?.toString()
@@ -1636,7 +1682,8 @@ async function recoverSponsoredLinkFlow(
   // The offer was made from a polled tip that may be seconds old; the refund tx expires at
   // `refundable_until` unless the link is already past expiry. Re-read once before anything is
   // proven or recorded.
-  const row = await creatorRowFor(fragment)
+  const stores = session()
+  const row = await creatorLinkFor(stores, fragment)
   const now = await latestChainSeconds(liveDeps.wallet.node)
   // The escrow pays only its creator: another account's refund would fail after proving.
   if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
@@ -1655,6 +1702,7 @@ async function recoverSponsoredLinkFlow(
   const rowAmount = row?.token?.amount
   op.describe(linkSummary(rowAmount))
   const { operationId } = await startPaylinkRow(
+    stores,
     deps,
     "paylink-refund",
     PaylinkActionEnum.CLAIM_BACK,
@@ -1662,7 +1710,6 @@ async function recoverSponsoredLinkFlow(
     { flavor, operationId: op.operationId },
   )
   onStage?.("proving")
-  const secret = params.secret.toString()
   const account = deps.account.getAddress().toString()
   const submission = trackSubmission(operationId)
   let txHash: string
@@ -1673,16 +1720,16 @@ async function recoverSponsoredLinkFlow(
       // reconciler would otherwise read the spent note as a recipient's claim.
       onTxHash: async (hash, tx) => {
         await onTxHash?.(hash, tx)
-        await saveRefundSubmitted(operationId, secret, flavor, account, hash, refundKind)
+        await saveRefundSubmitted(stores, operationId, params, account, hash, refundKind)
       },
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress, sponsor.railId)
     maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
-    await finishPaylinkRow(operationId, txHash)
-    await bestEffort("unknown", markCreateRowRefunded(secret, flavor, account, txHash, refundKind))
+    await finishPaylinkRow(stores, operationId, txHash)
+    await bestEffort("unknown", markLinkRefunded(stores, params, account, txHash, refundKind))
   } catch (e) {
-    throw await paylinkFailure(operationId, e, submission, deps.wallet.node)
+    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
   } finally {
     submission.stop()
   }

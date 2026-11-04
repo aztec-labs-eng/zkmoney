@@ -8,8 +8,13 @@ import { scannedRow } from "../../src/core/services/transactions/TransferEventSc
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { deriveNotifications } from "../../src/engine/notificationFeed"
 import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
-import type { Transaction } from "../../src/types/transactions"
+import { createOperations } from "../../src/engine/operations"
+import { linkedActivity } from "../../src/engine/paylinks"
+import { loadRecords } from "../../src/engine/persistentStore"
+import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { seededActivity } from "../utils/activityFixture"
+
+type Storage = ReturnType<typeof seededActivity>
 
 const ME = "0x00aa"
 const secret = Fr.random()
@@ -31,8 +36,9 @@ function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
   }
 }
 
+// Each link has its own secret, and its identity is derived from it.
 const params = (txHash: string) => ({
-  secret,
+  secret: txHash === "0x1" ? secret : Fr.fromString(txHash),
   fallbackSecret,
   classId: Fr.ZERO,
   chainId: 31337,
@@ -49,7 +55,17 @@ function makeDeps(
   backend: MemoryBackend = memoryBackend(),
 ) {
   const store = seededActivity(
-    [{ action: PaylinkActionEnum.PAY, txHash: "0xknown", timestamp: 1, status: "success" }],
+    [
+      {
+        action: PaylinkActionEnum.PAY,
+        emailPaymentAction: PaylinkActionEnum.PAY,
+        flavor: "direct",
+        payToEmailSecret: "0xknown",
+        txHash: "0xknown",
+        timestamp: 1,
+        status: "success",
+      } as Partial<Transaction>,
+    ],
     { backend },
   )
   vi.spyOn(store, "record")
@@ -81,6 +97,7 @@ function makeDeps(
       paylinkService: paylinkService as never,
       linkFor,
       store,
+      links: store.paylinks,
       db: store.db,
       token: TOKEN,
       now: () => 9_999,
@@ -92,12 +109,22 @@ function makeDeps(
   }
 }
 
-/** The rows the rescan recorded: its PAY rows, and the payouts that replace a receive. */
-const recorded = (store: { record: unknown }, kind: "pay" | "payout"): Transaction[] =>
+/** The payouts the rescan recorded, which replace a receive. */
+const payouts = (store: { record: unknown }): Transaction[] =>
   vi
     .mocked(store.record as (row: Transaction, opts?: { replaces?: string }) => unknown)
-    .mock.calls.filter(([row]) => (row.action === PaylinkActionEnum.PAY) === (kind === "pay"))
+    .mock.calls.filter(([row]) => row.action !== PaylinkActionEnum.PAY)
     .map(([row]) => row)
+
+/** Every row, each link on its funding row. */
+const rowsOf = (store: Storage) =>
+  linkedActivity(store, store.paylinks, createOperations({ db: store.db }))
+
+/** The links the rescan filed, on their funding rows, oldest first. */
+const filed = async (store: Storage) =>
+  (await rowsOf(store)).filter(
+    (row) => (row as PaylinkTransaction).payToEmailSecret && row.txHash !== "0xknown",
+  )
 
 describe("rebuildPaylinks", () => {
   it("writes one PAY row per unknown, unspent funding transfer of the account, oldest first", async () => {
@@ -120,7 +147,7 @@ describe("rebuildPaylinks", () => {
       expect.anything(),
       MASTER_SECRET,
     )
-    expect(recorded(store, "pay")[0]).toMatchObject({
+    expect((await filed(store))[0]).toMatchObject({
       txHash: "0x1",
       flavor: "direct",
       blockNumber: 10,
@@ -134,10 +161,10 @@ describe("rebuildPaylinks", () => {
       untilClaimable: 200,
       refundableUntil: 200,
       memo: "lunch",
-      networkId: "network-A",
+      networkId: "network-a",
       token: { symbol: "DAI", amount: 2.5, price: 1 },
     })
-    expect(recorded(store, "pay")[1]).toMatchObject({
+    expect((await filed(store))[1]).toMatchObject({
       txHash: "0x2",
       timestamp: 9_999,
     })
@@ -149,7 +176,7 @@ describe("rebuildPaylinks", () => {
     })
 
     expect(await rebuildPaylinks(deps)).toEqual({ created: [], complete: false })
-    expect(recorded(store, "pay")).toEqual([])
+    expect(await filed(store)).toEqual([])
   })
 
   it("is not complete when aborted", async () => {
@@ -228,16 +255,17 @@ describe("rebuildPaylinks", () => {
     await rebuildPaylinks(deps)
 
     expect(paylinkService.sync_note).not.toHaveBeenCalled()
-    const written = recorded(store, "pay")[0]
-    expect(written).toMatchObject({ txHash: "0x1", untilClaimable: undefined, ...row })
+    const written = (await filed(store))[0]
+    expect(written).toMatchObject({ txHash: "0x1", ...row })
+    expect((written as PaylinkTransaction).untilClaimable).toBeUndefined()
     if (!("isRefunded" in row)) expect(written).not.toHaveProperty("isRefunded")
     if (!("isClaimed" in row)) expect(written).not.toHaveProperty("claimedAt")
     if (payoutAction) {
-      expect(recorded(store, "payout")).toEqual([
+      expect(payouts(store)).toEqual([
         expect.objectContaining({ action: payoutAction, txHash: "0xpayout", blockNumber: 12 }),
       ])
     } else {
-      expect(recorded(store, "payout")).toEqual([])
+      expect(payouts(store)).toEqual([])
     }
   })
 })
@@ -355,12 +383,16 @@ describe("paylink rescan ownership", () => {
       )
     if (order === "send-first") await writeSend()
     expect(
-      (await rebuildPaylinks({ ...deps, store: storage, db: storage.db })).created,
+      (await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }))
+        .created,
     ).toHaveLength(1)
     // Also covers a scanner that passed its hasTxHash check before recovery wrote.
     if (order === "paylink-first") await writeSend()
-    expect((await rebuildPaylinks({ ...deps, store: storage, db: storage.db })).created).toEqual([])
-    expect(await storage.all()).toEqual([
+    expect(
+      (await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }))
+        .created,
+    ).toEqual([])
+    expect(await rowsOf(storage)).toEqual([
       expect.objectContaining({
         txHash: "0x1",
         flavor: "direct",
@@ -395,9 +427,9 @@ describe("paylink rescan ownership", () => {
       scannedRow({ ...row, action: "receive", txHash: "0x2", from: "0xescrow", to: ME }),
     )
 
-    await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
 
-    const rows = await storage.all()
+    const rows = await rowsOf(storage)
     expect(rows).toEqual([
       expect.objectContaining({
         txHash: "0x1",
@@ -427,15 +459,15 @@ describe("paylink rescan ownership", () => {
     const storage = seededActivity()
 
     // The funding event is decrypted before the payout: the link reads claimed by someone else.
-    await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
-    expect(await storage.all()).toEqual([
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
+    expect(await rowsOf(storage)).toEqual([
       expect.objectContaining({ txHash: "0x1", isClaimed: true, paylink: "https://link/0x1" }),
     ])
 
     deps.source.listIncoming.mockResolvedValue([funding, payout])
-    await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
-    await rebuildPaylinks({ ...deps, store: storage, db: storage.db }) // idempotent
-    const rows = await storage.all()
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }) // idempotent
+    const rows = await rowsOf(storage)
     expect(rows).toEqual([
       expect.objectContaining({
         txHash: "0x1",
@@ -452,9 +484,9 @@ describe("paylink rescan ownership", () => {
     const { deps } = makeDeps([event({})])
     const storage = seededActivity()
 
-    await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
 
-    expect(await storage.all()).toEqual([
+    expect(await rowsOf(storage)).toEqual([
       expect.objectContaining({ txHash: "0x1", networkId: "network-a" }),
     ])
   })
@@ -482,7 +514,7 @@ describe("paylink rescan ownership", () => {
       }
 
       expect((await rebuildPaylinks({ ...deps, signal: controller.signal })).created).toEqual([])
-      expect(recorded(store, "pay")).toEqual([])
+      expect(await filed(store)).toEqual([])
     },
   )
 })
@@ -494,10 +526,11 @@ describe("a rebuilt claim in the bell", () => {
     const storage = seededActivity()
     for (const events of passes) {
       const { deps } = makeDeps(events, { paylinkClaimBlock: vi.fn(async () => 12) })
-      await rebuildPaylinks({ ...deps, store: storage, db: storage.db })
+      await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
     }
     const sources = {
-      rows: [...(await storage.all())],
+      rows: await storage.all(),
+      links: await loadRecords(storage.paylinks.view),
       oldVersionWithdrawals: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },

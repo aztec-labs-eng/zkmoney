@@ -1,16 +1,16 @@
 /**
- * Rebuild the creator PAY rows a store lost from the account's own `Transfer` copies. The token
- * delivers each funding transfer to its sender too, and the escrow announces the link in that
- * transfer's meta, so a fresh device gets its active links back from chain plus the master secret,
- * which re-derives the creator-only refund material. Existing PAY rows are preserved; plain sends
- * from the transfer scanner are upgraded by funding tx hash. A spent escrow's row reads refunded or
+ * Rebuild the links a store lost from the account's own `Transfer` copies. The token delivers each
+ * funding transfer to its sender too, and the escrow announces the link in that transfer's meta, so
+ * a fresh device gets its links back from chain plus the master secret, which re-derives the
+ * creator-only refund material. A filed link is kept, and its funding transfer stays the activity
+ * row the transfer scan filed, or one this pass files. A spent escrow's link reads refunded or
  * claimed off its payout to this account (see `spentOutcome`), and that payout's plain receive
- * becomes the matching refund or claim row. A payout that turns up after its PAY row was written,
- * or was refunded on another device, settles that row on a later pass. A link whose note cannot
- * be read yet is retried on the next pass. Each pass resumes from a persisted block cursor, a
- * reorg margin behind (the store's tx-hash dedup absorbs the overlap), and the cursor never passes
- * a deferred link or PXE's synced block. A pass saves its rows and its cursor in one transaction.
- * Pure over injected collaborators.
+ * becomes the matching refund or claim row. A payout that turns up after its link was filed, or was
+ * refunded on another device, settles that link on a later pass. A link whose note cannot be read
+ * yet is retried on the next pass. Each pass resumes from a persisted block cursor, a reorg margin
+ * behind (the stores' dedup absorbs the overlap), and the cursor never passes a deferred link or
+ * PXE's synced block. A pass saves its records and its cursor in one transaction. Pure over
+ * injected collaborators.
  */
 
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -21,9 +21,11 @@ import type {
   ScannedTransferEvent,
   TransferEventSource,
 } from "@obsidion/sdk"
-import type { OnNetwork, PaylinkTransaction, Transaction } from "../../../types"
+import type { OnNetwork, PaylinkTransaction } from "../../../types"
 import type { Activity } from "../../../engine/activity"
 import type { Database, Write } from "../../../engine/database"
+import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks"
+import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import {
   buildTokenInTxService,
   payoutRow,
@@ -38,7 +40,7 @@ export interface PaylinkRescanDeps {
     TransferEventSource,
     "headBlock" | "listIncoming" | "blockTimestampMs" | "anchorBlock"
   >
-  /** The account's database: the rows and the block cursor save in one transaction. */
+  /** The account's database: the records and the block cursor save in one transaction. */
   db: Database
   accountAddress: string
   /** The creator's master secret: re-derives each announced escrow's creator-only key material. */
@@ -53,9 +55,10 @@ export interface PaylinkRescanDeps {
     PaylinkService,
     "recoverPaylinkFromTransfer" | "paylinkClaimBlock" | "sync_note"
   >
-  /** The share URL the platform writes on a created row, so a rebuilt row opens the same way. */
+  /** The share URL the platform writes on a created link, so a rebuilt one opens the same way. */
   linkFor: (params: RecoveredPaylinkParams) => string | Promise<string>
-  store: Pick<Activity, "hasTxHash" | "byHash" | "apply" | "record">
+  store: Pick<Activity, "record">
+  links: Pick<Paylinks, "byHash" | "get" | "put" | "apply">
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
   fromBlock?: number
@@ -64,8 +67,8 @@ export interface PaylinkRescanDeps {
 }
 
 export interface PaylinkRescanResult {
-  /** The rows created, oldest funding tx first. */
-  created: PaylinkTransaction[]
+  /** The links filed, oldest funding tx first. */
+  created: PaylinkRecord[]
   /**
    * Storage now holds every link the account made up to the node head this pass read. False when a
    * note could not be read yet or the pass was aborted.
@@ -74,7 +77,7 @@ export interface PaylinkRescanResult {
 }
 
 export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkRescanResult> {
-  const created: PaylinkTransaction[] = []
+  const created: PaylinkRecord[] = []
   const partial = { created, complete: false }
   if (deps.signal?.aborted) return partial
   const me = deps.accountAddress.toLowerCase()
@@ -105,11 +108,8 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
     if (deps.signal?.aborted) break
     if (!event.paylinkCreated || event.from.toLowerCase() !== me) continue
     const payout = payouts.get(event.to.toLowerCase())
-    if (
-      (await deps.store.hasTxHash(event.txHash)) &&
-      (await deps.store.byHash(event.txHash))?.action !== TokenActionEnum.SEND
-    ) {
-      // A PAY row from an earlier pass or another device: its payout may be newer than the row.
+    if (await deps.links.byHash(event.txHash)) {
+      // A link from an earlier pass or made here: its payout may be newer than the link.
       if (payout && !deps.signal?.aborted) writes.push(await settlePayout(deps, event, payout))
       continue
     }
@@ -162,10 +162,16 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
         : {}),
       ...(outcome === "refunded" ? { isRefunded: true, refundTxHash: payout!.txHash } : {}),
     })
+    // Keyed by the link's own params: a claimed or refunded link holds no URL to read them from.
+    const link = recordOf({ ...row, networkId: row.networkId.toLowerCase() }, linkIdFor(params))
     writes.push(async (w) => {
-      // Upgrades the plain send the transfer scan filed for the funding tx.
-      const { tx, inserted } = await deps.store.record(row, { replaces: TokenActionEnum.SEND }, w)
-      if (inserted) created.push(tx)
+      // A link an older build's row filed keeps its key; its funding hash names it.
+      if (!(await deps.links.get(link.id, w)) && !(await deps.links.byHash(row.txHash, w))) {
+        created.push(link)
+        await deps.links.put(link, w)
+      }
+      // The funding transfer, unless the transfer scan filed it first.
+      await deps.store.record(fundingOf(row), {}, w)
     })
     if (payout && !deps.signal?.aborted) {
       writes.push(await writePayout(deps, event, payout, outcome!))
@@ -184,10 +190,12 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
 /** One write of the pass's transaction. */
 type Filing = (w: Write) => Promise<void>
 
-/** A creator PAY row rebuilt from its funding transfer. */
+/** A created link's row rebuilt from its funding transfer. */
 function payRow(
-  fields: OnNetwork<Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">>,
-): OnNetwork<PaylinkTransaction> {
+  fields: OnNetwork<Omit<PaylinkTransaction, "id" | "action" | "emailPaymentAction" | "status">> & {
+    payToEmailSecret: string
+  },
+): OnNetwork<PaylinkTransaction> & { payToEmailSecret: string } {
   return {
     ...fields,
     id: fields.txHash.toLowerCase(),
@@ -222,8 +230,8 @@ function spentOutcome(
 }
 
 /**
- * Settles an existing PAY row against its escrow's payout: a refund flips a row that read claimed,
- * and a claim marks one that read claimed by another as this account's.
+ * Settles a filed link against its escrow's payout: a refund flips a link that read claimed, and a
+ * claim marks one that read claimed by another as this account's.
  */
 async function settlePayout(
   deps: PaylinkRescanDeps,
@@ -233,16 +241,12 @@ async function settlePayout(
   const outcome = spentOutcome(funding, payout)
   const writePayoutRow = await writePayout(deps, funding, payout, outcome)
   const at = await blockTime(deps, payout.blockNumber)
-  const epoch = (await deps.store.byHash(funding.txHash))?.reorgEpoch
-  const pay = (tx: Transaction | undefined): tx is Transaction =>
-    tx?.action === PaylinkActionEnum.PAY &&
-    !(tx as PaylinkTransaction).isRefunded &&
-    !(tx as PaylinkTransaction).isMigrated
+  const epoch = (await deps.links.byHash(funding.txHash))?.reorgEpoch
   return async (w) => {
-    const row = await deps.store.byHash(funding.txHash, w)
-    if (pay(row)) {
-      await deps.store.apply(
-        row.id,
+    const link = await deps.links.byHash(funding.txHash, w)
+    if (link) {
+      await deps.links.apply(
+        link.id,
         outcome === "refunded"
           ? { type: "refunded", refundTxHash: payout.txHash }
           : { type: "claimed", at, epoch, refundInFlight: false, by: "self" },

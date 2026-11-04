@@ -372,9 +372,9 @@ never the reverse.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
-- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
-  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
-  over records, node-tested.
+- `selectFeed` — merges the activity rows, links, requests, SIPA deposits, withdrawals, upgrades
+  and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
+  pure selector over records, node-tested.
 
 **Belongs in `sdk`:**
 

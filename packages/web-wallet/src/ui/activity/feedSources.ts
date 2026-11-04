@@ -18,6 +18,9 @@ import {
   type FeedSources,
   type Loaded,
   type OldVersionWithdrawal,
+  type Operations,
+  type PaylinkRecord,
+  type Paylinks,
   type ReadonlyStore,
   type RecordSet,
   type Requests,
@@ -60,27 +63,27 @@ export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
 /**
- * The activity rows Home reads beside its window: every pending row, every link still in escrow,
- * and every row that pays a request.
+ * What Home reads beside its window: every pending row, every row that pays a request, and the
+ * links still in escrow.
  */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
-  open: ReadonlyStore<RecordSet<Transaction>>
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>
   paying: ReadonlyStore<RecordSet<Transaction>>
 }
 
-export function activityReads(activity: Activity): ActivityReads {
+export function activityReads(activity: Activity, paylinks: Paylinks): ActivityReads {
   return {
     pending: activity.query("pending", PENDING),
-    open: activity.query("open", OPEN),
+    open: paylinks.query("open", OPEN),
     paying: activity.query("request", {}),
   }
 }
 
-/** Several row reads as one, each row once: loaded once all are, failed if any is. */
-export function mergedRows(
-  sets: readonly ReadonlyStore<RecordSet<Transaction>>[],
-): ReadonlyStore<RecordSet<Transaction>> {
+/** Several reads as one, each record once: loaded once all are, failed if any is. */
+export function mergedRows<R extends { id: string } = Transaction>(
+  sets: readonly ReadonlyStore<RecordSet<R>>[],
+): ReadonlyStore<RecordSet<R>> {
   return derived(sets, (...read) => ({
     records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
     loaded: read.every((set) => set.loaded),
@@ -90,12 +93,14 @@ export function mergedRows(
 
 export type FeedBase = Omit<FeedSources, "rows">
 
-/** What every feed reads beside its rows. */
+/** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
   requests: Requests,
   withdrawals: Withdrawals,
   sipaDeposits: SipaDeposits,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
+  paylinks: Pick<Paylinks, "view">,
+  operations: Pick<Operations, "view">,
 ): ReadonlyStore<FeedBase> {
   const refunds: ReadonlyStore<ReadonlySet<string>> = {
     get: refundsInFlight,
@@ -103,6 +108,8 @@ export function feedBase(
   }
   return derived(
     [
+      paylinks.view,
+      operations.view,
       requests.view,
       requests.loaded,
       sipaDeposits.view,
@@ -116,6 +123,8 @@ export function feedBase(
       wallClock,
     ] as const,
     (
+      links,
+      ops,
       requests,
       requestsLoaded,
       deposits,
@@ -128,6 +137,8 @@ export function feedBase(
       catching,
       now,
     ) => ({
+      links,
+      operations: ops,
       requests,
       requestsLoaded,
       deposits,
