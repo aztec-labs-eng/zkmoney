@@ -15,7 +15,6 @@ storage packages/front-core/src/core/storages/BackupRotationStore.ts adapter  # 
 storage packages/front-core/src/core/storages/BackupRotationStore.ts recordStorage  # ZKM-1763
 storage packages/front-core/src/core/storages/BalanceStorage.ts adapter  # ZKM-1763
 storage packages/front-core/src/core/storages/BalanceStorage.ts recordStorage  # ZKM-1763
-storage packages/front-core/src/core/storages/ContactStorage.ts adapter  # ZKM-1763
 storage packages/front-core/src/core/storages/PreviousAccountWatchStore.ts adapter  # ZKM-1763
 storage packages/front-core/src/core/storages/PreviousAccountWatchStore.ts recordStorage  # ZKM-1763
 storage packages/front-core/src/core/storages/TokenStorage.ts adapter  # ZKM-1763

@@ -529,7 +529,7 @@ const CATALOG = { "tag.taken": { severity: "warn", retry: false, report: false }
 1. **Engine unit tests (node, no jsdom).** Only pure domain logic and state machines: SIPA attribution and phases, withdrawal phases, registration machine, migration driver, operations, fee and capacity math, selectors.
    - Dependencies are injected as in-memory fakes of the public interfaces.
    - Every fake has a contract test that runs the same cases against the real implementation (the `operationsParity.test.tsx` pattern).
-   - Models to copy: `front-core/test/storages/ContactStorage.test.ts` and `test/migration/migrationFlow.test.ts`.
+   - Models to copy: `front-core/test/engine/contacts.test.ts` and `test/migration/migrationFlow.test.ts`.
 2. **Sandbox integration tests.** About one suite per domain (deposit/SIPA, withdraw, paylink, registration, migration) at engine level, against the real sandbox. These replace the mocked-sdk suites such as `sipaClaims.test.ts`.
 3. **Playwright, 8–10 journeys:** onboarding-claim, recovery, send, request, deposit, fresh-device deposit, withdraw, paylink (+swap), savings balances, migration. They assert outcomes (balances to the wei, rows by role or test id), not wording. Passkey and tag variants move into unit tests of the policy.
 4. **React component tests** only for interaction contracts (focus, sheets), and few of them.
@@ -760,7 +760,7 @@ What the code still holds that the design above does not. A change that resolves
 | Debt | Resolved by |
 |---|---|
 | Sources not yet persistent stores, read through `legacyStore` / `legacyRecords`: Savings moves, old-version withdrawals, upgrades. The legacy `WebStorageAdapter` (`IStorageAdapter`) still reads the storage id from `walletStorage` (`adapterAccount()`) for the stores not yet converted | Converting each domain; its adapter is deleted with it. `adapterAccount()` goes with the last `IStorageAdapter` store. |
-| Page-wide legacy singletons (`ContactStorage.get`, …) hold one account's records for the page; one account per page depends on the reload | ZKM-1763, store by store. |
+| Page-wide legacy singletons (`BalanceStorage.get`, `TokenStorage.get`, …) hold one account's records for the page; one account per page depends on the reload | ZKM-1763, store by store. |
 | `TokenStorage`: `writes = memoryStore(0)`, a counter used as a change signal | ZKM-1763 (balances and tokens). |
 | Requests load all, and so do the activity rows that pay a request (the `request` index's full range). `resolveRequests` reads a request's status from its payments every time, so only the rows tell a paid request from a pending one | ZKM-1628: a time-ordered `paying` activity index and a lower bound that moves with the oldest open request; nothing computed is stored (§4.4 rule 3). |
 | `walletStorage` full load for unconverted code: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by legacy platform and feature code. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: once ZKM-1763 converts the other readers, only rollup-migration readers remain, and the load goes with them. |

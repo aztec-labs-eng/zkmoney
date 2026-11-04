@@ -261,7 +261,8 @@ stores only what the user did, its payment read from the chain by `resolveReques
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
 owes, which change only
 through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
-route and notices, which change only through `registrationTransition`), and the pure
+route and notices, which change only through `registrationTransition`; `contacts`, an account's
+book, whose merge and validation rules are pure functions over its records), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
