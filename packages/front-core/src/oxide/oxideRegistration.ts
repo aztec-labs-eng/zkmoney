@@ -27,8 +27,8 @@ import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 import { type Address, type Hex, zeroAddress } from "viem"
 import {
   buildR1InstallUserOp,
+  computeUserOpHash,
   type AuthKeyEntry,
-  type PackedUserOperation,
   type R1InstallArg,
   type R1InstallGas,
   type R1PublicKeyArg,
@@ -74,7 +74,7 @@ import { logger } from "../utils/logger"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
- * and the migration relay. `getAccountNonce` / `getUserOpHash` serve the minimal 4337 relay
+ * and the migration relay. `getAccountNonce` serves the minimal 4337 relay
  * (`updateUserL2Address`), not registration; registration itself uses only the registry reads below.
  *
  * Names live in the NameRegistry and per-account metadata in the AccountMetadataRegistry it points
@@ -90,8 +90,6 @@ export interface OxideL1Reader {
   readAccountMetadataRegistry(registry: Address): Promise<Address>
   /** The account's metadata record, or null when it has none. */
   readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
-  /** EntryPoint.getUserOpHash — the migration relay's op-hash read. */
-  getUserOpHash(entryPoint: Address, op: PackedUserOperation): Promise<Hex>
   /** The R1 install gas limits of the controller the registry names, which rebuilds the op it sweeps. */
   readR1InstallGas(registry: Address): Promise<R1InstallGas>
   /** The account's installed r1 keys — the enter flow's passkey match. */
@@ -127,7 +125,6 @@ export type RegistrationL1Reads = Pick<
   | "readNameOf"
   | "readAccountMetadataRegistry"
   | "readUserRecord"
-  | "getUserOpHash"
   | "readR1InstallGas"
   | "getCode"
   | "readAuthKeys"
@@ -326,7 +323,7 @@ export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
   owner: Address,
   env: OxideRegistrationEnv,
-  l1: Pick<RegistrationL1Reads, "getUserOpHash" | "readR1InstallGas">,
+  l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
   r1Key: R1PublicKeyArg,
   credentialId: string,
 ): Promise<R1InstallArg> {
@@ -334,7 +331,7 @@ export async function buildRegistrationR1Install(
   const metadata = credentialIdToMetadata(credentialId)
   const gas = await l1.readR1InstallGas(env.registry)
   const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas)
-  const userOpHash = await l1.getUserOpHash(entryPoint, op)
+  const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })
   return { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }
