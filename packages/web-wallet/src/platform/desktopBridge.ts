@@ -105,6 +105,11 @@ export function desktopL1ProxyActive(): boolean {
   return getDesktopL1Bridge()?.capabilities.includes("l1-proxy") ?? false
 }
 
+/** The launcher forwards Aztec node RPC from `/svc/node/<group>`, one Tor circuit per group. */
+export function desktopNodeProxyActive(): boolean {
+  return getDesktopL1Bridge()?.capabilities.includes("node-proxy") ?? false
+}
+
 /** The launcher's Tor setting is on: L1 RPC leaves the machine through Tor alone. */
 export function desktopTorEnabled(): boolean {
   return getDesktopL1Bridge()?.capabilities.includes("tor") ?? false

@@ -1,5 +1,6 @@
 import { createLogger } from "@aztec-labs/foundation/log"
-import { createNode, ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
+import { ObsidionWallet, type ObsidionAccount } from "@obsidion/sdk"
+import { walletNode } from "../config/aztecNode"
 import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./bbWasmPath"
 import { SessionChangedError } from "./auth/sessionErrors"
@@ -73,7 +74,7 @@ async function open(
   auth: SessionKeys,
 ): Promise<SourceRollupWallet> {
   const { secretKey, authProvider } = await sessionPair(account, auth)
-  const node = createNode(nodeUrl, sourceRollupApiKey)
+  const node = walletNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
   try {

@@ -4,7 +4,8 @@ import {
   type SourceGenerationModule,
   type SourceGenerationSession,
 } from "@obsidion/core/types"
-import { createNode, WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
+import { WebAuthnAlphaAuthProvider, type ObsidionAccount } from "@obsidion/sdk"
+import { walletNode } from "../config/aztecNode"
 import type { WebWalletConfig } from "../config/env"
 import { iosSettings } from "./bbWasmPath"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
@@ -22,7 +23,7 @@ function nodeIdentity(config: WebWalletConfig, nodeUrl: string) {
   let identity = identities.get(nodeUrl)
   if (!identity) {
     const apiKey = nodeUrl === config.nodeUrl ? config.nodeApiKey : config.sourceRollupApiKey
-    identity = createNode(nodeUrl, apiKey)
+    identity = walletNode(nodeUrl, apiKey)
       .getNodeInfo()
       .then((info) => ({
         major: majorOf(info.nodeVersion),
