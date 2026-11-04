@@ -7,6 +7,7 @@
  * whether the create renews it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fixed } from "@obsidion/front-core"
 
 await (await import("../../../support/seedBootConfig")).seedBootConfig()
 const { claimSponsorRail } = vi.hoisted(() => ({
@@ -30,7 +31,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { voucherAvailable } = await import("../../../../src/features/paylink/sponsoredPaylink")
 
-const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
+/** The session's resources, each ready. */
+const deps = {
+  own: {
+    wallet: fixed("wallet", {}),
+    account: fixed("account", { getAddress: () => ({}) }),
+    contractService: fixed("contractService", {}),
+    token: fixed("token", {}),
+    teeSigner: fixed("teeSigner", {}),
+  },
+} as never
 
 const allowance = (over: Record<string, unknown>) => ({
   subscribed: true,
@@ -61,5 +71,15 @@ describe("voucherAvailable", () => {
   it("withholds the gift when the allowance cannot be read", async () => {
     readClaimFpcAllowance.mockRejectedValueOnce(new Error("PXE is busy"))
     expect(await voucherAvailable(deps)).toBe(false)
+  })
+
+  it("withholds the gift once the check times out on a session resource still building", async () => {
+    vi.useFakeTimers()
+    const { own } = deps as { own: Record<string, object> }
+    const building = { ...own.token, get: () => ({ status: "pending" }) }
+    const answer = voucherAvailable({ own: { ...own, token: building } } as never)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await answer).toBe(false)
+    vi.useRealTimers()
   })
 })

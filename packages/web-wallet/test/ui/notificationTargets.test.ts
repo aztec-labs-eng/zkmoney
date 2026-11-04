@@ -17,6 +17,8 @@ vi.mock("../../src/features/paylink/ticketContinuation", () => ({
 }))
 
 const { notificationRoute } = await import("../../src/ui/NotificationsPanel/NotificationsPanel")
+/** The session the route reads; the mocked ticket check reads nothing of it. */
+const own = {} as never
 const { detailNoticeFor } = await import(
   "../../src/ui/activity/ActivityDetailHost/ActivityDetailHost"
 )
@@ -42,7 +44,7 @@ function entry(target: NotificationEntry["target"]): NotificationEntry {
 
 describe("notification target -> activity detail", () => {
   it("opens a request link's publish at its request's sheet, as it has no activity row", () => {
-    expect(notificationRoute(entry({ type: "request.share", requestId: "0x0a1b" }))).toEqual({
+    expect(notificationRoute(entry({ type: "request.share", requestId: "0x0a1b" }), own)).toEqual({
       to: "/activity",
       state: { openRequestId: "0x0a1b" },
     })
@@ -52,14 +54,18 @@ describe("notification target -> activity detail", () => {
     expect(
       notificationRoute(
         entry({ type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" }),
+        own,
       ),
     ).toMatchObject({ to: "/activity", state: { openWithdrawalId: "w1" } })
     expect(
       notificationRoute(
         entry({ type: "bridge.txDetail", bridgeKind: "deposit", sourceId: SIPA.toLowerCase() }),
+        own,
       ),
     ).toMatchObject({ to: "/activity", state: { openDepositAddress: SIPA.toLowerCase() } })
-    expect(notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" }))).toMatchObject({
+    expect(
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" }), own),
+    ).toMatchObject({
       to: "/activity",
       state: { openTxHash: "0xt" },
     })
@@ -67,24 +73,24 @@ describe("notification target -> activity detail", () => {
 
   it("asks for a link recheck from a sent link's entry, and from no other", () => {
     for (const type of ["paylink.claimed", "paylink.reclaimable"] as const)
-      expect(notificationRoute(entry({ type, txHash: "0xl" }))).toMatchObject({
+      expect(notificationRoute(entry({ type, txHash: "0xl" }), own)).toMatchObject({
         state: { openTxHash: "0xl" },
         recheckLinks: true,
       })
     expect(
-      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" })),
+      notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" }), own),
     ).not.toHaveProperty("recheckLinks")
   })
 
   it("outdates a reorg failure notice once its row confirms; a confirmation notice never", () => {
     const reorg = { type: "reorg.txDetail", txHash: "0xt" } as const
-    expect(notificationRoute({ ...entry(reorg), severity: "error" })?.state).toMatchObject({
+    expect(notificationRoute({ ...entry(reorg), severity: "error" }, own)?.state).toMatchObject({
       openTxHash: "0xt",
       noticeStaleOn: "success",
     })
-    expect(notificationRoute({ ...entry(reorg), severity: "success" })?.state).not.toHaveProperty(
-      "noticeStaleOn",
-    )
+    expect(
+      notificationRoute({ ...entry(reorg), severity: "success" }, own)?.state,
+    ).not.toHaveProperty("noticeStaleOn")
   })
 
   it("keeps a failure notice while the row is failed or demoted, drops it once confirmed", () => {
@@ -99,47 +105,52 @@ describe("notification target -> activity detail", () => {
   })
 
   it("opens a mutual-add notice on the contact page", () => {
-    expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }))).toEqual({
+    expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }), own)).toEqual({
       to: "/contacts/bob",
     })
     expect(
-      notificationRoute(entry({ type: "contact.added" } as NotificationEntry["target"])),
+      notificationRoute(entry({ type: "contact.added" } as NotificationEntry["target"]), own),
     ).toBeNull()
   })
 
   it("opens the migration dialog, in place, for funds left on an old version", () => {
-    expect(notificationRoute(entry({ type: "migration.residuals" }))).toEqual({
+    expect(notificationRoute(entry({ type: "migration.residuals" }), own)).toEqual({
       migration: "residuals",
     })
   })
 
   it("opens an upgrade's run in activity", () => {
-    expect(notificationRoute(entry({ type: "upgrade.run", run: "run-key" }))).toMatchObject({
+    expect(notificationRoute(entry({ type: "upgrade.run", run: "run-key" }), own)).toMatchObject({
       to: "/activity",
       state: { openUpgradeRun: "run-key" },
     })
   })
 
   it("opens the migration dialog, in place, for an upgrade that needs the user", () => {
-    expect(notificationRoute(entry({ type: "migration.run" }))).toEqual({ migration: "run" })
+    expect(notificationRoute(entry({ type: "migration.run" }), own)).toEqual({ migration: "run" })
   })
 
   it("opens the claim screen for a registration in flight", () => {
-    expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
+    expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }), own)).toEqual({
       to: "/claim/alice",
     })
     expect(
-      notificationRoute(entry({ type: "registration.pending" } as NotificationEntry["target"])),
+      notificationRoute(
+        entry({ type: "registration.pending" } as NotificationEntry["target"]),
+        own,
+      ),
     ).toBeNull()
   })
 
   it("opens Home and the link's review for a registration a payment link funds", () => {
     ticket.value = true
     try {
-      expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }))).toEqual({
-        to: "/",
-        activate: true,
-      })
+      expect(notificationRoute(entry({ type: "registration.pending", tag: "alice" }), own)).toEqual(
+        {
+          to: "/",
+          activate: true,
+        },
+      )
     } finally {
       ticket.value = false
     }

@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
 
@@ -56,23 +57,26 @@ const link: PaylinkTransaction = {
 
 const deps = (account: string) =>
   ({
-    wallet: {
-      networkId: "0xnet",
-      node: {
-        getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
+    own: openTestSession({
+      wallet: {
+        networkId: "0xnet",
+        node: {
+          getBlockData: async () => ({ header: { globalVariables: { timestamp: BigInt(NOW) } } }),
+        },
       },
-    },
-    account: { getAddress: () => ({ toString: () => account }) },
-    own: session(),
-    tokenService: {
-      tokenAddressOrNull: undefined,
-      fetchTokenInformation: async () => ({
-        address: "0xdai",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-      }),
-    },
+      account: { getAddress: () => ({ toString: () => account }) },
+      contractService: {},
+      teeSigner: {},
+      token: {
+        tokenAddressOrNull: undefined,
+        fetchTokenInformation: async () => ({
+          address: "0xdai",
+          name: "DAI",
+          symbol: "DAI",
+          decimals: 18,
+        }),
+      },
+    }),
   } as unknown as Parameters<typeof recoverSponsoredLink>[0])
 
 beforeEach(async () => {

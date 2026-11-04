@@ -94,15 +94,16 @@ export function ClaimLinkSheet({
   const registrationsRead = useStore(own.registrations.view, (v) => v.loaded || v.failed)
   const claimState = useStore(own.claims.state)
   const burns = burnList.hydrated ? burnList.records : null
-  const address = claimDeps?.account.getAddress().toString()
-  const continuation = burns ? ticketSignupContinuation(fragment, address, burns) : null
+  const account = useResource(own.account)
+  const address = claimDeps && account?.getAddress().toString()
+  const continuation = burns ? ticketSignupContinuation(own, fragment, address, burns) : null
   // This account's registration still waiting for its deposit, when no registration is this
   // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
   const entered = useStore(own.identity, (i) => i.value?.address)
   const accountAddress = address ?? entered
   const unfunded =
-    accountAddress && burns && continuation === null && !ticketSignupCommitted(fragment)
-      ? unfundedRegistration(accountAddress, burns)
+    accountAddress && burns && continuation === null && !ticketSignupCommitted(own, fragment)
+      ? unfundedRegistration(own, accountAddress, burns)
       : null
   const running = claimState.running.has(fragment)
   const failure = claimState.reasons.get(fragment)
@@ -231,6 +232,7 @@ export function ClaimLinkSheet({
     fundSpeed.settle()
     const committed = fundTip.current ?? { tip: 0n, speed: "standard" as const }
     const bound = bindLinkDeposit(
+      own,
       unfunded.record,
       { fragment, amount: paylinkAmount, senderTag: link?.senderTag },
       committed.tip,
@@ -263,7 +265,7 @@ export function ClaimLinkSheet({
         planSwap={(recipient, receiveAsset, quote, amount, proverTip) =>
           claimDeps
             ? planLinkClaimSwap(
-                claimDeps,
+                claimDeps.own,
                 fragment,
                 amount,
                 recipient,

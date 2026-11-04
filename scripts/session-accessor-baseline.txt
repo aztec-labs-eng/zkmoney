@@ -29,9 +29,6 @@ session-accessor packages/web-wallet/src/features/limits/AboutLimitsSheet.tsx 1 
 session-accessor packages/web-wallet/src/features/migration/historicActivityImport.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/migration/probeAccountResiduals.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/src/features/migration/sourceFrozenEscrows.ts 7  # ZKM-1687
-session-accessor packages/web-wallet/src/features/paylink/paylinkExit.ts 1  # ZKM-1687
-session-accessor packages/web-wallet/src/features/paylink/sponsoredPaylink.ts 11  # ZKM-1687
-session-accessor packages/web-wallet/src/features/paylink/ticketContinuation.ts 11  # ZKM-1687
 session-accessor packages/web-wallet/src/features/receive/useReceiveCode.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/registration/claimSponsorship.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/src/features/registration/registrationResume.ts 1  # ZKM-1687
@@ -66,13 +63,12 @@ session-accessor packages/web-wallet/test/features/paylink/claim/claimLinkToL1.t
 session-accessor packages/web-wallet/test/features/paylink/claim/ticketClaim.test.ts 6  # ZKM-1687
 session-accessor packages/web-wallet/test/features/paylink/paylinkActivityRows.test.ts 41  # ZKM-1687
 session-accessor packages/web-wallet/test/features/paylink/paylinkRefundBegin.test.ts 2  # ZKM-1687
-session-accessor packages/web-wallet/test/features/paylink/paylinkRefundCreator.test.ts 2  # ZKM-1687
+session-accessor packages/web-wallet/test/features/paylink/paylinkRefundCreator.test.ts 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/paylink/visitor/paylinkCashOut.test.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/test/features/paylink/visitor/paylinkVisitorOutcome.test.tsx 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/registration/claimRestart.test.ts 6  # ZKM-1687
 session-accessor packages/web-wallet/test/features/registration/claimTicket.test.ts 4  # ZKM-1687
 session-accessor packages/web-wallet/test/features/registration/registrationRecords.test.ts 47  # ZKM-1687
-session-accessor packages/web-wallet/test/features/registration/registrationTerms.test.ts 14  # ZKM-1687
 session-accessor packages/web-wallet/test/features/requests/useNonContactRequests.test.tsx 1  # ZKM-1687
 session-accessor packages/web-wallet/test/features/savings/savingsMoveSeed.test.ts 2  # ZKM-1687
 session-accessor packages/web-wallet/test/features/withdraw/fresh/freshAddressCheck.test.ts 1  # ZKM-1687

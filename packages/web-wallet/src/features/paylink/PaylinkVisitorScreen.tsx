@@ -89,8 +89,9 @@ export function PaylinkVisitorScreen({
 }) {
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
-  const obsidionWallet = useResource(useSession().wallet)
-  const device = useStore(useSession().device)
+  const own = useSession()
+  const obsidionWallet = useResource(own.wallet)
+  const device = useStore(own.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
@@ -130,10 +131,14 @@ export function PaylinkVisitorScreen({
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
   // the marker is that signup's continuation and outlives this page.
+  // The signup hands off to the account's session while this page stays mounted: the leave reads
+  // the session the page holds then.
+  const held = useRef(own)
+  held.current = own
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
-      if (!ticketSignupCommitted(link.fragment)) clearTicketSignup(tabStash)
+      if (!ticketSignupCommitted(held.current, link.fragment)) clearTicketSignup(tabStash)
     }
   }, [ticketSignup, link.fragment])
 
@@ -185,7 +190,7 @@ export function PaylinkVisitorScreen({
   const eligibility = linkTicketEligibility(
     offer,
     amount,
-    canCashOut && !ticketSignupResumable(link.fragment),
+    canCashOut && !ticketSignupResumable(own, link.fragment),
   )
   // Whether the network offered to pay this visitor's registration; unset until that is known.
   const ticketOffered =
@@ -255,7 +260,7 @@ export function PaylinkVisitorScreen({
   // it, as after the reload that follows the passkey's creation; the choice was already made, so
   // this tab's marker keeps its mode, ticket or paid. So does a link a signup elsewhere sent here
   // to pick a name: its free tag when the ticket is eligible, else the name's own price.
-  const resumable = ticketSignupResumable(link.fragment)
+  const resumable = ticketSignupResumable(own, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
   useEffect(() => {
@@ -418,7 +423,7 @@ export function PaylinkVisitorScreen({
               )
             }
             planSwap={(recipient, receiveAsset, quote, amount) =>
-              planCashOutSwap(deps, link.fragment, amount, recipient, receiveAsset, quote)
+              planCashOutSwap(deps.own, link.fragment, amount, recipient, receiveAsset, quote)
             }
             onClaimInstead={thresholdNote ? undefined : () => startSignup()}
           />

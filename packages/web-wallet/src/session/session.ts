@@ -40,6 +40,7 @@ import {
   createWithdrawals,
   derived,
   memoryStore,
+  readyValue,
   startRuntime,
   teeSignerResource,
   tokenResource,
@@ -278,6 +279,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
+    wallet,
+    contractService,
     transfers,
     operations: createOperations({
       db,
@@ -609,6 +612,15 @@ export function signedInAccount(own: Session): AccountRecord {
 }
 
 export const useSession = (): Session => opened(useStore(current.readonly))
+
+export type ChainSession = Pick<SessionCore, "wallet" | "contractService">
+
+/** The page's wallet and contracts, once both are ready. */
+export const chainOf = async (own: ChainSession) => ({
+  wallet: await readyValue(own.wallet),
+  contractService: await readyValue(own.contractService),
+})
+export type Chain = Awaited<ReturnType<typeof chainOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {

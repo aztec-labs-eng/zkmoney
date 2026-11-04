@@ -53,7 +53,7 @@ import {
   saveIdentity,
   type OnboardingKeys,
 } from "../../../session/account"
-import { handOffAccount, signedInAccount, type Session } from "../../../session/session"
+import { chainOf, handOffAccount, signedInAccount, type Session } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
@@ -282,7 +282,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const mock = deps.mock ?? null
   const preview = previewOf(mock)
   const openRecord = ticketFragment
-    ? ticketSignupRegistration(ticketFragment, resumedTicket ? ticketAttempt.l2Address : undefined)
+    ? ticketSignupRegistration(
+        own,
+        ticketFragment,
+        resumedTicket ? ticketAttempt.l2Address : undefined,
+      )
     : latestOpenRegistration(loadedRegistrations(own.registrations))
   const hasRouteGrant = () => {
     const tag = live().routeHandle
@@ -429,7 +433,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (!fromPaylink) return latestOpenRegistration(records) ?? pinned
     const address =
       ticketAttempt && !isTicketSignupCreating(ticketAttempt) ? ticketAttempt.l2Address : undefined
-    const matching = ticketFragment ? ticketSignupRegistration(ticketFragment, address) : null
+    const matching = ticketFragment ? ticketSignupRegistration(own, ticketFragment, address) : null
     // Keep this session's record through settlement or a paused-ticket fallback.
     return (
       matching ??
@@ -645,7 +649,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       abandonOp()
       return true
     }
-    const pending = ticketSignupRegistration(ticketFragment, address)
+    const pending = ticketSignupRegistration(own, ticketFragment, address)
     const { handle } = s()
     if (pending) {
       dispatch({ type: "resumed", account: pending.account, handle: pending.tag })
@@ -1200,10 +1204,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     // once the wizard has gone.
     claims.start(fragment)
     try {
-      const link = await io.viewLink(paying, fragment)
+      const link = await io.viewLink({ ...paying, ...(await chainOf(own)) }, fragment)
       const zkProof =
         link.flavor === "email"
-          ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
+          ? await obtainEmailClaimProof(own, signer.getAddress(), {
               paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
               commitment: link.commitment,
               email: link.email,
@@ -1249,7 +1253,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const burns = own.withdrawals.list.get()
     if (!burns.hydrated) return
     const terms = loadRegistrationTerms(own.registrations, rec.account, rec.tag)
-    const ticket = io.ticketActivation(rec, terms, burns.records)
+    const ticket = io.ticketActivation(own, rec, terms, burns.records)
     if (!ticket) return
     if (ticket.state !== "ready")
       return dispatch({
@@ -1273,14 +1277,19 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           if (claimRunning()) {
             const { signal } = op
             await claimEnded(fragment, signal)
-            const after = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)
+            const after = io.ticketActivation(own, rec, terms, own.withdrawals.list.get().records)
             if (signal.aborted || after?.state !== "submitted") {
               paylinkSettling = false
               return
             }
           } else {
             // Read again after the waits: Home's own claim may have sent the burn meanwhile.
-            const now = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)?.state
+            const now = io.ticketActivation(
+              own,
+              rec,
+              terms,
+              own.withdrawals.list.get().records,
+            )?.state
             if (now === "ready") await consumeStashedPaylink(fragment, s().keys?.account)
             else if (now !== "submitted") {
               paylinkSettling = false

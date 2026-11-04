@@ -217,17 +217,12 @@ async function harness(
         teeSigner: needs.teeSigner.resource,
         contractService: needs.contractService.resource,
       },
-      {
-        owedClaims: own.owedClaims,
-        burnDurations: own.burnDurations,
-        auth: own.auth,
-        zkJwtProofs: own.zkJwtProofs,
+      // The session's own stores, with the test's claims and burns.
+      Object.assign(Object.create(own), {
         claims,
         withdrawals: withdrawals as Withdrawals,
-        registrations: own.registrations,
-        operations: own.operations,
         backupRotations: null,
-      },
+      }),
       {
         chainSeconds: async () => OPEN_AT,
         open: async () => true,

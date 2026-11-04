@@ -33,7 +33,24 @@ afterEach(closeSession)
 
 it("reads the link as refunding from the tap, before any chain read", async () => {
   await seedBootConfig()
-  const own = openTestSession()
+  let tip!: (block: unknown) => void
+  const own = openTestSession({
+    wallet: {
+      networkId: "0xnet",
+      node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
+    },
+    account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
+    contractService: {},
+    teeSigner: {},
+    token: {
+      fetchTokenInformation: async () => ({
+        address: "0xdai",
+        name: "DAI",
+        symbol: "DAI",
+        decimals: 18,
+      }),
+    },
+  })
   await own.transfers.importHistoricRows([
     {
       action: "Pay To Email",
@@ -50,23 +67,7 @@ it("reads the link as refunding from the tap, before any chain read", async () =
       refundableUntil: NOW + 3_600,
     } as PaylinkTransaction,
   ])
-  let tip!: (block: unknown) => void
-  const deps = {
-    wallet: {
-      networkId: "0xnet",
-      node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
-    },
-    account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
-    own,
-    tokenService: {
-      fetchTokenInformation: async () => ({
-        address: "0xdai",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-      }),
-    },
-  } as unknown as Parameters<typeof recoverSponsoredLink>[0]
+  const deps = { own } as unknown as Parameters<typeof recoverSponsoredLink>[0]
   const run = recoverSponsoredLink(deps, fragment)
   const ops = session().operations.view
   await expect.poll(() => ops.get().records.length).toBe(1)

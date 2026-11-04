@@ -1,13 +1,16 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import { linkIdFor, linkedActivity, operationRows, type PaylinkTransaction } from "@obsidion/front-core"
+import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { session } from "../../../src/session/session"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import { fixtureState, inOperation, operation, pause } from "./control"
+
+/** The deps' payer: its override, else the session's account. */
+const signerOf = (deps: actual.SponsoredPaylinkDeps) => (deps.account ?? valueOf(deps.own.account!))!
 export * from "../../../src/features/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
@@ -75,7 +78,7 @@ const fakeCreate = async (
     timestamp: Date.now(), operationId: op.operationId, networkId: ROLLUP, flavor: link.flavor, kind: "paylink-create" as const,
     to: opts?.email, token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
-    obsidionAccountAddress: deps.account.getAddress().toString(), tokenAddress: TOKEN_INFO.address,
+    obsidionAccountAddress: signerOf(deps).getAddress().toString(), tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
   }
   await operation("paylink-create", onStage, true, {
@@ -119,7 +122,7 @@ async function fakeClaim(op: OperationHandle, ...args: Parameters<typeof actual.
     token: { ...TOKEN_INFO, amount: Number(formatUnits(amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
   } })
   await operation("paylink-claim", onStage, true, { operationId: op.operationId, txHash, onTxHash: op.sent })
-  await actual.markLinkClaimed(session(), params, deps.account.getAddress().toString())
+  await actual.markLinkClaimed(session(), params, signerOf(deps).getAddress().toString())
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
@@ -137,7 +140,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await actual.markLinkRefunded(session(), params, args[0].account.getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(session(), params, signerOf(args[0]).getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {

@@ -19,7 +19,7 @@ import { notificationText } from "../notificationText"
 import { flowCopy } from "../../features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import { operationIdOf } from "../../features/operations/operationEntries"
 import { openTicketClaimReview } from "../../features/paylink/ticketContinuation"
 import { pendingTicketRegistration } from "../../features/paylink/ticketContinuation"
@@ -64,7 +64,10 @@ export interface NotificationRoute {
  * Where a row tap lands: a mutual add opens the contact, funds on an old version the migration
  * dialog, a request link's publish its sheet, everything else the matching activity detail.
  */
-export function notificationRoute(entry: NotificationEntry): NotificationRoute | null {
+export function notificationRoute(
+  entry: NotificationEntry,
+  own: Pick<Session, "registrations">,
+): NotificationRoute | null {
   const t = entry.target as {
     type: string
     run?: string
@@ -86,7 +89,7 @@ export function notificationRoute(entry: NotificationEntry): NotificationRoute |
   if (t.type === "registration.pending") {
     // A payment link's registration is Home's: its claim runs there and its review reports it, so
     // the wizard's deposit ask is never the place to land.
-    if (pendingTicketRegistration()) return { to: "/", activate: true }
+    if (pendingTicketRegistration(own)) return { to: "/", activate: true }
     const tag = (entry.target as { tag?: string }).tag
     return tag ? { to: `/claim/${encodeURIComponent(tag)}` } : null
   }
@@ -120,21 +123,22 @@ export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 /** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
-  const { paylinkSweep: sweep, claims } = useSession()
+  const own = useSession()
+  const { paylinkSweep: sweep } = own
   return useCallback(
     (entry: NotificationEntry) => {
-      const route = notificationRoute(entry)
+      const route = notificationRoute(entry, own)
       return route
         ? () => {
             if (route.migration)
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
-            if (route.activate) openTicketClaimReview(claims)
+            if (route.activate) openTicketClaimReview(own)
             if (route.recheckLinks) sweep.recheck()
             if (route.to) navigate(route.to, route.state ? { state: route.state } : undefined)
           }
         : null
     },
-    [navigate, sweep, claims],
+    [navigate, sweep, own],
   )
 }
 

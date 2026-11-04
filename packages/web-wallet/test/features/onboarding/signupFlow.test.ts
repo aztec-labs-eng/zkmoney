@@ -63,6 +63,7 @@ async function open(
 ) {
   const own = openTestSession({
     wallet: { networkId: "0xnet" },
+    contractService: {},
     auth: { useLaptopCreation: vi.fn(), recoverFromCache: async () => undefined },
   })
   await own.registrations.ready
