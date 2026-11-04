@@ -77,6 +77,8 @@ it("saves a burn's hash on its withdrawal and on the operation it names, in one 
 
 it("saves no hash when the withdrawal names no operation", async () => {
   const operations = createOperations({ db })
-  await expect(stampWithdrawal({ db, withdrawals: store, operations }, "test", hash)).rejects.toThrow()
+  await expect(
+    stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
+  ).rejects.toThrow()
   expect((await store.get("test"))?.l2TxHash).toBeUndefined()
 })
