@@ -16,6 +16,7 @@ import { BOOT_WAIT_MS } from "./milestones"
 import type { Resource } from "./resource"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
+import type { PositionCatalog } from "./positions"
 
 /** How long a failed Savings lookup waits before it tries again. */
 export const SAVINGS_LOOKUP_RETRY_MS = 30_000
@@ -149,6 +150,33 @@ export function savingsLookup<W, A>(deps: {
       const found = await within(deps.lookup(wallet, account), "savingsLookup", { signal })
       if (!found) return
       deps.scan.alsoRead(found.tokenService.tokenAddress.toString(), found.tokenService)
+      await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
+    },
+  })
+}
+
+/**
+ * Every vault position's token on the deployment, listed or not, read beside Main's from the first
+ * balance on: the positions registry sees what is held, and the Savings figures read the shares.
+ */
+export function positionsLookup<W, A>(deps: {
+  wallet: Resource<W>
+  account: Resource<A>
+  catalog: Resource<PositionCatalog>
+  reader(wallet: W, account: A, l2Token: string): Promise<SavingsToken["tokenService"]>
+  scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
+}): Task {
+  return task("positionsLookup", {
+    needs: { wallet: deps.wallet, account: deps.account, catalog: deps.catalog },
+    after: { firstBalance: BOOT_WAIT_MS },
+    every: "once",
+    backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
+    async run({ wallet, account, catalog, signal }) {
+      const tokens = catalog.all.flatMap((p) => (p.kind === "sky" ? [] : [p.position.l2Token]))
+      if (!tokens.length) return
+      const read = tokens.map((l2Token) => deps.reader(wallet, account, l2Token))
+      for (const reader of await within(Promise.all(read), "positionsLookup", { signal }))
+        deps.scan.alsoRead(reader.tokenAddress.toString(), reader)
       await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
     },
   })

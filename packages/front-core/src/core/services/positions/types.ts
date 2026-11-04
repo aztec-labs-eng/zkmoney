@@ -35,6 +35,8 @@ export interface PositionSummary {
   /** The profile's name, absent on an entry the manifest lacks. */
   name?: string
   conversion?: PositionConversion
+  /** Held but not listed: it takes moves out only. */
+  exitOnly?: boolean
   availability: PositionAvailability
   detail?: string
 }
