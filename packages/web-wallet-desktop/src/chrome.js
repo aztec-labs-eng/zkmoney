@@ -173,8 +173,8 @@ function buildChromeArguments({
     ...(isLocalhost ? [] : [`MAP ${hostname}:443 127.0.0.1:${localPort}`]),
     // With Tor on, only loopback resolves locally: socks5 resolves proxied names inside Tor, and
     // this stops what resolves on its own, like the DNS prefetcher. The first matching MAP wins,
-    // and an EXCLUDE applies to every MAP.
-    ...(tor ? ["MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1"] : []),
+    // and an EXCLUDE applies to every MAP, so the proxy's loopback address still resolves.
+    ...(tor ? ["MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1", "EXCLUDE ::1"] : []),
   ]
   const argumentsList = [
     `--user-data-dir=${profilePath}`,
@@ -195,6 +195,8 @@ function buildChromeArguments({
       ...(isLocalhost ? [] : [`--proxy-bypass-list=${hostname}`]),
       "--disable-quic",
       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+      // Chrome honors only the last --disable-features, so every feature goes in this one flag.
+      "--disable-features=DnsOverHttps,MediaRouter",
     )
   }
 
