@@ -27,7 +27,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | `paylink`, `paylink.test`, `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
-| `_zk`, `_www` | TXT | The apex distribution's domain, for the alias move (below) |
+| `_`, `_www` | TXT | The apex distribution's domain, for the alias move (below) |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
 | `staging`, `preview`, `oxide`, `plyg` | NS | Delegated subzones |
 | `staging` | DS | Staging's DNSSEC key |
@@ -70,10 +70,10 @@ The certificate covers both names. The apex's validation record is the one the p
 
 Both names are held by distributions in the Labs management account (`278380418400`): `E3KTTO4MPL95Y` (`zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`). CloudFront refuses a name another distribution holds, so `apex_aliases_moved` keeps the aliases off until they are moved.
 
-1. Apply with the `_zk` and `_www` TXT records, which hold the apex distribution's domain (`terraform output apex_distribution_domain_name`). Check: `dig TXT _zk.zk.money +short`.
+1. Apply with the `_` and `_www` TXT records, which hold the apex distribution's domain (`terraform output apex_distribution_domain_name`). Check: `dig TXT _.zk.money +short`.
 2. List what holds each name: `aws cloudfront list-conflicting-aliases --distribution-id <apex_distribution_id> --alias zk.money` (and `www.zk.money`).
 3. Move each name from the prod account: `aws cloudfront associate-alias --target-distribution-id <apex_distribution_id> --alias zk.money`, then `www.zk.money`. CloudFront checks the TXT record and takes the name off the management account's distribution; nothing there needs changing.
-4. Set `apex_aliases_moved`'s default to `true` in `variables.tf`, so no later apply strips the names. In the same change, point the `""` A/AAAA and `www` A/AAAA records in `dns.tf` at the apex distribution and delete the `_zk` and `_www` TXT records. Plan: it shows no alias change on the distribution. Apply.
+4. Set `apex_aliases_moved`'s default to `true` in `variables.tf`, so no later apply strips the names. In the same change, point the `""` A/AAAA and `www` A/AAAA records in `dns.tf` at the apex distribution and delete the `_` and `_www` TXT records. Plan: it shows no alias change on the distribution. Apply.
 5. Check: `curl -sI https://zk.money/p` answers `302` with `location: https://wallet.zk.money/link`; `https://zk.money/` and `https://www.zk.money/r` redirect to the wallet.
 6. Set `VITE_ZK_MONEY_LINK_HOST=true` for the production wallet build so new links mint on the apex.
 

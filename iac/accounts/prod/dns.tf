@@ -122,7 +122,7 @@ locals {
     # Safe address before the mainnet ENS claim.
     "_ens" = ["a=0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601"]
     # Prove ownership to `aws cloudfront associate-alias` (README, "Apex short links").
-    "_zk"                    = [aws_cloudfront_distribution.apex.domain_name]
+    "_"                      = [aws_cloudfront_distribution.apex.domain_name]
     "_www"                   = [aws_cloudfront_distribution.apex.domain_name]
     "mailgun"                = ["v=spf1 include:mailgun.org ~all"]
     "krs._domainkey.mailgun" = ["k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDXh7M54P4yWRCo1xtYmN+q62BfYngFSnVVNf8UeTYZB2yAAhloJpR7+M5cLiP6vDasEQs14ITxwKxIcqTWT6DF6/TWf4vr7Ypzn2IPFA2QhGlQz8VM8Zk5Es9mG1b8v6BkjYYZA2az/r0T6qXoP2s0MwkavVYD9iDiw35A+z108QIDAQAB"]
