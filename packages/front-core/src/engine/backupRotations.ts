@@ -70,6 +70,8 @@ export interface BackupRotationPlan {
    */
   deposited?: string
   credited: string
+  /** The prover tip inside `fundingAmount`, written when the funding is sent; absent when none. */
+  proverTip?: string
   /** Prompts now, then prompts to take back open paylinks and to move the balance. */
   approvals: number
   /** A record planned before the add took back paylinks has none. */
@@ -437,6 +439,7 @@ function isPlan(v: unknown): v is BackupRotationPlan {
     isDecimal(v.fundingAmount) &&
     optional(v.deposited, isDecimal) &&
     isDecimal(v.credited) &&
+    optional(v.proverTip, isDecimal) &&
     isNum(v.approvals) &&
     optional(v.refunds, isNum) &&
     isNum(v.moves)

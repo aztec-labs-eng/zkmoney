@@ -491,15 +491,17 @@ export async function publishRotation(
 }
 
 /**
- * `published` → `funded`: one funding send, its entry appended before it goes out. The hash is
- * written to the record and the tracker's row before the node takes the transaction; a write that
- * fails aborts the send, as does a record a resume parked meanwhile. A throw before the hash marks
- * the entry `never-sent`; the phase moves on the hash alone. A deposit address that already holds
- * the funding, settled, moves on with no send.
+ * `published` → `funded`: one funding send, its entry appended before it goes out, with the prover
+ * tip it carries written on the plan in the same write. The hash is written to the record and the
+ * tracker's row before the node takes the transaction; a write that fails aborts the send, as does
+ * a record a resume parked meanwhile. A throw before the hash marks the entry `never-sent`; the
+ * phase moves on the hash alone. A deposit address that already holds the funding, settled, moves
+ * on with no send.
  */
 export async function fundRotation(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
+  proverTip = 0n,
 ): Promise<FlowResult> {
   const rotation = whole(record)
   if (!rotation || record.phase !== "published")
@@ -521,7 +523,12 @@ export async function fundRotation(
     outcome: "pending",
   }
   const seeded = await save(deps, record, (c) =>
-    unmoved(c, record) ? { fundings: [...c.fundings, entry] } : null,
+    unmoved(c, record)
+      ? {
+          ...(c.plan ? { plan: tippedPlan(c.plan, proverTip) } : {}),
+          fundings: [...c.fundings, entry],
+        }
+      : null,
   )
   const pending = (c: BackupRotationRecord) =>
     c.fundings.some((f) => f.attemptId === attemptId && f.outcome === "pending")
@@ -1131,6 +1138,21 @@ async function readDeposit(
 
 async function depositHeld(deps: Pick<RotationFlowDeps, "l1">, sipa: Address): Promise<boolean> {
   return (await readDeposit(deps, sipa)).held
+}
+
+/** The plan's funding without its prover tip: what the burn carries before a speed is chosen. */
+export function untippedFunding(
+  plan: Pick<BackupRotationPlan, "fundingAmount" | "proverTip">,
+): bigint {
+  return BigInt(plan.fundingAmount) - BigInt(plan.proverTip ?? 0)
+}
+
+/** The plan funded with `tip` on top of its untipped funding; a zero tip leaves no field behind. */
+function tippedPlan(plan: BackupRotationPlan, tip: bigint): BackupRotationPlan {
+  const tipped = { ...plan, fundingAmount: (untippedFunding(plan) + tip).toString() }
+  if (tip > 0n) tipped.proverTip = tip.toString()
+  else delete tipped.proverTip
+  return tipped
 }
 
 /**

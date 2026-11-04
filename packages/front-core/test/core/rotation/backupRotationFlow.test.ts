@@ -594,6 +594,88 @@ describe("funding", () => {
     expect(funded.fundings[0]?.txHash).toBeDefined()
   })
 
+  it("writes the chosen prover tip on the plan with the funding entry, the deposit and credit unchanged", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("published", { plan: DEPOSITING }))
+    const funded = (await fundRotation(deps, (await store.get(OWNER))!, (4n * DAI) / 10n)).record
+    expect(funded.phase).toBe("funded")
+    expect(funded.plan).toEqual({
+      ...DEPOSITING,
+      fundingAmount: ((25n * DAI) / 10n).toString(),
+      proverTip: ((4n * DAI) / 10n).toString(),
+    })
+    const sent = (deps.fund as ReturnType<typeof vi.fn>).mock.calls[0]![0] as BackupRotationRecord
+    expect(sent.plan).toEqual(funded.plan)
+    expect(sent.fundings).toHaveLength(1)
+  })
+
+  it("funds again from the untipped amount: no tip restores it and drops the field, another tip replaces it", async () => {
+    const { deps, store } = harness()
+    const tipped = { ...PLAN, fundingAmount: "2400", proverTip: "400" }
+    const unsent = { fundings: [funding({ txHash: undefined, outcome: "never-sent" as const })] }
+    await store.put(signedRecord("published", { plan: tipped, ...unsent }))
+    const standard = (await fundRotation(deps, (await store.get(OWNER))!)).record
+    expect(standard.plan).toEqual(PLAN)
+    expect(standard.plan?.proverTip).toBeUndefined()
+    await store.put(signedRecord("published", { plan: tipped, ...unsent }))
+    const faster = (await fundRotation(deps, (await store.get(OWNER))!, 700n)).record
+    expect(faster.plan).toEqual({ ...PLAN, fundingAmount: "2700", proverTip: "700" })
+  })
+
+  it("keeps the tipped plan when the send throws before the hash, the entry never-sent", async () => {
+    const { deps, store } = harness()
+    ;(deps.fund as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("refused"))
+    await store.put(signedRecord("published"))
+    await expect(fundRotation(deps, (await store.get(OWNER))!, 400n)).rejects.toThrow("refused")
+    const after = (await store.get(OWNER))!
+    expect(after.phase).toBe("published")
+    expect(after.fundings[0]).toMatchObject({ outcome: "never-sent" })
+    expect(after.plan).toEqual({ ...PLAN, fundingAmount: "2400", proverTip: "400" })
+  })
+
+  it("writes no tip when the seeding write is declined over a record that moved", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("published"))
+    const snapshot = (await store.get(OWNER))!
+    await store.put(
+      signedRecord("published", {
+        fundings: [funding({ txHash: undefined, outcome: "never-sent" })],
+      }),
+    )
+    await expect(fundRotation(deps, snapshot, 400n)).rejects.toThrow(RotationFlowError)
+    expect(deps.fund).not.toHaveBeenCalled()
+    const after = (await store.get(OWNER))!
+    expect(after.plan).toEqual(PLAN)
+    expect(after.fundings).toHaveLength(1)
+  })
+
+  it("keeps the winner's tip when two callers fund the same record with different tips", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("published"))
+    const record = (await store.get(OWNER))!
+    const results = await Promise.allSettled([
+      fundRotation(deps, record, 400n),
+      fundRotation(deps, record, 700n),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"])
+    expect(deps.fund).toHaveBeenCalledTimes(1)
+    const sent = (deps.fund as ReturnType<typeof vi.fn>).mock.calls[0]![0] as BackupRotationRecord
+    const after = (await store.get(OWNER))!
+    expect(after.fundings).toHaveLength(1)
+    expect(["400", "700"]).toContain(after.plan?.proverTip)
+    expect(after.plan).toEqual(sent.plan)
+  })
+
+  it("writes no tip when the deposit address already holds the funding", async () => {
+    const { deps, store, world } = harness()
+    world.balance = 1400n
+    await store.put(signedRecord("published"))
+    const funded = (await fundRotation(deps, (await store.get(OWNER))!, 400n)).record
+    expect(funded.phase).toBe("funded")
+    expect(deps.fund).not.toHaveBeenCalled()
+    expect(funded.plan).toEqual(PLAN)
+  })
+
   it("re-runs the route and the fundability read before a funding", async () => {
     const { deps, store } = harness()
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValueOnce("route")
