@@ -46,6 +46,11 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
+/** A failure a later try may get past: a read that timed out or could not answer. */
+export function retryableFailure(code: ErrorCode | undefined): boolean {
+  return code === "timeout" || code === "paylink.voucherUnread"
+}
+
 export type OperationInput = {
   operationId: string
   flow: OperationFlow
@@ -84,6 +89,7 @@ export function runOperation<T>(
   input: OperationInput,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
+  opts?: RunOptions,
 ): Promise<T> {
   const operations = session().operations
   const begun = operations.begin(input)
@@ -91,7 +97,7 @@ export function runOperation<T>(
   void bestEffort("unknown", begun)
   return runUserFlow(async () => {
     await begun
-    return operate(operations, input.operationId, run, txHashOf)
+    return operate(operations, input.operationId, run, txHashOf, opts)
   })
 }
 
@@ -128,12 +134,21 @@ export function runBackgroundOperation<T>(
   })
 }
 
+export interface RunOptions {
+  /**
+   * A retry no user asked for, such as Home's automatic claim: a failure before its proof that a
+   * later try may get past leaves no record, so the retries do not fill the history.
+   */
+  dropRetryable?: boolean
+}
+
 /** Runs a begun operation's flow and ends its record by how the flow ended. */
 async function operate<T>(
   operations: Operations,
   operationId: string,
   run: (op: OperationHandle) => Promise<T>,
   txHashOf?: (result: T) => string | undefined,
+  opts?: RunOptions,
 ): Promise<T> {
   const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
   /** The event, strictly: an operation that did not save it must not let the tx go out. */
@@ -176,7 +191,9 @@ async function operate<T>(
       // flow's screen reports it, and the record goes, or a transfer's stays as its history. Once
       // the screen has handed off, the record is the only report left.
       const lost = record.provingStartedAt !== undefined || record.handedOffAt !== undefined
-      if (isFlowCancelled(err) || (!lost && !record.kind)) {
+      const passing =
+        !record.kind || (!!opts?.dropRetryable && retryableFailure(failed.failure.code))
+      if (isFlowCancelled(err) || (!lost && passing)) {
         await operations.remove(operationId).catch(console.warn)
       } else {
         await apply({ ...failed, quiet: !lost })

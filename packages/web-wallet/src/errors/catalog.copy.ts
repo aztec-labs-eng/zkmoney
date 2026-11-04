@@ -146,5 +146,6 @@ export default {
   "refund.incomplete":
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
+  "paylink.termsMismatch": "This link doesn't match its escrow",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

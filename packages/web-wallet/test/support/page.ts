@@ -5,6 +5,7 @@ import {
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
+import { createClaims } from "../../src/features/paylink/claims"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
@@ -56,6 +57,7 @@ export function testPage(auth?: unknown): Page {
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
+    claims: createClaims(),
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     contractService: () =>

@@ -51,6 +51,7 @@ import {
   ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
+  type PaylinkNoteView,
   type PaylinkParams,
   type ObsidionWallet,
   type RegisteredTeeSigner,
@@ -312,6 +313,25 @@ async function startPayout(
   await op.transfer(await payout(deps, kind, params, amount))
 }
 
+/**
+ * The note a claim reads before its proof. A note the link was not made for is the link's claim's
+ * final failure, so the claim's payload goes on before the refusal throws.
+ */
+export async function claimNote(
+  op: OperationHandle,
+  deps: SponsoredPaylinkDeps,
+  params: PaylinkParams,
+  read: Promise<PaylinkNoteView | undefined>,
+): Promise<PaylinkNoteView | undefined> {
+  try {
+    return await read
+  } catch (e) {
+    if (e instanceof WalletError && e.code === "paylink.termsMismatch")
+      await startPayout(op, deps, "paylink-claim", params, undefined)
+    throw e
+  }
+}
+
 /** The operation's one-line name, e.g. "$25 paylink". */
 function linkSummary(amount: string | number | null | undefined): string {
   return amount == null ? "Paylink" : `$${amount} paylink`
@@ -556,11 +576,13 @@ export interface CreateLinkOptions {
  * for a retry rather than deciding on a guess: a guess of "spent" sends a claimer with no rail of
  * their own to a refusal, and the voucher stays unspent either way.
  */
-export class VoucherReadError extends Error {
+export class VoucherReadError extends WalletError {
   constructor(cause: unknown) {
-    super("We couldn't check whether this link still pays for its claim. Please try again.", {
-      cause,
-    })
+    super(
+      "paylink.voucherUnread",
+      "We couldn't check whether this link still pays for its claim. Please try again.",
+      { cause },
+    )
     this.name = "VoucherReadError"
   }
 }
@@ -581,14 +603,11 @@ async function voucherSponsor(
  * The link's own voucher, when its escrow still holds one: the sponsor context a claim pays itself
  * with, so a claimer fresh from signup needs no subscription. Undefined for an unvouchered or spent
  * link, which only a read that succeeded can say; a read that failed throws {@link VoucherReadError}.
- * `after`: a PXE read started first, which this one queues behind; the deadline starts once it is
- * over, so it bounds this read alone.
  */
 async function linkVoucher(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   timeoutMs = VOUCHER_CHECK_TIMEOUT_MS,
-  after?: Promise<unknown>,
 ): Promise<ClaimSponsorContext | undefined> {
   const sponsor = await voucherSponsor(deps)
   if (!sponsor) return undefined
@@ -598,7 +617,6 @@ async function linkVoucher(
       { wallet: deps.wallet, contractService: deps.contractService, sponsor },
       params,
     )
-    if (after) await Promise.race([read, after]).catch(() => {})
     uses = await withTimeout(read, timeoutMs)
   } catch (err) {
     throw new VoucherReadError(err)
@@ -842,6 +860,7 @@ export async function claimSponsoredLink(
         )
       },
       (txHash) => txHash,
+      { dropRetryable: opts?.dropRetryable },
     )
   } finally {
     release?.()
@@ -851,6 +870,8 @@ export async function claimSponsoredLink(
 export interface ClaimSponsoredLinkOptions {
   /** The claim pays for this account's pending registration: the SIPA burn is required, not optional. */
   fundRegistration?: boolean
+  /** Home's automatic claim: a retryable failure before its proof leaves no record. */
+  dropRetryable?: boolean
   /** {@link CLAIM_BATCHES_REGISTRATION_BROADCAST} for this claim. */
   batchRegistrationBroadcast?: boolean
 }
@@ -873,18 +894,9 @@ async function claimSponsoredLinkFlow(
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
-  // The operation's row is up already; these reads only fill it in. The note read reaches the PXE
-  // first, so the voucher read's deadline waits for it.
-  const noteRead = readPaylinkNote(svc, params)
-  const [{ sponsor, voucherRail }, note] = await prepare.within(
-    Promise.all([
-      claimRail(deps, params, Boolean(opts?.fundRegistration), noteRead),
-      noteRead,
-      isEmail
-        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-        : undefined,
-    ]),
-  )
+  // The operation's row is up already; the note read fills it in. The payload names the link, so
+  // every failure after it, the voucher's refusal included, is the link's claim's.
+  const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
@@ -895,6 +907,14 @@ async function claimSponsoredLinkFlow(
     "paylink-claim",
     params,
     note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
+  )
+  const [{ sponsor, voucherRail }] = await prepare.within(
+    Promise.all([
+      claimRail(deps, params, Boolean(opts?.fundRegistration)),
+      isEmail
+        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+        : undefined,
+    ]),
   )
   onStage?.("proving")
   let txHash: string
@@ -1040,16 +1060,9 @@ export async function claimRail(
   deps: SponsoredPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   fundRegistration: boolean,
-  /** A PXE read the voucher read queues behind, as {@link linkVoucher}'s `after`. */
-  after?: Promise<unknown>,
 ): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
   if (fundRegistration) {
-    const voucherRail = await linkVoucher(
-      deps,
-      params,
-      REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS,
-      after,
-    )
+    const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail)
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
@@ -1057,7 +1070,7 @@ export async function claimRail(
   try {
     return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
   } catch (err) {
-    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, after)
+    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }
   }
@@ -1827,6 +1840,11 @@ async function verifiedSenderTag(tag?: string, from?: string): Promise<string | 
  * passkey. `resolveLink` also unpacks `from_claimable` so `/link` can withhold Claim
  * during grace; the placeholder sender is enough to reconstruct the escrow.
  */
+/** Whether the link's note is spent on chain, read now: the nullifier read the sweep makes. */
+export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boolean> {
+  return statusService(deps).isPaylinkClaimed(decodePaylinkInline(fragment))
+}
+
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
   const link = decodeLink(fragment)
@@ -1857,7 +1875,8 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     }
   } catch (e) {
     // A note other than the one the link was made for is refused outright.
-    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL) throw e
+    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)
+      throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: e })
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   }
   return { ...link, status: "unclaimed" }

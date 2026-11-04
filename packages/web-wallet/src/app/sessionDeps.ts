@@ -32,6 +32,7 @@ import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecut
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import { createClaims, type Claims } from "../features/paylink/claims"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
@@ -142,6 +143,7 @@ export interface Page {
   /** This tab's signup before its passkey. */
   signup: SignupStash
   pastUser: PastUser
+  claims: Claims
   teeSignerSource: TeeSignerSource
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -180,6 +182,7 @@ export function openPage(
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash),
+    claims: createClaims(),
     teeSignerSource: {
       get label() {
         return oxideSigner().label

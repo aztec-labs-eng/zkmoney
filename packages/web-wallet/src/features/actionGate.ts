@@ -14,12 +14,17 @@ import {
   linkWaitsCopy,
   savingsWaitsCopy,
 } from "./backupPasskey/backupPasskeyCopy"
-import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotationStore"
-import { useUpgradeLock } from "./migration/upgradeLock"
+import {
+  balanceMovingNow,
+  useBalanceMoving,
+  useRerootPending,
+} from "./backupPasskey/backupRotationStore"
+import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
 import { useStore } from "@obsidion/front-core"
 import { useSession } from "../session/session"
 import {
   openMigrationDialog,
+  upgradeStatus,
   useUpgradeStatus,
   type UpgradeState,
 } from "./migration/migrationDialog"
@@ -162,6 +167,25 @@ export function useActionState(): ActionState {
     oldWithdrawable: useWithdrawableSources().length > 0,
     moving: useBalanceMoving(identity?.address),
   }
+}
+
+/** A claim's verdict outside a render: it waits only on the upgrade and a balance move. */
+export async function claimVerdictNow(account: string): Promise<ActionVerdict> {
+  const lock = upgradeLockNow(account)
+  return actionVerdict("claim", {
+    named: true,
+    claimPending: false,
+    depositOwed: false,
+    railPending: false,
+    rerootPending: false,
+    oldWithdrawable: false,
+    upgrade: upgradeStatus().state,
+    current: lock.state === "released",
+    locked: lock.state === "held",
+    lockChecked: lock.checked,
+    demo: isDemoMode(),
+    moving: await balanceMovingNow(account),
+  })
 }
 
 export function useActionVerdict(action: WalletAction): ActionVerdict {

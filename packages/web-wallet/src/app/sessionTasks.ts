@@ -63,6 +63,7 @@ import { interruptedSweep, operationsSettle } from "../features/operations/opera
 import { followProving } from "../features/operations/operations"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
@@ -149,7 +150,7 @@ function views(core: SessionCore) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<Page, "signup" | "pastUser" | "claims" | "onboardingMock" | "demoDepositAddress">,
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
@@ -261,6 +262,17 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
       paylinks.task,
+      ticketClaim(
+        { wallet, account, tokenService: token, teeSigner: core.teeSigner, contractService },
+        {
+          auth: deps.auth,
+          zkJwtProofs: core.zkJwtProofs,
+          claims: page.claims,
+          withdrawals,
+          registrations: core.registrations,
+          operations: core.operations,
+        },
+      ),
     ]
     return { scan, savings, paylinks, tasks }
   }
@@ -440,6 +452,7 @@ export function sessionTasks(
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      claims: page.claims,
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
       /** This page sends the address's broadcast itself: the task leaves it until released. */

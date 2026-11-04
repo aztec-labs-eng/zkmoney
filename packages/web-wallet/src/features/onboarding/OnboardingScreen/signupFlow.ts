@@ -74,7 +74,6 @@ import { obtainEmailClaimProof } from "../../paylink/emailClaim"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { openStashedLink } from "../../paylink/linkStatus"
 import type { RegistrationSpeed } from "../../paylink/registrationProverTip"
-import { endClaim, startClaim } from "../../paylink/runningClaims"
 import {
   claimSponsoredLink,
   viewLink,
@@ -207,6 +206,7 @@ function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined 
     amount: BigInt(marker.amount),
     proverTip: BigInt(marker.proverTip ?? 0),
     ...(marker.speed ? { speed: marker.speed } : {}),
+    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
     ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
   }
 }
@@ -259,7 +259,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const inputs = live()
   const { draftTag, routeHandle, params } = inputs
   const config = getConfig()
-  const { signup, pastUser } = deps.own
+  const { signup, pastUser, claims } = deps.own
   /** The session commands run under: the screen's, then whatever each hand-off returns. */
   let own = deps.own
 
@@ -1188,28 +1188,43 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const signer = account ?? (own.account && valueOf(own.account))
     if (!kit || !signer) throw new WalletError("wallet.notReady")
     const paying: SponsoredPaylinkDeps = { ...kit, account: signer }
-    const link = await io.viewLink(paying, fragment)
-    const zkProof =
-      link.flavor === "email"
-        ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
-            paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
-            commitment: link.commitment,
-            email: link.email,
-          })
-        : undefined
-    // Home offers no prompt for a link this claim is spending, even once the wizard has gone.
-    startClaim(fragment)
+    // Home offers no prompt for a link this claim is spending, and starts no claim of its own, even
+    // once the wizard has gone.
+    claims.start(fragment)
     try {
+      const link = await io.viewLink(paying, fragment)
+      const zkProof =
+        link.flavor === "email"
+          ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
+              paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
+              commitment: link.commitment,
+              email: link.email,
+            })
+          : undefined
       await io.claimLink(paying, fragment, undefined, zkProof, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
       if (err instanceof TxInFlightError) clearClaimStash(fragment)
       throw err
     } finally {
-      endClaim(fragment)
+      claims.end(fragment)
     }
     clearClaimStash(fragment)
   }
+
+  /** Resolves once no claim of `fragment` runs, or `signal` aborts. */
+  const claimEnded = (fragment: string, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        if (!signal.aborted && claims.state.get().running.has(fragment)) return
+        stop()
+        signal.removeEventListener("abort", done)
+        resolve()
+      }
+      const stop = claims.state.subscribe(done)
+      signal.addEventListener("abort", done)
+      done()
+    })
 
   /** Enters once the link's claim is sent or lands; a later failure is the bell's to report. */
   const enterPastClaim = (tag: string) => {
@@ -1234,6 +1249,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         note: { kind: "ticketHold", state: ticket.state, tag: rec.tag },
       })
     const fragment = ticket.stash.fragment
+    const claimRunning = () => claims.state.get().running.has(fragment)
     paylinkSettling = true
     dispatch({ type: "claimLeft", left: false })
     return run(
@@ -1241,11 +1257,28 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
         try {
           dispatch({ type: "note" })
           const signer = live().paylinkKit && own.account && valueOf(own.account)
-          if (!s().keys && (!signer || fromPaylink) && !(await recoverKeys(rec, s().recovered)))
-            return
+          const keyed = s().keys || (signer && !fromPaylink) || claimRunning()
+          if (!keyed && !(await recoverKeys(rec, s().recovered))) return
           dispatch({ type: "busyStage", stage: "claiming" })
           await live().ticketSpeed?.saved()
-          await consumeStashedPaylink(fragment, s().keys?.account)
+          // Home's claim of this link runs: the screen shows it, as Home does, and starts none.
+          if (claimRunning()) {
+            const { signal } = op
+            await claimEnded(fragment, signal)
+            const after = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)
+            if (signal.aborted || after?.state !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          } else {
+            // Read again after the waits: Home's own claim may have sent the burn meanwhile.
+            const now = io.ticketActivation(rec, terms, own.withdrawals.list.get().records)?.state
+            if (now === "ready") await consumeStashedPaylink(fragment, s().keys?.account)
+            else if (now !== "submitted") {
+              paylinkSettling = false
+              return
+            }
+          }
           await enterPastClaim(rec.tag)
         } catch (err) {
           paylinkSettling = false

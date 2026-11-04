@@ -16,6 +16,9 @@ import {
   runBackgroundOperation,
   runListedOperation,
   runOperation,
+  type OperationFlow,
+  type OperationHandle,
+  type RunOptions,
 } from "../../../src/features/operations/operations"
 import { userFlowActive } from "../../../src/features/provingGate"
 import { recoverInterrupted } from "../../../src/features/operations/operationsTasks"
@@ -158,6 +161,48 @@ describe("runOperation", () => {
     await fail("op-cause", new Error("prepare", { cause: new WalletError("timeout") }))
     expect(operationRecord("op-own")?.failure?.code).toBe("registration.ticketRefused")
     expect(operationRecord("op-cause")?.failure?.code).toBe("timeout")
+  })
+
+  it("keeps a transfer that failed before its proof; only an automatic retry drops a retryable one", async () => {
+    const claim = {
+      networkId: "0xnet",
+      token: {} as never,
+      amountAtomic: "1",
+      flavor: "direct",
+      linkId: "L",
+    } as const
+    const send = { networkId: "0xnet", token: {} as never, amountAtomic: "1", to: "0xbob" }
+    const fail = (
+      operationId: string,
+      transfer: Extract<Parameters<OperationHandle["transfer"]>[0], { kind: OperationFlow }>,
+      err: Error,
+      opts?: RunOptions,
+    ) =>
+      expect(
+        runOperation(
+          { operationId, flow: transfer.kind, summary: "$1" },
+          async (op) => {
+            await op.transfer(transfer)
+            throw err
+          },
+          undefined,
+          opts,
+        ),
+      ).rejects.toBe(err)
+    const auto = { dropRetryable: true }
+    await fail("op-send", { kind: "send", payload: send }, new WalletError("timeout"))
+    await fail("op-tap", { kind: "paylink-claim", payload: claim }, new WalletError("timeout"))
+    const final = new WalletError("registration.ticketRefused")
+    await fail("op-final", { kind: "paylink-claim", payload: claim }, final, auto)
+    await fail(
+      "op-retry",
+      { kind: "paylink-claim", payload: claim },
+      new WalletError("paylink.voucherUnread"),
+      auto,
+    )
+    for (const id of ["op-send", "op-tap", "op-final"])
+      expect(operationRecord(id)).toMatchObject({ state: "failed", readAt: expect.any(Number) })
+    expect(operationRecord("op-retry")).toBeUndefined()
   })
 
   it("leaves a sent operation to the chain when the flow lost track of it", async () => {

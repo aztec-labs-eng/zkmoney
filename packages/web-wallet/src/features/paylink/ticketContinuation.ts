@@ -3,13 +3,13 @@ import {
   currentRegistration,
   fundsIn,
   isTerminalRegistrationPhase,
-  loadRecords,
   registrationSpentLink,
   type PendingRegistrationRecord,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
+  feeField,
   updateRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
@@ -23,6 +23,7 @@ import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
+import type { Claims } from "./claims"
 
 /** `linkIdentity` for a fragment that may not decode: null names nothing. */
 function identityOf(fragment: string): string | null {
@@ -148,6 +149,7 @@ export function bindLinkDeposit(
   link: { fragment: string; amount?: bigint; senderTag?: string },
   proverTip: bigint,
   speed: "standard" | "faster",
+  withdrawalFee: bigint | undefined,
 ): Promise<void> | undefined {
   if (!record.terms) return undefined
   return updateRegistrationTerms(session().registrations, record, {
@@ -158,6 +160,7 @@ export function bindLinkDeposit(
     ...(link.senderTag ? { paylinkSender: link.senderTag } : {}),
     proverTip: proverTip.toString(),
     speed,
+    ...feeField(withdrawalFee),
   })
 }
 
@@ -179,10 +182,6 @@ export function fundingRefusalCopy(err: unknown): string | undefined {
   const reason = (err as Error & { reason?: string }).reason ?? ""
   return FUNDING_REFUSAL_COPY[reason] ?? "This payment cannot fund the registration right now."
 }
-
-/** Resolves once this browser's registrations are read, so an absent one is known absent. */
-export const loadRegistrations = async (): Promise<void> =>
-  void (await loadRecords(session().registrations.view))
 
 /** An open registration on this browser names this link. */
 export function ticketSignupCommitted(fragment: string): boolean {
@@ -319,4 +318,15 @@ export function ticketHoldNotice(
     default:
       return undefined
   }
+}
+
+/**
+ * The review of the link that pays for this account's name, with the claim's step and status:
+ * what the bell's row and the hero open. False when the bound link is not on this tab.
+ */
+export function openTicketClaimReview(claims: Pick<Claims, "request">): boolean {
+  const stash = peekClaimStash()
+  if (!stash || !ticketSignupCommitted(stash)) return false
+  claims.request(stash)
+  return true
 }
