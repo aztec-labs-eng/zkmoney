@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../../src/features/paylink/googleAuth", () => ({ signInWithGoogleIdToken: mocks.login }))
 vi.mock("../../../../src/features/paylink/zkJwtProver", () => ({ WebZkJwtProver: class {} }))
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({ googleClientId: "google-client" }) }))
-vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../../src/platform/storage/MskWebCryptoProvider", () => ({ MskWebCryptoProvider: class {} }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
@@ -26,9 +25,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
 })
 vi.mock("@obsidion/front-core", () => ({
   generateZkJwtProof: mocks.generate,
-  EncryptedStorageAdapter: class {},
-  ZkJwtService: class {},
-  ZkJwtStorage: class {},
 }))
 const { emailL1Caller, obtainEmailL1Proof } = await import("../../../../src/features/paylink/emailClaim")
 const { paylinkL1Caller, plainUserPayload } = await vi.importActual<typeof import("@obsidion/sdk")>(

@@ -79,7 +79,7 @@ async function proveZkJwtInBrowser(jwtInput: JwtInput, caller: string): Promise<
     const { proof, publicInputs } = await backend.generateProof(compressWitness(solved), {
       verifierTarget: "noir-recursive",
     })
-    // The public-input count is validated by ZkJwtService, which owns the canonical constant.
+    // The public-input count is validated by generateZkJwtProof, which owns the canonical constant.
     const fields: string[] = []
     for (let i = 0; i < proof.length; i += 32) {
       fields.push(Fr.fromBuffer(Buffer.from(proof.subarray(i, i + 32))).toString())

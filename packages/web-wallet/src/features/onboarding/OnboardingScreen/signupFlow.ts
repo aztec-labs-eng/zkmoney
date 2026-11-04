@@ -1191,7 +1191,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const link = await io.viewLink(paying, fragment)
     const zkProof =
       link.flavor === "email"
-        ? await obtainEmailClaimProof(own.auth, paying.account.getAddress(), {
+        ? await obtainEmailClaimProof(own, paying.account.getAddress(), {
             paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
             commitment: link.commitment,
             email: link.email,
