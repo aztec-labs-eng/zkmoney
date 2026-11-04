@@ -444,6 +444,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         <button
           type="button"
           className="zkm-btn-reset ww-dsettings__reset"
+          data-testid="dsettings-reset"
           disabled={busy || relaunching}
           onClick={reset}
         >
@@ -454,6 +455,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         </p>
         <PrimaryGradientButton
           title="Save & relaunch wallet"
+          testId="dsettings-save"
           isLoading={busy}
           isDisabled={!canSave}
           onClick={() => void save()}

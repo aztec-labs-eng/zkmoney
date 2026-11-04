@@ -1,11 +1,11 @@
 "use strict"
-// Input refusals, routing and agent eviction. The privacy properties are in privacy.test.js.
-const { test } = require("node:test")
+// Input refusals, routing, agent eviction and the launcher's own Tor route. The privacy properties are in privacy.test.js.
+const { test, after } = require("node:test")
 const assert = require("node:assert/strict")
 const http = require("node:http")
 const https = require("node:https")
-const { L1_SERVICE } = require("../src/proxy")
-const { listen, post, startLauncher, startUpstream, waitFor } = require("./fake-tor")
+const { L1_SERVICE, createTorRoute, torFetch } = require("../src/proxy")
+const { listen, post, startLauncher, startSocks, startUpstream, waitFor } = require("./fake-tor")
 
 const l1 = (options = {}) => ({ l1: { ...L1_SERVICE, ...options } })
 
@@ -106,4 +106,62 @@ test("a body past the cap after an upstream failure answered does not throw", as
   request.end("x".repeat(200))
   await new Promise((resolve) => setTimeout(resolve, 100))
   request.agent.destroy()
+})
+
+function torRouteOn(socks, torUp) {
+  const torRoute = createTorRoute({
+    socksPort: socks.port,
+    torUp,
+    agentOptions: { rejectUnauthorized: false },
+  })
+  after(() => torRoute.destroy())
+  return torRoute
+}
+
+const usernames = (socks) => socks.connections.map((c) => c.username)
+
+test("with Tor on, a configured proxy dials the SOCKS port with no username, and answers 503 while Tor is down", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  let up = true
+  const port = await startLauncher({
+    proxies: { "/svc/predicate": upstream.url },
+    torRoute: torRouteOn(socks, () => up),
+  })
+  const send = async () => (await post(port, "/svc/predicate/check")).status
+
+  assert.equal(await send(), 200)
+  assert.deepEqual(usernames(socks), [null])
+  assert.equal(upstream.seen.requests.at(-1).path, "/check")
+
+  up = false
+  const before = upstream.seen.requests.length
+  assert.equal(await send(), 503)
+  assert.equal(upstream.seen.requests.length, before)
+})
+
+test("with Tor on, the profile probe's fetch goes through the SOCKS port and is refused while Tor is down", async () => {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  let up = true
+  const fetchTor = torFetch(torRouteOn(socks, () => up))
+
+  const response = await fetchTor(`${upstream.url}/profile.json`, {
+    headers: { accept: "application/json" },
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(usernames(socks), [null])
+
+  up = false
+  await assert.rejects(fetchTor(`${upstream.url}/profile.json`), /Tor is not connected/)
+  assert.deepEqual(usernames(socks), [null])
+})
+
+test("with Tor off there is no route, and a loopback http target is dialed directly", () => {
+  assert.equal(createTorRoute({ socksPort: null, torUp: () => true }), null)
+  const torRoute = createTorRoute({ socksPort: 9, torUp: () => true })
+  assert.equal(torRoute.agentFor(new URL("http://localhost:5060")), undefined)
+  assert.ok(torRoute.agentFor(new URL("https://wallet.zk.money")))
+  assert.ok(torRoute.agentFor(new URL("http://enclave.example")))
+  torRoute.destroy()
 })

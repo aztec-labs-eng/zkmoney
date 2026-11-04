@@ -378,6 +378,8 @@ function createLocalHttpsServer({
   l1Submit = null,
   // createServiceProxy's handler — enables /svc/<service>/<group> for its services.
   serviceProxy = null,
+  // createTorRoute's route: the configured proxies go through Tor. Null with Tor off.
+  torRoute = null,
   // Launcher-shipped static files (the favicon): urlPath -> { filePath, contentType }. A same-path
   // file in the web root wins.
   launcherAssets = {},
@@ -445,7 +447,7 @@ function createLocalHttpsServer({
     // (same ordering as the vercel.json rewrites).
     const proxyMatch = matchProxy(requestUrl.pathname, proxies)
     if (proxyMatch) {
-      proxyRequest(request, response, proxyMatch)
+      proxyRequest(request, response, proxyMatch, torRoute)
       return
     }
 

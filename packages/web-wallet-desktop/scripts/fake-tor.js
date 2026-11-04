@@ -112,13 +112,15 @@ async function startSocks() {
   const server = net.createServer((client) => {
     let buffer = Buffer.alloc(0)
     let stage = "greeting"
-    const record = {}
+    // A client that offers no username/password gets no-auth, recorded as a null username.
+    const record = { username: null }
     const onData = (chunk) => {
       buffer = Buffer.concat([buffer, chunk])
       if (stage === "greeting" && buffer.length >= 2 && buffer.length >= 2 + buffer[1]) {
+        const auth = buffer.subarray(2, 2 + buffer[1]).includes(2)
         buffer = buffer.subarray(2 + buffer[1])
-        client.write(Buffer.from([5, 2]))
-        stage = "auth"
+        client.write(Buffer.from([5, auth ? 2 : 0]))
+        stage = auth ? "auth" : "request"
       }
       if (stage === "auth" && buffer.length >= 2) {
         const ulen = buffer[1]
@@ -159,8 +161,8 @@ async function startSocks() {
   return { port, connections }
 }
 
-/** The launcher's local server, serving createServiceProxy(options) and `proxies`. */
-async function startLauncher({ proxies = {}, ...options }) {
+/** The launcher's local server, serving createServiceProxy(options), `proxies` and `torRoute`. */
+async function startLauncher({ proxies = {}, torRoute = null, services = {}, ...options }) {
   const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-svc-"))
   const serviceProxy = createServiceProxy({
     agentOptions: { rejectUnauthorized: false },
@@ -173,6 +175,7 @@ async function startLauncher({ proxies = {}, ...options }) {
     keyPem: key,
     proxies,
     serviceProxy,
+    torRoute,
   })
   const port = await listenOnLoopback(server)
   after(() => {
