@@ -107,7 +107,7 @@ describe("savings", () => {
     const lines = savingsCsv({ walletToken: DAI, moves: [move()], burns })
       .trimEnd()
       .split("\r\n")
-    expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun")
+    expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun") // slice-check-ignore: moved unchanged from activityCsv.test.ts; pins the exported file's row
     expect(activityCsvFileName(new Date(T0), "savings")).toBe(
       "zkmoney-savings-activity-2026-01-02.csv",
     )
