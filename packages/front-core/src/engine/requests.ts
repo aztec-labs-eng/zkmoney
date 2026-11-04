@@ -1,4 +1,3 @@
-import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
@@ -6,9 +5,10 @@ import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
 import type { Database, Write } from "./database"
-import { bestEffort, WalletError } from "./errors"
-import { decodeRecord, encodeRecord, loadRecords, persistentStore } from "./persistentStore"
+import { bestEffort } from "./errors"
+import { loadRecords, persistentStore } from "./persistentStore"
 import { derived, type ReadonlyStore } from "./store"
+import { migrateRequests } from "../storageMigrations/requests"
 
 export type RequestDirection = "outgoing" | "incoming"
 
@@ -185,66 +185,13 @@ export function requestTransition(
   }
 }
 
-type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }
-
-/** The legacy blob's rows. A paid row stays paid, with its payment's hash where it had one. */
-function legacyRequests(raw: string | null): [string, StoredRequest][] {
-  if (raw === null) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  const rows = (parsed as { requests?: unknown })?.requests
-  if (!Array.isArray(rows)) return []
-  const out = new Map<string, StoredRequest>()
-  for (const legacy of rows as LegacyRequest[]) {
-    if (typeof legacy?.id !== "string" || out.has(legacy.id)) continue
-    const { fulfillmentTxHash, status, ...row } = legacy
-    const paid = status === "fulfilled"
-    out.set(row.id, {
-      ...row,
-      status: paid ? "paid" : status,
-      kind: row.kind ?? "contact",
-      ...(paid && fulfillmentTxHash ? { fulfillmentTxHash } : {}),
-    })
-  }
-  return [...out]
-}
-
-function withUnlisted(
-  records: [string, StoredRequest][],
-  unlisted: ReadonlySet<string>,
-): [string, StoredRequest][] {
-  return records.map(([id, row]) => [
-    id,
-    unlisted.has(id.toLowerCase()) ? { ...row, unlisted: true } : row,
-  ])
-}
-
 export function createRequests({ db, payments, legacyUnlisted }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
   const store = persistentStore<StoredRequest>(db, {
     prefix: PREFIX,
     version: 3,
     id: (request) => request.id,
-    async migrate(from, w) {
-      if (from !== undefined && from !== 1 && from !== 2) {
-        throw new WalletError("invariant", `requests: unknown version ${from}`)
-      }
-      const records =
-        from === undefined ? legacyRequests((await w.get(REQUEST_STORAGE_KEY)) ?? null) : []
-      for (const [key, raw] of await db.range(`${PREFIX}/`))
-        records.push([key.slice(PREFIX.length + 1), decodeRecord(raw) as StoredRequest])
-      // A request paid before the migration had its payer approved when it was paid.
-      const approved = records.map(([id, row]): [string, StoredRequest] => [
-        id,
-        row.status === "paid" ? { ...row, payerApproved: true } : row,
-      ])
-      for (const [id, row] of withUnlisted(approved, new Set(legacyUnlisted?.() ?? [])))
-        w.put(`${PREFIX}/${id}`, encodeRecord(row))
-    },
+    migrate: (from, w) => migrateRequests(from, w, { db, prefix: PREFIX, legacyUnlisted }),
     load: "all",
   })
   const resolved = derived([store.view, payments] as const, (saved, paid) => ({

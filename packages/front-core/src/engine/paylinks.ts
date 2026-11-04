@@ -17,6 +17,7 @@ import {
   type RecordSet,
 } from "./persistentStore"
 import type { ReadonlyStore } from "./store"
+import { carryFailedFundings } from "../storageMigrations/paylinks"
 
 /** The escrow's recovery key: a hash of its contract type and secret, so no key holds the secret. */
 export function linkIdentity(paylinkType: string, secret: string): string {
@@ -62,7 +63,6 @@ export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
 const TRANSFERS = "acct/transfers"
-const OPERATIONS = "acct/operations"
 /** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
 /** The transfers store's value for a row in escrow, in the index it keeps for builds before this one. */
@@ -202,33 +202,6 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
     if (!before || encodeRecord(link) !== raw) stage(w, link, before)
   })
   return new Set(ids)
-}
-
-/**
- * A create whose funding failed with a hash, and whose operation is gone, keeps that failure as a
- * quiet failed operation, so its link never reads funded off its hash.
- */
-async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Promise<void> {
-  for (const row of rows) {
-    const { txHash } = row
-    if (row.status !== "failed" || !txHash) continue
-    // An older build's row may name no operation: the link then joins this one by its hash.
-    const operationId = row.operationId ?? `legacy-${row.id}`
-    if ((await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
-    const at = row.endTime ?? row.timestamp
-    const op: OperationRecord = {
-      operationId,
-      flow: "paylink-create",
-      summary: row.description ?? "",
-      state: "failed",
-      startedAt: row.timestamp,
-      txHash,
-      endedAt: at,
-      readAt: at,
-      dismissedAt: at,
-    }
-    w.put(`${OPERATIONS}/${operationId}`, encodeRecord(op))
-  }
 }
 
 /**

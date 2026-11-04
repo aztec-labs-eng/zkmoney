@@ -1,4 +1,17 @@
-import type { NotificationEvent, NotificationState, UpgradeStop } from "./notifications"
+/**
+ * Storage migration: the bell's state and facts, from the legacy blob or the two stores before
+ * `acct/notifications`. Remove when no supported build older than the one that writes
+ * `acct/notifications` v1 remains.
+ */
+import type { Database, Write } from "../engine/database"
+import { WalletError } from "../engine/errors"
+import type {
+  NotificationEvent,
+  NotificationRecord,
+  NotificationState,
+  UpgradeStop,
+} from "../engine/notifications"
+import { decodeRecord, encodeRecord } from "../engine/persistentStore"
 
 /** The legacy bell: one JSON object of entries keyed by id, English text included. */
 export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"
@@ -92,4 +105,36 @@ function eventOf(e: LegacyEntry): NotificationEvent | undefined {
     return stop ? { id, at, kind: "migrationRun", data: { stop } } : undefined
   }
   return undefined
+}
+
+/** Where the two stores of the previous version kept their records. */
+const STATE_PREFIX = "acct/notificationState/"
+const EVENTS_PREFIX = "acct/notificationEvents/"
+
+/** Imports the previous version's two stores, or, before them, the legacy blob; they stay as they were. */
+export async function migrateNotifications(
+  from: number | undefined,
+  w: Write,
+  { db, prefix }: { db: Database; prefix: string },
+): Promise<void> {
+  if (from !== undefined)
+    throw new WalletError("invariant", `notifications: unknown version ${from}`)
+  const [stateVersion, eventsVersion, blob] = await w.getMany([
+    "acct/meta/notificationState",
+    "acct/meta/notificationEvents",
+    APP_NOTIFICATION_STORAGE_KEY,
+  ])
+  const records = new Map<string, NotificationRecord>()
+  const at = (id: string) => records.get(id) ?? { id }
+  const states = stateVersion === undefined ? legacyNotificationState(blob) : []
+  const events = eventsVersion === undefined ? legacyNotificationEvents(blob) : []
+  for (const [key, raw] of await db.range(STATE_PREFIX))
+    states.push([key.slice(STATE_PREFIX.length), decodeRecord(raw) as NotificationState])
+  for (const [key, raw] of await db.range(EVENTS_PREFIX))
+    events.push([key.slice(EVENTS_PREFIX.length), decodeRecord(raw) as NotificationEvent])
+  for (const [id, state] of states) records.set(id, { ...at(id), state })
+  for (const [id, event] of events) records.set(id, { ...at(id), event })
+  for (const [id, record] of records) {
+    if (!id.includes("/")) w.put(`${prefix}/${id}`, encodeRecord(record))
+  }
 }
