@@ -298,12 +298,18 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  * same moment, Playwright resumes only one, and the other waits out its whole timeout.
  */
 export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
-  const alert = page.getByRole("alertdialog")
-  await page.getByText(successText).or(alert).first().waitFor({ timeout })
-  if (!(await alert.first().isVisible())) return
-  throw new Error(
-    `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
-  )
+  const success = page.getByText(successText)
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  // `first()` picks in page order, so a hidden match must not be in the running.
+  await success.filter({ visible: true }).or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(
+      `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
+    )
+  }
+  // As strict as a plain wait on the text: more than one match, hidden ones included, fails.
+  const matches = await success.count()
+  if (matches > 1) throw new Error(`"${successText}" matches ${matches} elements`)
 }
 
 /**
