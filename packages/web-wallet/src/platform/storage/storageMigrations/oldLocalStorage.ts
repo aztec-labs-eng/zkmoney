@@ -2,11 +2,13 @@
  * Storage migration: the wallet state older builds kept in `localStorage`. Remove when no supported
  * build writes wallet keys to `localStorage` outside `DEVICE_KEYS`.
  */
-import { DEVICE_KEYS, PREFIX, rollupKey, storage } from "../rollupStorage"
+import { DEVICE_KEYS, activeRollup } from "../rollupStorage"
 
+/** Older builds' `rollup.<version>.` partitions. */
+const PREFIX = "rollup."
 /** Families older builds kept wallet state under, at the top level and in partitions. */
 const OLD_WALLET_FAMILIES = ["webwallet.", "obsidion.", "obsidion-google-callback"]
-/** The Google sign-in relay's keys (`googleAuth.tsx`), kept in the active partition. */
+/** An older build's Google sign-in relay, in the active partition: a sign-in may still be live. */
 const RELAY_FAMILY = "obsidion-google-callback"
 
 /**
@@ -17,9 +19,9 @@ const RELAY_FAMILY = "obsidion-google-callback"
  * is thrown once they have been tried.
  */
 export function removeOldWalletKeys(names?: readonly string[]): void {
-  const store = storage()
-  if (!store) return
-  const relay = rollupKey(RELAY_FAMILY)
+  if (typeof localStorage === "undefined") return
+  const store = localStorage
+  const relay = `${PREFIX}${activeRollup()}.${RELAY_FAMILY}`
   let failed: { error: unknown } | undefined
   for (const key of Object.keys(store)) {
     if (!isOldWalletKey(key, relay) || (names && !names.includes(nameOf(key)))) continue

@@ -24,7 +24,7 @@ import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWin
 import { clearClaimStash } from "../claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
-import { GoogleSignInCancelled } from "../googleAuth"
+import { GoogleSignInCancelled } from "../googleRelay"
 import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,

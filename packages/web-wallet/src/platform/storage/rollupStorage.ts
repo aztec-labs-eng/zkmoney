@@ -1,12 +1,9 @@
 /**
- * The `localStorage` side of the wallet. Wallet state lives in the rollup's wallet database; what
- * stays here: device keys (this browser's, not a rollup's) and the partition accessors the Google
- * sign-in relay uses (`rollup.<version>.<key>`). The active rollup is set once by
- * `resolveBootConfig`; a partitioned read before that is a boot-order bug and throws. No-ops
- * without `localStorage`.
+ * The active rollup, which names the wallet database, and the `localStorage` side of the wallet:
+ * device keys, this browser's rather than a rollup's. `resolveBootConfig` sets the rollup once;
+ * reading it before then is a boot-order bug and throws. Device keys no-op without `localStorage`.
  */
-export const PREFIX = "rollup."
-/** The demo boot's partition: no profile can carry it, and it reaches into no other. */
+/** The demo boot's rollup: no profile can carry it, so its database is no real rollup's. */
 export const DEMO_ROLLUP = "demo"
 
 /** Keys about this browser rather than a rollup: never prefixed, never removed as old wallet state. */
@@ -41,7 +38,7 @@ const state: PartitionState = ((globalThis as { [PARTITION_STATE]?: PartitionSta
   PARTITION_STATE
 ] ??= {})
 
-export const storage = () => (typeof localStorage === "undefined" ? undefined : localStorage)
+const storage = () => (typeof localStorage === "undefined" ? undefined : localStorage)
 
 export function setActiveRollup(version: string): void {
   state.version = version
@@ -59,32 +56,6 @@ export function activeRollup(): string {
 
 export function __resetActiveRollupForTests(): void {
   delete state.version
-}
-
-export function rollupKey(key: string): string {
-  return `${PREFIX}${activeRollup()}.${key}`
-}
-
-export const rollupStorage = {
-  getItem(key: string): string | null {
-    const store = storage()
-    return store ? store.getItem(rollupKey(key)) : null
-  },
-  setItem(key: string, value: string): void {
-    storage()?.setItem(rollupKey(key), value)
-  },
-  removeItem(key: string): void {
-    storage()?.removeItem(rollupKey(key))
-  },
-  /** The active partition's keys, prefix stripped. */
-  keys(): string[] {
-    const store = storage()
-    if (!store) return []
-    const prefix = rollupKey("")
-    return Object.keys(store)
-      .filter((key) => key.startsWith(prefix))
-      .map((key) => key.slice(prefix.length))
-  },
 }
 
 const assertDeviceKey = (key: string) => {

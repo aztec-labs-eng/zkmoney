@@ -2,9 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   __resetActiveRollupForTests,
   DEVICE_KEYS,
+  activeRollup,
   deviceStorage,
-  rollupKey,
-  rollupStorage,
   setActiveRollup,
 } from "../../../src/platform/storage/rollupStorage"
 import { closeWalletStore, walletStorage } from "../../../src/platform/storage/walletStorage"
@@ -53,7 +52,7 @@ const bootInput = () => ({
     })) as unknown as typeof fetch,
 })
 
-describe("rollupStorage", () => {
+describe("the active rollup and device keys", () => {
   beforeEach(() => {
     localStorage.clear()
     setActiveRollup("7")
@@ -64,53 +63,23 @@ describe("rollupStorage", () => {
     setActiveRollup(FIXTURE_VERSION)
   })
 
-  it("prefixes every key with the active rollup", () => {
-    rollupStorage.setItem("webwallet.identity", "v")
-    expect(localStorage.getItem("rollup.7.webwallet.identity")).toBe("v")
-    expect(rollupStorage.getItem("webwallet.identity")).toBe("v")
-    expect(rollupStorage.keys()).toEqual(["webwallet.identity"])
-    rollupStorage.removeItem("webwallet.identity")
-    expect(rollupStorage.getItem("webwallet.identity")).toBeNull()
-  })
-
-  it("lists only the active partition's keys", () => {
-    rollupStorage.setItem("a", "1")
-    localStorage.setItem("rollup.8.b", "2")
-    localStorage.setItem("c", "3")
-    expect(rollupStorage.keys()).toEqual(["a"])
-  })
-
-  it("switches every call to a new partition and leaves the old one alone", () => {
-    rollupStorage.setItem("k", "seven")
-    setActiveRollup("8")
-    expect(rollupStorage.getItem("k")).toBeNull()
-    rollupStorage.setItem("k", "eight")
-    expect(localStorage.getItem("rollup.7.k")).toBe("seven")
-    expect(localStorage.getItem("rollup.8.k")).toBe("eight")
-  })
-
   it("throws before the rollup is set, but not for device keys", () => {
     __resetActiveRollupForTests()
-    expect(() => rollupKey("x")).toThrow(/before resolveBootConfig/)
-    expect(() => rollupStorage.getItem("x")).toThrow(/before resolveBootConfig/)
-    expect(() => rollupStorage.setItem("x", "1")).toThrow(/before resolveBootConfig/)
-    expect(() => rollupStorage.keys()).toThrow(/before resolveBootConfig/)
+    expect(() => activeRollup()).toThrow(/before resolveBootConfig/)
     expect(() => deviceStorage.setItem("zkm_bid", "d")).not.toThrow()
     expect(localStorage.getItem("zkm_bid")).toBe("d")
   })
 
-  it("keeps one partition across module instances", async () => {
+  it("keeps one rollup across module instances", async () => {
     vi.resetModules()
     const fresh = await import("../../../src/platform/storage/rollupStorage")
-    expect(fresh.rollupKey("x")).toBe("rollup.7.x")
+    expect(fresh.activeRollup()).toBe("7")
   })
 
   it("returns null and no-ops without localStorage", () => {
     vi.stubGlobal("localStorage", undefined)
-    expect(rollupStorage.getItem("x")).toBeNull()
-    expect(() => rollupStorage.setItem("x", "1")).not.toThrow()
-    expect(() => rollupStorage.removeItem("x")).not.toThrow()
-    expect(rollupStorage.keys()).toEqual([])
+    expect(deviceStorage.getItem("zkm_bid")).toBeNull()
+    expect(() => deviceStorage.setItem("zkm_bid", "1")).not.toThrow()
     expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
@@ -178,11 +147,11 @@ describe("rollupStorage", () => {
       return bootModules()
     }
 
-    it("sets the partition from the profile without opening the wallet database", async () => {
+    it("sets the rollup from the profile without opening the wallet database", async () => {
       const modules = await freshModules()
       localStorage.setItem("webwallet.identity", "old")
       await modules.env.resolveBootConfig(bootInput())
-      expect(modules.storage.rollupKey("x")).toBe(`rollup.${FIXTURE_VERSION}.x`)
+      expect(modules.storage.activeRollup()).toBe(FIXTURE_VERSION)
       expect(() => walletStorage.getItem("webwallet.identity")).toThrow(/wallet store is closed/)
       expect(localStorage.getItem("webwallet.identity")).toBe("old")
     })
@@ -190,7 +159,7 @@ describe("rollupStorage", () => {
     it("opens the wallet database without reading or removing old localStorage state", async () => {
       const { env, storage, wallet } = await freshModules()
       await env.resolveBootConfig(bootInput())
-      const partitioned = storage.rollupKey("webwallet.identity")
+      const partitioned = `rollup.${storage.activeRollup()}.webwallet.identity`
       localStorage.setItem("webwallet.identity", "top-level")
       localStorage.setItem(partitioned, "partitioned")
       await wallet.openWalletStore(storage.activeRollup(), { persistent: true })
@@ -199,12 +168,12 @@ describe("rollupStorage", () => {
       expect(localStorage.getItem(partitioned)).toBe("partitioned")
     })
 
-    it("gives a demo boot its own partition and touches no localStorage", async () => {
+    it("gives a demo boot its own rollup and touches no localStorage", async () => {
       const { env, storage } = await bootModules()
       localStorage.setItem("webwallet.identity", "real")
       localStorage.setItem("rollup.7.webwallet.msk", "other")
       await env.resolveBootConfig(demoBootInput({}))
-      expect(storage.rollupKey("x")).toBe("rollup.demo.x")
+      expect(storage.activeRollup()).toBe("demo")
       expect(localStorage.getItem("webwallet.identity")).toBe("real")
       expect(localStorage.getItem("rollup.7.webwallet.msk")).toBe("other")
     })
