@@ -52,6 +52,20 @@ Every Ethereum RPC the wallet runs on must also serve `eth_simulateV1` with a st
 
 The enclave URL is routing, not trust. Before encrypting anything to an enclave, the wallet fetches its attestation and requires that enclave's keys to match its registration on the L1 `TeeRegistry` the portal is bound to (`FleetSigner.connect`), and the registry admits only enclaves that run its PCR0, so a fake enclave gets nothing and a relay sees only ciphertext. A self-hosted enclave must be registered on that `TeeRegistry` the same way and must answer with permissive CORS headers, because the browser dials it directly.
 
+## Desktop and Tor
+
+zk.money Desktop has an optional Tor setting, off by default and saved by the launcher (`torEnabled` in its `endpoints.json`, see [the launcher README](../../packages/web-wallet-desktop/README.md#tor)); a change applies when the launcher restarts. The wallet reads it from the launcher's bridge global: the `tor` capability and a `tor.state` taken when the page loaded. The hosted wallet has no such setting.
+
+In the Desktop build the wallet sends every L1 read to the launcher's `/svc/l1/<group>` proxy, tagged with an isolation group (`shared`, `account`, `deposits`, one `deposit:<address>` per SIPA address, one `withdrawal:<id>` per withdrawal record), with the RPC from this page in a header. The proxy gives each group its own connection, and with Tor on its own Tor circuit, so the RPC provider cannot link the groups by IP or connection; with Tor on the wallet waits 30 s per L1 request instead of 15 s. The rest of the Chrome profile's traffic, the Aztec node included, goes through Tor on one shared circuit, so the node sees no IP address but can still link the requests it gets. Splitting node requests by group is a separate design phase and is not part of this setting.
+
+Three things stay outside it, and the Endpoints editor says so under zk.money Desktop:
+
+- A personal API key, in a custom RPC URL or as the node key, names the user in every group.
+- The L1 submit helper opens in the user's default browser, outside the launched profile and outside Tor. That browser wallet's own RPC sees the deposit addresses it funds.
+- Group names stay on the machine: viem errors carry only `/svc/l1`, and no analytics event or error report has a field for a group (`test/config/l1Transport.test.ts`).
+
+While Tor is on, Home shows a Tor marker beside the custom-endpoints one, with the state the page loaded with. The launcher opens the wallet only once Tor has connected, so the marker shows a reconnect only after a reload.
+
 ## Reporting
 
 The skipped-check and profile-skew events go through the wallet's analytics, which only sends with the user's consent, and carry bounded fields (the failing L1 call, the two version numbers), never a URL or a raw error. No safety property depends on an operator seeing them: a skewed profile already stops every boot.

@@ -52,6 +52,14 @@ tag and address, and the amount. Neither one sees your balance, and neither can 
 - **A deposit and a withdrawal of the same size, close together, invite a guess**, even though no
   contract links the two.
 - **Do not use a deposit address twice.**
+- **Hide your IP address with Tor.** In zk.money Desktop, the optional Tor setting sends the
+  wallet's traffic through Tor. Each deposit address, each withdrawal and your Ethereum account
+  then reach the Ethereum RPC on a Tor circuit of their own, so the provider cannot link them by IP
+  address or connection. The Aztec node and zk.money's services are reached through Tor on one
+  shared circuit: they do not see your IP address, but the node can still link its requests to each
+  other. Sends from your Ethereum wallet open in your regular browser, outside Tor, and that
+  wallet's RPC sees the deposit addresses you fund from it. See
+  [Using Tor](/docs/desktop#using-tor).
 
 ## What zk.money services keep
 
