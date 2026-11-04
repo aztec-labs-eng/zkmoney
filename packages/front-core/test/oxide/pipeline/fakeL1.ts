@@ -1,7 +1,7 @@
 /**
  * An in-memory L1 behind a real viem client: the JSON-RPC methods the SIPA pipeline sends, answered
  * from contract state and logs a test builds. Calls are ABI-decoded and answers ABI-encoded, so the
- * sdk readers run unchanged. `fakeL1.anvil.test.ts` holds it to a real chain.
+ * sdk readers run unchanged. `fakeL1.l1.test.ts` holds it to a real EVM.
  */
 import {
   createPublicClient,

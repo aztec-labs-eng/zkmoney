@@ -1,14 +1,14 @@
 // @vitest-environment node
 /**
- * The fake L1 the pipeline suites run on, held to a real chain: each read the pipeline makes, sent
- * through the sdk to anvil with the real contracts and to the fake built from the same inputs,
- * answers the same. The portal's `Deposit` log and `TX_AMOUNT_CAP` need the rollup stack, which
- * anvil does not run; the SIPA rows e2e reads them on the sandbox.
+ * The fake L1 the pipeline suites run on, held to a real EVM: each read the pipeline makes, sent
+ * through the sdk to an L1 sim (@obsidion/l1-sim) with the real contracts and to the fake built from
+ * the same inputs, answers the same. The portal's `Deposit` log and `TX_AMOUNT_CAP` need the rollup
+ * stack, which the sim does not run; the SIPA rows e2e reads them on the light node.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
-import { startAnvil } from "@aztec-labs/ethereum/test"
+import { startL1Sim } from "@obsidion/l1-sim"
 import { createLogger } from "@aztec-labs/foundation/log"
 import {
   createPublicClient,
@@ -75,13 +75,13 @@ const send = async (hash: `0x${string}`) => {
 }
 
 beforeAll(async () => {
-  const anvil = await startAnvil({ port: 0, hardfork: "osaka" })
-  stop = anvil.stop
+  const l1 = await startL1Sim({ hardfork: "osaka" })
+  stop = l1.stop
   // Uncached: each test reads the head its transfers were mined under.
-  chain = createPublicClient({ chain: foundry, transport: http(anvil.rpcUrl), cacheTime: 0 })
-  wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(anvil.rpcUrl) })
+  chain = createPublicClient({ chain: foundry, transport: http(l1.rpcUrl), cacheTime: 0 })
+  wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(l1.rpcUrl) })
   await deployMulticall3(
-    createExtendedL1Client([anvil.rpcUrl], deployer, foundry),
+    createExtendedL1Client([l1.rpcUrl], deployer, foundry),
     createLogger("fake-l1-contract"),
   )
   token = await deployContract(wallet, chain, MintableTokenAbi, MintableTokenBytecode, [
@@ -173,7 +173,7 @@ const placeless = <T extends { blockNumber: bigint; txHash: string; logIndex: nu
   logs: T[],
 ) => logs.map((log) => ({ ...log, blockNumber: undefined, txHash: undefined, logIndex: undefined }))
 
-describe("the fake L1 against anvil", () => {
+describe("the fake L1 against the L1 sim", () => {
   it("answers the factory's implementations and blessed list as the factory does", async () => {
     for (const read of [
       (c: PublicClient) => readDepositSIPAImplementation(c, factory),
