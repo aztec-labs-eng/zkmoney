@@ -9,7 +9,7 @@ export default migrated({
   react: [
     "src/**/*.copy.ts",
     "src/config/env.ts",
-    "src/config/aztecNode.ts",
+    "src/platform/aztecNode.ts",
     "src/config/isolation.ts",
     "src/dev/seedDemo.ts",
     "src/errors/catalog.ts",

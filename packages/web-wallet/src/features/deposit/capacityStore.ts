@@ -4,7 +4,7 @@
  * The UI capture server replaces this module to drive capacity states without a chain.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { createNode, Network, readPortalCapacity } from "@obsidion/sdk"
+import { Network, readPortalCapacity } from "@obsidion/sdk"
 import {
   browserVisibility,
   createPortalCapacityRegistry,
@@ -15,6 +15,7 @@ import {
   type PortalCapacityRegistry,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
+import { walletNode } from "../../platform/aztecNode"
 import { getConfig } from "../../config/env"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import { getOxideDeployment, getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
@@ -34,7 +35,7 @@ function capacityRegistry(): PortalCapacityRegistry {
       reference: nodeCapacityReference(
         () =>
           getActiveGenerationNode() ??
-          (preBootNode ??= createNode(config.nodeUrl, config.nodeApiKey)),
+          (preBootNode ??= walletNode(config.nodeUrl, config.nodeApiKey)),
       ),
       // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
       policy: config.network === Network.SANDBOX ? { maxHeadAgeMs: Infinity } : undefined,

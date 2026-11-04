@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Which node client the wallet builds, and where its requests go. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { walletNode } from "../../src/config/aztecNode"
+import { walletNode } from "../../src/platform/aztecNode"
 
 const NODE = "https://node.test"
 const ORIGIN = "https://zk.money"
