@@ -15,8 +15,8 @@
 //   - [ ] Delete the placeholder copy. <!-- resolved-when: absent "TODO(copy)" in src/copy.ts -->
 //
 // `absent "<text>"` holds when no tracked file contains the text, or, with `in <pathspec>...`, no
-// tracked file those git pathspecs match. An item with no condition is resolved when its box is
-// ticked.
+// tracked file those git pathspecs match; pathspecs that match no tracked file are an error. An
+// item with no condition is resolved when its box is ticked.
 //
 // Usage: node merge-requirements.mjs [check|sync] [--body-file <path|->] [--repo <dir>]
 //
@@ -87,7 +87,14 @@ function holds(condition, repo) {
   if (!absent) throw new Error(`unknown condition "${condition}"`);
   const [, text, pathspecs] = absent;
   const args = ['-C', repo, 'grep', '-q', '-F', '-e', text];
-  if (pathspecs) args.push('--', ...pathspecs.trim().split(/\s+/));
+  if (pathspecs) {
+    const specs = pathspecs.trim().split(/\s+/);
+    // git grep finds nothing in a mistyped or deleted path, which would resolve the item.
+    const files = spawnSync('git', ['-C', repo, 'ls-files', '--', ...specs], { encoding: 'utf8' });
+    if (files.status !== 0) throw new Error(`git ls-files failed: ${(files.stderr || '').trim()}`);
+    if (files.stdout.trim() === '') throw new Error(`no tracked file matches ${specs.join(' ')}`);
+    args.push('--', ...specs);
+  }
   const result = spawnSync('git', args, { encoding: 'utf8' });
   if (result.status === 0) return false;
   if (result.status === 1) return true;
