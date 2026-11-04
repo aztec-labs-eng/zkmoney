@@ -7,6 +7,7 @@ import {
   UNISWAP_V3_QUOTER,
   psmConversion,
 } from "../../../src/oxide/positions/conversions/psm.js"
+import type { BoundConversion } from "../../../src/oxide/positions/vaultConversion.js"
 import type { VaultRouteDeployment } from "../../../src/oxide/positions/vaultDeployment.js"
 
 const address = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
@@ -84,6 +85,21 @@ export function psmChain(
 export const NONE = await noConversion.bind(converterChain(), FEATURE, 1n)
 export const DAI_USDS = await daiUsdsConversion.bind(converterChain(), FEATURE, 1n)
 export const PSM = await psmConversion.bind(psmChain(), FEATURE, 1n)
+
+/** {@link PSM} moving in, then three more rounds of selling and buying back: past the chunk cap. */
+export const TOO_LONG: BoundConversion = {
+  steps: (direction, minOut) =>
+    direction === "in"
+      ? [
+          ...PSM.steps("in", minOut),
+          ...Array.from({ length: 3 }, () => [
+            ...PSM.steps("out", minOut),
+            ...PSM.steps("in", minOut),
+          ]).flat(),
+        ]
+      : [],
+  quote: PSM.quote,
+}
 
 const base = {
   chainId: 1n,

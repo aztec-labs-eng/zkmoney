@@ -20,6 +20,7 @@ import {
 } from "@oxide/oxide-lib/withdrawal_recovery_data.js"
 import { decodeFunctionData, maxUint256, type Hex } from "viem"
 import {
+  assertVaultMoveFits,
   buildVaultMove,
   VAULT_MOVE_RECOVERY_CHUNKS,
   vaultMoveRoute,
@@ -42,6 +43,9 @@ import {
   USDS_VAULT,
   VAULT,
   NONE,
+  PSM,
+  TOO_LONG,
+  USDC_VAULT,
 } from "./vaultFixtures.js"
 
 const COMMITMENT = `0x00${"ab".repeat(31)}` as Hex
@@ -165,13 +169,27 @@ describe("buildVaultMove", () => {
 
 describe("a vault move's recovery data", () => {
   it.each([
-    { deployment: DAI_VAULT, conversion: NONE, direction: "in" as const, bytes: 800 },
-    { deployment: DAI_VAULT, conversion: NONE, direction: "out" as const, bytes: 800 },
-    { deployment: USDS_VAULT, conversion: DAI_USDS, direction: "in" as const, bytes: 1024 },
-    { deployment: USDS_VAULT, conversion: DAI_USDS, direction: "out" as const, bytes: 1024 },
+    { deployment: DAI_VAULT, conversion: NONE, direction: "in" as const, bytes: 800, chunks: 4 },
+    { deployment: DAI_VAULT, conversion: NONE, direction: "out" as const, bytes: 800, chunks: 4 },
+    {
+      deployment: USDS_VAULT,
+      conversion: DAI_USDS,
+      direction: "in" as const,
+      bytes: 1024,
+      chunks: 4,
+    },
+    {
+      deployment: USDS_VAULT,
+      conversion: DAI_USDS,
+      direction: "out" as const,
+      bytes: 1024,
+      chunks: 4,
+    },
+    { deployment: USDC_VAULT, conversion: PSM, direction: "in" as const, bytes: 1088, chunks: 5 },
+    { deployment: USDC_VAULT, conversion: PSM, direction: "out" as const, bytes: 1184, chunks: 5 },
   ])(
-    "$bytes-byte payload, $direction: within its chunks, carrying the nonce",
-    ({ deployment, conversion, direction, bytes }) => {
+    "$bytes-byte payload, $direction: $chunks chunks, carrying the nonce",
+    ({ deployment, conversion, direction, bytes, chunks }) => {
       const { operation } = move(deployment, conversion, direction)
       const [recovery] = buildRecoveryData(
         [operation],
@@ -180,8 +198,18 @@ describe("a vault move's recovery data", () => {
       const [rescanned] = assembleRecoveryData(chunkRecoveryData(recovery!))
 
       expect(operation.userPayload.length).toBe(bytes)
-      expect(recoveryChunkCount(operation)).toBe(VAULT_MOVE_RECOVERY_CHUNKS)
+      expect(recoveryChunkCount(operation)).toBe(chunks)
+      expect(chunks).toBeLessThan(VAULT_MOVE_RECOVERY_CHUNKS)
       expect(decodeWithdrawalMemo(rescanned!.memo)).toEqual({ vaultMove: { nonce: NONCE } })
+      expect(() => assertVaultMoveFits(deployment, conversion, direction)).not.toThrow()
     },
   )
+
+  it("refuses a route whose recovery data takes more than the cap", () => {
+    const tooLong = { code: "position.routeTooLong" }
+    expect(() => assertVaultMoveFits(USDC_VAULT, TOO_LONG, "in")).toThrow(
+      expect.objectContaining(tooLong),
+    )
+    expect(() => move(USDC_VAULT, TOO_LONG, "in")).toThrow(expect.objectContaining(tooLong))
+  })
 })
