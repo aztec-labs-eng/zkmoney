@@ -1,6 +1,12 @@
 /** Which account a backup passkey add still has to switch: the one its signed change was built over. */
 import { describe, expect, it } from "vitest"
-import { rerootPending, type BackupRotationRecord } from "../../src/engine/backupRotations"
+import {
+  balanceMovingNow,
+  rerootPending,
+  type BackupRotationRecord,
+} from "../../src/engine/backupRotations"
+import type { RecordSet } from "../../src/engine/persistentStore"
+import { memoryStore } from "../../src/engine/store"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`
@@ -23,5 +29,29 @@ describe("rerootPending", () => {
 
   it("holds nothing without an account", () => {
     expect(rerootPending([record({ phase: "created" })], undefined)).toBe(false)
+  })
+})
+
+describe("balanceMovingNow", () => {
+  const over = (set: RecordSet<BackupRotationRecord>) => ({ view: memoryStore(set).readonly })
+  const moving = signed("rerooted")
+
+  it("counts records that do not read as moving, so its callers defer", async () => {
+    expect(
+      await balanceMovingNow(over({ records: [], loaded: false, failed: true }), ONE_KEY),
+    ).toBe(true)
+    expect(await balanceMovingNow(over({ records: [], loaded: true, failed: true }), ONE_KEY)).toBe(
+      true,
+    )
+  })
+
+  it("reads the loaded records, and a session with no rotations moves nothing", async () => {
+    expect(
+      await balanceMovingNow(over({ records: [moving], loaded: true, failed: false }), ONE_KEY),
+    ).toBe(true)
+    expect(
+      await balanceMovingNow(over({ records: [], loaded: true, failed: false }), ONE_KEY),
+    ).toBe(false)
+    expect(await balanceMovingNow(null, ONE_KEY)).toBe(false)
   })
 })

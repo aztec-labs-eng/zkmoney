@@ -5,8 +5,10 @@ import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../storageMigrations/backupRotations"
 import type { Database } from "./database"
-import { WalletError } from "./errors"
+import { bestEffort, WalletError } from "./errors"
+import { loadRecords, type RecordSet } from "./persistentStore"
 import type { SipaOrigin } from "./sipaDeposits"
+import type { ReadonlyStore } from "./store"
 import { strictRecords, type StrictRecords } from "./strictRecords"
 
 /**
@@ -730,6 +732,19 @@ export function balanceMoving(
       (record.plan?.address.toLowerCase() === key ||
         record.rotation?.builtOver.l2Address.toLowerCase() === key),
   )
+}
+
+/**
+ * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it
+ * holds. Records that do not read count as moving: a rotation may resume over them after a reload.
+ */
+export async function balanceMovingNow(
+  rotations: { view: ReadonlyStore<RecordSet<BackupRotationRecord>> } | null,
+  address: string,
+): Promise<boolean> {
+  if (!rotations) return false
+  const records = await bestEffort("unknown", loadRecords(rotations.view))
+  return !records || balanceMoving(records, address)
 }
 
 /** The account's pending rotations, one per L1 owner, kept until each is done or cancelled. */

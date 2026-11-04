@@ -1,131 +1,68 @@
-import { useEffect, useSyncExternalStore } from "react"
 import {
-  BackupRotationStore,
-  movesBalance,
-  rerootAhead,
+  WalletError,
+  balanceMoving,
+  memoryStore,
+  rerootPending,
+  useStore,
   type BackupRotationRecord,
+  type BackupRotations,
+  type RecordSet,
 } from "@obsidion/front-core"
-import { createExternalState } from "../../lib/externalState"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { useSession, type Session } from "../../session/session"
 
-/** The saved records; `loading` until the first read lands, `unreadable` while storage refuses to be read. */
-export type BackupRotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
+/** The saved records; `loading` until the first read lands, `unreadable` once a read failed. */
+export type SavedRotations = readonly BackupRotationRecord[] | "loading" | "unreadable"
 
 /** A record, none, or why none can be told yet. */
 export type BackupRotationState = BackupRotationRecord | null | "loading" | "unreadable"
 
-let store: BackupRotationStore | undefined
-const records = createExternalState<BackupRotations>("loading")
+const NO_ROTATIONS = memoryStore<RecordSet<BackupRotationRecord>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
 
-function read(from: BackupRotationStore): void {
-  from.list().then(
-    (next) => records.set(next),
-    () => records.set("unreadable"),
-  )
+/** The account's rotations; a visitor has none. */
+const rotationView = (open: Pick<Session, "backupRotations">) =>
+  open.backupRotations?.view ?? NO_ROTATIONS
+
+const saved = ({ records, loaded, failed }: RecordSet<BackupRotationRecord>): SavedRotations =>
+  failed ? "unreadable" : loaded ? records : "loading"
+
+/** The account's rotations, for flows only an account reaches. */
+export function accountRotations(open: Pick<Session, "backupRotations">): BackupRotations {
+  if (!open.backupRotations) throw new WalletError("wallet.notReady", "no account session")
+  return open.backupRotations
 }
 
-/** The signed-in account's pending rotation, one store per page load. */
-export function getBackupRotationStore(): BackupRotationStore {
-  if (!store) {
-    store = new BackupRotationStore(webStorage)
-    store.onChanged((next) => records.set(next))
-    read(store)
-  }
-  return store
-}
-
-/** Reads the saved records again after a read failed. */
-export function rereadBackupRotation(): void {
-  if (store) read(store)
-}
-
-/**
- * Whether a backup passkey add on this device has yet to switch the account at `address` onto its
- * two-key account. A record not yet signed names no account, so it counts for any. Records not read
- * yet, or unreadable, hold nothing.
- */
-export function rerootPending(records: BackupRotations, address: string | undefined): boolean {
-  if (!address || typeof records === "string") return false
-  const key = address.toLowerCase()
-  return records.some(
-    (record) =>
-      rerootAhead(record) &&
-      (!record.rotation || record.rotation.builtOver.l2Address.toLowerCase() === key),
-  )
-}
-
-/** {@link rerootPending} over the saved records, kept current. */
-export function useRerootPending(address: string | undefined): boolean {
-  useEffect(() => {
-    getBackupRotationStore()
-  }, [])
-  return rerootPending(useSyncExternalStore(records.subscribe, records.get, records.get), address)
-}
+/** Every rotation record of the account, kept current, whatever the settings flag says. */
+export const useBackupRotations = (): SavedRotations => useStore(rotationView(useSession()), saved)
 
 /**
  * The pending rotation, if any: null once a read found none, `loading` before the first read lands
- * and `unreadable` while the saved records cannot be read; no add may start in either. With `owner`
- * only that L1 account's record counts; without it any account's does, for a surface that has not
- * read the account yet.
+ * and `unreadable` once the saved records could not be read; no add may start in either. With
+ * `owner` only that L1 account's record counts; without it any account's does, for a surface that
+ * has not read the account yet.
  */
 export function useBackupRotation(owner?: string): BackupRotationState {
-  useEffect(() => {
-    getBackupRotationStore()
-  }, [])
-  const current = useSyncExternalStore(records.subscribe, records.get, records.get)
+  const current = useBackupRotations()
   if (typeof current === "string") return current
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
   return current.find((record) => record.owner.toLowerCase() === key) ?? null
 }
 
-/**
- * Every rotation record on this device, kept current, whatever the settings flag says. A mount
- * reads again a store that could not be read.
- */
-export function useBackupRotations(): BackupRotations {
-  useEffect(() => {
-    getBackupRotationStore()
-    if (records.get() === "unreadable") rereadBackupRotation()
-  }, [])
-  return useSyncExternalStore(records.subscribe, records.get, records.get)
+/** {@link rerootPending} over the account's records; undefined while they are not read, or unreadable. */
+export function useRerootPending(address: string | undefined): boolean | undefined {
+  const current = useBackupRotations()
+  return typeof current === "string" ? undefined : rerootPending(current, address)
 }
 
 /**
- * Whether a rotation on this device moves the balance of the account at `address`, the one-key
- * account it leaves or the two-key one it lands on. Records not read yet, or unreadable, pause
- * nothing: sends are never blocked on storage the wallet cannot read.
+ * {@link balanceMoving} over the account's records. Records not read yet, or unreadable, pause
+ * nothing: sends are never blocked on storage the wallet cannot read, and no rotation runs over it.
  */
-export function balanceMoving(records: BackupRotations, address: string | undefined): boolean {
-  if (!address || typeof records === "string") return false
-  const key = address.toLowerCase()
-  return records.some(
-    (record) =>
-      movesBalance(record) &&
-      (record.plan?.address.toLowerCase() === key ||
-        record.rotation?.builtOver.l2Address.toLowerCase() === key),
-  )
-}
-
-/** {@link balanceMoving} over the saved records, kept current. */
 export function useBalanceMoving(address: string | undefined): boolean {
-  useEffect(() => {
-    getBackupRotationStore()
-  }, [])
-  return balanceMoving(useSyncExternalStore(records.subscribe, records.get, records.get), address)
-}
-
-/** {@link balanceMoving} once the store has loaded, for callers outside React; an unreadable store pauses nothing. */
-export async function balanceMovingNow(address: string): Promise<boolean> {
-  try {
-    return balanceMoving(await getBackupRotationStore().list(), address)
-  } catch {
-    return false
-  }
-}
-
-/** Test seam: drops the page's store so the next read builds one over the current storage. */
-export function resetBackupRotationStoreForTests(): void {
-  store = undefined
-  records.set("loading")
+  const current = useBackupRotations()
+  return typeof current !== "string" && balanceMoving(current, address)
 }

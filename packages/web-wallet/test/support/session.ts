@@ -21,6 +21,8 @@ export interface SessionValues {
   sipaPipeline?: unknown
   accountRecord?: unknown
   contacts?: unknown
+  backupRotations?: unknown
+  previousAccountWatches?: unknown
   sweepFee?: unknown
   registrationSchedule?: unknown
 }
@@ -35,6 +37,8 @@ const PLAIN = new Set([
   "sipaPipeline",
   "accountRecord",
   "contacts",
+  "backupRotations",
+  "previousAccountWatches",
 ])
 
 const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value

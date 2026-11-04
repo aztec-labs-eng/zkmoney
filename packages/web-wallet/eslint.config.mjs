@@ -71,6 +71,7 @@ export default migrated({
     "src/features/contacts/unsavedContact.ts",
     "src/features/withdraw/etherfi.ts",
     "src/platform/xmtp/adapters.ts",
+    "src/features/backupPasskey/backupRotations.ts",
     "src/app/sessionDeps.ts",
     "src/app/sessionTasks.ts",
     "src/platform/wallet.ts",

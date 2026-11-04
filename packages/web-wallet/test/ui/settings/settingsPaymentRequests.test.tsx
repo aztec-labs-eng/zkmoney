@@ -73,13 +73,10 @@ vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => inbox,
 }))
 
-import { sent, signedRecord } from "../../support/backupAdd"
+import { sent, signedRecord, testRotations } from "../../support/backupAdd"
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
 const { openTestSession } = await import("../../support/session")
 beforeEach(() => openTestSession().registrations.ready)
-const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
-  "../../../src/features/backupPasskey/backupRotationStore"
-)
 
 const ROW = "Allow requests from people not in your contacts"
 
@@ -140,10 +137,10 @@ describe("SettingsScreen Payment requests row", () => {
 describe("SettingsScreen Passkeys row with the backup flag off", () => {
   const passkeys = () => container.querySelector('[data-row="Passkeys"]')!
 
-  beforeEach(() => resetBackupRotationStoreForTests())
-
   it("marks a saved rotation Pending", async () => {
-    await getBackupRotationStore().put(signedRecord({ phase: "funded", ...sent(1) }))
+    const rotations = testRotations()
+    openTestSession({ backupRotations: rotations })
+    await rotations.put(signedRecord({ phase: "funded", ...sent(1) }))
     await mount()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(passkeys().textContent).toBe("Pending")

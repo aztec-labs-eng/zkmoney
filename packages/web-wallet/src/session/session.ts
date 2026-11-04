@@ -9,8 +9,10 @@ import {
   WalletError,
   accountResource,
   createAccountRecord,
+  createBackupRotations,
   createBalanceStore,
   createContacts,
+  createPreviousAccountWatches,
   createIdentity,
   type AccountRecord,
   createTransfers,
@@ -34,6 +36,7 @@ import {
   useStore,
   withdrawalTracker,
   type AccountResource,
+  type BackupRotations,
   type Balances,
   type CatchUp,
   type Database,
@@ -159,7 +162,11 @@ export type BroadcastDeps = Pick<
   SipaBroadcastsDeps<ObsidionWallet>,
   "runExclusive" | "busy" | "describe"
 > & {
-  executors(wallet: ObsidionWallet): Omit<BroadcastExecutors, "registration">
+  /** `rotations` is the session's; a visitor has none. */
+  executors(
+    wallet: ObsidionWallet,
+    rotations: BackupRotations | null,
+  ): Omit<BroadcastExecutors, "registration">
   /** Fires when a proof the task waited on ends. */
   onIdle(listener: () => void): () => void
 }
@@ -226,6 +233,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const teeSigner = teeSignerResource(deps.teeSignerSource)
   const accountRecord = signIn ? createAccountRecord({ db }) : null
   const contacts = signIn ? createContacts({ db }) : null
+  const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const previousAccountWatches = signIn ? createPreviousAccountWatches({ db }) : null
   const account: AccountResource | null =
     signIn && accountRecord
       ? accountResource({
@@ -271,6 +280,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     teeSigner,
     accountRecord,
     contacts,
+    backupRotations,
+    previousAccountWatches,
     balanceStore,
     tokenRows,
     account,
@@ -355,6 +366,10 @@ export function openSession(deps: SessionDeps) {
     accountRecord,
     /** The account's contact book; a visitor has none. */
     contacts: core.contacts,
+    /** The account's pending backup passkey rotations; a visitor has none. */
+    backupRotations: core.backupRotations,
+    /** The watches over the one-key accounts a rotation left; a visitor has none. */
+    previousAccountWatches: core.previousAccountWatches,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
     /** The account's token rows; a visitor has none. */
