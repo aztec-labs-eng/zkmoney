@@ -55,6 +55,7 @@ Stop, and report back without implementing, when any of these applies:
 **Background work**
 - Only as runtime tasks (`runtime.ts`) that declare the resources they need (`needs`) and the milestones they wait for (`after`), with a cadence, single flight, persisted backoff and an `AbortSignal`.
 - No `*Mount` components, and no `setInterval`/`setTimeout` loops in components or hooks. Use the shared clock store.
+- Every wait on outside state (a poll of the node, L1 or a service) waits on the page's `Pace` (`@obsidion/core/cadence`), from `RuntimeDeps` or the session, never on its own timer. A runtime task's cadence already does. An E2E world wakes the pace when its chain moves, so a poll on its own timer costs a test its full interval. A backoff and the clock are not polls and keep their timers.
 
 **Errors**
 - Throw or return `WalletError(code)`. Records store `failure: { code, detail? }`, and `detail` is never rendered.
@@ -96,7 +97,7 @@ copy/  errors/  telemetry/  dev/
 | Copy and JSX literals | lint `views` list (JSX text and `title`/`label`/`placeholder`/`aria-label`/`alt` literals) + `slice-check` |
 | No copy in tests | `copyFreeTests` + `slice-check` |
 | No `vi.mock` | lint + `slice-check` |
-| No timers in components or hooks | `slice-check` |
+| No timers in components or hooks, a pace's polls included | `slice-check` (views and any file that defines a hook) |
 | Engine: no React, no event emitters, no floating promises | lint |
 | Hooks rules | lint |
 | Prettier format | lint |
