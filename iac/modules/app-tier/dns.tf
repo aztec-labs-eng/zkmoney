@@ -47,13 +47,15 @@ resource "aws_acm_certificate" "edge" {
   lifecycle { create_before_destroy = true }
 }
 
+# A name and its wildcard share one validation record: one entry per record, keyed by the first
+# domain in sort order (the wildcard).
 resource "aws_route53_record" "edge_validation" {
   for_each = {
-    for dvo in aws_acm_certificate.edge.domain_validation_options :
-    dvo.domain_name => {
-      name   = dvo.resource_record_name
-      record = dvo.resource_record_value
-      type   = dvo.resource_record_type
+    for name, dvos in { for dvo in aws_acm_certificate.edge.domain_validation_options : dvo.resource_record_name => dvo... } :
+    sort(dvos[*].domain_name)[0] => {
+      name   = name
+      record = dvos[0].resource_record_value
+      type   = dvos[0].resource_record_type
     }
   }
 
