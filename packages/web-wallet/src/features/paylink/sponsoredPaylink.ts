@@ -51,6 +51,7 @@ import {
   ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
+  type PaylinkNoteView,
   type PaylinkParams,
   type ObsidionWallet,
   type RegisteredTeeSigner,
@@ -310,6 +311,25 @@ async function startPayout(
   amount: { atomic: bigint; human: number } | undefined,
 ): Promise<void> {
   await op.transfer(await payout(deps, kind, params, amount))
+}
+
+/**
+ * The note a claim reads before its proof. A note the link was not made for is the link's claim's
+ * final failure, so the claim's payload goes on before the refusal throws.
+ */
+export async function claimNote(
+  op: OperationHandle,
+  deps: SponsoredPaylinkDeps,
+  params: PaylinkParams,
+  read: Promise<PaylinkNoteView | undefined>,
+): Promise<PaylinkNoteView | undefined> {
+  try {
+    return await read
+  } catch (e) {
+    if (e instanceof WalletError && e.code === "paylink.termsMismatch")
+      await startPayout(op, deps, "paylink-claim", params, undefined)
+    throw e
+  }
 }
 
 /** The operation's one-line name, e.g. "$25 paylink". */
@@ -876,7 +896,7 @@ async function claimSponsoredLinkFlow(
   }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
   // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await prepare.within(readPaylinkNote(svc, params))
+  const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
@@ -1855,7 +1875,8 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     }
   } catch (e) {
     // A note other than the one the link was made for is refused outright.
-    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL) throw e
+    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)
+      throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: e })
     // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   }
   return { ...link, status: "unclaimed" }

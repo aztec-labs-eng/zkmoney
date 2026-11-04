@@ -15,7 +15,10 @@ import {
   type RegistrationTerms,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
+import { runOperation } from "../../../../src/features/operations/operations"
 import { createClaims } from "../../../../src/features/paylink/claims"
+import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
 import {
@@ -331,6 +334,45 @@ it("stops on a final failure of the link's claim across a reload, and not on a r
   reloaded.ready()
   await vi.advanceTimersByTimeAsync(60_000)
   expect(reloaded.calls.claims).toBe(0)
+})
+
+it("stops after one try on a link that does not match its escrow, and stays stopped on reload", async () => {
+  vi.useFakeTimers()
+  const deps = {
+    wallet: { networkId: "0xroll" },
+    tokenService: {
+      fetchTokenInformation: async () => ({
+        symbol: "DAI",
+        name: "DAI",
+        address: "0xt",
+        decimals: 18,
+      }),
+    },
+  } as never
+  const refused = () =>
+    runOperation(
+      { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
+      async (op) => {
+        await claimNote(
+          op,
+          deps,
+          decodePaylinkInline(PAYLINK_FRAGMENT),
+          Promise.reject(new WalletError("paylink.termsMismatch")),
+        )
+        return "0xclaim"
+      },
+    )
+  const h = await harness({ claim: refused })
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(h.claims.state.get().reasons.has(PAYLINK_FRAGMENT)).toBe(true)
+  h.end()
+  const reloaded = await harness({ claim: refused })
+  reloaded.start()
+  reloaded.ready()
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(session().operations.view.get().records).toHaveLength(1)
 })
 
 it("reads a link claimed elsewhere before any proof, and asks Home for its review", async () => {
