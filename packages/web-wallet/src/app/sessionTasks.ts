@@ -150,7 +150,10 @@ function views(core: SessionCore) {
 /** Builds the session's feature tasks, services and views over `core`. */
 export function sessionTasks(
   core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "claims" | "onboardingMock" | "demoDepositAddress">,
+  page: Pick<
+    Page,
+    "signup" | "pastUser" | "claims" | "wagmi" | "onboardingMock" | "demoDepositAddress"
+  >,
 ) {
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
@@ -499,7 +502,7 @@ export function sessionTasks(
           tokenMetadata: (token) => tokenMetadata(config, token),
           displayFacts: loadDepositDisplayFacts,
           balance: readL1DepositTokenBalance,
-          l1Clients: getL1Clients,
+          l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },

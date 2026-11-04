@@ -23,7 +23,13 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
+import type { Config } from "wagmi"
+import {
+  getConfig,
+  getContractServiceOptions,
+  type WebBootConfig,
+  type WebWalletConfig,
+} from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
@@ -49,7 +55,6 @@ import {
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
-import type { AuthConfig } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import {
   accountsOfSession,
@@ -65,6 +70,7 @@ import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
+import { wagmiConfig } from "../session/wagmi"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -147,6 +153,7 @@ export interface Page {
   pastUser: PastUser
   claims: Claims
   teeSignerSource: TeeSignerSource
+  wagmi: Config
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
@@ -158,7 +165,7 @@ export interface Page {
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  config: AuthConfig,
+  config: WebWalletConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
@@ -182,13 +189,14 @@ export function openPage(
   }
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
+  const wagmi = wagmiConfig(config)
   const page: Page = {
     ...core,
     auth,
     visible: documentVisible,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash),
+    pastUser: createPastUser(tabStash, wagmi),
     claims: createClaims(),
     teeSignerSource: {
       get label() {
@@ -198,6 +206,7 @@ export function openPage(
       subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
       refresh: () => oxideSigner().refresh?.(),
     },
+    wagmi,
     contractService(wallet) {
       let service = contractServices.get(wallet)
       if (!service) {

@@ -245,7 +245,7 @@ export function OldVersionWithdrawScreen() {
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
               })
-            : await injectedWalletChannel(config, { from: to, onStage: setStage })
+            : await injectedWalletChannel(config, { wagmi: l1.wagmi, from: to, onStage: setStage })
           // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),
