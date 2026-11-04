@@ -15,8 +15,10 @@ const torrc = process.argv[process.argv.indexOf("-f") + 1]
 if (!fs.readFileSync(torrc, "utf8").includes("ClientOnly 1")) process.exit(3)
 const say = (text) => process.stdout.write("Nov 04 12:00:00.000 [notice] " + text + "\\n")
 const mode = process.env.FAKE_TOR_MODE
-process.on("SIGTERM", () => process.exit(0))
-if (mode === "bootstrap") {
+process.on("SIGTERM", () => {
+  if (mode !== "stubborn") process.exit(0)
+})
+if (mode === "bootstrap" || mode === "stubborn") {
   const steps = [0, 5, 10, 5, 45, 90, 100]
   let i = 0
   const timer = setInterval(() => {
@@ -90,7 +92,7 @@ test(
   "ready() rejects when bootstrap stalls past the timeout",
   withFake(async ({ start }) => {
     const tor = start("stall", { bootstrapTimeoutMs: 200 })
-    await assert.rejects(tor.ready(), /did not connect within 0 s \(stuck at 10%\)/)
+    await assert.rejects(tor.ready(), /did not connect within 0\.2 s \(stuck at 10%\)/)
   }),
 )
 
@@ -116,6 +118,24 @@ test(
     await tor.stop()
     assert.equal(exits, 1)
     assert.equal(tor.running(), false)
+  }),
+)
+
+test(
+  "stop() kills a Tor that ignores SIGTERM after the grace period",
+  withFake(async ({ start }) => {
+    const tor = start("stubborn", { stopGraceMs: 100 })
+    await tor.ready()
+    const exited = once(tor, "exit")
+    const startedAt = Date.now()
+    await tor.stop()
+    const [code, signal] = await exited
+    assert.equal(tor.running(), false)
+    if (process.platform !== "win32") {
+      assert.equal(signal, "SIGKILL")
+      assert.equal(code, null)
+      assert.ok(Date.now() - startedAt >= 90)
+    }
   }),
 )
 

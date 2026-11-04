@@ -4,7 +4,8 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { assertPackagingInputs, assertTorBundle } = require("./preflight-package")
+const { assertPackagingInputs, assertTorBundle, packagingTarget } = require("./preflight-package")
+const { bundleFiles } = require("./fetch-tor")
 
 // RFC 2606 reserved domains: this suite exercises the plumbing, not any real target.
 const NODE_URL = "https://node.example.invalid"
@@ -128,8 +129,8 @@ function withTorFixture(change, body) {
   const dir = path.join(root, "tor", "linux-x64")
   try {
     fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ torBundle: TOR_PIN }))
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, "tor"), "")
+    fs.mkdirSync(path.join(dir, "licenses"), { recursive: true })
+    for (const file of bundleFiles("linux")) fs.writeFileSync(path.join(dir, file), "")
     fs.writeFileSync(path.join(dir, ".bundle.json"), JSON.stringify(TOR_STAMP))
     change(dir)
     body(root)
@@ -154,13 +155,30 @@ test("refuses a target the pin does not cover", () => {
   )
 })
 
-test("refuses a package without the Tor binary", () => {
-  withTorFixture(
-    (dir) => fs.rmSync(path.join(dir, "tor")),
-    (root) => {
-      assert.throws(() => assertTorBundle(root, "linux", "x64"), /tor\/linux-x64\/tor is missing/)
-    },
-  )
+for (const file of ["tor", "libssl.so.3", "geoip6", "licenses/openssl.txt"]) {
+  test(`refuses a Tor bundle without ${file}`, () => {
+    withTorFixture(
+      (dir) => fs.rmSync(path.join(dir, file)),
+      (root) => {
+        assert.throws(
+          () => assertTorBundle(root, "linux", "x64"),
+          new RegExp(`tor/linux-x64 lacks ${file.replace(/\./g, "\\.")} `),
+        )
+      },
+    )
+  })
+}
+
+test("decodes electron-builder's target", () => {
+  assert.deepEqual(packagingTarget({ electronPlatformName: "darwin", arch: 3 }), {
+    platform: "darwin",
+    arch: "arm64",
+  })
+  assert.deepEqual(packagingTarget({ electronPlatformName: "win32", arch: 1 }), {
+    platform: "win32",
+    arch: "x64",
+  })
+  assert.equal(packagingTarget({ electronPlatformName: "linux", arch: 9 }).arch, "9")
 })
 
 for (const [label, change] of [

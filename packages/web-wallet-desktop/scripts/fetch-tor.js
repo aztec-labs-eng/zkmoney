@@ -58,10 +58,14 @@ function sha256File(filePath) {
   return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex")
 }
 
-function verifySha256(filePath, expected) {
+function checkPinnedDigest(expected) {
   if (!/^[0-9a-f]{64}$/.test(expected ?? "")) {
     throw new Error(`Pinned SHA-256 is not a hex digest: ${String(expected)}`)
   }
+}
+
+function verifySha256(filePath, expected) {
+  checkPinnedDigest(expected)
   const actual = sha256File(filePath)
   if (actual !== expected) {
     throw new Error(
@@ -70,28 +74,67 @@ function verifySha256(filePath, expected) {
   }
 }
 
-function download(url, destination, redirects = 5) {
+const IDLE_TIMEOUT_MS = 30_000
+
+function download(url, destination, { redirects = 5, idleTimeoutMs = IDLE_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
-    https
-      .get(url, (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects) {
-          res.resume()
-          resolve(download(new URL(res.headers.location, url).href, destination, redirects - 1))
+    const req = https.get(url, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume()
+        let next = null
+        try {
+          next = new URL(res.headers.location, url)
+        } catch {
+          reject(new Error(`GET ${url}: bad redirect ${res.headers.location}`))
           return
         }
-        if (res.statusCode !== 200) {
-          res.resume()
-          reject(new Error(`GET ${url}: HTTP ${res.statusCode}`))
-          return
+        if (next.protocol !== "https:") {
+          reject(new Error(`GET ${url}: refusing a non-https redirect to ${next.href}`))
+        } else if (redirects <= 0) {
+          reject(new Error(`GET ${url}: too many redirects`))
+        } else {
+          resolve(download(next.href, destination, { redirects: redirects - 1, idleTimeoutMs }))
         }
-        const out = fs.createWriteStream(destination)
-        res.pipe(out)
-        out.on("finish", () => out.close(resolve))
-        out.on("error", reject)
-        res.on("error", reject)
-      })
-      .on("error", reject)
+        return
+      }
+      if (res.statusCode !== 200) {
+        res.resume()
+        reject(new Error(`GET ${url}: HTTP ${res.statusCode}`))
+        return
+      }
+      const out = fs.createWriteStream(destination)
+      res.pipe(out)
+      out.on("finish", () => out.close(resolve))
+      out.on("error", reject)
+      res.on("error", reject)
+      res.on("aborted", () => reject(new Error(`GET ${url}: connection closed mid-download`)))
+    })
+    // Socket idle time: covers the connect, the wait for headers and any stall in the body.
+    req.setTimeout(idleTimeoutMs, () => {
+      req.destroy(new Error(`GET ${url}: no data for ${idleTimeoutMs / 1000} s`))
+    })
+    req.on("error", reject)
   })
+}
+
+// What tor/<target>/ must hold: the client, the libraries it loads, GeoIP and the licenses of
+// what it ships (the macOS and Linux clients link the system zlib).
+function bundleFiles(platform) {
+  const libraries = {
+    darwin: ["libevent-2.1.7.dylib"],
+    linux: ["libevent-2.1.so.7", "libssl.so.3", "libcrypto.so.3"],
+    win32: [],
+  }[platform]
+  if (!libraries) throw new Error(`No Tor bundle layout for ${platform}`)
+  const licenses = ["tor.txt", "openssl.txt", "libevent.txt"]
+  if (platform === "win32") licenses.push("zlib.txt")
+  return [
+    binaryName(platform),
+    ...libraries,
+    "geoip",
+    "geoip6",
+    ...licenses.map((name) => `licenses/${name}`),
+  ]
 }
 
 // Keeps the client and what it loads; drops pluggable transports and tor-gencert.
@@ -103,18 +146,26 @@ function installBundle(extractedDir, outDir, target) {
     throw new Error(`Bundle has no tor/${binary}`)
   }
   fs.rmSync(outDir, { recursive: true, force: true })
-  fs.mkdirSync(outDir, { recursive: true })
+  fs.mkdirSync(path.join(outDir, "licenses"), { recursive: true })
   for (const entry of fs.readdirSync(torDir, { withFileTypes: true })) {
     if (!entry.isFile() || entry.name.startsWith("tor-gencert")) continue
     fs.copyFileSync(path.join(torDir, entry.name), path.join(outDir, entry.name))
   }
-  for (const name of ["geoip", "geoip6"]) {
-    fs.copyFileSync(path.join(extractedDir, "data", name), path.join(outDir, name))
+  for (const file of bundleFiles(platform)) {
+    if (fs.existsSync(path.join(outDir, file))) continue
+    const source = file.startsWith("licenses/")
+      ? `docs/${path.basename(file)}`
+      : `data/${path.basename(file)}`
+    if (!fs.existsSync(path.join(extractedDir, source))) {
+      throw new Error(`Bundle has no ${file.startsWith("lib") ? `tor/${file}` : source}`)
+    }
+    fs.copyFileSync(path.join(extractedDir, source), path.join(outDir, file))
   }
   // The archive's owner-only modes would lock out other users of an installed app.
   if (platform !== "win32") {
-    for (const name of fs.readdirSync(outDir)) {
-      fs.chmodSync(path.join(outDir, name), name.startsWith("geoip") ? 0o644 : 0o755)
+    for (const file of bundleFiles(platform)) {
+      const data = file.startsWith("geoip") || file.startsWith("licenses/")
+      fs.chmodSync(path.join(outDir, file), data ? 0o644 : 0o755)
     }
   }
   // The bundle's macOS signatures are invalid once the dylib path is rewritten, and macOS kills
@@ -139,8 +190,9 @@ function isCurrent(outDir, version, sha256) {
 }
 
 async function fetchTor(target, { root = ROOT, pin = readPin(root) } = {}) {
-  const expected = pin.sha256[target]
   const fileName = bundleFileName(pin.version, target)
+  const expected = pin.sha256[target]
+  checkPinnedDigest(expected)
   const outDir = path.join(root, "tor", target)
   if (isCurrent(outDir, pin.version, expected)) {
     console.log(`fetch-tor: ${target} ${pin.version} already present`)
@@ -198,6 +250,8 @@ if (require.main === module) {
 module.exports = {
   BUNDLE_NAMES,
   bundleFileName,
+  bundleFiles,
+  download,
   bundleUrls,
   fetchTor,
   installBundle,

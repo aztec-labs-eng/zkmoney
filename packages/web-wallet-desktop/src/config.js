@@ -241,7 +241,7 @@ function validateTor(tor) {
   return Object.freeze({ enabled: tor.enabled })
 }
 
-function loadConfig(resourceRoot,metadataPath = path.join(resourceRoot, "build-meta.json")) {
+function loadConfig(resourceRoot, metadataPath = path.join(resourceRoot, "build-meta.json")) {
   const defaultsPath = path.join(resourceRoot, "config", "default.json")
   const generatedPath = path.join(resourceRoot, "config", "generated.json")
   const config = readJson(fs.existsSync(generatedPath) ? generatedPath : defaultsPath)
@@ -287,7 +287,7 @@ function loadConfig(resourceRoot,metadataPath = path.join(resourceRoot, "build-m
   config.spaFallback = config.spaFallback !== false
   config.proxies = validateProxies(config.proxies)
   config.tor = validateTor(config.tor)
-  // Developer-only: a generated config is rebuilt from default.json only by build-web.sh.
+  // Developer-only: switches Tor without rebuilding config/generated.json.
   const torFlag = parseFlag("OBSIDION_TOR_ENABLED", process.env.OBSIDION_TOR_ENABLED)
   if (torFlag !== undefined) config.tor = Object.freeze({ enabled: torFlag })
 
