@@ -21,6 +21,8 @@ import {
   watchPayerApprovals,
   type BalanceStore,
   type Contacts,
+  type Loaded,
+  type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -100,13 +102,16 @@ import {
   feedBase,
   feedSources,
   mergedRows,
-  oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
 import { watchWithdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
+const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
+  records: [],
+  hydrated: true,
+}).readonly
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(core: SessionCore) {
@@ -135,6 +140,13 @@ function views(core: SessionCore) {
     paylinks,
     core.operations,
     core.savingsMoves,
+    {
+      upgrades: core.rollup.upgrades,
+      // A visitor's read would load the page-wide store under no account.
+      oldVersionWithdrawals: core.deps.signIn
+        ? core.rollup.oldVersionWithdrawals()
+        : NO_OLD_VERSION_WITHDRAWALS,
+    },
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
@@ -275,7 +287,7 @@ export function sessionTasks(
       }),
       oldVersionWithdrawalTask({
         wallet,
-        records: oldVersionWithdrawalRecords(),
+        records: core.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
           settleOldVersionWithdrawal(core.savingsMoves, id, (hash) => broadcastState(wallet, hash)),
       }),
@@ -327,6 +339,7 @@ export function sessionTasks(
           custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
           contacts,
+          upgrades: core.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           async republish(sipa, sinceBlock) {
             const at = Date.now()

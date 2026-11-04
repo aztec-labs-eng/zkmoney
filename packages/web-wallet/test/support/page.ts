@@ -14,6 +14,7 @@ import { sessionLock, type SessionLock } from "../../src/platform/storage/active
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
+import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -73,6 +74,7 @@ export function testPage(auth?: unknown): Page {
     signup: createSignupStash(tabStash),
     pastUser: createPastUser(tabStash, testWagmi),
     claims: createClaims(),
+    rollup: rollupMigrationStores(),
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,

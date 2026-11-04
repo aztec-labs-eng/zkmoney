@@ -19,6 +19,7 @@ import type {
 } from "@obsidion/front-core/dist/xmtp/requestReceiverTypes.js"
 import { createContacts, type Contacts } from "@obsidion/front-core/dist/engine/contacts.js"
 import { createTransfers, type Transfers } from "@obsidion/front-core/dist/engine/transfers.js"
+import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
 import {
   createRequests,
   watchPayerApprovals,
@@ -235,7 +236,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       l2Address: wallet.l2Address,
       rollupId: config.network,
     }),
-    asyncStorage: storage,
+    cursors: createXmtpCursors({ db: storage.db }),
   })
 
   return {
