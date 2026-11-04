@@ -21,7 +21,11 @@ import type {
   GateState,
   UnheldPick,
 } from "../../../src/features/identity/ceremonyGate"
-import type { DevicePosture, LaptopCreation } from "@obsidion/passkey-web"
+import {
+  type DevicePosture,
+  KEPT_PASSKEY_API_KEY,
+  type LaptopCreation,
+} from "@obsidion/passkey-web"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -46,7 +50,13 @@ const PICKS = {
   },
   key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },
+  proton: { choice: "proton", supported: ["Proton Pass"] },
 } satisfies Record<string, UnheldPick>
+/** The Mac Chrome row with every manager it admits. */
+const MAC_WITH_PROTON: LaptopCreation = {
+  ...MAC,
+  managers: ["apple", "gpm", "1password", "proton"],
+}
 /** Whether 1Password's script answers the page's passkey creation, or the browser's own method. */
 const extension = (answers: boolean) => {
   Object.defineProperty(navigator, "credentials", {
@@ -279,6 +289,33 @@ describe("useCeremonyGate", () => {
     await mount("laptop")
     const { state } = await heldFor(PICKS.onePassword)
     expect(state.openOn).toBe("computer")
+  })
+
+  it("keeps the sheet's Proton Pass pick while the lock still keeps its wrapper", async () => {
+    Object.defineProperty(globalThis, KEPT_PASSKEY_API_KEY, {
+      value: { create: nativeCreate },
+      configurable: true,
+    })
+    try {
+      h.probeLaptopCreation.mockResolvedValue(MAC_WITH_PROTON)
+      await mount("laptop")
+      const result = await act(() => handle.gate({ purpose: "create", unheld: PICKS.proton }))
+      expect(result).toMatchObject({ choice: "proton", route: "this-device" })
+      expect(container.textContent).toBe("idle")
+    } finally {
+      delete (globalThis as Record<string, unknown>)[KEPT_PASSKEY_API_KEY]
+    }
+  })
+
+  it("holds the sheet on This Mac for a Proton Pass pick once its wrapper is gone, and keeps the phone's pick", async () => {
+    h.probePhoneReach.mockResolvedValue("ok")
+    h.probeLaptopCreation.mockResolvedValue(MAC_WITH_PROTON)
+    await mount("laptop")
+    const { state } = await heldFor(PICKS.proton)
+    expect(state.openOn).toBe("computer")
+    await act(async () => handle.cancel())
+    const phone = await act(() => handle.gate({ purpose: "create", unheld: PICKS.phone }))
+    expect(phone).toMatchObject({ choice: "phone", route: "phone" })
   })
 
   /** The sheet the gate holds for `unheld`, or the result if it held none. */

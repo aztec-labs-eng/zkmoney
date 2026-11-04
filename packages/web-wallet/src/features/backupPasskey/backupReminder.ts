@@ -1,11 +1,15 @@
+import { semiDeviceBound } from "@obsidion/passkey-web"
 import { createExternalState } from "../../lib/externalState"
 import type { BackupRecord } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /**
- * Whether a record's passkey lives on one device. A record written before the flag was kept counts
- * when the creation driver judged it a security key; any other waits for its next prompt here.
+ * Whether a record's passkey lives on one device. A Proton Pass passkey syncs, but its iPhone app
+ * returns no key, so the account is reminded as a one-device one; only a record this browser's
+ * creation wrote carries the provider id. A record written before the flag was kept counts when the
+ * creation driver judged it a security key; any other waits for its next prompt here.
  */
 function deviceBound(record: BackupRecord): boolean {
+  if (semiDeviceBound(record.prfAaguid)) return true
   if (record.backupEligible !== undefined) return !record.backupEligible
   return record.securityKey === true
 }
