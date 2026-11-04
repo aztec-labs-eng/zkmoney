@@ -270,6 +270,9 @@ function DepositScreenBody({
     : saved
   // Nothing new is offered while the saved holds are still being read.
   const offering = depositsOffered(hold)
+  // A close whose clear failed still closes; the saved hold reopens this sheet on the next visit.
+  const [closedArrival, setClosedArrival] = useState<string>()
+  const arrivedShown = arrived && arrived.sipaAddress !== closedArrival ? arrived : undefined
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -1032,10 +1035,13 @@ function DepositScreenBody({
           }}
         />
       )}
-      {arrived && (
+      {arrivedShown && (
         <DepositDetailModal
-          record={arrived}
-          onClose={() => void clearHold({ address: arrived.sipaAddress })}
+          record={arrivedShown}
+          onClose={() => {
+            setClosedArrival(arrivedShown.sipaAddress)
+            void clearHold({ address: arrivedShown.sipaAddress })
+          }}
         />
       )}
 
@@ -1067,7 +1073,7 @@ function DepositScreenBody({
   if (onClose)
     return (
       <>
-        {!sheetOpen && !fundOpen && !sentRecord && !arrived && (
+        {!sheetOpen && !fundOpen && !sentRecord && !arrivedShown && (
           <DepositCoinModal
             title={owed ? depositCopy.titleActivate : depositCopy.title}
             coins={coins}
