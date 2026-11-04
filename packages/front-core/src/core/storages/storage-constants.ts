@@ -1,4 +1,3 @@
-export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 export const BACKUP_ROTATION_STORAGE_KEY = "obsidion_backup_rotation"
 export const PREVIOUS_ACCOUNT_WATCH_STORAGE_KEY = "obsidion_previous_account_watch"
 export const REQUEST_STORAGE_KEY = "obsidion.payment-requests.v1"

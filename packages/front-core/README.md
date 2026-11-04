@@ -11,7 +11,7 @@ wallet fronts belongs here.
 
 Concrete examples already in this package:
 
-- `TokenStorage`, `BalanceStorage`, `AccountStorage` — JSON-DTO persistence classes.
+- `createBalanceStore` — the account's last balance reads on the `Database`.
 - `createContacts` — the account's contact book on the `Database`.
 - `createSipaDeposits` — the session's SIPA deposit records on the `Database`.
 - `selectFeed` — the activity feed as a pure selector over the stores.

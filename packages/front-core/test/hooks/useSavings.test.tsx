@@ -3,15 +3,20 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { SavingsProvider } from "../../src/contexts/useSavingsContext"
 import { useSavings } from "../../src/hooks/useSavings"
-import { BalanceStorage } from "../../src/core/storages/BalanceStorage"
 import type {
   SavingsMoveRecord,
   SavingsPrice,
   SavingsSource,
 } from "../../src/core/services/savings/types"
-import { createBalances, type Balances } from "../../src/engine/balances"
+import {
+  createBalanceStore,
+  createBalances,
+  type BalanceStore,
+  type Balances,
+} from "../../src/engine/balances"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import { memoryStore } from "../../src/engine/store"
-import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const ONE = 10n ** 18n
 const BALANCE = { scope: "sandbox:0xcomplete", tokenAddress: "0xsav" }
@@ -45,11 +50,11 @@ function fakeSource(initial: SavingsMoveRecord[] = []) {
   return { source, write }
 }
 
-let storage: BalanceStorage
+let storage: BalanceStore
 let balances: Balances
 
 const holdShares = (shares: bigint, anchor = 1) =>
-  act(() => storage.updateBalance(BALANCE.scope, BALANCE.tokenAddress, shares, anchor))
+  act(() => storage.write(BALANCE.scope, BALANCE.tokenAddress, shares, anchor))
 
 const wrap =
   (source: SavingsSource | null) =>
@@ -61,13 +66,13 @@ const wrap =
     )
 
 beforeEach(() => {
-  storage = new BalanceStorage(new InMemoryStorageAdapter())
+  storage = createBalanceStore({ db: openDatabase(memoryBackend()) })
   balances = createBalances(
-    storage,
+    storage.view,
     {
       network: null,
       account: memoryStore({ value: undefined, loaded: true }),
-      tokens: memoryStore({ value: [], loaded: true }),
+      tokens: memoryStore({ records: [], loaded: true, failed: false }),
       activeToken: memoryStore(null),
     },
     memoryStore({ syncing: false, progress: null }).readonly,
@@ -93,7 +98,7 @@ describe("useSavings", () => {
     await waitFor(() => expect(result.current.hydrated).toBe(true))
     expect(result.current.available).toBe(true)
     expect(result.current.position).toMatchObject({ shares: 3n * ONE, value: 3n * ONE, apy: 0.05 })
-    expect(result.current.position?.sharesReadAt).toBe(storage.list()[0]!.updatedAt)
+    expect(result.current.position?.sharesReadAt).toBe(storage.view.get().records[0]!.updatedAt)
     expect(result.current.moves).toEqual([pending])
   })
 
