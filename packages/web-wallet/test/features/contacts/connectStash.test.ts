@@ -266,12 +266,15 @@ describe("confirmConnect", () => {
         throw new Error("network down")
       },
     ],
-  ])("%s send still reports the contact as added", async (_, sendConnectBack) => {
+  ])("%s send still reports the contact as added, and is logged", async (_, sendConnectBack) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
     await settle()
     expect(result.kind).toBe("added")
     expect(contacts).toHaveLength(1)
+    expect(warn.mock.calls.some(([msg]) => /connect-?back/i.test(String(msg)))).toBe(true)
+    warn.mockRestore()
   })
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {

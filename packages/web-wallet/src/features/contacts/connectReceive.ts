@@ -149,6 +149,7 @@ export async function confirmConnect(
     connectBackVersion: deps.connectBackVersion,
     ownTag: deps.ownTag,
     sendConnectBack: deps.sendConnectBack,
+    log: console.warn,
   })
   if (result.kind === "error" || result.kind === "conflict") return result
   return {
