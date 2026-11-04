@@ -278,6 +278,7 @@ function unknownReason(reason: never): never {
 
 /**
  * Where the Passkeys panel's previous-account row stands: `unread` before a check read it,
+ * `incomplete` or `backupUnclaimed` when it found nothing but deposits may wait unclaimed,
  * `rotationsUnread` while this device's rotations cannot be read, `resume` while an unfinished
  * rotation still moves the balance itself, `refused` after a spend refusal, `stuck` once its
  * retries ran out, `failed` after any other failed move.
@@ -285,6 +286,8 @@ function unknownReason(reason: never): never {
 export type PreviousAccountView =
   | "unread"
   | "empty"
+  | "incomplete"
+  | "backupUnclaimed"
   | "moving"
   | "move"
   | "resume"
@@ -318,6 +321,13 @@ export function previousAccountLine(
       }
     case "empty":
       return { line: "Nothing is on your previous account." }
+    case "incomplete":
+      return { line: "Could not finish checking your previous account." }
+    case "backupUnclaimed":
+      return {
+        line: "Funds may be waiting on your previous account.",
+        detail: "Sign in with your first passkey to check it.",
+      }
     case "moving":
       return { line: "Moving your previous account's funds…" }
     case "move":

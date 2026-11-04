@@ -251,3 +251,27 @@ export function previousAccountHistory(deps: PreviousAccountHistoryDeps): Task {
     },
   })
 }
+
+export interface PreviousAccountFindDeps {
+  wallet: Resource<ObsidionWallet>
+  account: Resource<ObsidionAccount>
+  /** Finds the account from the session's keys and record, and saves it for the feed and bell. */
+  find(wallet: ObsidionWallet): Promise<unknown>
+}
+
+/**
+ * A rotated wallet's previous account, found once a session as it opens: the feed and the bell hide
+ * the moves from it, which the account's own scan may file first. A local lookup, it waits on no
+ * milestone.
+ */
+export function previousAccountFind(deps: PreviousAccountFindDeps): Task {
+  const { wallet, account } = deps
+  return task("previousAccountFind", {
+    needs: { wallet, account },
+    every: "once",
+    backoff: { baseMs: 10_000, maxMs: 5 * 60_000 },
+    async run({ wallet }) {
+      await deps.find(wallet)
+    },
+  })
+}

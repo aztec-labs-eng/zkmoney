@@ -31,6 +31,13 @@ describe("previousAccountView", () => {
     expect(view({ moving: true })).toBe("moving")
   })
 
+  it("says funds may still wait when a check found nothing but its claims pass fell short", () => {
+    const nothing = { holdings: [main(0n)], claimsIncomplete: true }
+    expect(view(nothing)).toBe("incomplete")
+    expect(view({ ...nothing, signs: false })).toBe("backupUnclaimed")
+    expect(view({ claimsIncomplete: true })).toBe("move")
+  })
+
   it("offers the move only on a root session no unfinished rotation of this account moves", () => {
     expect(view({})).toBe("move")
     expect(view({ signs: false })).toBe("backupSession")

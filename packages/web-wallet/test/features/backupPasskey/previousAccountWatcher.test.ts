@@ -369,6 +369,17 @@ describe("finding and registering the previous account", () => {
     expect(h.saved).toBe(PREVIOUS_KEY)
   })
 
+  it("finds and saves the account for the session's opening task, registering nothing", async () => {
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    const watcher = getPreviousAccountWatcher()
+
+    expect(await watcher.locate(pxe.wallet)).toBe(PREVIOUS_KEY)
+    expect(h.saved).toBe(PREVIOUS_KEY)
+    expect(pxe.created).toHaveLength(0)
+    expect(h.pipeline.passFor).not.toHaveBeenCalled()
+  })
+
   it("names the previous account to its history scan once registered, and none without a session", async () => {
     const pxe = fakeWallet()
     signIn(ROOT)
@@ -501,6 +512,7 @@ describe("the check", () => {
     expect(watcher.state.get()).toMatchObject({
       address: PREVIOUS_KEY,
       holdings: [main(2n * ONE)],
+      claimsIncomplete: false,
       signs: true,
     })
   })
@@ -513,7 +525,7 @@ describe("the check", () => {
     const watcher = getPreviousAccountWatcher()
 
     expect(await watcher.check(pxe.wallet)).toBe(false)
-    expect(watcher.state.get().holdings).toEqual([main(ONE)])
+    expect(watcher.state.get()).toMatchObject({ holdings: [main(ONE)], claimsIncomplete: true })
   })
 
   it("answers incomplete when the balance read fails, keeping the last holdings", async () => {

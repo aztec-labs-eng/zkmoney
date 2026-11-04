@@ -61,6 +61,8 @@ export interface PreviousAccountState {
   address?: string
   /** What the last complete read found, Main first; absent before one. */
   holdings?: readonly PreviousHolding[]
+  /** The last check's claims pass fell short, so deposits may still wait there unclaimed. */
+  claimsIncomplete?: boolean
   /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
@@ -128,6 +130,11 @@ export class PreviousAccountWatcher {
     this.store.set(NONE)
   }
 
+  /** The previous account of the session signed in on `wallet`, saved for the feed and the bell. */
+  async locate(wallet: ObsidionWallet): Promise<string | undefined> {
+    return (await (await this.current(wallet)).found)?.address.toString()
+  }
+
   /**
    * The previous account once registered under the session's key, so the PXE reads its events.
    * Throws when a new session takes over meanwhile: its answer comes soon, not at the next cadence.
@@ -173,7 +180,10 @@ export class PreviousAccountWatcher {
       ?.sipaPipeline?.passFor(previous.address, (l2Token) =>
         l2TokenService(wallet, account, l2Token),
       )
-    return (await this.read(life, previous, account)) && !!claims?.completed
+    const claimed = !!claims?.completed
+    const read = await this.read(life, previous, account)
+    if (life === this.life) this.patch({ claimsIncomplete: !claimed })
+    return read && claimed
   }
 
   /**
@@ -275,8 +285,9 @@ export class PreviousAccountWatcher {
     if (life === this.life) {
       const key = address.toString()
       saveFound(key)
-      const { holdings } = this.state.get().address === key ? this.state.get() : NONE
-      this.patch({ holdings, address: key, signs: previous.signs })
+      const { holdings, claimsIncomplete } =
+        this.state.get().address === key ? this.state.get() : NONE
+      this.patch({ holdings, claimsIncomplete, address: key, signs: previous.signs })
     }
     return previous
   }

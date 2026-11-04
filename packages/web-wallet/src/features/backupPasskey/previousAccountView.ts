@@ -22,7 +22,11 @@ export function previousAccountView(
   if (state.moving) return "moving"
   const { holdings, address } = state
   if (!holdings || !address) return "unread"
-  if (!holdings.some(held)) return "empty"
+  // A backup session cannot claim the account's deposits: its check falls short while one waits.
+  if (!holdings.some(held)) {
+    if (!state.claimsIncomplete) return "empty"
+    return state.signs ? "incomplete" : "backupUnclaimed"
+  }
   if (!state.signs) return "backupSession"
   if (typeof rotations === "string") return "rotationsUnread"
   const owns = (record: BackupRotationRecord) =>
