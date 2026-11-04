@@ -205,24 +205,3 @@ resource "aws_s3_bucket_policy" "site" {
   bucket = aws_s3_bucket.site.id
   policy = data.aws_iam_policy_document.site.json
 }
-
-# Staging's bucket predates this file's unconditional form.
-moved {
-  from = aws_s3_bucket.site[0]
-  to   = aws_s3_bucket.site
-}
-
-moved {
-  from = aws_s3_bucket_public_access_block.site[0]
-  to   = aws_s3_bucket_public_access_block.site
-}
-
-moved {
-  from = aws_cloudfront_origin_access_control.site[0]
-  to   = aws_cloudfront_origin_access_control.site
-}
-
-moved {
-  from = aws_s3_bucket_policy.site[0]
-  to   = aws_s3_bucket_policy.site
-}
