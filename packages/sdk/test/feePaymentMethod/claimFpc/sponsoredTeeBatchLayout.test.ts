@@ -113,6 +113,24 @@ describe("buildSponsoredTeeOperation batch layout", () => {
     ])
   })
 
+  it("prices each burn at its own recovery chunks, wherever the batch puts it", async () => {
+    feeSpy.mockClear()
+    const memo = { ...withdrawOp(), recoveryMemo: Buffer.alloc(600, 1) }
+    const plain = withdrawOp()
+    const chunks = [memo, plain].map((op) => recoveryChunkCount(op as never))
+    expect(chunks[0]).toBeGreaterThan(chunks[1]!)
+
+    await build({ accountCall: undefined, operations: [memo, plain] })
+
+    expect(feeSpy.mock.calls[0]![1]).toEqual([
+      { name: "withdraw", recoveryChunks: chunks[0] },
+      { name: "withdraw", recoveryChunks: chunks[1] },
+      { name: "broadcast_finalization_request" },
+      { name: "broadcast_finalization_request" },
+      { name: "publish_da" },
+    ])
+  })
+
   it("counts riders against MAX_SPONSORED_CALLS", async () => {
     // auth + op + rider + finalization request + publish_da fills the budget exactly.
     await expect(build({ teeUnsignedInteractions: [interaction("a")] })).resolves.toBeDefined()

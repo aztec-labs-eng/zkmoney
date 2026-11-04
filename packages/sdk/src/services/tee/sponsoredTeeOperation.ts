@@ -42,6 +42,7 @@ import {
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
   type ClaimFpcGateWitness,
+  type SponsorableCall,
   type ClaimFpcPolicy,
   type ClassWitnessInput,
 } from "../../feePaymentMethod/index.js"
@@ -165,7 +166,7 @@ export async function buildSponsoredTeeOperation(
     opCapsules: Capsule[],
     finalizationData: WithdrawalFinalizationData[],
     publishDa?: ContractFunctionInteraction,
-  ): Promise<{ payload: ExecutionPayload; innerCalls: FunctionCall[] }> => {
+  ): Promise<{ payload: ExecutionPayload; priced: SponsorableCall[] }> => {
     const { operationCalls, tail } = await buildTeeBatchCalls({
       tokenContract,
       operations,
@@ -176,23 +177,30 @@ export async function buildSponsoredTeeOperation(
       finalizationData,
     })
     const innerCalls: FunctionCall[] = []
+    // The calls as the fee prices them: each burn at the recovery chunks it emits.
+    const priced: SponsorableCall[] = []
     const classWitnesses: (ClassWitnessInput | undefined)[] = []
     const capsules: Capsule[] = []
     const push = async (
       interaction: ContractFunctionInteraction,
       classWitness?: ClassWitnessInput,
+      recoveryChunks?: number,
     ) => {
       const { call, capsules: callCapsules } = await toCallAndCapsules(interaction)
       innerCalls.push(call)
+      priced.push(recoveryChunks === undefined ? call : { ...call, recoveryChunks })
       classWitnesses.push(classWitness)
       capsules.push(...callCapsules)
     }
     if (args.accountCall) {
       innerCalls.push(args.accountCall.call)
+      priced.push(args.accountCall.call)
       classWitnesses.push(args.accountCall.classWitness)
     }
     for (let i = 0; i < operationCalls.length; i++) {
-      await push(operationCalls[i]!, operationClassWitnesses[i])
+      const op = operations[i]!
+      const recoveryChunks = op.kind === "withdraw" ? recoveryChunkCount(op) : undefined
+      await push(operationCalls[i]!, operationClassWitnesses[i], recoveryChunks)
     }
     for (const interaction of [...tail, ...(publishDa ? [publishDa] : [])]) await push(interaction)
     if (innerCalls.length + (publishDa ? 0 : 1) > MAX_SPONSORED_CALLS) {
@@ -218,13 +226,13 @@ export async function buildSponsoredTeeOperation(
     const payload = args.gate
       ? await deps.buildClaimSubscribePayload({ ...common, gate: args.gate })
       : await deps.buildClaimSponsorPayload(common)
-    return { payload, innerCalls }
+    return { payload, priced }
   }
 
   // Simulation shape: [auth?, ...ops, ...tail] with only the seed capsule — the wallet's single
   // internal sim is both the gas source and the effects feed the TEE attests over.
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const { payload, innerCalls } = await assembleSponsored(
+  const { payload, priced } = await assembleSponsored(
     [seedCapsule],
     simulationFinalizationData(declared),
   )
@@ -243,7 +251,7 @@ export async function buildSponsoredTeeOperation(
       timingBench,
       logLabel: "buildSponsoredTeeOperation",
     })
-    const { payload: finalizedPayload, innerCalls: finalizedCalls } = await assembleSponsored(
+    const { payload: finalizedPayload, priced: finalizedCalls } = await assembleSponsored(
       signed.capsules,
       signed.finalizationData,
       signed.publishDa,
@@ -266,13 +274,7 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta: signed.gasDelta }
   }
 
-  // Priced as sent: each burn declares the recovery chunks it emits, and the finalized batch
-  // appends `publish_da`.
-  const firstOp = args.accountCall ? 1 : 0
-  const priced = innerCalls.map((call, i) => {
-    const op = operations[i - firstOp]
-    return op?.kind === "withdraw" ? { ...call, recoveryChunks: recoveryChunkCount(op) } : call
-  })
+  // Priced as sent: the finalized batch appends `publish_da`.
   const fee = deps.claimFpcSponsoredFee(args.policy, [...priced, { name: "publish_da" }])
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
