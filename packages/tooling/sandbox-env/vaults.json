@@ -18,15 +18,6 @@
     }
   },
   {
-    "tag": "spark-dai",
-    "name": "Spark DAI",
-    "riskText": "Funds in Spark DAI carry the risk of Spark's vault and the markets it lends to.",
-    "conversion": "None",
-    "share": {
-      "address": "0x73e65DBD630f90604062f6E02fAb9138e713edD9"
-    }
-  },
-  {
     "tag": "gauntlet-dai-core",
     "name": "Gauntlet DAI Core",
     "riskText": "Funds in this vault carry the risk of Morpho's contracts and of Gauntlet's market choices.",

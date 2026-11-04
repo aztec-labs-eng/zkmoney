@@ -65,7 +65,7 @@ A share Portal comes from the deployment's factory, with its own plain executor 
 
 - `svdai`, the Sandbox Vault, a MetaMorpho stand-in: `contracts/src/MockVault.sol`, OpenZeppelin's ERC-4626 over the sandbox DAI, with a liquidity knob (`maxRedeem` and `maxWithdraw` report what can leave now, and a redeem past it reverts with MetaMorpho's `NotEnoughLiquidity()`), a deposit cap (`maxDeposit` is 0 once the vault holds it) and a share price that rises when DAI is sent to it. The package's `build` compiles it with Foundry into `contracts/out`, which the deploy reads, and fails when `forge` is not on `PATH`; `test:native` runs its forge tests.
 - `sky`, Sky savings through the route (`DaiUsds`) over the sUSDS bridge, so the profile lists Sky's position as `fea-vault-sky-<label>`, not `fea-sky-<label>`. On a plain sandbox the sUSDS is `MockSUsds`, which has no `maxDeposit` or `maxRedeem`; oxide's `ERC4626Adapter` calls only `deposit` and `redeem`.
-- `spark-dai`, Spark's `spDAI` (`0x73e65DBD630f90604062f6E02fAb9138e713edD9`), on a mainnet fork.
+- On a mainnet fork, real vaults: `gauntlet-dai-core` and `aave-dai` (`None`), and USDC vaults that list as `no route` until a `Psm` conversion exists. Mainnet DAI vaults are thin; the depth is in USDC.
 
 Turn a mock vault's knobs on the running sandbox with (`--vault <tag>` picks one; the first by default):
 
@@ -89,7 +89,39 @@ pnpm sandbox:vault yield 10          # mint 10 DAI to the vault, raising the sha
 - **Dev accounts.** On mainnet each anvil dev account delegates (EIP-7702) to a sweeper, and the bring-up clears that code. Their mainnet nonces stay, so the contract addresses differ from a plain sandbox's.
 - **Price feed.** The bring-up etches its ETH/USD stub, which answers $1, over mainnet's Chainlink ETH/USD proxy. A real protocol that reads that proxy sees ETH at $1.
 - **Fee token and Sky.** The fee token is mainnet DAI, and Sky savings is mainnet's: USDS, sUSDS (`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`) and the `DaiUsds` converter (`0x3225737a9Bbb6473CB4a45b7244ACa2BeFdB276A`), which the Sky executors and the `multi_step` converter adapter bind. No Sky mock is deployed. The deploy makes each dev account a DAI and USDS ward, so every funding path mints real DAI and USDS with the same `mint(address,uint256)` as on a plain sandbox. DAI's `permit` does not verify, because its domain separator is chain 1's.
-- **Vaults.** The deploy bridges the `address` entries of `vaults.json`, such as `spark-dai`. Gauntlet's `gtDAIcore` is not listed, because its Morpho markets are at their caps (`maxDeposit` 0) at recent blocks.
+- **Vaults.** The deploy bridges the `address` entries of `vaults.json` that have code on the fork. Gauntlet DAI Core (`gtDAIcore`) takes deposits up to block 26300957 and is full (`maxDeposit` 0) from 26300958 to at least 26343000, so the runbook pins 26300000. Morpho Vaults V2, such as Steakhouse Prime USDC, answer 0 to every `max*` read, which the move quote takes as a full vault.
+
+### Runbook: DAI into a real vault and back
+
+From a clean checkout, with an archive RPC for mainnet that serves block 26300000 (Alchemy's worked):
+
+```shell
+git checkout positions/fork-playground
+pnpm bootstrap                                   # 91 s with a warm ~/.cache/obsidion-wallet; a cold one compiles the contracts first
+pnpm sandbox:down --wipe                         # 10 s
+SANDBOX_L1_FORK_URL=<your mainnet archive RPC> SANDBOX_L1_FORK_BLOCK=26300000 pnpm sandbox:up   # 160 s; ends with the endpoint summary
+cd packages/tooling/sandbox-env
+pnpm positions list                              # 5 s; gauntlet-dai-core and sky are `ready`
+pnpm positions account create                    # 5 s; prints the account address
+pnpm positions account fund --amount 100         # 8 s; DAI 100
+pnpm positions add --vault gauntlet-dai-core --amount 20         # 30 s; prints the move, phase `claimed`, then DAI 80 and the shares
+pnpm positions withdraw --vault gauntlet-dai-core --amount all   # 35 s; DAI back, less two relayer tips
+pnpm positions add --vault sky --amount 20       # 35 s; route daiToUsds -> erc4626Deposit -> portalDeposit
+pnpm positions withdraw --vault sky --amount all # 40 s
+pnpm positions moves                             # every move with its L2 burn, L1 release and phase
+```
+
+A round trip of 20 DAI costs about 0.5 DAI in relayer tips. `--account <alias>` keeps several accounts; `sandbox:down --wipe` drops them with the chain.
+
+The web wallet runs against the same stack: run the `pnpm dev` lines that `sandbox:up` prints and open http://localhost:5173 (passkeys need `localhost`). To fund it, copy the deposit address from its Deposit screen and run `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount 100`, which mints real DAI. The wallet has no vault-move screens; moves are CLI only.
+
+To add a vault, add one entry to `vaults.json` and restart from `sandbox:down --wipe`; check first that `maxDeposit` at the pinned block is above the amount:
+
+```json
+{ "tag": "my-vault", "name": "My Vault", "riskText": "Funds in My Vault carry the risk of its curator and markets.", "conversion": "None", "share": { "address": "0x…" } }
+```
+
+`conversion` is `None` for a DAI vault and `DaiUsds` for a USDS vault; a USDC vault needs `Psm`.
 
 ## The Obsidion contracts
 
