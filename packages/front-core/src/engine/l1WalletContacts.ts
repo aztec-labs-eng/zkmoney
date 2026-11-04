@@ -1,10 +1,10 @@
 import { isAddress, type Address } from "viem"
 
-import { logger } from "../../utils/logger"
-import { isZeroAddress } from "../../utils/validate"
+import { isZeroAddress } from "../utils/validate"
 
-import { ContactStorage, L1_PLACEHOLDER_NAME, isUserLabel, type Contact } from "./ContactStorage.js"
-import { lookupEnsName, type GetEnsClient } from "../services/ens"
+import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
+import { lookupEnsName, type GetEnsClient } from "../core/services/ens"
+import { bestEffort, WalletError } from "./errors"
 
 const UNKNOWN_PROVIDER = "unknown"
 
@@ -21,22 +21,26 @@ export interface UpsertDepositL1WalletContactParams {
  * Persist the on-chain funder as a deposit-attested L1 contact. A token mint reports the zero
  * address — skip it, it is not a wallet.
  */
-export async function upsertDepositL1WalletContact({
-  address,
-  walletId,
-  walletName,
-  walletImageUrl,
-  walletProvider,
-  lastUsedAt,
-}: UpsertDepositL1WalletContactParams): Promise<void> {
+export async function upsertDepositL1WalletContact(
+  contacts: Pick<Contacts, "upsertL1WalletContact">,
+  {
+    address,
+    walletId,
+    walletName,
+    walletImageUrl,
+    walletProvider,
+    lastUsedAt,
+  }: UpsertDepositL1WalletContactParams,
+): Promise<void> {
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider = walletProvider?.trim() || UNKNOWN_PROVIDER
   const displayName = walletName?.trim() || L1_PLACEHOLDER_NAME
   const imageUrl = walletImageUrl ?? undefined
 
-  try {
-    await ContactStorage.get().upsertL1WalletContact({
+  await bestEffort(
+    "unknown",
+    contacts.upsertL1WalletContact({
       name: displayName,
       address: address as Address,
       provider,
@@ -46,10 +50,8 @@ export async function upsertDepositL1WalletContact({
       provenance: "deposit-attested",
       avatar: imageUrl ? { type: "image", url: imageUrl } : undefined,
       lastUsedAt,
-    })
-  } catch (err) {
-    logger.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
-  }
+    }),
+  )
 }
 
 export interface UpsertSavedL1WalletContactParams {
@@ -61,19 +63,18 @@ export interface UpsertSavedL1WalletContactParams {
 }
 
 /** Persist a withdrawal recipient so it reappears as an L1 contact. */
-export async function upsertSavedL1WalletContact({
-  address,
-  name,
-  provider = "manual",
-  lastUsedAt,
-}: UpsertSavedL1WalletContactParams): Promise<void> {
+export async function upsertSavedL1WalletContact(
+  contacts: Pick<Contacts, "upsertL1WalletContact">,
+  { address, name, provider = "manual", lastUsedAt }: UpsertSavedL1WalletContactParams,
+): Promise<void> {
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const labeled = isUserLabel(name)
   const displayName = labeled ? name!.trim() : L1_PLACEHOLDER_NAME
 
-  try {
-    await ContactStorage.get().upsertL1WalletContact({
+  await bestEffort(
+    "unknown",
+    contacts.upsertL1WalletContact({
       name: displayName,
       address: address as Address,
       provider,
@@ -81,10 +82,8 @@ export async function upsertSavedL1WalletContact({
       provenance: "saved-recipient",
       userLabeled: labeled || undefined,
       lastUsedAt: lastUsedAt ?? Date.now(),
-    })
-  } catch (err) {
-    logger.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
-  }
+    }),
+  )
 }
 
 const unnamedL1 = (entry: Contact): boolean =>
@@ -92,27 +91,29 @@ const unnamedL1 = (entry: Contact): boolean =>
 
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
- * ENS primary name, now and after every contacts change. A label the user typed is never replaced.
- * Returns the unsubscribe.
+ * ENS primary name, now and after every change of the book. A label the user typed is never
+ * replaced. Returns the unsubscribe.
  */
-export function nameL1ContactsByEns(getClient: GetEnsClient): () => void {
-  const storage = ContactStorage.get()
+export function nameL1ContactsByEns(
+  contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
+  getClient: GetEnsClient,
+): () => void {
   const run = () => {
-    void storage
-      .getEntries()
-      .then((entries) =>
-        Promise.all(
-          entries.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
-            const name = await lookupEnsName(getClient, address as Address)
-            if (!name) return
-            await storage.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
-          }),
-        ),
-      )
-      .catch((err) => logger.warn("[L1WalletContacts] Failed to name contacts by ENS:", err))
+    const { records, loaded } = contacts.view.get()
+    if (!loaded) return
+    void bestEffort(
+      "unknown",
+      Promise.all(
+        records.filter(unnamedL1).map(async ({ address, l1Wallet }) => {
+          const name = await lookupEnsName(getClient, address as Address)
+          if (!name) return
+          await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
+        }),
+      ),
+    )
   }
   run()
-  return storage.onChange(run)
+  return contacts.view.subscribe(run)
 }
 
 export interface UpdateSavedL1WalletContactParams {
@@ -125,25 +126,17 @@ export interface UpdateSavedL1WalletContactParams {
 }
 
 /**
- * User edit of an L1 wallet row (label and/or address). ContactStorage records
- * replaced addresses so the old address stops surfacing under "Recent", and
- * creates a saved-recipient row when the edited row was deposit-history-only.
- * Unlike the upsert helpers this THROWS on failure (invalid address, address
- * collision) so the caller can surface the error.
+ * User edit of an L1 wallet row (label and/or address). The book records replaced addresses so
+ * the old address stops surfacing under "Recent", and creates a saved-recipient row when the
+ * edited row was deposit-history-only. Unlike the upsert helpers this throws on failure (invalid
+ * address, address collision) so the caller can surface the error.
  */
-export async function updateSavedL1WalletContact({
-  originalAddress,
-  provider,
-  address,
-  name,
-}: UpdateSavedL1WalletContactParams): Promise<Contact> {
+export async function updateSavedL1WalletContact(
+  contacts: Pick<Contacts, "updateL1WalletContact">,
+  { originalAddress, provider, address, name }: UpdateSavedL1WalletContactParams,
+): Promise<Contact> {
   if (!isAddress(address) || isZeroAddress(address)) {
-    throw new Error("Invalid address")
+    throw new WalletError("unknown", "Invalid address")
   }
-  return ContactStorage.get().updateL1WalletContact({
-    originalAddress,
-    provider,
-    address,
-    name: name ?? "",
-  })
+  return contacts.updateL1WalletContact({ originalAddress, provider, address, name: name ?? "" })
 }

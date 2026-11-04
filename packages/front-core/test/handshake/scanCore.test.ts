@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
+import { createContacts } from "../../src/engine/contacts"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import {
-  ContactStorage,
   runQRHandshakeScan,
   withReentrancyGuard,
   buildScannedContact,
@@ -532,30 +534,17 @@ describe("buildScannedContact / navigateIdFor", () => {
   })
 })
 
-describe("runQRHandshakeScan over ContactStorage: a sender the wallet added from a transfer", () => {
-  const store = () => {
-    ContactStorage.resetForTests()
-    const data = new Map<string, string>()
-    return ContactStorage.get({
-      getItem: async (k) => data.get(k) ?? null,
-      setItem: async (k, v) => {
-        data.set(k, v)
-      },
-      removeItem: async (k) => {
-        data.delete(k)
-      },
-      clear: async () => data.clear(),
-    })
-  }
+describe("runQRHandshakeScan over the contact book: a sender the wallet added from a transfer", () => {
+  const store = () => createContacts({ db: openDatabase(memoryBackend()) })
+  const book = async (contacts: ReturnType<typeof store>) =>
+    (await contacts.all()).map(({ id, ...contact }) => (void id, contact))
 
   it("is approved by scanning their QR", async () => {
     const contacts = store()
     await contacts.addEntry({ name: "alice", tag: "alice", address: SHARER_L2, autoAdded: true })
     const { deps } = makeDeps({ addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) })
     expect((await runQRHandshakeScan(CONNECT_LINK, deps)).kind).toBe("handshake")
-    expect(await contacts.getEntries()).toEqual([
-      { name: "alice", tag: "alice", address: SHARER_L2 },
-    ])
+    expect(await book(contacts)).toEqual([{ name: "alice", tag: "alice", address: SHARER_L2 }])
   })
 
   it.each([
@@ -573,11 +562,11 @@ describe("runQRHandshakeScan over ContactStorage: a sender the wallet added from
       })
       expect(await runQRHandshakeScan(CONNECT_LINK, deps)).toEqual({
         kind: "conflict",
-        contact: fromTransfer,
+        contact: expect.objectContaining(fromTransfer),
       })
       await flush()
       expect(sendConnectBack).not.toHaveBeenCalled()
-      expect(await contacts.getEntries()).toEqual([fromTransfer])
+      expect(await book(contacts)).toEqual([fromTransfer])
     },
   )
 })

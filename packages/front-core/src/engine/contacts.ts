@@ -1,8 +1,17 @@
-import { CONTACT_STORAGE_KEY } from "./storage-constants.js"
-import type { IStorageAdapter, StorageLock } from "./adapter.js"
-import { logger } from "../../utils/logger"
-import type { ReadonlyStore } from "../../engine/store"
-import { legacyStore, type Sourced } from "../../engine/legacyStore"
+import { isZeroAddress } from "../utils/validate"
+import { shortenAddressSm } from "../utils/shortenAddr"
+import { logger } from "../utils/logger"
+import { migrateContacts, legacyBook, CONTACT_STORAGE_KEY } from "../storageMigrations/contacts"
+import type { Database } from "./database"
+import { WalletError } from "./errors"
+import {
+  decodeRecord,
+  loadRecords,
+  persistentStore,
+  timeKey,
+  type RecordSet,
+} from "./persistentStore"
+import type { ReadonlyStore } from "./store"
 
 /**
  * Address format a `Contact.address` is stored in:
@@ -86,11 +95,8 @@ export interface Contact {
 }
 
 /**
- * Identity descriptor for `removeEntry`, `modifyEntry`, and
- * `modifyEntryFromRegistry`. Replaced the bare-string-address parameter once
- * `Contact` started carrying L1 rows: the same Ethereum address string can
- * legally exist as both an L2 row and one or more L1 rows under different
- * providers.
+ * Identity descriptor for `removeEntry` and `modifyEntry`. The same Ethereum address string can
+ * legally exist as both an L2 row and one or more L1 rows under different providers.
  *
  * - Omit `addressKind` (or pass `"aztec-l2"`) to target an L2 row by address.
  * - For an L1 row, pass `addressKind: "ethereum-l1"` plus the `provider` slug
@@ -126,12 +132,6 @@ export interface UpdateL1WalletContactInput {
   /** New values. An empty/placeholder name falls back to "External Wallet". */
   name: string
   address: string
-}
-
-export interface DeleteL1WalletContactInput {
-  /** Identity of the row being removed. */
-  address: string
-  provider: string
 }
 
 const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").toLowerCase()
@@ -234,10 +234,9 @@ const mergeProvider = (existing: string | undefined, incoming: string | undefine
  * Field-merge two same-address L1 contacts into one. Prefers a user label over
  * an auto name (`mergeL1Name`), a real provider over a generic one
  * (`mergeProvider`), the strongest provenance (`strongerProvenance`), and the
- * most-recent `lastUsedAt`. Used by both the live upsert and the load-time
- * duplicate reconciliation.
+ * most-recent `lastUsedAt`.
  */
-const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
+const mergeL1Contacts = <C extends Contact>(existing: C, incoming: Contact): C => {
   const ew = existing.l1Wallet
   const iw = incoming.l1Wallet
   const replacedAddresses = [
@@ -267,14 +266,12 @@ const mergeL1Contacts = (existing: Contact, incoming: Contact): Contact => {
 }
 
 /**
- * Collapse pre-existing duplicate L1 rows that the relaxed `sameL1WalletIdentity`
- * now considers the same wallet (e.g. a `"manual"` saved-recipient row + a
- * real-slug deposit-attested row for one address). Order-preserving; merges into
- * the first surviving row. Runs once on load so existing users' duplicates clear
- * without waiting for the next deposit/save.
+ * Collapses duplicate L1 rows that `sameL1WalletIdentity` treats as one wallet (e.g. a `"manual"`
+ * saved-recipient row and a real-slug deposit-attested row for one address). Order-preserving;
+ * merges into the first row. The storage migration runs it once.
  */
-const reconcileL1Duplicates = (entries: Contact[]): Contact[] => {
-  const result: Contact[] = []
+export const reconcileL1Duplicates = <C extends Contact>(entries: readonly C[]): C[] => {
+  const result: C[] = []
   for (const entry of entries) {
     if (addressKindOf(entry) !== "ethereum-l1") {
       result.push(entry)
@@ -301,7 +298,7 @@ const sameAddressIdentity = (a: Contact, b: Contact): boolean => {
 const sameTag = (a: Contact, b: Contact): boolean =>
   !!a.tag && !!b.tag && a.tag.toLowerCase() === b.tag.toLowerCase()
 
-const withoutAutoAdded = (entry: Contact): Contact => {
+const withoutAutoAdded = <C extends Contact>(entry: C): C => {
   const approved = { ...entry }
   delete approved.autoAdded
   return approved
@@ -337,375 +334,265 @@ const strongerProvenance = (
   return incoming
 }
 
-export class ContactStorage {
-  private static instance: ContactStorage | null = null
-  private storage: IStorageAdapter
-  private entries: Contact[] = []
-  private loadPromise: Promise<void> | null = null
-  /** Cross-context write mutex (web: navigator.locks). Absent = writes run directly. */
-  private lock?: StorageLock
-  private listeners = new Set<() => void>()
-  /** The entries, read again after every change. */
-  readonly rows: ReadonlyStore<Sourced<readonly Contact[]>> = legacyStore<readonly Contact[]>(
-    { read: () => this.getEntries(), subscribe: (listener) => this.onChange(listener) },
-    [],
+/** A contact as the book saves it. `id` sorts in book order: the first match is the first saved. */
+export type StoredContact = Contact & { id: string }
+
+/** The book after a change, and what the change returns. */
+type Changed<T> = [book: StoredContact[], result: T]
+
+/** Ids for new contacts, each after every id in `book`, in the order asked. */
+export function contactIds(book: readonly StoredContact[], now: number): () => string {
+  const last = book.at(-1)
+  let next = Math.max(now, last ? Number(last.id.slice(0, 16)) + 1 : 0)
+  return () => timeKey(next++)
+}
+
+const added = (entry: Contact, id: () => string): StoredContact => ({ ...entry, id: id() })
+/** `entry` in the place of `held`. */
+const replacing = (held: StoredContact, entry: Contact): StoredContact => ({
+  ...entry,
+  id: held.id,
+})
+
+/**
+ * Shape validation only. Address-format value validation runs at write time via
+ * `validate.ts > addContactSchema`; this keeps corrupt saved entries out of the book.
+ *
+ * Rules (aligned with `addContactSchema` shape semantics):
+ *   - L1 row (`addressKind === "ethereum-l1"`): require `l1Wallet` shape with
+ *     non-empty `provider` and known `provenance`.
+ *   - L2 row with stray `l1Wallet`: still validate `l1Wallet` shape (drop on
+ *     malformed) — `addContactSchema` validates the field whenever present.
+ *   - Legacy L2 row without `l1Wallet`: no L1 validation.
+ */
+export function isValidContact(value: unknown): value is Contact {
+  if (value === null || typeof value !== "object") return false
+  const v = value as Record<string, unknown>
+  if (typeof v.name !== "string" || typeof v.address !== "string") return false
+  // Match `validate.ts > addContactSchema` — `name: z.string().min(1)`. An
+  // empty name on disk surfaces as a blank contact row in the UI; drop it.
+  if (v.name.length === 0) return false
+  if (v.tag !== undefined && typeof v.tag !== "string") return false
+  if (v.email !== undefined && typeof v.email !== "string") return false
+  if (v.verified !== undefined && typeof v.verified !== "boolean") return false
+  if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
+  if (v.autoAdded !== undefined && typeof v.autoAdded !== "boolean") return false
+  if (
+    v.retiredAddresses !== undefined &&
+    (!Array.isArray(v.retiredAddresses) || v.retiredAddresses.some((a) => typeof a !== "string"))
+  ) {
+    return false
+  }
+
+  const addressKind = v.addressKind
+  if (
+    addressKind !== undefined &&
+    addressKind !== "aztec-l2" &&
+    addressKind !== "ethereum-l1" &&
+    addressKind !== "pending-handshake"
+  ) {
+    return false
+  }
+  if (addressKind === "pending-handshake" && v.provenance !== "qr-scan") return false
+
+  if (v.avatar !== undefined && !isValidAvatar(v.avatar)) return false
+
+  const l1Wallet = v.l1Wallet
+  if (l1Wallet !== undefined) {
+    if (!isValidL1Wallet(l1Wallet)) return false
+  } else if (addressKind === "ethereum-l1") {
+    // L1 rows require l1Wallet metadata; otherwise dedup can't disambiguate.
+    return false
+  }
+
+  return true
+}
+
+function isValidAvatar(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false
+  const v = value as Record<string, unknown>
+  if (v.type !== "image" && v.type !== "gradient" && v.type !== "initials") return false
+  if (v.url !== undefined && typeof v.url !== "string") return false
+  if (v.colorHex !== undefined) {
+    if (!Array.isArray(v.colorHex) || v.colorHex.length !== 2) return false
+    if (typeof v.colorHex[0] !== "string" || typeof v.colorHex[1] !== "string") return false
+  }
+  return true
+}
+
+function isValidL1Wallet(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false
+  const v = value as Record<string, unknown>
+  if (typeof v.provider !== "string" || v.provider.length === 0) return false
+  if (v.provenance !== "deposit-attested" && v.provenance !== "saved-recipient") return false
+  if (v.walletId !== undefined && typeof v.walletId !== "string") return false
+  if (v.walletName !== undefined && typeof v.walletName !== "string") return false
+  if (v.imageUrl !== undefined && typeof v.imageUrl !== "string") return false
+  if (v.userLabeled !== undefined && typeof v.userLabeled !== "boolean") return false
+  if (v.replacedAddresses !== undefined) {
+    if (!Array.isArray(v.replacedAddresses)) return false
+    if (v.replacedAddresses.some((address) => typeof address !== "string")) return false
+  }
+  if (v.deletedAt !== undefined && typeof v.deletedAt !== "number") return false
+  if (v.lastUsedAt !== undefined && typeof v.lastUsedAt !== "number") return false
+  return true
+}
+
+/** The `autoAdded` row at the address of an entry the user adds, or -1. */
+function autoAddedIndex(book: readonly Contact[], entry: Contact): number {
+  if (entry.autoAdded) return -1
+  return book.findIndex((e) => e.autoAdded && sameAddressIdentity(e, entry))
+}
+
+function validateDuplicateEntry(book: readonly Contact[], entry: Contact, exclude?: Contact): void {
+  const others = book.filter((e) => e !== exclude)
+  if (others.some((e) => sameAddressIdentity(e, entry))) {
+    throw new WalletError("contact.duplicate", "Duplicate entry - address")
+  }
+  if (entry.tag && others.some((e) => e.tag === entry.tag)) {
+    throw new WalletError("contact.duplicate", "Duplicate entry - tag")
+  }
+  if (entry.email && others.some((e) => e.email === entry.email)) {
+    throw new WalletError("contact.duplicate", "Duplicate entry - email")
+  }
+  validateDuplicateName(book, entry.name, exclude)
+}
+
+function validateDuplicateName(book: readonly Contact[], name: string, exclude?: Contact): void {
+  const normalized = normalizeName(name)
+  if (book.some((e) => normalizeName(e.name) === normalized && e !== exclude)) {
+    throw new WalletError("contact.nameTaken", "Duplicate entry - name")
+  }
+}
+
+/**
+ * Adding a person the wallet added (`autoAdded`) approves the existing row instead. When that row
+ * has another tag at the same address (e.g. the tag changed since the wallet added it), the user's
+ * entry replaces it.
+ */
+export function addEntry(
+  book: readonly StoredContact[],
+  entry: Contact,
+  id: () => string,
+): Changed<void> {
+  const next = [...book]
+  const index = autoAddedIndex(next, entry)
+  if (index === -1) {
+    validateDuplicateEntry(next, entry)
+    next.push(added(entry, id))
+  } else if (sameTag(next[index], entry)) {
+    next[index] = withoutAutoAdded(next[index])
+  } else {
+    validateDuplicateEntry(next, entry, next[index])
+    next[index] = replacing(next[index], entry)
+  }
+  return [next, undefined]
+}
+
+export function addEntries(
+  book: readonly StoredContact[],
+  entries: readonly Contact[],
+  id: () => string,
+): Changed<void> {
+  for (const entry of entries) validateDuplicateEntry(book, entry)
+  return [[...book, ...entries.map((entry) => added(entry, id))], undefined]
+}
+
+/**
+ * Adds another book's contacts, skipping each one this book already holds by address or tag. A
+ * skipped L2 contact's addresses join the held contact's `retiredAddresses`, so its history still
+ * shows. An L2 contact whose name another contact holds falls back to its tag; wallet names may
+ * repeat. Returns how many were added.
+ */
+export function importContacts(
+  book: readonly StoredContact[],
+  entries: readonly unknown[],
+  id: () => string,
+): Changed<number> {
+  const next = [...book]
+  let count = 0
+  for (const candidate of entries) {
+    if (!isValidContact(candidate)) continue
+    const heldIndex = next.findIndex((e) => sameTag(e, candidate))
+    if (heldIndex !== -1) {
+      next[heldIndex] = withRetiredAddresses(next[heldIndex], candidate)
+      continue
+    }
+    if (next.some((e) => sameAddressIdentity(e, candidate))) continue
+    const taken = (name: string) => next.some((e) => normalizeName(e.name) === normalizeName(name))
+    let entry = candidate
+    if (addressKindOf(entry) !== "ethereum-l1" && taken(entry.name)) {
+      if (!entry.tag || taken(entry.tag)) continue
+      entry = { ...entry, name: entry.tag }
+    }
+    next.push(added(entry, id))
+    count++
+  }
+  return [next, count]
+}
+
+/** `held` with `from`'s L2 addresses among its retired ones, when both are L2 rows. */
+function withRetiredAddresses(held: StoredContact, from: Contact): StoredContact {
+  if (addressKindOf(held) !== "aztec-l2" || addressKindOf(from) !== "aztec-l2") return held
+  const known = new Set([held.address, ...(held.retiredAddresses ?? [])].map(normalizeAddress))
+  const fresh: string[] = []
+  for (const address of [from.address, ...(from.retiredAddresses ?? [])]) {
+    if (known.has(normalizeAddress(address))) continue
+    known.add(normalizeAddress(address))
+    fresh.push(address)
+  }
+  if (fresh.length === 0) return held
+  return { ...held, retiredAddresses: [...(held.retiredAddresses ?? []), ...fresh] }
+}
+
+/**
+ * Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. The
+ * old address joins `retiredAddresses`.
+ */
+export function updateL2Address(
+  book: readonly StoredContact[],
+  tag: string,
+  l2Address: string,
+): Changed<void> {
+  const needle = tag.toLowerCase()
+  const index = book.findIndex(
+    (e) => addressKindOf(e) === "aztec-l2" && e.tag?.toLowerCase() === needle,
   )
-
-  private constructor(storage: IStorageAdapter, lock?: StorageLock) {
-    this.storage = storage
-    this.lock = lock
-    // Another context wrote the book — drop the cache so the next read reloads.
-    storage.subscribe?.(CONTACT_STORAGE_KEY, () => {
-      this.loadPromise = null
-      this.notify()
-    })
+  if (index === -1) return [[...book], undefined]
+  const address = normalizeAddress(l2Address)
+  if (normalizeAddress(book[index].address) === address) return [[...book], undefined]
+  if (book.some((e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address))
+    return [[...book], undefined]
+  const next = [...book]
+  const { address: retired, retiredAddresses = [] } = next[index]
+  next[index] = {
+    ...next[index],
+    address: l2Address,
+    retiredAddresses: [...retiredAddresses, retired],
   }
+  return [next, undefined]
+}
 
-  /**
-   * Fires after every write, this context's or another's. Background writers (the XMTP receive
-   * pipeline auto-adding a verified sender) are why long-lived views can't just read once on mount.
-   * Returns the unsubscribe.
-   */
-  public onChange(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  private notify(): void {
-    for (const listener of this.listeners) listener()
-  }
-
-  static get(storage?: IStorageAdapter, lock?: StorageLock): ContactStorage {
-    if (!ContactStorage.instance) {
-      if (!storage) {
-        throw new Error("First call to getInstance requires parameter")
-      }
-
-      ContactStorage.instance = new ContactStorage(storage, lock)
-    }
-    return ContactStorage.instance
-  }
-
-  /** Test seam — drops the singleton. Production code never calls this. */
-  static resetForTests(): void {
-    ContactStorage.instance = null
-  }
-
-  /**
-   * Single-flight load. Subsequent callers share the in-flight promise.
-   * Rejected loads clear the cached promise so a transient adapter failure
-   * doesn't permanently lock the singleton — the next public call retries.
-   */
-  private ensureLoaded(): Promise<void> {
-    if (this.loadPromise === null) {
-      this.loadPromise = this.doLoad().catch((error) => {
-        this.loadPromise = null
-        throw error
-      })
-    }
-    return this.loadPromise
-  }
-
-  /** Public initializer: loads persisted entries. */
-  public async initialize(): Promise<void> {
-    await this.ensureLoaded()
-  }
-
-  private async doLoad(): Promise<void> {
-    const raw = await this.storage.getItem(CONTACT_STORAGE_KEY)
-    if (raw === null) {
-      this.entries = []
-      return
-    }
-
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      await this.storage.removeItem(CONTACT_STORAGE_KEY)
-      this.entries = []
-      return
-    }
-
-    if (!Array.isArray(parsed)) {
-      // Old per-network or per-network+per-wallet shape. Wipe and treat as empty.
-      await this.storage.removeItem(CONTACT_STORAGE_KEY)
-      this.entries = []
-      return
-    }
-
-    const cleaned: Contact[] = []
-    let droppedAny = false
-    for (const candidate of parsed) {
-      if (this.isValidEntry(candidate)) {
-        cleaned.push(candidate)
-      } else {
-        droppedAny = true
-      }
-    }
-
-    // One-time reconciliation: collapse any pre-existing duplicate L1 rows for
-    // the same address that the relaxed identity now treats as one wallet
-    // (a "manual" saved-recipient row + a real-slug deposit-attested row).
-    const reconciled = reconcileL1Duplicates(cleaned)
-
-    this.entries = reconciled
-    if (droppedAny || reconciled.length !== cleaned.length) {
-      // Persist the cleaned/reconciled array so the same dirty data isn't
-      // re-filtered or re-merged next launch.
-      await this.saveToStorage()
-    }
-  }
-
-  /**
-   * Shape validation only. Address-format value validation runs at write time
-   * via `validate.ts > addContactSchema`; storage validation only needs to keep
-   * on-disk corruption from poisoning the in-memory list.
-   *
-   * Rules (aligned with `addContactSchema` shape semantics):
-   *   - L1 row (`addressKind === "ethereum-l1"`): require `l1Wallet` shape with
-   *     non-empty `provider` and known `provenance`.
-   *   - L2 row with stray `l1Wallet`: still validate `l1Wallet` shape (drop on
-   *     malformed) — `addContactSchema` validates the field whenever present.
-   *   - Legacy L2 row without `l1Wallet`: no L1 validation.
-   */
-  private isValidEntry(value: unknown): value is Contact {
-    if (value === null || typeof value !== "object") return false
-    const v = value as Record<string, unknown>
-    if (typeof v.name !== "string" || typeof v.address !== "string") return false
-    // Match `validate.ts > addContactSchema` — `name: z.string().min(1)`. An
-    // empty name on disk surfaces as a blank contact row in the UI; drop it.
-    if (v.name.length === 0) return false
-    if (v.tag !== undefined && typeof v.tag !== "string") return false
-    if (v.email !== undefined && typeof v.email !== "string") return false
-    if (v.verified !== undefined && typeof v.verified !== "boolean") return false
-    if (v.provenance !== undefined && v.provenance !== "qr-scan") return false
-    if (v.autoAdded !== undefined && typeof v.autoAdded !== "boolean") return false
-    if (
-      v.retiredAddresses !== undefined &&
-      (!Array.isArray(v.retiredAddresses) || v.retiredAddresses.some((a) => typeof a !== "string"))
-    ) {
-      return false
-    }
-
-    const addressKind = v.addressKind
-    if (
-      addressKind !== undefined &&
-      addressKind !== "aztec-l2" &&
-      addressKind !== "ethereum-l1" &&
-      addressKind !== "pending-handshake"
-    ) {
-      return false
-    }
-    if (addressKind === "pending-handshake" && v.provenance !== "qr-scan") return false
-
-    if (v.avatar !== undefined && !this.isValidAvatar(v.avatar)) return false
-
-    const l1Wallet = v.l1Wallet
-    if (l1Wallet !== undefined) {
-      if (!this.isValidL1Wallet(l1Wallet)) return false
-    } else if (addressKind === "ethereum-l1") {
-      // L1 rows require l1Wallet metadata; otherwise dedup can't disambiguate.
-      return false
-    }
-
-    return true
-  }
-
-  private isValidAvatar(value: unknown): boolean {
-    if (value === null || typeof value !== "object") return false
-    const v = value as Record<string, unknown>
-    if (v.type !== "image" && v.type !== "gradient" && v.type !== "initials") return false
-    if (v.url !== undefined && typeof v.url !== "string") return false
-    if (v.colorHex !== undefined) {
-      if (!Array.isArray(v.colorHex) || v.colorHex.length !== 2) return false
-      if (typeof v.colorHex[0] !== "string" || typeof v.colorHex[1] !== "string") return false
-    }
-    return true
-  }
-
-  private isValidL1Wallet(value: unknown): boolean {
-    if (value === null || typeof value !== "object") return false
-    const v = value as Record<string, unknown>
-    if (typeof v.provider !== "string" || v.provider.length === 0) return false
-    if (v.provenance !== "deposit-attested" && v.provenance !== "saved-recipient") return false
-    if (v.walletId !== undefined && typeof v.walletId !== "string") return false
-    if (v.walletName !== undefined && typeof v.walletName !== "string") return false
-    if (v.imageUrl !== undefined && typeof v.imageUrl !== "string") return false
-    if (v.userLabeled !== undefined && typeof v.userLabeled !== "boolean") return false
-    if (v.replacedAddresses !== undefined) {
-      if (!Array.isArray(v.replacedAddresses)) return false
-      if (v.replacedAddresses.some((address) => typeof address !== "string")) return false
-    }
-    if (v.deletedAt !== undefined && typeof v.deletedAt !== "number") return false
-    if (v.lastUsedAt !== undefined && typeof v.lastUsedAt !== "number") return false
-    return true
-  }
-
-  private async saveToStorage(): Promise<void> {
-    await this.storage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(this.entries))
-    this.notify()
-  }
-
-  /**
-   * Every read-modify-write runs through here. With a lock, the persisted book is re-read inside
-   * the critical section so this write layers on top of any other context's — two tabs' adds can
-   * never clobber each other. Without a lock the write runs directly on the cached book.
-   */
-  private mutate<T>(fn: () => Promise<T>): Promise<T> {
-    if (!this.lock) {
-      return (async () => {
-        await this.ensureLoaded()
-        return fn()
-      })()
-    }
-    return this.lock(async () => {
-      this.loadPromise = null
-      await this.ensureLoaded()
-      return fn()
-    })
-  }
-
-  public async getEntries(): Promise<Contact[]> {
-    await this.ensureLoaded()
-    return this.entries
-  }
-
-  public async findByTag(tag: string): Promise<Contact | undefined> {
-    await this.ensureLoaded()
-    return this.entries.find((entry) => entry.tag === tag)
-  }
-
-  /**
-   * Adding a person the wallet added (`autoAdded`) approves the existing row instead. When that row
-   * has another tag at the same address (e.g. the tag changed since the wallet added it), the user's
-   * entry replaces it.
-   */
-  public async addEntry(entry: Contact): Promise<void> {
-    await this.mutate(async () => {
-      const index = this.autoAddedIndex(entry)
-      if (index === -1) {
-        this.validateDuplicateEntry(entry)
-        this.entries.push(entry)
-      } else if (sameTag(this.entries[index], entry)) {
-        this.entries[index] = withoutAutoAdded(this.entries[index])
-      } else {
-        this.validateDuplicateEntryExcluding(entry, this.entries[index])
-        this.entries[index] = entry
-      }
-      await this.saveToStorage()
-    })
-  }
-
-  public async addEntries(entries: Contact[]): Promise<void> {
-    await this.mutate(async () => {
-      for (const entry of entries) {
-        this.validateDuplicateEntry(entry)
-      }
-      this.entries.push(...entries)
-      await this.saveToStorage()
-    })
-  }
-
-  /**
-   * Adds another book's contacts, skipping each one this book already holds by address or tag. A
-   * skipped L2 contact's addresses join the held contact's `retiredAddresses`, so its history still
-   * shows. An L2 contact whose name another contact holds falls back to its tag; wallet names may
-   * repeat. Returns how many were added.
-   */
-  public importContacts(entries: readonly unknown[]): Promise<number> {
-    return this.mutate(async () => {
-      let added = 0
-      let merged = false
-      for (const candidate of entries) {
-        if (!this.isValidEntry(candidate)) continue
-        const heldIndex = this.entries.findIndex((e) => sameTag(e, candidate))
-        if (heldIndex !== -1) {
-          merged = this.mergeRetiredAddresses(heldIndex, candidate) || merged
-          continue
-        }
-        if (this.entries.some((e) => sameAddressIdentity(e, candidate))) continue
-        const taken = (name: string) =>
-          this.entries.some((e) => normalizeName(e.name) === normalizeName(name))
-        let entry = candidate
-        if (addressKindOf(entry) !== "ethereum-l1" && taken(entry.name)) {
-          if (!entry.tag || taken(entry.tag)) continue
-          entry = { ...entry, name: entry.tag }
-        }
-        this.entries.push(entry)
-        added++
-      }
-      if (added > 0 || merged) await this.saveToStorage()
-      return added
-    })
-  }
-
-  /** Adds `from`'s L2 addresses to the retired ones of the L2 row at `index`; true when any was new. */
-  private mergeRetiredAddresses(index: number, from: Contact): boolean {
-    const held = this.entries[index]
-    if (addressKindOf(held) !== "aztec-l2" || addressKindOf(from) !== "aztec-l2") return false
-    const known = new Set([held.address, ...(held.retiredAddresses ?? [])].map(normalizeAddress))
-    const fresh: string[] = []
-    for (const address of [from.address, ...(from.retiredAddresses ?? [])]) {
-      if (known.has(normalizeAddress(address))) continue
-      known.add(normalizeAddress(address))
-      fresh.push(address)
-    }
-    if (fresh.length === 0) return false
-    this.entries[index] = {
-      ...held,
-      retiredAddresses: [...(held.retiredAddresses ?? []), ...fresh],
-    }
-    return true
-  }
-
-  /**
-   * Points the L2 contact with `tag` at `l2Address`, unless another contact holds that address. The
-   * old address joins `retiredAddresses`.
-   */
-  public updateL2Address(tag: string, l2Address: string): Promise<void> {
-    return this.mutate(async () => {
-      const needle = tag.toLowerCase()
-      const index = this.entries.findIndex(
-        (e) => addressKindOf(e) === "aztec-l2" && e.tag?.toLowerCase() === needle,
-      )
-      if (index === -1) return
-      const address = normalizeAddress(l2Address)
-      if (normalizeAddress(this.entries[index].address) === address) return
-      if (
-        this.entries.some(
-          (e) => addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === address,
-        )
-      ) {
-        return
-      }
-      const { address: retired, retiredAddresses = [] } = this.entries[index]
-      this.entries[index] = {
-        ...this.entries[index],
-        address: l2Address,
-        retiredAddresses: [...retiredAddresses, retired],
-      }
-      await this.saveToStorage()
-    })
-  }
-
-  /**
-   * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
-   * (`sameL1WalletIdentity`). This path **does not** run cross-kind
-   * name uniqueness — blocking a deposit-attest because the user happens to
-   * have an L2 contact with the same name would silently break the
-   * deposit→withdraw recall product principle. User-initiated paths
-   * (`addEntry`, `modifyEntry`) still validate names.
-   */
-  public upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact> {
-    return this.mutate(() => this.doUpsertL1WalletContact(input))
-  }
-
-  private async doUpsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact> {
-    const now = Date.now()
-    const incomingWallet: ContactL1Wallet = {
+/**
+ * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
+ * (`sameL1WalletIdentity`). This path **does not** run cross-kind
+ * name uniqueness — blocking a deposit-attest because the user happens to
+ * have an L2 contact with the same name would silently break the
+ * deposit→withdraw recall product principle. User-initiated paths
+ * (`addEntry`, `modifyEntry`) still validate names.
+ */
+export function upsertL1WalletContact(
+  book: readonly StoredContact[],
+  input: UpsertL1WalletContactInput,
+  now: number,
+  id: () => string,
+): Changed<Contact> {
+  const incoming: Contact = {
+    name: input.name,
+    address: input.address,
+    addressKind: "ethereum-l1",
+    avatar: input.avatar ?? (input.imageUrl ? { type: "image", url: input.imageUrl } : undefined),
+    l1Wallet: {
       provider: input.provider,
       walletId: input.walletId,
       walletName: input.walletName,
@@ -713,414 +600,392 @@ export class ContactStorage {
       provenance: input.provenance,
       userLabeled: input.userLabeled,
       lastUsedAt: input.lastUsedAt ?? now,
-    }
-    const incoming: Contact = {
-      name: input.name,
-      address: input.address,
-      addressKind: "ethereum-l1",
-      avatar:
-        input.avatar ??
-        (input.imageUrl
-          ? {
-              type: "image",
-              url: input.imageUrl,
-            }
-          : undefined),
-      l1Wallet: incomingWallet,
-    }
-
-    // `sameL1WalletIdentity` now collapses a generic-provider row (a "manual"
-    // saved recipient / "unknown" deposit) into any same-address row, so a
-    // user-saved label and a later deposit attestation for one address merge
-    // into a single contact (`mergeL1Contacts` preserves the user label and
-    // upgrades to the real provider) instead of forking a duplicate.
-    const existingIndex = this.entries.findIndex((entry) => sameL1WalletIdentity(entry, incoming))
-    if (existingIndex === -1) {
-      this.entries.push(incoming)
-      await this.saveToStorage()
-      return incoming
-    }
-
-    const next = mergeL1Contacts(this.entries[existingIndex], incoming)
-    this.entries[existingIndex] = next
-    await this.saveToStorage()
-    return next
+    },
   }
-
-  /**
-   * Names an L1 contact only if, inside the write lock, it is still live and unlabeled: a contact
-   * renamed or removed since the caller read it is left as the user left it.
-   */
-  public nameUnlabeledL1Contact(
-    identity: { address: string; provider: string },
-    name: string,
-  ): Promise<boolean> {
-    return this.mutate(async () => {
-      const probe: Contact = {
-        name,
-        address: identity.address,
-        addressKind: "ethereum-l1",
-        l1Wallet: { provider: identity.provider, provenance: "saved-recipient" },
-      }
-      const index = this.entries.findIndex((entry) => sameL1WalletIdentity(entry, probe))
-      const entry = this.entries[index]
-      if (!entry || isDeletedL1(entry) || isUserLabel(entry.name)) return false
-      this.entries[index] = { ...entry, name }
-      await this.saveToStorage()
-      return true
-    })
+  // A generic-provider row (a "manual" saved recipient / "unknown" deposit) collapses into any
+  // same-address row, so a user-saved label and a later deposit attestation for one address merge
+  // into one contact (`mergeL1Contacts` keeps the user label and takes the real provider).
+  const next = [...book]
+  const existingIndex = next.findIndex((entry) => sameL1WalletIdentity(entry, incoming))
+  if (existingIndex === -1) {
+    next.push(added(incoming, id))
+    return [next, incoming]
   }
+  const merged = mergeL1Contacts(next[existingIndex], incoming)
+  next[existingIndex] = merged
+  return [next, merged]
+}
 
-  /**
-   * User edit of an L1 wallet row (label and/or address), keyed by L1 identity
-   * `(provider, originalAddress)`. Rewrites the row in place; when the address
-   * changed, the prior address is recorded in `replacedAddresses` so
-   * deposit-history echoes of it stop surfacing. A row backed only by deposit
-   * history (no contact) is created as a fresh `saved-recipient` entry. Like
-   * `upsertL1WalletContact`, this path skips name uniqueness — L1 rows
-   * key on `(provider, address)` only. Throws when the new address collides
-   * with a different existing L1 row.
-   */
-  public updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
-    return this.mutate(() => this.doUpdateL1WalletContact(input))
+/** Names an L1 contact only if it is still live and unlabeled: one renamed or removed stays so. */
+export function nameUnlabeledL1Contact(
+  book: readonly StoredContact[],
+  identity: { address: string; provider: string },
+  name: string,
+): Changed<boolean> {
+  const probe: Contact = {
+    name,
+    address: identity.address,
+    addressKind: "ethereum-l1",
+    l1Wallet: { provider: identity.provider, provenance: "saved-recipient" },
   }
+  const index = book.findIndex((entry) => sameL1WalletIdentity(entry, probe))
+  const entry = book[index]
+  if (!entry || isDeletedL1(entry) || isUserLabel(entry.name)) return [[...book], false]
+  const next = [...book]
+  next[index] = { ...entry, name }
+  return [next, true]
+}
 
-  private async doUpdateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact> {
-    const trimmedName = input.name.trim()
-    const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
-    const userLabeled = isUserLabel(trimmedName) ? true : undefined
-    const addressChanged =
-      normalizeAddress(input.originalAddress) !== normalizeAddress(input.address)
+/**
+ * User edit of an L1 wallet row (label and/or address), keyed by L1 identity
+ * `(provider, originalAddress)`. Rewrites the row in place; when the address
+ * changed, the prior address is recorded in `replacedAddresses` so
+ * deposit-history echoes of it stop surfacing. A row backed only by deposit
+ * history (no contact) is created as a fresh `saved-recipient` entry. Like
+ * `upsertL1WalletContact`, this path skips name uniqueness — L1 rows
+ * key on `(provider, address)` only. Throws when the new address collides
+ * with a different existing L1 row.
+ */
+export function updateL1WalletContact(
+  book: readonly StoredContact[],
+  input: UpdateL1WalletContactInput,
+  now: number,
+  id: () => string,
+): Changed<Contact> {
+  const trimmedName = input.name.trim()
+  const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
+  const userLabeled = isUserLabel(trimmedName) ? true : undefined
+  const addressChanged = normalizeAddress(input.originalAddress) !== normalizeAddress(input.address)
 
-    const identity: ContactIdentity = {
-      address: input.originalAddress,
-      addressKind: "ethereum-l1",
-      provider: input.provider,
-    }
-    // Prefer a live row — the picker only offers live rows for editing, so a
-    // tombstone match is a fallback (and an edit revives it, see below).
-    const liveIndex = this.entries.findIndex(
-      (entry) => matchesIdentity(entry, identity) && !isDeletedL1(entry),
-    )
-    const index =
-      liveIndex !== -1
-        ? liveIndex
-        : this.entries.findIndex((entry) => matchesIdentity(entry, identity))
+  const identity: ContactIdentity = {
+    address: input.originalAddress,
+    addressKind: "ethereum-l1",
+    provider: input.provider,
+  }
+  // Prefer a live row — the picker only offers live rows for editing, so a
+  // tombstone match is a fallback (and an edit revives it, see below).
+  const liveIndex = book.findIndex(
+    (entry) => matchesIdentity(entry, identity) && !isDeletedL1(entry),
+  )
+  const index =
+    liveIndex !== -1 ? liveIndex : book.findIndex((entry) => matchesIdentity(entry, identity))
 
-    if (index === -1) {
-      const created: Contact = {
-        name,
-        address: input.address,
-        addressKind: "ethereum-l1",
-        l1Wallet: {
-          provider: input.provider,
-          provenance: "saved-recipient",
-          userLabeled,
-          lastUsedAt: Date.now(),
-        },
-      }
-      const replaced = new Set(this.absorbDeletedL1Collisions(created))
-      if (addressChanged) replaced.add(normalizeAddress(input.originalAddress))
-      replaced.delete(normalizeAddress(input.address))
-      created.l1Wallet!.replacedAddresses = replaced.size > 0 ? [...replaced] : undefined
-      this.entries.push(created)
-      await this.saveToStorage()
-      return created
-    }
-
-    const original = this.entries[index]
-    const wallet = original.l1Wallet as ContactL1Wallet
-    const replaced = new Set(wallet.replacedAddresses ?? [])
-    if (addressChanged) {
-      replaced.add(normalizeAddress(original.address))
-      for (const address of this.absorbDeletedL1Collisions(
-        { ...original, address: input.address },
-        original,
-      )) {
-        replaced.add(address)
-      }
-      // The new address is live again (A→B→A round-trip) — stop suppressing it.
-      replaced.delete(normalizeAddress(input.address))
-    }
-    const updated: Contact = {
-      ...original,
+  if (index === -1) {
+    const created: Contact = {
       name,
       address: input.address,
+      addressKind: "ethereum-l1",
       l1Wallet: {
-        ...wallet,
+        provider: input.provider,
+        provenance: "saved-recipient",
         userLabeled,
-        replacedAddresses: replaced.size > 0 ? [...replaced] : undefined,
-        // A user edit is a use — it revives a tombstoned row.
-        deletedAt: undefined,
+        lastUsedAt: now,
       },
     }
-    const updatedIndex = this.entries.indexOf(original)
-    this.entries[updatedIndex] = updated
-    await this.saveToStorage()
-    return updated
+    const [kept, absorbed] = absorbDeletedL1Collisions(book, created)
+    const replaced = new Set(absorbed)
+    if (addressChanged) replaced.add(normalizeAddress(input.originalAddress))
+    replaced.delete(normalizeAddress(input.address))
+    created.l1Wallet!.replacedAddresses = replaced.size > 0 ? [...replaced] : undefined
+    return [[...kept, added(created, id)], created]
   }
 
-  /**
-   * Collision handling for a rewritten/created L1 row: a LIVE row with the
-   * same identity is a real conflict (throws); tombstoned rows are absorbed —
-   * their address is live again under the new row, which inherits their
-   * `replacedAddresses` (returned for the caller to union in).
-   */
-  private absorbDeletedL1Collisions(candidate: Contact, exclude?: Contact): string[] {
-    const colliders = this.entries.filter(
-      (entry) => entry !== exclude && sameL1WalletIdentity(entry, candidate),
+  const original = book[index]
+  const wallet = original.l1Wallet as ContactL1Wallet
+  const replaced = new Set(wallet.replacedAddresses ?? [])
+  let next = [...book]
+  if (addressChanged) {
+    replaced.add(normalizeAddress(original.address))
+    const [kept, absorbed] = absorbDeletedL1Collisions(
+      book,
+      { ...original, address: input.address },
+      original,
     )
-    if (colliders.some((entry) => !isDeletedL1(entry))) {
-      throw new Error("A saved wallet with this address already exists")
+    next = kept
+    for (const address of absorbed) replaced.add(address)
+    // The new address is live again (A→B→A round-trip) — stop suppressing it.
+    replaced.delete(normalizeAddress(input.address))
+  }
+  const updated: StoredContact = {
+    ...original,
+    name,
+    address: input.address,
+    l1Wallet: {
+      ...wallet,
+      userLabeled,
+      replacedAddresses: replaced.size > 0 ? [...replaced] : undefined,
+      // A user edit is a use — it revives a tombstoned row.
+      deletedAt: undefined,
+    },
+  }
+  next[next.indexOf(original)] = updated
+  return [next, updated]
+}
+
+/**
+ * Collision handling for a rewritten/created L1 row: a LIVE row with the
+ * same identity is a real conflict (throws); tombstoned rows are absorbed —
+ * their address is live again under the new row, which inherits their
+ * `replacedAddresses` (returned for the caller to union in).
+ */
+function absorbDeletedL1Collisions(
+  book: readonly StoredContact[],
+  candidate: Contact,
+  exclude?: Contact,
+): [kept: StoredContact[], replaced: string[]] {
+  const colliders = book.filter(
+    (entry) => entry !== exclude && sameL1WalletIdentity(entry, candidate),
+  )
+  if (colliders.some((entry) => !isDeletedL1(entry))) {
+    throw new WalletError("contact.duplicate", "A saved wallet with this address already exists")
+  }
+  return [
+    book.filter((entry) => !colliders.includes(entry)),
+    colliders.flatMap((entry) => entry.l1Wallet?.replacedAddresses ?? []),
+  ]
+}
+
+/**
+ * No-op-on-duplicate contact add, for callers (the QR handshake scanner and receiver) that must not
+ * throw when the contact already exists. Unlike `addEntry`, which throws on any address, tag or
+ * name collision, it returns the existing entry unchanged when a row collides by address, tag or
+ * normalized name, and otherwise adds the entry. It returns `entry` itself when it added it.
+ *
+ * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would surface
+ * as "Invalid QR code" with no add, or, on the receiver side, defer the connect-back so the driver
+ * presents it again every poll. A collision is a no-op so the handshake loop ends.
+ *
+ * A pending handshake row upgrades to a real L2 row when a later scan or connect-back brings the
+ * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
+ * a row with another tag stays as it is.
+ */
+export function addOrMergeContact(
+  book: readonly StoredContact[],
+  entry: Contact,
+  id: () => string,
+): Changed<Contact> {
+  const existingIndex = book.findIndex((e) => collidesIdentity(e, entry))
+  const existing = existingIndex === -1 ? undefined : book[existingIndex]
+  const next = [...book]
+  if (existing) {
+    if (addressKindOf(existing) === "pending-handshake" && addressKindOf(entry) === "aztec-l2") {
+      next[existingIndex] = replacing(existing, entry)
+      return [next, entry]
     }
-    if (colliders.length === 0) return []
-    this.entries = this.entries.filter((entry) => !colliders.includes(entry))
-    return colliders.flatMap((entry) => entry.l1Wallet?.replacedAddresses ?? [])
+    const index = autoAddedIndex(book, entry)
+    if (index !== -1 && sameTag(book[index], entry)) {
+      const approved = withoutAutoAdded(book[index])
+      next[index] = approved
+      return [next, approved]
+    }
+    return [next, existing]
   }
+  next.push(added(entry, id))
+  return [next, entry]
+}
 
-  /**
-   * User removal of an L1 wallet row from the withdraw picker, keyed by L1
-   * identity `(provider, address)`. Soft delete: the row is kept (or, for a
-   * deposit-history-only row, created) as a tombstone via
-   * `ContactL1Wallet.deletedAt` — see that field for why a hard delete won't
-   * do. All fields (label, `replacedAddresses`, …) are preserved so a revival
-   * gets them back.
-   */
-  public async deleteL1WalletContact(input: DeleteL1WalletContactInput): Promise<void> {
-    await this.mutate(async () => {
-      const identity: ContactIdentity = {
-        address: input.address,
-        addressKind: "ethereum-l1",
-        provider: input.provider,
-      }
-      const index = this.entries.findIndex((entry) => matchesIdentity(entry, identity))
-      if (index === -1) {
-        this.entries.push({
-          name: L1_PLACEHOLDER_NAME,
-          address: input.address,
-          addressKind: "ethereum-l1",
-          l1Wallet: {
-            provider: input.provider,
-            provenance: "saved-recipient",
-            deletedAt: Date.now(),
-          },
-        })
-      } else {
-        const entry = this.entries[index]
-        this.entries[index] = {
-          ...entry,
-          l1Wallet: { ...(entry.l1Wallet as ContactL1Wallet), deletedAt: Date.now() },
-        }
-      }
-      await this.saveToStorage()
-    })
+/** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
+export function approveAutoAdded(
+  book: readonly StoredContact[],
+  l2Address: string,
+): Changed<Contact | undefined> {
+  const needle = normalizeAddress(l2Address)
+  const index = book.findIndex(
+    (e) => e.autoAdded && addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === needle,
+  )
+  if (index === -1) return [[...book], undefined]
+  const next = [...book]
+  const approved = withoutAutoAdded(book[index])
+  next[index] = approved
+  return [next, approved]
+}
+
+export function modifyEntry(
+  book: readonly StoredContact[],
+  entry: Contact,
+  original: ContactIdentity,
+): Changed<void> {
+  const originalEntry = book.find((e) => matchesIdentity(e, original))
+  if (!originalEntry) throw new WalletError("unknown", "Original entry not found")
+  if (!sameAddressIdentity(originalEntry, entry)) {
+    validateDuplicateEntry(book, entry, originalEntry)
+  } else {
+    validateDuplicateName(book, entry.name, originalEntry)
   }
+  const next = [...book]
+  next[next.indexOf(originalEntry)] = replacing(originalEntry, entry)
+  return [next, undefined]
+}
 
-  /**
-   * No-op-on-duplicate contact add. The centralized add path for callers (e.g. the
-   * QR handshake scanner/receiver) that must not throw when the contact already
-   * exists. Unlike `addEntry` — which throws on any address/tag/name collision —
-   * this is **idempotent and non-throwing on ANY duplicate identity**:
-   *   - returns the existing entry unchanged when an existing row collides by
-   *     address OR tag OR normalized name (idempotent re-add / merge), and
-   *   - otherwise pushes the genuinely-new entry and persists.
-   *
-   * Rationale (qr-scan): a QR/link handshake hands us an externally-scanned
-   * identity that is authoritative for THIS add — the scanner deliberately
-   * scanned this code. A new L2 address whose tag or display name happens to
-   * collide with an existing book entry must NOT throw: a throw here would (a)
-   * surface to the scanner as a bogus "Invalid QR code" with no add, and (b)
-   * on the receiver side bubble to the outer catch → `deferred` → the driver
-   * re-presents the same connect-back every poll forever (burns the budget,
-   * blob never deleted). Treating any identity collision as a no-op keeps the
-   * operation idempotent and the handshake loop terminating.
-   *
-   * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
-   * handshake rows are allowed to upgrade to real L2 rows when a later scan or
-   * connect-back brings the missing address. An entry without `autoAdded` approves an `autoAdded`
-   * row with the same address and tag; a row with another tag stays as it is. The throwing
-   * `addEntry` path is unchanged for its other (user-initiated) callers.
-   */
-  public addOrMergeContact(entry: Contact): Promise<Contact> {
-    return this.mutate(async () => {
-      const existingIndex = this.entries.findIndex((e) => collidesIdentity(e, entry))
-      const existing = existingIndex === -1 ? undefined : this.entries[existingIndex]
-      if (existing) {
-        if (
-          addressKindOf(existing) === "pending-handshake" &&
-          addressKindOf(entry) === "aztec-l2"
-        ) {
-          this.entries[existingIndex] = entry
-          await this.saveToStorage()
-          return entry
-        }
-        const index = this.autoAddedIndex(entry)
-        if (index !== -1 && sameTag(this.entries[index], entry)) {
-          const approved = withoutAutoAdded(this.entries[index])
-          this.entries[index] = approved
-          await this.saveToStorage()
-          return approved
-        }
-        return existing
-      }
+export function removeEntry(
+  book: readonly StoredContact[],
+  target: ContactIdentity,
+): Changed<void> {
+  return [book.filter((entry) => !matchesIdentity(entry, target)), undefined]
+}
 
-      this.entries.push(entry)
-      await this.saveToStorage()
-      return entry
-    })
-  }
+/** A book change: `now` is the wall time, `id` mints ids for the contacts it adds. */
+type BookChange<T> = (book: readonly StoredContact[], now: number, id: () => string) => Changed<T>
 
-  /** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
-  public approveAutoAdded(l2Address: string): Promise<Contact | undefined> {
-    return this.mutate(async () => {
-      const needle = normalizeAddress(l2Address)
-      const index = this.entries.findIndex(
-        (e) =>
-          e.autoAdded && addressKindOf(e) === "aztec-l2" && normalizeAddress(e.address) === needle,
+/**
+ * The account's contact book. Every change reads the saved book, applies one rule above, and saves
+ * the records it changed in one write.
+ */
+export interface Contacts {
+  /** Settles once the open's migration is saved. */
+  readonly ready: Promise<void>
+  /** The book, in book order. */
+  readonly view: ReadonlyStore<RecordSet<StoredContact>>
+  /** The book once read; rejects when the read failed. */
+  all(): Promise<readonly StoredContact[]>
+  addEntry(entry: Contact): Promise<void>
+  addEntries(entries: readonly Contact[]): Promise<void>
+  importContacts(entries: readonly unknown[]): Promise<number>
+  updateL2Address(tag: string, l2Address: string): Promise<void>
+  upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact>
+  nameUnlabeledL1Contact(
+    identity: { address: string; provider: string },
+    name: string,
+  ): Promise<boolean>
+  updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact>
+  addOrMergeContact(entry: Contact): Promise<Contact>
+  approveAutoAdded(l2Address: string): Promise<Contact | undefined>
+  modifyEntry(entry: Contact, original: ContactIdentity): Promise<void>
+  removeEntry(target: ContactIdentity): Promise<void>
+}
+
+const PREFIX = "acct/contacts"
+
+export function createContacts({
+  db,
+  now = Date.now,
+}: {
+  /** The account's database. */
+  db: Database
+  now?: () => number
+}): Contacts {
+  const store = persistentStore<StoredContact>(db, {
+    prefix: PREFIX,
+    version: 1,
+    id: (contact) => contact.id,
+    migrate: (from, w) => migrateContacts(from, w, PREFIX),
+    load: "all",
+  })
+  const change = async <T>(rule: BookChange<T>): Promise<T> => {
+    await store.ready
+    return db.write(async (w) => {
+      const saved = (await db.range(`${PREFIX}/`)).map(
+        ([, raw]) => decodeRecord(raw) as StoredContact,
       )
-      if (index === -1) return undefined
-      const approved = withoutAutoAdded(this.entries[index])
-      this.entries[index] = approved
-      await this.saveToStorage()
-      return approved
+      const at = now()
+      const [book, result] = rule(saved, at, contactIds(saved, at))
+      const before = new Map(saved.map((contact) => [contact.id, contact]))
+      for (const contact of book) {
+        if (before.get(contact.id) !== contact) await store.put(contact, w)
+        before.delete(contact.id)
+      }
+      for (const id of before.keys()) await store.remove(id, w)
+      return result
     })
   }
-
-  public async modifyEntry(entry: Contact, original: ContactIdentity): Promise<void> {
-    await this.mutate(async () => {
-      const originalEntry = this.entries.find((e) => matchesIdentity(e, original))
-      if (!originalEntry) {
-        throw new Error("Original entry not found")
-      }
-
-      if (!sameAddressIdentity(originalEntry, entry)) {
-        this.validateDuplicateEntryExcluding(entry, originalEntry)
-      } else {
-        this.validateDuplicateNameExcluding(entry.name, originalEntry)
-      }
-
-      const index = this.entries.indexOf(originalEntry)
-      if (index !== -1) {
-        this.entries[index] = entry
-        await this.saveToStorage()
-      }
-    })
+  return {
+    ready: store.ready,
+    view: store.view,
+    all: () => loadRecords(store.view),
+    addEntry: (entry) => change((book, _, id) => addEntry(book, entry, id)),
+    addEntries: (entries) => change((book, _, id) => addEntries(book, entries, id)),
+    importContacts: (entries) => change((book, _, id) => importContacts(book, entries, id)),
+    updateL2Address: (tag, address) => change((book) => updateL2Address(book, tag, address)),
+    upsertL1WalletContact: (input) =>
+      change((book, at, id) => upsertL1WalletContact(book, input, at, id)),
+    nameUnlabeledL1Contact: (identity, name) =>
+      change((book) => nameUnlabeledL1Contact(book, identity, name)),
+    updateL1WalletContact: (input) =>
+      change((book, at, id) => updateL1WalletContact(book, input, at, id)),
+    addOrMergeContact: (entry) => change((book, _, id) => addOrMergeContact(book, entry, id)),
+    approveAutoAdded: (address) => change((book) => approveAutoAdded(book, address)),
+    modifyEntry: (entry, original) => change((book) => modifyEntry(book, entry, original)),
+    removeEntry: (target) => change((book) => removeEntry(book, target)),
   }
+}
 
-  public async modifyEntryFromRegistry(entry: Contact, original: ContactIdentity): Promise<void> {
-    await this.mutate(() => this.doModifyEntryFromRegistry(entry, original))
+/**
+ * The contacts a database no contacts store is open on holds, such as a retired rollup's: this
+ * store's records in book order once it opened there, else the legacy blob's entries, unchecked.
+ */
+export function storedContacts(db: {
+  get(key: string): string | null | undefined
+  keys(prefix: string): string[]
+}): unknown[] {
+  if (typeof db.get("acct/meta/contacts") === "string") {
+    return db
+      .keys(`${PREFIX}/`)
+      .sort()
+      .flatMap((key) => {
+        const raw = db.get(key)
+        return typeof raw === "string" ? [decodeRecord(raw)] : []
+      })
   }
+  const raw = db.get(CONTACT_STORAGE_KEY)
+  if (raw === null || raw === undefined) return []
+  const book = legacyBook(raw)
+  if (!book) logger.warn("[historicContacts] a retired database holds a malformed contact book")
+  return book ?? []
+}
 
-  private async doModifyEntryFromRegistry(
-    entry: Contact,
-    original: ContactIdentity,
-  ): Promise<void> {
-    const entryIndex = this.entries.findIndex((e) => matchesIdentity(e, original))
-    if (entryIndex === -1) {
-      const targetIndex = this.entries.findIndex((e) => sameAddressIdentity(e, entry))
-      if (targetIndex !== -1) {
-        this.entries[targetIndex] = entry
-        await this.saveToStorage()
-        return
-      }
+export interface ContactRow {
+  id: string
+  name: string
+  tag: string
+  address: string
+  addressKind: "aztec-l2" | "ethereum-l1"
+  provider?: string
+  provenance?: "deposit-attested" | "saved-recipient"
+  /** See `Contact.autoAdded`. */
+  autoAdded?: boolean
+}
 
-      this.entries.push(entry)
-      await this.saveToStorage()
-      return
-    }
+/** Whether a contact shows in the payment directory: L1 wallets and tagged L2 contacts. */
+export function isPaymentContactEntry(entry: Contact): boolean {
+  const addressKind = entry.addressKind ?? "aztec-l2"
+  if (!entry.address) return false
+  // A token mint is not a routable wallet: hide a zero-address contact an older build saved.
+  if (isZeroAddress(entry.address)) return false
+  // A wallet the user removed stays saved as a tombstone (`ContactL1Wallet.deletedAt`).
+  if (entry.l1Wallet?.deletedAt !== undefined) return false
+  return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
+}
 
-    const originalEntry = this.entries[entryIndex]
-    if (!sameAddressIdentity(originalEntry, entry)) {
-      const conflictingEntry = this.entries.find(
-        (e) => sameAddressIdentity(e, entry) && e !== originalEntry,
-      )
+export function contactRowFromEntry(entry: Contact): ContactRow {
+  const isL1 = (entry.addressKind ?? "aztec-l2") === "ethereum-l1"
+  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
+  const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
+  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag!
+  const provider = entry.l1Wallet?.provider ?? "unknown"
 
-      if (conflictingEntry) {
-        this.entries = this.entries.filter((e) => e !== conflictingEntry)
-        const newEntryIndex = this.entries.indexOf(originalEntry)
-        if (newEntryIndex !== -1) {
-          this.entries[newEntryIndex] = entry
-          await this.saveToStorage()
-        } else {
-          logger.error(`Original entry lost after removing conflict`)
-        }
-      } else {
-        this.entries[entryIndex] = entry
-        await this.saveToStorage()
-      }
-    } else {
-      this.entries[entryIndex] = entry
-      await this.saveToStorage()
-    }
+  return {
+    id: isL1 ? `l1:${provider}:${entry.address.toLowerCase()}` : entry.tag!,
+    name: entry.name,
+    tag,
+    address: entry.address,
+    addressKind,
+    provider: entry.l1Wallet?.provider,
+    provenance: entry.l1Wallet?.provenance,
+    ...(entry.autoAdded && { autoAdded: true }),
   }
+}
 
-  /** The `autoAdded` row at the address of an entry the user adds, or -1. */
-  private autoAddedIndex(entry: Contact): number {
-    if (entry.autoAdded) return -1
-    return this.entries.findIndex((e) => e.autoAdded && sameAddressIdentity(e, entry))
-  }
+/** The payment directory over the book. `hydrated`: a read landed; `failed`: the last one failed. */
+export interface ContactDirectory {
+  contacts: ContactRow[]
+  hydrated: boolean
+  failed: boolean
+}
 
-  private validateDuplicateEntry(entry: Contact): void {
-    if (this.entries.some((e) => sameAddressIdentity(e, entry))) {
-      throw new Error("Duplicate entry - address")
-    }
-    if (entry.tag && this.entries.some((e) => e.tag === entry.tag)) {
-      throw new Error("Duplicate entry - tag")
-    }
-    if (entry.email && this.entries.some((e) => e.email === entry.email)) {
-      throw new Error("Duplicate entry - email")
-    }
-    this.validateDuplicateName(entry.name)
-  }
-
-  private validateDuplicateName(name: string): void {
-    const normalized = normalizeName(name)
-    if (this.entries.some((e) => normalizeName(e.name) === normalized)) {
-      throw new Error("Duplicate entry - name")
-    }
-  }
-
-  private validateDuplicateEntryExcluding(entry: Contact, excludeEntry: Contact): void {
-    if (this.entries.some((e) => sameAddressIdentity(e, entry) && e !== excludeEntry)) {
-      throw new Error("Duplicate entry - address")
-    }
-    if (entry.tag && this.entries.some((e) => e.tag === entry.tag && e !== excludeEntry)) {
-      throw new Error("Duplicate entry - tag")
-    }
-    if (entry.email && this.entries.some((e) => e.email === entry.email && e !== excludeEntry)) {
-      throw new Error("Duplicate entry - email")
-    }
-    this.validateDuplicateNameExcluding(entry.name, excludeEntry)
-  }
-
-  private validateDuplicateNameExcluding(name: string, excludeEntry: Contact): void {
-    const normalized = normalizeName(name)
-    if (this.entries.some((e) => normalizeName(e.name) === normalized && e !== excludeEntry)) {
-      throw new Error("Duplicate entry - name")
-    }
-  }
-
-  public async removeEntry(target: ContactIdentity): Promise<void> {
-    await this.mutate(async () => {
-      this.entries = this.entries.filter((entry) => !matchesIdentity(entry, target))
-      await this.saveToStorage()
-    })
-  }
-
-  public async removeAllEntries(): Promise<void> {
-    await this.mutate(async () => {
-      this.entries = []
-      await this.saveToStorage()
-    })
-  }
-
-  public async clear(): Promise<void> {
-    // mutate drains any in-flight load before tearing down state, otherwise a pending
-    // doLoad could resume after the clear and re-persist stale data.
-    await this.mutate(async () => {
-      await this.storage.removeItem(CONTACT_STORAGE_KEY)
-      this.entries = []
-      this.loadPromise = null
-    })
+export function selectContactDirectory(book: RecordSet<Contact>): ContactDirectory {
+  return {
+    contacts: book.records.filter(isPaymentContactEntry).map(contactRowFromEntry),
+    hydrated: book.loaded,
+    failed: book.failed,
   }
 }
