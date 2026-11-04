@@ -26,17 +26,20 @@ function answer(method: string, args: unknown[], logsFor: LogsFor): unknown {
   return undefined
 }
 
-/** Clients that record every call with the group they were built for. */
-function recordingClients(logsFor: LogsFor = (tag) => [String(tag)]) {
+/** Clients that record every call with the group they were built for, as plain node clients. */
+function recordingClients(logsFor: LogsFor = (tag) => [String(tag)], answerAfterMs = 0) {
   const calls: Call[] = []
   const clientFor = (group: string) =>
     new Proxy({} as AztecNode, {
       get: (_, method) =>
-        typeof method !== "string" || method === "then"
+        typeof method !== "string" || method === "then" || method === "forGroup"
           ? undefined
           : (...args: unknown[]) => {
               calls.push({ group, method, args, at: Date.now() })
-              return Promise.resolve(answer(method, args, logsFor))
+              const value = answer(method, args, logsFor)
+              return answerAfterMs
+                ? new Promise((resolve) => setTimeout(() => resolve(value), answerAfterMs))
+                : Promise.resolve(value)
             },
     })
   return { calls, clientFor }
@@ -111,6 +114,21 @@ describe("createGroupedNode", () => {
     expect(groupsOf(calls, "leaf:note-hash:").size).toBeLessThanOrEqual(DEFAULT_LEAF_BUCKETS)
   })
 
+  it("routes block hashes to archive leaves and user contract instances to account", async () => {
+    const { calls, clientFor } = recordingClients()
+    const node = createGroupedNode({ clientFor })
+    const blockHash = Fr.random() as unknown as Parameters<
+      AztecNode["getBlockHashMembershipWitness"]
+    >[1]
+
+    await node.getBlockHashMembershipWitness(BLOCK, blockHash)
+    await node.getContract(AztecAddress.fromNumberUnsafe(3))
+    await node.getContract(AztecAddress.fromFieldUnsafe(Fr.random()))
+
+    expect(calls[0]!.group).toMatch(/^leaf:archive:\d+$/)
+    expect(calls.slice(1).map((c) => c.group)).toEqual(["shared", "account"])
+  })
+
   it("routes public storage to account and chain data to shared", async () => {
     const { calls, clientFor } = recordingClients()
     const node = createGroupedNode({ clientFor })
@@ -179,6 +197,39 @@ describe("createGroupedNode", () => {
     }
   })
 
+  it("keeps the original merged tag query in the patched PXE over a plain node", async () => {
+    const { calls, clientFor } = recordingClients(() => [])
+    const { syncTaggedPrivateLogs, withCache } = await patchedPxe()
+    const app = AztecAddress.fromNumberUnsafe(7)
+    const secrets = [new AppTaggingSecret(Fr.random(), app), new AppTaggingSecret(Fr.random(), app)]
+    const store = {
+      getHighestFinalizedIndex: () => Promise.resolve(undefined),
+      getHighestAgedIndex: () => Promise.resolve(undefined),
+    }
+    const header = {
+      toBlockParameter: () => Promise.resolve({ number: 5, hash: Fr.random() }),
+      globalVariables: { timestamp: 0n },
+    }
+
+    await syncTaggedPrivateLogs(secrets, withCache(clientFor("plain")), store, header, 4, "c")
+
+    // One merged query, chunked at MAX_RPC_LEN.
+    const sent = calls
+      .filter((c) => c.method === "getPrivateLogsByTags")
+      .flatMap((c) => tagsOf(c.args[0]).map(String))
+    const firstTags = await Promise.all(
+      secrets.map((s) => SiloedTag.compute({ extendedSecret: s, index: 0 })),
+    )
+    expect(new Set(calls.map((c) => c.group))).toEqual(new Set(["plain"]))
+    expect(sent.indexOf(String(firstTags[1]))).toBe(sent.length / 2)
+    // A chunk spans both windows, which a per-secret query never does.
+    const both = calls.some((c) => {
+      const tags = tagsOf(c.args[0]).map(String)
+      return firstTags.every((tag) => tags.includes(String(tag)))
+    })
+    expect(both).toBe(true)
+  })
+
   it("spreads the first requests of a block sync's groups over the jitter", async () => {
     vi.useFakeTimers()
     const { calls, clientFor } = recordingClients()
@@ -203,6 +254,39 @@ describe("createGroupedNode", () => {
     await vi.advanceTimersByTimeAsync(0)
     await again
     expect(calls.at(-1)!.at - start).toBe(1000)
+  })
+})
+
+describe("createGroupedNode jitter", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("does not delay a group's next request again after a slow answer", async () => {
+    vi.useFakeTimers()
+    const { calls, clientFor } = recordingClients(undefined, 3000)
+    const node = createGroupedNode({ clientFor, jitterMs: 1000, random: () => 0.5 })
+    const start = Date.now()
+    const slot = new Fr(2)
+    const address = AztecAddress.fromNumberUnsafe(1)
+
+    const first = node.getPublicStorageAt(BLOCK, address, slot)
+    await vi.advanceTimersByTimeAsync(3500)
+    await first
+    const second = node.getPublicStorageAt(BLOCK, address, slot)
+    await vi.advanceTimersByTimeAsync(3000)
+    await second
+
+    expect(calls.map((c) => c.at - start)).toEqual([500, 3500])
+  })
+
+  it("never delays a send", async () => {
+    vi.useFakeTimers()
+    const { calls, clientFor } = recordingClients()
+    const node = createGroupedNode({ clientFor, jitterMs: 1000, random: () => 0.9 })
+    const start = Date.now()
+
+    await node.sendTx(fakeTx(TxHash.random()))
+
+    expect(calls[0]!.at - start).toBe(0)
   })
 })
 
