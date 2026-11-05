@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { BackendType, Barretenberg, BarretenbergSync } from "@aztec-foundation/bb.js"
-import { barretenbergWasm } from "../../src/platform/bbWasmPath"
+import { barretenbergWasm, iosSettings } from "../../src/platform/bbWasmPath"
 
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1"
 
-function onDevice(userAgent: string, maxTouchPoints: number) {
+function onDevice(userAgent: string, maxTouchPoints?: number) {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
   Object.defineProperty(navigator, "maxTouchPoints", { value: maxTouchPoints, configurable: true })
 }
@@ -41,6 +41,15 @@ describe("barretenbergWasm", () => {
   ])("gives %s no memory or SRS settings", (_device, userAgent, touchPoints) => {
     onDevice(userAgent, touchPoints)
     expect(barretenbergWasm()).toEqual({})
+  })
+
+  it("gives a worker on an iPad the settings that its page sends", () => {
+    onDevice(MAC, 5)
+    const page = barretenbergWasm()
+    const sent = iosSettings()
+    onDevice(MAC)
+    expect(barretenbergWasm()).toEqual({})
+    expect(barretenbergWasm(sent)).toEqual(page)
   })
 
   it("is needed while bb.js withholds the iPhone settings from a Mac user agent with touch points", async () => {
