@@ -4,8 +4,9 @@
 #   scripts/run_test.sh <package> <package script> [args]      a package.json script, e.g. typecheck
 #   scripts/run_test.sh graph-check     the dependency graph, and the tests of the .github scripts and iac functions
 #   scripts/run_test.sh tf-check        the Terraform format and validation check, with the pinned Terraform
-#   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, and every package
-#                                       runner holds to it
+#   scripts/run_test.sh stand-ins-only  that a test is refused anvil, a local network and docker, the Postgres suites
+#                                       alone may run docker, and every package runner holds to it
+#   scripts/run_test.sh flake-log       the tests of scripts/process_flake_log.py, which files flakes on main
 # A package with needs of its own (a config per kind of file, a database) has its own scripts/run_test.sh, which this
 # hands the test to. Every test runs under scripts/stand-ins-only.sh.
 set -euo pipefail
@@ -40,12 +41,18 @@ case "$1" in
       if out=$($cmd --version 2>&1); then echo "$cmd was not refused" >&2; exit 1; fi
       grep -q "stand-ins only: this test ran '$cmd --version'" <<< "$out" || { echo "$cmd: $out" >&2; exit 1; }
     done
+    # The exception reaches the real docker (or, with none installed, at least not the refusal).
+    out=$(TEST_REAL_POSTGRES=1 docker --version 2>&1 || true)
+    if grep -q "stand-ins only" <<< "$out"; then echo "TEST_REAL_POSTGRES=1 was refused docker" >&2; exit 1; fi
     # A package's own runner can be run directly, so each takes the stubs too.
     for runner in $(git ls-files 'packages/*/scripts/run_test.sh' 'packages/*/*/scripts/run_test.sh'); do
       grep -qE '^source ".*/scripts/stand-ins-only\.sh"$' "$runner" ||
         { echo "$runner skips the stand-ins" >&2; exit 1; }
     done
-    echo "stand-ins only: anvil, aztec and docker refused; every runner holds to it"
+    echo "stand-ins only: anvil, aztec and docker refused; the Postgres exception passes; every runner holds to it"
+    ;;
+  flake-log)
+    exec python3 -I -B scripts/process_flake_log_test.py
     ;;
   *)
     echo "unknown test: $*" >&2

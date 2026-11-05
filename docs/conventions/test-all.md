@@ -106,13 +106,30 @@ Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
 this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make build`).
 
+## Flaky tests
+
+A test command that matches a `.test_patterns.yml` entry with `retry: true` runs once more when it
+fails, and passing then makes it a flake, which does not fail the build. A command that matches no
+such entry fails on its first failure.
+
+After each run, CI3 calls `scripts/process_flake_log.py` with the run's FLAKED lines. On `main` it
+keeps one open issue labeled `flaky-test` per flaked command and comments on it for each flake. A
+new issue is also labeled `deflake-wanted`, and the script dispatches
+`.github/workflows/flake-deflake.yml`. LabsBox starts a session when that workflow succeeds, and
+the session opens a draft PR that fixes each `deflake-wanted` test. LabsBox also starts a session
+when a CI3 run on `main` fails: it tells a flake from a real break, and for a flake it adds the
+retry entry and fixes the test. Both triggers are LabsBox `workflow_triggers` entries.
+
+A retry entry names `channel: "#team-obsidion"`. Without it, CI3's Slack posts go to Aztec's
+`#aztec3-ci`.
+
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
 from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
-(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
+(`graph-check`, `tf-check`, `stand-ins-only`, `flake-log`). A file runs under the package's vitest and a script
 through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
 their own (a config per kind of file, a database) do, and pass on what they do not handle.
 `scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
