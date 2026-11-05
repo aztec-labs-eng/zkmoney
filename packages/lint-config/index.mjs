@@ -86,9 +86,10 @@ const STORAGE_RULES = {
 const HOOKS = "/^(useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
 // A local binding handed on: a hook, or React itself under its usual name.
 const HANDED_ON = "/^(React|useState|useReducer|useEffect|useLayoutEffect|useInsertionEffect)$/"
+const HOOK_ALIAS = "Import React's state and effect hooks from react where they run; do not re-export or alias them."
 const hookBan = (selector) => ({
   selector,
-  message: "Import React's state and effect hooks from react where they run; do not re-export or alias them.",
+  message: HOOK_ALIAS,
 })
 const NO_HOOK_REEXPORT = [
   hookBan("ExportAllDeclaration[source.value='react']"),
@@ -148,20 +149,22 @@ const PAGE_READS = {
   [relative("withdrawalFee")]: ["activeWithdrawalExecutor", "activeWithdrawalFee", "useActiveWithdrawalFee"],
   [relative("oxideToken")]: ["currentTxAmountCap"],
 }
+// The page's static instance, through any import of the class.
+const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService: "getInstance" } }
+// A view holds no service handle: the flow it starts reads the handle with readyValue.
+const HELD_SERVICE = "A view holds no wallet or contract service (ZKM-1852): the flow reads it with readyValue."
+const SERVICES = /^(wallet|contractService)$/
+const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
 const EFFECT = "Effect state (ZKM-1720): run the work in a screen flow, a runtime task or a store."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
-// Outside the useDomEffect wrappers, which hold the DOM-only effects.
-const EFFECT_IMPORTS = [{ name: "react", importNames: EFFECT_HOOKS, message: EFFECT }]
 const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
-const DEBT_PROPERTIES = [
-  { object: "ContractService", property: "getInstance", message: SINGLETON },
-  ...EFFECT_HOOKS.map((property) => ({ object: "React", property, message: EFFECT })),
-]
 const MODULE = "Module state: keep it in a store the session builds."
 const TOP = ["Program", "Program > ExportNamedDeclaration"]
 const DEFAULT = "Program > ExportDefaultDeclaration"
+// A collection, a store, or an instance of a class that holds state: not a value builtin.
+const VALUE_CLASSES = "/^(TextEncoder|TextDecoder|URL|RegExp|Date|Error|\\w+Array|ArrayBuffer|DataView)$/"
 const HELD = [
-  "NewExpression[callee.name=/^(Map|Set|WeakMap|WeakSet)$/]",
+  `NewExpression[callee.type='Identifier'][callee.name=/^[A-Z]/]:not([callee.name=${VALUE_CLASSES}])`,
   "CallExpression[callee.name=/^(memoryStore|persistentStore|createExternalState)$/]",
 ]
 // A const typed read-only, or a `memoryStore(…).readonly` sentinel, is not state.
@@ -177,23 +180,77 @@ const DEBT_SYNTAX = [
       moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} ${held}:not(:function ${held})`),
     ),
   ),
+  ...TOP.map((top) =>
+    moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > MemberExpression.init[property.name='instance']`),
+  ),
   ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
   moduleState("PropertyDefinition[static=true][readonly!=true]"),
   moduleState("PropertyDefinition[static=true][key.name=/^instances?$/]"),
   ...HELD.map((held) => moduleState(`PropertyDefinition[static=true] > ${held}.value`)),
   // `globalThis.x`, `globalThis.a.b` or `(globalThis as T).x`.
   moduleState("AssignmentExpression > MemberExpression.left:has(Identifier[name='globalThis'])"),
-  // React's default import under another name would hide `X.useEffect`.
-  {
-    selector: "ImportDeclaration[source.value='react'] > ImportDefaultSpecifier[local.name!='React']",
-    message: EFFECT,
-  },
   {
     selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "savingsGateway", "withdrawalFee", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
     message: SINGLETON,
   },
 ]
 
+const memberKey = (member) => member.property.name ?? member.property.value
+/**
+ * The nodes `pick` returns for each use of react's default or namespace binding ("react") or an
+ * effect hook's binding ("hook"). It follows `const alias = binding` and `const alias = R.useEffect`,
+ * and passes each such alias to `pick` as well.
+ */
+function reactBindings(context, node, pick) {
+  if (node.source.value !== "react" || node.importKind === "type") return []
+  const found = []
+  const visit = (variable, kind) => {
+    for (const { identifier: id } of variable.references.filter((ref) => ref.isRead())) {
+      // A type position, or the JSX pragma's implicit read of the import itself.
+      if (/^(TSTypeQuery|TSQualifiedName|Import\w*Specifier)$/.test(id.parent.type)) continue
+      const member = id.parent.type === "MemberExpression" && id.parent.object === id && id.parent
+      const held = member && EFFECT_HOOKS.includes(memberKey(member)) ? member : id
+      const alias = held.parent.type === "VariableDeclarator" && held.parent.init === held && held.parent.id
+      if (alias?.type === "Identifier") {
+        const hit = pick(kind, held, true)
+        if (hit) found.push(hit)
+        for (const next of context.sourceCode.getDeclaredVariables(held.parent))
+          visit(next, held === member ? "hook" : kind)
+        continue
+      }
+      const hit = pick(kind, id)
+      if (hit) found.push(hit)
+    }
+  }
+  for (const spec of node.specifiers) {
+    // `import { default as R }` binds the module, like a default or namespace import.
+    const key = spec.imported?.name ?? spec.imported?.value
+    const named = spec.type === "ImportSpecifier" && key !== "default"
+    if (spec.importKind === "type" || (named && !EFFECT_HOOKS.includes(key))) continue
+    for (const variable of context.sourceCode.getDeclaredVariables(spec)) visit(variable, named ? "hook" : "react")
+  }
+  return found
+}
+const RANGE = "Disable one line, with eslint-disable-next-line."
+// A block or file-wide disable silences every rule after it, `local/tagged-disable` included, so
+// that rule records each one and this processor reports it after ESLint applies the disables.
+const wideComments = new Map()
+const wideDisables = {
+  meta: { name: "wide-disables" },
+  supportsAutofix: true,
+  preprocess: (text) => [text],
+  postprocess([messages], filename) {
+    const found = (wideComments.get(filename) ?? []).map(({ start }) => ({
+      ruleId: "local/tagged-disable",
+      severity: 2,
+      message: RANGE,
+      line: start.line,
+      column: start.column + 1,
+    }))
+    wideComments.delete(filename)
+    return [...messages, ...found]
+  },
+}
 // Every disable turns named rules off for one line and names the issue that removes it.
 const local = {
   rules: {
@@ -203,13 +260,14 @@ const local = {
         schema: [],
         messages: {
           untagged: "Name the issue that removes this disable: `-- ZKM-<n>`.",
-          range: "Disable one line, with eslint-disable-next-line.",
           ruleless: "Name the rules this disable turns off.",
           inline: "Do not configure rules in a comment.",
         },
       },
       create: (context) => ({
         Program() {
+          const wide = []
+          wideComments.set(context.filename, wide)
           for (const comment of context.sourceCode.getAllComments()) {
             const [head, reason = ""] = comment.value.trim().split(/\s--+\s/, 2)
             const report = (messageId) => context.report({ loc: comment.loc, messageId })
@@ -217,7 +275,7 @@ const local = {
             if (/^eslint\s/.test(head)) report("inline")
             const disable = /^eslint-disable(-next-line|-line)?(?:\s+(\S.*))?$/s.exec(head)
             if (!disable) continue
-            if (!disable[1]) report("range")
+            if (!disable[1]) wide.push(comment.loc)
             else if (!disable[2]) report("ruleless")
             else if (!/^ZKM-\d+\b/.test(reason.trim())) report("untagged")
           }
@@ -250,12 +308,59 @@ const local = {
         }
       },
     },
+    // Each `useResource(x.wallet)` or `useResource(x.contractService)`, through any import of the hook.
+    "held-service": {
+      meta: { type: "problem", schema: [], messages: { held: HELD_SERVICE } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          if (node.importKind === "type" || !RESOURCE_HOOK.test(node.source.value)) return
+          for (const spec of node.specifiers) {
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            if (spec.importKind === "type" || (!whole && spec.imported?.name !== "useResource")) continue
+            const refs = context.sourceCode.getDeclaredVariables(spec).flatMap((v) => v.references)
+            for (const { identifier: id } of refs) {
+              const hook = whole
+                ? id.parent.type === "MemberExpression" && memberKey(id.parent) === "useResource" && id.parent
+                : id
+              if (!hook) continue
+              // An alias of the hook would hide its calls.
+              if (hook.parent.type !== "CallExpression" || hook.parent.callee !== hook) {
+                context.report({ node: hook, messageId: "held" })
+                continue
+              }
+              let arg = hook.parent.arguments[0]
+              while (/^(ChainExpression|TSNonNullExpression|TSAsExpression)$/.test(arg?.type ?? ""))
+                arg = arg.expression
+              if (arg?.type === "MemberExpression" && SERVICES.test(memberKey(arg) ?? ""))
+                context.report({ node: hook.parent, messageId: "held" })
+            }
+          }
+        },
+      }),
+    },
     // Each read of a page-wide accessor, through any import of its module.
     "page-singleton": {
       meta: { type: "problem", schema: [], messages: { read: SINGLETON } },
       create: (context) => ({
         ImportDeclaration(node) {
           if (node.importKind === "type") return
+          const statics = Object.entries(PAGE_STATICS)
+            .filter(([regex]) => new RegExp(regex).test(node.source.value))
+            .flatMap(([, table]) => Object.entries(table))
+          for (const spec of statics.length > 0 ? node.specifiers : []) {
+            if (spec.importKind === "type") continue
+            const whole = spec.type === "ImportNamespaceSpecifier"
+            for (const { references } of context.sourceCode.getDeclaredVariables(spec))
+              for (const { identifier: id } of references)
+                for (const [name, method] of statics) {
+                  // The class itself: the named binding, or `ns.Class`.
+                  const cls = whole
+                    ? id.parent.type === "MemberExpression" && memberKey(id.parent) === name && id.parent
+                    : spec.imported?.name === name && id
+                  const read = cls && cls.parent.type === "MemberExpression" && cls.parent.object === cls && cls.parent
+                  if (read && memberKey(read) === method) context.report({ node: read, messageId: "read" })
+                }
+          }
           const names = Object.entries(PAGE_READS)
             .filter(([regex]) => new RegExp(regex).test(node.source.value))
             .flatMap(([, list]) => list)
@@ -273,6 +378,37 @@ const local = {
                 else if (names.includes(key)) context.report({ node: id.parent, messageId: "read" })
               }
           }
+        },
+      }),
+    },
+    // Each use of React's effect hooks, through any import of react.
+    // Each use of React's effect hooks, through any import of react and any local alias of it.
+    "effect-hook": {
+      meta: { type: "problem", schema: [], messages: { effect: EFFECT } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          reactBindings(context, node, (kind, id, alias) => {
+            if (alias) return undefined
+            if (kind === "hook") return id
+            const member = id.parent.type === "MemberExpression" && id.parent.object === id && id.parent
+            if (!member) return undefined
+            if (!EFFECT_HOOKS.includes(memberKey(member))) return undefined
+            return member
+          }).forEach((node) => context.report({ node, messageId: "effect" }))
+        },
+      }),
+    },
+    // React itself, or a hook, handed on under another binding: a re-export, an argument, a field.
+    "hook-alias": {
+      meta: { type: "problem", schema: [], messages: { alias: HOOK_ALIAS } },
+      create: (context) => ({
+        ImportDeclaration(node) {
+          reactBindings(context, node, (kind, id, alias) => {
+            if (alias) return id
+            if (kind === "hook") return id.parent.type === "CallExpression" && id.parent.callee === id ? undefined : id
+            const member = id.parent.type === "MemberExpression" && id.parent.object === id
+            return member || id.parent.type === "JSXMemberExpression" ? undefined : id
+          }).forEach((node) => context.report({ node, messageId: "alias" }))
         },
       }),
     },
@@ -302,6 +438,7 @@ const NO_JSX_COPY = [
  * @param {string[]} [migrated.browserStorage] dev code, which may touch browser storage but not walletStorage
  * @param {boolean} [migrated.debt] the refactor's debt rules and tagged disables cover all of `src/`
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
+ * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  */
 export function migrated({
   tsconfigRootDir,
@@ -315,10 +452,10 @@ export function migrated({
   browserStorage = [],
   debt = false,
   domEffects = [],
+  effectPrimitives = [],
 }) {
   const all = [...engine, ...react, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
-  const debtProperties = debt ? DEBT_PROPERTIES : []
   const storageExempt = [...platformStorage, ...storageBaseline]
   // The rule for `files`, with the storage bans added for each file that is not storage-exempt.
   const exempting = (files, rule, options) =>
@@ -336,29 +473,38 @@ export function migrated({
     ...debtSyntax,
     ...(storage ? [NO_STORAGE_IMPORT] : []),
   ]
-  const imports = (...patterns) => ["error", { paths: debt ? EFFECT_IMPORTS : [], patterns }]
+  const imports = (...patterns) => ["error", { patterns }]
   return tseslint.config(
     { ignores: ["dist/**"] },
     {
       files: SOURCE,
       languageOptions: { parser: tseslint.parser },
       // Registered so the disable comments in files outside `all` resolve.
-      plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks },
+      plugins: { "@typescript-eslint": tseslint.plugin, "react-hooks": reactHooks, local },
       rules: {
+        "local/hook-alias": "error",
         "no-restricted-syntax": ["error", ...NO_HOOK_REEXPORT, ...debtSyntax],
         "no-restricted-imports": imports(),
-        "no-restricted-properties": ["error", ...debtProperties],
       },
     },
     debt
       ? {
           files: [...SOURCE, ...all],
           plugins: { local },
+          processor: wideDisables,
           linterOptions: { reportUnusedDisableDirectives: "error" },
           rules: { "local/tagged-disable": "error" },
         }
       : { files: SOURCE, ignores: all, linterOptions: { reportUnusedDisableDirectives: "off" } },
-    debt && { files: SOURCE, rules: { "local/page-singleton": "error" } },
+    debt && {
+      files: SOURCE,
+      rules: { "local/page-singleton": "error", "local/effect-hook": "error", "local/held-service": "error" },
+    },
+    debt &&
+      domEffects.length + effectPrimitives.length > 0 && {
+        files: [...domEffects, ...effectPrimitives],
+        rules: { "local/effect-hook": "off" },
+      },
     {
       files: all,
       extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -396,10 +542,7 @@ export function migrated({
     engine.length + react.length + views.length > 0 && {
       files: [...engine, ...react, ...views],
       ignores: [...storageExempt, ...browserStorage],
-      rules: {
-        ...STORAGE_RULES,
-        "no-restricted-properties": [...STORAGE_RULES["no-restricted-properties"], ...debtProperties],
-      },
+      rules: STORAGE_RULES,
     },
     react.length + views.length > 0 && {
       files: [...react, ...views],

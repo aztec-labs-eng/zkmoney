@@ -4,6 +4,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
 import { holdSigningFlow } from "../lib/passkeyTelemetry"
+import { useDomEffect } from "./useDomEffect"
 
 /**
  * History-aware back for ScreenNavBar arrows: pop the browser history when this isn't the first
@@ -187,7 +188,7 @@ export function useLinkSharing(url?: string, title = "Payment request", text?: s
 
 /** Keeps the screen on while `active`. The browser drops the lock when the page hides, so it is taken again on return. */
 export function useWakeLock(active: boolean): void {
-  useEffect(() => {
+  useDomEffect(() => {
     if (!active || typeof navigator === "undefined" || !("wakeLock" in navigator)) return
     let lock: WakeLockSentinel | undefined
     let done = false

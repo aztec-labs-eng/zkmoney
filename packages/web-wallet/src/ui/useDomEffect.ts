@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect } from "react"
 import type { DependencyList, EffectCallback } from "react"
 
 /**
- * An effect for DOM-only work: focus, DOM or `window` listeners, measuring, `document.title`. It
- * never fetches, writes a store or runs a timer that drives app work; that work belongs in a
- * screen flow, a runtime task or a store.
+ * An effect for DOM-only work: focus, DOM or `window` listeners, observers, measuring,
+ * `document.title`, the screen wake lock and the camera. It never fetches, writes a store or runs
+ * a timer that drives app work; that work belongs in a screen flow, a runtime task or a store.
  */
 export function useDomEffect(effect: EffectCallback, deps?: DependencyList): void {
   useEffect(effect, deps)

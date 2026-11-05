@@ -4,6 +4,7 @@ export default migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
   domEffects: ["src/ui/useDomEffect.ts"],
+  effectPrimitives: ["src/ui/useScreenFlow.ts", "src/session/preBoot.ts", "src/dev/**"],
   copyFreeTests: true,
   platformStorage: ["src/platform/storage/**"],
   // Direct storage access the slices have not removed yet, with no owning issue.

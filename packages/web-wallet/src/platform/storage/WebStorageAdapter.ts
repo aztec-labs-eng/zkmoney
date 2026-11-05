@@ -84,4 +84,4 @@ export async function holdsAccountRecords(storageId: string): Promise<boolean> {
 }
 
 /** The app-wide adapter instance. */
-export const webStorage = new WebStorageAdapter()
+export const webStorage: Readonly<WebStorageAdapter> = new WebStorageAdapter()
