@@ -40,6 +40,7 @@ import {
   createWithdrawals,
   derived,
   memoryStore,
+  readyValue,
   startRuntime,
   teeSignerResource,
   tokenResource,
@@ -306,6 +307,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     deps,
     ended,
     db,
+    wallet,
+    contractService,
     transfers,
     operations: createOperations({
       db,
@@ -363,15 +366,7 @@ export interface Session
   extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver" | "withdrawalTracker">,
     Pick<
       SessionDeps,
-      | "namespace"
-      | "page"
-      | "database"
-      | "auth"
-      | "device"
-      | "sessionLock"
-      | "leaving"
-      | "wallet"
-      | "contractService"
+      "namespace" | "page" | "database" | "auth" | "device" | "sessionLock" | "leaving"
     > {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
@@ -674,6 +669,15 @@ export function signedInAccount(session: Session): AccountRecord {
 }
 
 export const useSession = (): Session => opened(useStore(current.readonly))
+
+export type ChainSession = Pick<Session, "wallet" | "contractService">
+
+/** The page's wallet and contracts, once both are ready. */
+export const chainOf = async (session: ChainSession) => ({
+  wallet: await readyValue(session.wallet),
+  contractService: await readyValue(session.contractService),
+})
+export type Chain = Awaited<ReturnType<typeof chainOf>>
 
 /** Starts the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useAssetDemand(ready: boolean): void {

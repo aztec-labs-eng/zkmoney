@@ -187,7 +187,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   // publishes the SIPA. What it needs is decided before any price: progress while this page claims
   // or the burn is on its way; the claim while the bound link is on this tab; else the way back to
   // the link or the renewal.
-  const ticket = ticketActivation(record, terms, burns.records, nowMs)
+  const ticket = ticketActivation(session, record, terms, burns.records, nowMs)
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor =
@@ -250,7 +250,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         data-testid="secure-name-notice"
         data-ticket-state={ticket.state}
         aria-label={fmt(copy.activateLabel, { tag })}
-        onClick={() => openTicketClaimReview(session.claims) || navigate(`/claim/${record.tag}`)}
+        onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
         <span className="ww-banner__text">
           <span className="ww-banner__title">{title}</span>
@@ -323,7 +323,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
           data-testid="claiming-notice"
           aria-label={fmt(copy.claiming, { tag: record.tag })}
           onClick={() =>
-            openTicketClaimReview(session.claims) ||
+            openTicketClaimReview(session) ||
             (selectSipaDeposit(deposits, record.sipaAddress)
               ? setDetailOpen(true)
               : navigate(`/claim/${record.tag}`))

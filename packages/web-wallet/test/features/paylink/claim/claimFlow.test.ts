@@ -157,7 +157,7 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
       reads.tick = notify
       return () => {}
     },
-    release: (record) => void released.push(record.sipaAddress),
+    release: (_session, record) => void released.push(record.sipaAddress),
   })
   const ended = new AbortController()
   ends.push(ended)

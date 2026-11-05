@@ -404,14 +404,10 @@ export async function buildBackupFlowDeps(input: {
     ])
     tokenService.setTeeSigner(teeSigner)
     return {
-      wallet,
       account,
       tokenService,
-      contractService,
       teeSigner,
       rollupAddress: wallet.networkId,
-      owedClaims: session.owedClaims,
-      burnDurations: session.burnDurations,
       session,
     }
   }

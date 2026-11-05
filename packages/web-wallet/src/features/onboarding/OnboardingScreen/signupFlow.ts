@@ -53,7 +53,7 @@ import {
   saveIdentity,
   type OnboardingKeys,
 } from "../../../session/account"
-import { handOffAccount, signedInAccount, type Session } from "../../../session/session"
+import { chainOf, handOffAccount, signedInAccount, type Session } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { peekPreBootCreate, takePreBootCreate } from "../../../ui/preBootTaps"
 import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
@@ -284,7 +284,11 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   const mock = deps.mock ?? null
   const preview = previewOf(mock)
   const openRecord = ticketFragment
-    ? ticketSignupRegistration(ticketFragment, resumedTicket ? ticketAttempt.l2Address : undefined)
+    ? ticketSignupRegistration(
+        session,
+        ticketFragment,
+        resumedTicket ? ticketAttempt.l2Address : undefined,
+      )
     : latestOpenRegistration(loadedRegistrations(session.registrations))
   const hasRouteGrant = () => {
     const tag = live().routeHandle
@@ -432,7 +436,9 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     if (!fromPaylink) return latestOpenRegistration(records) ?? pinned
     const address =
       ticketAttempt && !isTicketSignupCreating(ticketAttempt) ? ticketAttempt.l2Address : undefined
-    const matching = ticketFragment ? ticketSignupRegistration(ticketFragment, address) : null
+    const matching = ticketFragment
+      ? ticketSignupRegistration(session, ticketFragment, address)
+      : null
     // Keep this session's record through settlement or a paused-ticket fallback.
     return (
       matching ??
@@ -648,7 +654,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       abandonOp()
       return true
     }
-    const pending = ticketSignupRegistration(ticketFragment, address)
+    const pending = ticketSignupRegistration(session, ticketFragment, address)
     const { handle } = s()
     if (pending) {
       dispatch({ type: "resumed", account: pending.account, handle: pending.tag })
@@ -1206,10 +1212,10 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     // once the wizard has gone.
     claims.start(fragment)
     try {
-      const link = await io.viewLink(paying, fragment)
+      const link = await io.viewLink({ ...paying, ...(await chainOf(session)) }, fragment)
       const zkProof =
         link.flavor === "email"
-          ? await obtainEmailClaimProof(session, paying.account.getAddress(), {
+          ? await obtainEmailClaimProof(session, signer.getAddress(), {
               paylinkType: DEFAULT_CONTRACTS.paylinkEmail,
               commitment: link.commitment,
               email: link.email,
@@ -1255,7 +1261,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
     const burns = session.withdrawals.list.get()
     if (!burns.hydrated) return
     const terms = loadRegistrationTerms(session.registrations, rec.account, rec.tag)
-    const ticket = io.ticketActivation(rec, terms, burns.records)
+    const ticket = io.ticketActivation(session, rec, terms, burns.records)
     if (!ticket) return
     if (ticket.state !== "ready")
       return dispatch({
@@ -1279,7 +1285,12 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           if (claimRunning()) {
             const { signal } = op
             await claimEnded(fragment, signal)
-            const after = io.ticketActivation(rec, terms, session.withdrawals.list.get().records)
+            const after = io.ticketActivation(
+              session,
+              rec,
+              terms,
+              session.withdrawals.list.get().records,
+            )
             if (signal.aborted || after?.state !== "submitted") {
               paylinkSettling = false
               return
@@ -1287,6 +1298,7 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
           } else {
             // Read again after the waits: Home's own claim may have sent the burn meanwhile.
             const now = io.ticketActivation(
+              session,
               rec,
               terms,
               session.withdrawals.list.get().records,

@@ -15,8 +15,10 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import { writeDeviceKeys } from "../../../../src/platform/storage/deviceKeys"
 import {
   createOwedClaims,
+  fixed,
   memoryBackend,
   openDatabase,
   type OwedClaims,
@@ -130,7 +132,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, handOffAccount, switchSession, session } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
@@ -149,18 +151,21 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = (compliant = true) =>
+const fakeWallet = () => ({
+  networkId: "0xnet",
+  node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
+  pxe: {},
+})
+const deps = (compliant = true, wallet = fakeWallet()) =>
   ({
-    wallet: {
-      networkId: "0xnet",
-      node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
-      pxe: {},
-    },
-    contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
-    teeSigner: { _id: "enclave" },
     rollupAddress: `0x${"ab".repeat(20)}`,
-    owedClaims: claims,
-    session: session(),
+    session: Object.assign(Object.create(session()), {
+      owedClaims: claims,
+      wallet: fixed("wallet", wallet),
+      contractService: fixed("contractService", {
+        getContractAddress: async () => ({ toString: (): string => "0xtoken" }),
+      }),
+    }),
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
   } as unknown as Parameters<typeof cashOutLink>[0])
 
@@ -208,6 +213,26 @@ describe("cashOutLink", () => {
       swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",
     })
+  })
+
+  it("keeps a visitor's burn in the visitor's session when a sign-in replaces it mid-burn", async () => {
+    const d = deps()
+    const visitorBurns = withdrawals()
+    let mine!: () => void
+    exitPaylinkWithVoucher.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (mine = resolve))
+      return { txHash: L2_TX, blockNumber: 42, amount: ESCROW, l1Recipient: RECIPIENT }
+    })
+    const cashOut = cashOutLink(d, "fragment", RECIPIENT)
+    await vi.waitFor(() => expect(mine).toBeDefined())
+    await writeDeviceKeys(testPage().database, { storageId: "account-a" })
+    const account = handOffAccount(d.session as never, {} as never)
+    mine()
+    const record = await cashOut
+
+    expect(account.namespace.id).toBe("account-a")
+    expect(await visitorBurns.get(record.localId)).toMatchObject({ l2TxHash: L2_TX })
+    expect(await account.withdrawals.get(record.localId)).toBeUndefined()
   })
 
   it("records the burn as a paylink cash-out, with what the recipient is left with", async () => {
@@ -327,11 +352,11 @@ describe("cashOutLink", () => {
       await sendLikeTheWallet(args as WalletSendOptions, L2_TX, () => {})
       throw new Error("Node rejected withdrawal")
     })
-    const dependencies = deps()
-    vi.mocked(dependencies.wallet.node.getTxReceipt).mockResolvedValue({
-      status: TxStatus.DROPPED,
-    } as never)
-    await expect(cashOutLink(dependencies, "fragment", RECIPIENT)).rejects.toThrow(/Node rejected/)
+    const wallet = fakeWallet()
+    wallet.node.getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED })
+    await expect(cashOutLink(deps(true, wallet), "fragment", RECIPIENT)).rejects.toThrow(
+      /Node rejected/,
+    )
     expect(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)[0]?.phase,
     ).toBe("failed")

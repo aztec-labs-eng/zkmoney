@@ -232,6 +232,7 @@ export function ActivityDetailHost({
   const pauseForMove = useBalanceMovingPause()
   const tokenService = useResource(useSession().token)
   const obsidionWallet = useResource(useSession().wallet)
+  const obsidionAccount = useResource(useSession().account)
   const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
@@ -271,8 +272,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps?.wallet.node,
-    account: paylinkDeps?.account.getAddress().toString(),
+    chainNode: paylinkDeps && obsidionWallet?.node,
+    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
     rows,
     txHash: openTxHash ?? shownHash,
   })
