@@ -4,6 +4,7 @@ import {
   cancellable,
   noteRecovery,
   PUBLISH_BOUND,
+  recoveryState,
   resumeRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { fundingLocalId } from "../../../src/engine/backupRotations"
@@ -87,6 +88,24 @@ describe("recovery", () => {
     expect(released.phase).toBe("published")
   })
 
+  it("keeps a recovery read from the chain while it settles, so the card shows it as sent", async () => {
+    const { deps, store, storage, world } = await stranded({
+      balance: 0n,
+      recovery: RECOVERY,
+      recoveryBlock: 120,
+    })
+    const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", attention: "stranded", recovery: { txHash: RECOVERY } },
+      wait: "recovery",
+    })
+    expect(recoveryState(waiting.record)).toBe("sent")
+    expect(await reopen(storage).get(OWNER)).toEqual(waiting.record)
+    world.l1Finalized = 130
+    const ended = (await resumeRotation(deps, waiting.record)).record
+    expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: RECOVERY } })
+  })
+
   it("lets a sweep that lands first win over the recovery", async () => {
     const { deps, store, world } = await stranded({}, { recovery: { txHash: RECOVERY } })
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
@@ -158,7 +177,7 @@ describe("recovery", () => {
     world.recovery = RECOVERY
     balances(deps, 0n, 1400n)
     expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({
-      record: { phase: "attention", attention: "corrupt" },
+      record: { phase: "attention", attention: "corrupt", recovery: { txHash: RECOVERY } },
       wait: "recovery",
     })
     balances(deps, 0n, 0n)
@@ -203,7 +222,10 @@ describe("recovery", () => {
       ),
     )
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(waiting).toMatchObject({ record: { phase: "attention" }, wait: "recovery" })
+    expect(waiting).toMatchObject({
+      record: { phase: "attention", recovery: { txHash: RECOVERY } },
+      wait: "recovery",
+    })
     expect(waiting.record.rotation?.sharedSecretSalt).toBe(word(9))
     world.l1Finalized = 130
     const done = (await resumeRotation(deps, waiting.record)).record
@@ -236,7 +258,12 @@ describe("recovery", () => {
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(waiting).toMatchObject({
-      record: { phase: "attention", attention: "corrupt", fundings: [{ outcome: "reverted" }] },
+      record: {
+        phase: "attention",
+        attention: "corrupt",
+        fundings: [{ outcome: "reverted" }],
+        recovery: { txHash: RECOVERY },
+      },
       wait: "recovery",
     })
     world.l1Finalized = 130

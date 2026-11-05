@@ -1406,7 +1406,7 @@ async function resumeAttention(
       if (await nothingLanding(deps, record)) {
         const recovery = record.recovery ?? (await recoverySeen(deps, record))
         if (recovery) {
-          if (!(await recoveryFinal(deps, recovery))) return { record, wait: "recovery" }
+          if (!(await recoveryFinal(deps, recovery))) return awaitRecovery(deps, record, recovery)
           const rotation = whole(record)
           const live = rotation ? await readFundability(deps, rotation) : undefined
           if (live !== "applied" && live !== "applied-pending") {
@@ -1446,7 +1446,7 @@ async function resumeAttention(
       const recovery = record.recovery ?? (await recoverySeen(deps, record))
       if (!recovery) return { record }
       if (!(await nothingLanding(deps, record)) || !(await recoveryFinal(deps, recovery))) {
-        return { record, wait: "recovery" }
+        return awaitRecovery(deps, record, recovery)
       }
       return { record: await save(deps, record, endRecovered(record, recovery)) }
     }
@@ -1480,6 +1480,20 @@ async function recoveryFinal(
 ): Promise<boolean> {
   const block = await deps.l1.txBlock(recovery.txHash)
   return !!block && (await deps.l1.isFinal(block))
+}
+
+/**
+ * Waits on a recovery still settling. One read from the chain is kept, as `noteRecovery` keeps one
+ * the tab saw, so the card shows it as sent rather than offering a recovery again.
+ */
+async function awaitRecovery(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+  recovery: NonNullable<BackupRotationRecord["recovery"]>,
+): Promise<FlowResult> {
+  if (record.recovery || !recoverable(record)) return { record, wait: "recovery" }
+  const noted = await save(deps, record, (c) => (unmoved(c, record) ? { recovery } : null))
+  return { record: noted, wait: "recovery" }
 }
 
 /**
@@ -1523,7 +1537,9 @@ async function strandedStanding(
   const sipa = record.rotation?.sipa
   if (!sipa || inFlight(record) || (await depositHeld(deps, sipa))) return { record }
   const recovery = record.recovery ?? (await recoverySeen(deps, record))
-  if (recovery && !(await recoveryFinal(deps, recovery))) return { record, wait: "recovery" }
+  if (recovery && !(await recoveryFinal(deps, recovery))) {
+    return awaitRecovery(deps, record, recovery)
+  }
   return {
     record: await save(deps, record, (c) =>
       unmoved(c, record)
