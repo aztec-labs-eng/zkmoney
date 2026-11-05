@@ -1245,9 +1245,9 @@ button.btn--ghost:hover {
   background: rgba(7, 7, 7, 0.85);
 }
 .footer__inner {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 32px;
+  display: flex;
+  justify-content: space-between;
+  gap: 64px;
   max-width: 1120px;
   margin: 0 auto;
 }
@@ -1262,8 +1262,8 @@ button.btn--ghost:hover {
 }
 .footer__cols {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 24px;
+  grid-template-columns: repeat(3, auto);
+  gap: 24px 80px;
 }
 .footer__cols h4 {
   margin-bottom: 12px;
@@ -1282,12 +1282,6 @@ button.btn--ghost:hover {
 .footer__cols a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
-}
-.footer__legal {
-  max-width: 1120px;
-  margin: 32px auto 0;
-  color: rgba(191, 194, 215, 0.6);
-  font-size: 13px;
 }
 
 /* ---- Film dialog ---- */
@@ -1537,10 +1531,12 @@ button.btn--ghost:hover {
     font-size: 16px;
   }
   .footer__inner {
-    grid-template-columns: 1fr;
+    flex-direction: column;
+    gap: 40px;
   }
   .footer__cols {
     grid-template-columns: 1fr 1fr;
+    column-gap: 24px;
   }
 }
 
