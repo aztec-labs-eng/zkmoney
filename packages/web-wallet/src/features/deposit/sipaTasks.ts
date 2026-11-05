@@ -13,11 +13,14 @@ import {
   createTurn,
   createResolverWindow,
   deploymentScanRange,
+  deriveSelfSipaKey,
   derived,
   ensureDirectMigrationDepositRecords,
   loadRecords,
   scanSipaDeposits,
   readyValue,
+  RESOLVER_SLOTS,
+  SELF_SLOTS,
   selfSipaResolverKeys,
   stopIfAborted,
   task,
@@ -169,7 +172,15 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   const observedAt = memoryStore<number | undefined>(undefined)
   /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
-  const window = createResolverWindow()
+  const window = createResolverWindow(RESOLVER_SLOTS)
+  const ownWindow = createResolverWindow(SELF_SLOTS)
+  const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
+    stealthScalar: stealthKey.scalar,
+    selfSipaKey: deriveSelfSipaKey(msk),
+    recipient,
+  })
+  // Addresses are keyed by the chain's UTC day, not the device's.
+  const chainNow = () => chainTime.get() ?? Date.now()
   /**
    * What the last scan failed, written by `sipaScan` alone: a clean claim run after a clean one
    * replays the deposits.
@@ -235,11 +246,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     )
       deps.deployments.retry()
     return window(
-      { stealthScalar: keys.stealthKey.scalar, recipient: keys.recipient },
+      windowKeys(keys),
       (await readyValue(deps.deployments, signal)).deployments,
       await loadRecords(store.view),
-      // The resolver keys its addresses by the chain's UTC day, not the device's.
-      chainTime.get() ?? Date.now(),
+      chainNow(),
     )
   }
 
@@ -376,6 +386,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
             resolverCandidates: candidates,
+            selfCandidates: (deployment, records, salts) =>
+              ownWindow(windowKeys(keys), [deployment], records, chainNow(), salts),
             signal,
           })
         }),

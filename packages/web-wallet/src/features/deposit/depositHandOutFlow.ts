@@ -2,6 +2,7 @@
 import {
   broadcastJobs,
   memoryStore,
+  SELF_SLOTS,
   type ReadonlyStore,
   type SipaDeposit,
 } from "@obsidion/front-core"
@@ -10,6 +11,7 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import type { ShownAddress } from "../sipa/depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import { unpublishedSlots } from "./sipaAddresses"
 import type { DepositStage, SipaAddresses } from "./sipaAddresses"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
@@ -26,6 +28,7 @@ interface HandOut {
 
 export interface HandOutInputs {
   handle?: string
+  account?: string
   /** Unset while no hand-out may run. */
   addresses?: Pick<SipaAddresses, "depositAddress">
   sheetOpen: boolean
@@ -45,8 +48,11 @@ export function openDepositHandOutFlow(
   let screen: AbortSignal | undefined
   /** Uncaps once the limit frees, and hands out at once when the sheet waits for it. */
   const release = () => {
-    const jobs = broadcastJobs(records.get().records)
-    if (!state.get().capped || addressesPublishing(jobs) >= PUBLISHING_LIMIT) return
+    const all = records.get().records
+    const held =
+      addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
+      unpublishedSlots(all, live().account ?? "", Date.now()) >= SELF_SLOTS.lookahead
+    if (!state.get().capped || held) return
     set({ capped: false })
     if (live().sheetOpen) void handOut()
   }
