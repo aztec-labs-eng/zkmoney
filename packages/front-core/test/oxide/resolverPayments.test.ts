@@ -31,6 +31,7 @@ import {
   readResolverDeployments,
   RESOLVER_LOOKBACK_DAYS,
   RESOLVER_MAX_NONCES_PER_DAY,
+  RESOLVER_NONCE_LOOKAHEAD as LOOKAHEAD,
   type ResolverDeployment,
   type ResolverDeploymentSource,
 } from "../../src/oxide/resolverPayments"
@@ -132,11 +133,12 @@ beforeEach(() => {
   mocks.readAccountResolution.mockReset()
 })
 
-describe("createResolverWindow", () => {
+// Each case derives hundreds of real addresses.
+describe("createResolverWindow", { timeout: 30_000 }, () => {
   /** The window's days, today first. */
   const days = (today: number) => range(0, RESOLVER_LOOKBACK_DAYS).map((i) => today - i)
   const daysOf = async (d: ResolverDeployment, today: number) =>
-    (await Promise.all(days(today).map((day) => handedOut(d, day, range(0, 8))))).flat()
+    (await Promise.all(days(today).map((day) => handedOut(d, day, range(0, LOOKAHEAD))))).flat()
 
   it("names the addresses each deployment's resolver hands out over the look-back days", async () => {
     const window = createResolverWindow()
@@ -174,12 +176,12 @@ describe("createResolverWindow", () => {
       NOW,
     )
 
-    // Nonces 0 and 1 were handed out before 2 and may still be paid; 3..10 are the look-ahead.
-    expect(addresses(candidates).slice(0, 10)).toEqual(
-      await handedOut(dai, TODAY, [0, 1, ...range(3, 11)]),
+    // Nonces 0 and 1 were handed out before 2 and may still be paid; the look-ahead follows 2.
+    expect(addresses(candidates).slice(0, LOOKAHEAD + 2)).toEqual(
+      await handedOut(dai, TODAY, [0, 1, ...range(3, 3 + LOOKAHEAD)]),
     )
-    expect(addresses(candidates).slice(10, 18)).toEqual(
-      await handedOut(dai, TODAY - 1, range(0, 8)),
+    expect(addresses(candidates).slice(LOOKAHEAD + 2, 2 * LOOKAHEAD + 2)).toEqual(
+      await handedOut(dai, TODAY - 1, range(0, LOOKAHEAD)),
     )
   })
 
@@ -195,7 +197,7 @@ describe("createResolverWindow", () => {
     const candidates = await createResolverWindow()(KEYS, [dai], records, NOW)
 
     expect(candidates.filter((c) => c.day === TODAY)).toEqual([])
-    expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * 8)
+    expect(candidates).toHaveLength((RESOLVER_LOOKBACK_DAYS - 1) * LOOKAHEAD)
   })
 
   it("moves to the next day with the time it is given, and drops the oldest", async () => {

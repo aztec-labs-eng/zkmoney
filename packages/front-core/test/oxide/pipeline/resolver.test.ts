@@ -48,7 +48,9 @@ async function candidates(w: PipelineWorld) {
 describe("resolver payments", () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
-    const window = await candidates(w)
+    // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
+    const all = await candidates(w)
+    const window = all.filter((c) => c.day === all[0]!.day)
     const paid = window[10]!
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
 

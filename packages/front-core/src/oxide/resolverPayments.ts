@@ -39,10 +39,10 @@ import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
  * sender's wallet can resolve the name several times before it sends), so the window has to reach
  * past a few unpaid ones.
  */
-export const RESOLVER_NONCE_LOOKAHEAD = 8
+export const RESOLVER_NONCE_LOOKAHEAD = 15
 
 /** Nonces per day the window ever reaches; bounds derivation and the call size. */
-export const RESOLVER_MAX_NONCES_PER_DAY = 50
+export const RESOLVER_MAX_NONCES_PER_DAY = 60
 
 /** Chain days the window reads, today included. A payment older than that has no record. */
 export const RESOLVER_LOOKBACK_DAYS = 24
