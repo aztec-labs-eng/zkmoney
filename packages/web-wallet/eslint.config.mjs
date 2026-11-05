@@ -298,6 +298,7 @@ export default migrated({
     "src/platform/storage/rollupStorage.ts",
     "src/features/scan/cameraSession.ts",
     "src/platform/xmtp/xmtpLifecycle.ts",
+    "src/config/profilePolicy.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",
