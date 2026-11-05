@@ -92,6 +92,13 @@ function web_deps_patterns {
 function e2e_world_patterns {
   printf '%s\n' "${roots[@]}" '^packages/' '!^packages/web-wallet(-desktop)?/' "${not_inputs[@]}"
 }
+# What e2e-runtime builds from (scripts/e2e-world/prepare.sh): the vendored oxide tree, the contract artifacts, and the
+# resolver's and relayer's own build scripts. A change elsewhere in packages/ reuses it.
+function e2e_runtime_patterns {
+  printf '%s\n' "${roots[@]}" '^packages/contracts/' \
+    '^packages/tooling/sandbox-env/(package\.json|scripts/e2e-world/prepare\.sh|resolver-service/|oxide-relayer/)' \
+    "${not_inputs[@]}" "${not_built[@]}"
+}
 # The wallet build reads the world (its placeholder profile is baked in) and the web wallet's sources.
 function wallet_dist_patterns {
   e2e_world_patterns
@@ -105,9 +112,10 @@ function hash_of {
 # Each build step's hash, taken once by build_and_test before any test runs: a test that writes a file under a
 # pattern (a regenerated fixture) would otherwise change a later step's hash, which CI3 refuses mid-run.
 function export_build_hashes {
-  export WEB_DEPS_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH APP_BUILDS_HASH
+  export WEB_DEPS_HASH E2E_RUNTIME_HASH E2E_HASH WALLET_DIST_HASH DESKTOP_DEPS_HASH V5_DEPS_HASH APP_BUILDS_HASH
   DESKTOP_DEPS_HASH=$(hash_of desktop_deps_patterns)
   WEB_DEPS_HASH=$(hash_of web_deps_patterns)
+  E2E_RUNTIME_HASH=$(hash_of e2e_runtime_patterns)
   E2E_HASH=$(hash_of e2e_world_patterns)
   WALLET_DIST_HASH=$(hash_of wallet_dist_patterns)
   V5_DEPS_HASH=$(hash_of v5_deps_patterns)
@@ -238,7 +246,7 @@ function build_e2e_runtime {
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
 }
 function e2e_runtime {
-  cached e2e-runtime "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_runtime e2e_runtime_outputs
+  cached e2e-runtime "${E2E_RUNTIME_HASH:-$(hash_of e2e_runtime_patterns)}" build_e2e_runtime e2e_runtime_outputs
 }
 
 # The E2E world snapshot every E2E test restores (scripts/e2e-world/generate.ts).
