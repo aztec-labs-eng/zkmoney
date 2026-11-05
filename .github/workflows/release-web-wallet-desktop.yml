@@ -295,7 +295,6 @@ jobs:
       - name: Compose launcher config for the tier
         run: node scripts/compose-config.js
 
-      # The pinned Tor client for each packaged arch; the preflight refuses a package without it.
       - name: Fetch Tor
         run: node scripts/fetch-tor.js ${{ matrix.tor_targets }}
 
