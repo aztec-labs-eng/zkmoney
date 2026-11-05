@@ -282,6 +282,10 @@ export default migrated({
     "src/features/scan/scanPayload.ts",
     "src/features/scan/useQrCamera.ts",
     "src/features/scan/useScanShare.ts",
+    "src/bootWarmup.ts",
+    "src/features/deposit/useL1TokenBalance.ts",
+    "src/platform/storage/clearSiteData.ts",
+    "src/ui/hooks.ts",
   ],
   views: [
     "src/ActiveTabGate/ActiveTabGate.tsx",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
 import { holdSigningFlow } from "../lib/passkeyTelemetry"
@@ -194,17 +195,18 @@ export function useWakeLock(active: boolean): void {
     let done = false
     const take = () => {
       if (document.visibilityState !== "visible") return
-      navigator.wakeLock.request("screen").then(
-        (l) => (done ? void l.release().catch(() => {}) : (lock = l)),
-        () => {},
-      )
+      void bestEffort("unknown", navigator.wakeLock.request("screen")).then((l) => {
+        if (!l) return
+        if (done) void bestEffort("unknown", l.release())
+        else lock = l
+      })
     }
     take()
     document.addEventListener("visibilitychange", take)
     return () => {
       done = true
       document.removeEventListener("visibilitychange", take)
-      void lock?.release().catch(() => {})
+      if (lock) void bestEffort("unknown", lock.release())
     }
   }, [active])
 }
