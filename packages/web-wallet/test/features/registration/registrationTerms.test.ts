@@ -1,5 +1,5 @@
 /** The terms a registration's record carries, and the writes that change them. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore } from "../../support/page"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
 import {
@@ -16,11 +16,14 @@ import {
   rememberReissuedClaim,
 } from "../../../src/features/registration/registrationTerms"
 import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
+import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import {
   ACCOUNT,
   SIPA,
+  dai,
   earnedTerms,
+  nameClaim,
   pendingRecord,
   seedRegistration,
   storedRegistration,
@@ -219,5 +222,32 @@ describe("the terms actions", () => {
     expect(loadRegistrationTerms(session.registrations, ACCOUNT, "taga")).toEqual({ deadline: 1 })
     expect(loadRegistrationTerms(session.registrations, ACCOUNT, "tagb")).toEqual({ deadline: 2 })
     expect(loadRegistrationTerms(session.registrations, undefined, "taga")).toBeNull()
+  })
+})
+
+describe("a signed schedule above the standard ask", () => {
+  // Signed terms outrank the deployment's schedule, so no schedule read sees them.
+  const short = nameClaim({ terms: earnedTerms({ fee: "1", minDeposit: String(dai(1_000)) }) })
+  const reported = async (write: () => unknown) => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await write()
+      return report.mock.calls.map(([message]) => String(message))
+    } finally {
+      report.mockRestore()
+    }
+  }
+  const floorReport = [expect.stringContaining("does not cover this deployment's floor")]
+
+  it("reports itself as a re-issued claim brings it", async () => {
+    const write = (r: PendingRegistrationRecord) =>
+      rememberReissuedClaim(session.registrations, r, short)
+    expect(await reported(() => after({ deadline: 100, fee: "1" }, write))).toEqual(floorReport)
+  })
+
+  it("reports itself as a first claim's terms go durable", async () => {
+    const checkpoint = () =>
+      checkpointRegistrationTerms(short, { earnedExpected: false, ticket: null })
+    expect(await reported(checkpoint)).toEqual(floorReport)
   })
 })

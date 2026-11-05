@@ -46,7 +46,7 @@ import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import {
-  claimTerms,
+  receivedClaimTerms,
   wireTermsFundLink,
   wireTermsFundTicket,
 } from "../registration/registrationTerms"
@@ -456,7 +456,7 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    ...claimTerms(claim),
+    ...receivedClaimTerms(claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
       ? {

@@ -156,8 +156,8 @@ export interface RegistrationQuote {
 }
 
 /**
- * A deployment whose floor outgrew the standard ask is misconfigured; each read says so. An earned
- * ask under the floor is quoted on the standard schedule instead.
+ * A schedule whose floor outgrew the standard ask is misconfigured; each one read or signed says
+ * so. An earned ask under the floor is quoted on the standard schedule instead.
  */
 export function reportShortAsk(schedule: RegistrationSchedule): void {
   const floor = registrationFloor(schedule)
@@ -174,8 +174,8 @@ export function reportShortAsk(schedule: RegistrationSchedule): void {
  * own figures once they are known. Anything the total carries above `fee` lands in the opening
  * balance.
  *
- * A deployment whose floor outgrew the asked total is a configuration error, which the schedule's
- * read reports; this quotes the floor rather than a figure the registry refuses.
+ * A schedule whose floor outgrew the asked total is a configuration error, which `reportShortAsk`
+ * reports; this quotes the floor rather than a figure the registry refuses.
  */
 export function registrationQuote(
   schedule: RegistrationSchedule | undefined,
