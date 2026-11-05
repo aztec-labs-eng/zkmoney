@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { closeSession } from "../../../src/session/session"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -318,11 +317,9 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(testCore().device.get().credentialId).toBe(a.credentialId)
     expect(service.recordsStale()).toBe(false)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: a.credentialId, pubkey: a.pubkey }),
-      },
+      signer: expect.objectContaining({ credentialId: a.credentialId, pubkey: a.pubkey }),
     })
   })
 
@@ -410,11 +407,9 @@ describe("enterWithPasskey under a credential hint", () => {
       passkeySet: [a.pubkey, b.pubkey],
     })
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: b.credentialId, pubkey: b.pubkey }),
-      },
+      signer: expect.objectContaining({ credentialId: b.credentialId, pubkey: b.pubkey }),
     })
   })
 
@@ -697,11 +692,9 @@ describe("enterWithPasskey under a credential hint", () => {
     expect(createObsidionAccount).toHaveBeenCalledTimes(2)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: b.credentialId }),
     })
     expect(testCore().device.get().credentialId).toBe(b.credentialId)
     expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
@@ -759,11 +752,9 @@ describe("enterWithPasskey under a credential hint", () => {
     await expect(enteringA).rejects.toSatisfy(isCommittedFailure)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: b.credentialId }),
     })
     expect(testCore().device.get().credentialId).toBe(b.credentialId)
   })
@@ -822,11 +813,9 @@ describe("enterWithPasskey under a credential hint", () => {
     await expect(first).rejects.toSatisfy(isCommittedFailure)
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: a.credentialId }),
     })
     expect(await map.get(a.credentialId)).toMatchObject({
       l2Address: ADDR,
@@ -917,11 +906,9 @@ describe("enterWithPasskey under a credential hint", () => {
     building.resolve(account)
     await expect(entering).rejects.toSatisfy(isGateCancelled)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: b.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: b.credentialId }),
     })
     expect(await map.get(b.credentialId)).toMatchObject({
       l2Address: ADDR,
@@ -1279,11 +1266,9 @@ describe("enterWithPasskey under a credential hint", () => {
     expect((await service.getSecretKey())?.equals(a.secretKey)).toBe(true)
     expect(createObsidionAccount).toHaveBeenCalledTimes(1)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: a.credentialId }),
     })
   })
 
@@ -1515,11 +1500,9 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     expect(await service.rootCredentialId()).toBe(a.credentialId)
     expect(service.isUnlocked()).toBe(true)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
+      type: "saved",
       completeAddress: `${ADDR}:complete`,
-      signKeyConfig: {
-        type: AUTH_TYPE.WEB_AUTHN,
-        webauthnData: expect.objectContaining({ credentialId: a.credentialId }),
-      },
+      signer: expect.objectContaining({ credentialId: a.credentialId }),
     })
   })
 
