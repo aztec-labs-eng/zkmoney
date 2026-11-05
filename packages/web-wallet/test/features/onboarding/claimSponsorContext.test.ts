@@ -163,7 +163,8 @@ async function manifestDeps(fpc: string, account: string) {
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
   await seedDeviceKeys({ storageId: "a1" })
-  await openTestSession().nameClaims.put({
+  const session = openTestSession()
+  await session.nameClaims.put({
     address: account,
     handle: "taga",
     signature: "0xsig",
@@ -175,6 +176,7 @@ async function manifestDeps(fpc: string, account: string) {
   buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
   registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
   return {
+    session,
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
     contractService: { getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED) },
@@ -209,7 +211,7 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
       RAIL_REGISTERED,
     )
     expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(acting)
+    expect(collectOnboardingKeys).toHaveBeenCalledWith(deps.session, acting)
   })
 })
 

@@ -31,6 +31,7 @@ import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { peekTicketSignup, updateTicketSignup } from "../../paylink/claimStash"
+import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { isTicketSignupCreating } from "../../paylink/ticketSignupAccount"
 import {
@@ -47,10 +48,10 @@ import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticke
 import { type SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
-import { OwnTagSheet } from "../OwnTagSheet"
+import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { InvitationChrome } from "../InvitationChrome"
-import { CreateWalletStep } from "../steps/CreateWalletStep"
+import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
 import { OnboardingSpinnerBody } from "../OnboardingCard"
@@ -63,7 +64,7 @@ import {
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet"
+import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/RegistrationSheet"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -71,11 +72,11 @@ import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { heldDepositLine } from "../../deposit/processingCopy"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
-import { InvitationStep, type InviteNotice } from "../steps/InvitationStep"
+import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
-import { ChooseTagStep } from "../steps/ChooseTagStep"
+import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
-import { PaylinkSignupRows } from "../steps/PaylinkSignupRows"
+import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import {
@@ -88,6 +89,7 @@ import {
   registrationQuote,
   reservedUntil,
   commitRegistrationProverTip,
+  feeField,
   scheduleForRecord,
   signedSchedule,
   signedWithoutSchedule,
@@ -235,7 +237,7 @@ export function OnboardingScreen({
     boundGrantOwner: (location as { boundGrantOwner?: string } | null)?.boundGrantOwner,
   }
   const flow = useScreenFlow(inputs, (live) =>
-    openSignupFlow({ own: rendered, mock: rendered.onboardingMock?.() }, live),
+    openSignupFlow({ session: rendered, mock: rendered.onboardingMock?.() }, live),
   )
   const { fromPaylink, freshStart, mock, resuming } = flow
   const s = useStore(flow.state)
@@ -303,7 +305,7 @@ export function OnboardingScreen({
   const broadcastSpent = record?.replaced?.broadcastSpent === true
   // A ticket-funded claim waiting on this tab: the link pays for the registration. The hosted
   // wizard owns the marker outright; a pending reservation only the link its terms name.
-  const ticketStash = fromPaylink ? peekTicketSignup() : boundTicketSignup(terms)
+  const ticketStash = fromPaylink ? peekTicketSignup(tabStash) : boundTicketSignup(terms)
   const paylinkStashed = ticketStash !== null
   const pendingUrgent =
     openPending &&
@@ -373,10 +375,10 @@ export function OnboardingScreen({
     schedule: ticketSchedule,
     withdrawalFee: ticketWithdrawalFee,
     initialSpeed: ticketStash?.speed ?? terms?.speed,
-    onCommit: (tip, speed) => {
-      updateTicketSignup({ proverTip: tip.toString(), speed })
+    onCommit: (tip, speed, fee) => {
+      updateTicketSignup(tabStash, { proverTip: tip.toString(), speed, ...feeField(fee) })
       return record
-        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed)
+        ? commitRegistrationProverTip(rendered.registrations, record, tip, speed, fee)
         : undefined
     },
     commitKey: terms && record ? `${record.account}:${record.tag}` : undefined,

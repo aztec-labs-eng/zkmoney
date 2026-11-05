@@ -202,5 +202,11 @@
     "runner": "playwright",
     "path": "preflight/webauthn.spec.ts",
     "phase": "preflight"
+  },
+  {
+    "id": "preflight-error-modal",
+    "runner": "playwright",
+    "path": "preflight/error-modal.spec.ts",
+    "phase": "preflight"
   }
 ]

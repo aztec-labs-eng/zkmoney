@@ -31,20 +31,12 @@ vi.mock("../../src/features/actionGate", () => ({
 vi.mock("../../src/features/savings/savingsGateway", () => ({
   useSavingsAvailable: () => state.savings,
 }))
-vi.mock("../../src/features/operations/operations", async () =>
-  (await import("../support/fakeOperations")).fakeOperationsModule(),
-)
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
   openRegistration: () => null,
   useRegistrationTagChangeable: () => false,
   useNameClaimPending: () => false,
   useRegistrationDepositOwed: () => state.owed,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  nameL1ContactsByEns: () => () => {},
-  useCachedRecords: () => ({ records: [] }),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
@@ -464,51 +456,34 @@ describe("phone shell", () => {
     },
   )
   it("toasts a new ended operation once", async () => {
-    const { getOperationStore } = await import("../../src/features/operations/operations")
-    const store = getOperationStore() as unknown as {
-      begin(r: object): Promise<void>
-      settle(id: string, hash?: string): Promise<void>
-      remove(id: string): Promise<void>
-      dismiss(id: string): Promise<void>
-    }
+    const { operations } = openTestSession()
     render()
     await act(async () => {
-      await store.begin({
-        operationId: "op-toast",
-        flow: "send",
-        summary: "$2 to @bo",
-        scope: null,
-      })
-      await store.settle("op-toast", "0x02")
+      await operations.begin({ operationId: "op-toast", flow: "send", summary: "$2 to @bo" })
+      await operations.apply("op-toast", { type: "settled", txHash: "0x02", at: Date.now() })
     })
     const toasts = () => host.querySelectorAll('[data-testid="toast"]')
     expect(toasts()).toHaveLength(1)
     expect(toasts()[0].textContent).toContain("Sent: $2 to @bo")
     click("Dismiss toast")
     await act(async () => {
-      await store.begin({ operationId: "op-other", flow: "send", summary: "$3", scope: null })
-      await store.remove("op-other")
+      await operations.begin({ operationId: "op-other", flow: "send", summary: "$3" })
+      await operations.remove("op-other")
     })
     expect(toasts()).toHaveLength(0)
-    await act(async () => store.dismiss("op-toast"))
+    await act(async () => operations.apply("op-toast", { type: "dismissed", at: Date.now() }))
   })
   it("rings the bell for a sent transaction this page no longer runs", async () => {
-    const { getOperationStore } = await import("../../src/features/operations/operations")
-    const store = getOperationStore() as unknown as {
-      begin(r: object): Promise<void>
-      markSent(id: string, hash: string): Promise<void>
-      release(id: string): void
-      remove(id: string): Promise<void>
-    }
+    const { operations } = openTestSession()
     await act(async () => {
-      await store.begin({ operationId: "op-bell", flow: "send", summary: "$1", scope: null })
-      await store.markSent("op-bell", "0x01")
-      store.release("op-bell")
+      await operations.begin({ operationId: "op-bell", flow: "send", summary: "$1" })
+      await operations.apply("op-bell", { type: "sent", txHash: "0x01" })
+      operations.release("op-bell")
     })
     render()
     expect(host.querySelector(".ww-notifications__bell-ring.is-safe")).not.toBeNull()
     expect(button("Notifications, a transaction is finishing")).toBeDefined()
-    await act(async () => store.remove("op-bell"))
+    await act(async () => operations.remove("op-bell"))
     expect(host.querySelector(".ww-notifications__bell-ring")).toBeNull()
   })
   it("keeps phone focus order aligned with the visible header", () => {

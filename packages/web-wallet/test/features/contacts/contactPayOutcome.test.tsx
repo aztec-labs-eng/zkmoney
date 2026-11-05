@@ -12,12 +12,8 @@ const m = vi.hoisted(() => ({
   fireEvent: vi.fn(),
   entry: undefined as import("@obsidion/front-core").Contact | undefined,
 }))
-vi.mock("../../../src/features/operations/operations", async () =>
-  (await import("../../support/fakeOperations")).fakeOperationsModule(),
-)
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: async () => [] }) },
   useContractServiceContext: () => ({ contractService: {} }),
   TxInFlightError: class TxInFlightError extends Error {},
   INTERRUPTED_ERRORS: {},
@@ -66,6 +62,7 @@ vi.mock("../../../src/features/contacts/PayConfirmForm", () => ({
 import { ContactPayScreen } from "../../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 import { asOperation, endSigningAndHandOff } from "../../support/handOff"
 import { openTestSession } from "../../support/session"
+import { testContacts } from "../../support/contacts"
 
 let container: HTMLDivElement
 let root: Root
@@ -98,6 +95,7 @@ beforeEach(async () => {
     account: {},
     token: { metadata: { decimals: 18 } },
     balances: balancesOf({ main: 100n * 10n ** 18n }),
+    contacts: testContacts(),
   })
   container = document.createElement("div")
   document.body.appendChild(container)

@@ -5,6 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../support/page"
+import { openTestSession } from "../../support/session"
+import type { AccountKit } from "../../../src/session/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { ScannedWithdrawEvent } from "@obsidion/sdk"
@@ -19,6 +21,7 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../support/submitBoundary"
+import { operationRecord, testOperations } from "../../support/operations"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
@@ -115,18 +118,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
-
-const { getOperationStore } = await import("../../../src/features/operations/operations")
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -134,12 +133,11 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = () =>
-  ({
+const deps = () => {
+  const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: async () => ({ compliant: true }) },
     tokenService: {
       fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
       getTokenContract: vi.fn(async () => ({} as never)),
@@ -151,7 +149,14 @@ const deps = () =>
         l1Recipient: RECIPIENT,
       })),
     },
-  } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0])
+  }
+  const session = openTestSession({ ...kit, token: kit.tokenService })
+  return {
+    ...kit,
+    screener: { screen: async () => ({ compliant: true }) },
+    session,
+  } as unknown as Parameters<typeof submitSponsoredWithdrawal>[0] & AccountKit
+}
 
 const rescanDeps = () => ({
   store: withdrawals(),
@@ -229,9 +234,9 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record).toMatchObject({ phase: "submitting", l2TxHash: L2_TX })
     expect((await withdrawals().get(record.localId))?.failure).toBeUndefined()
     // Left to the chain: the operation is sent, and no flow owns it any more.
-    const ops = getOperationStore()
-    expect(ops.get(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
-    expect(ops.isLive(record.operationId!)).toBe(false)
+    const ops = testOperations()
+    expect(operationRecord(record.operationId!)).toMatchObject({ state: "sent", txHash: L2_TX })
+    expect(ops.live.get().has(record.operationId!)).toBe(false)
   })
 
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
@@ -293,9 +298,9 @@ describe("submitSponsoredWithdrawal", () => {
       0,
     )
     expect(
-      getOperationStore()
-        .list()
-        .filter((op) => op.state === "local"),
+      testOperations()
+        .view.get()
+        .records.filter((op) => op.state === "local"),
     ).toHaveLength(0)
   })
 })
@@ -571,12 +576,11 @@ describe("planSwapLeg", () => {
     readContract.mockClear()
     const secret = { toString: () => `0x${"22".repeat(32)}` }
     const leg = await planSwapLeg(
-      {} as never,
+      async () => ({ account: RECIPIENT, secret }),
       "USDC",
       RECIPIENT,
       parseUnits("120", 18),
       SWAP_COMMIT,
-      { account: RECIPIENT, secret },
     )
 
     expect(leg!.plan.recovery).toEqual({

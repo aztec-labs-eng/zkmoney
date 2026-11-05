@@ -1,14 +1,12 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   fresh: vi.fn(),
-  add: vi.fn(),
-  entries: vi.fn(),
   probe: vi.fn(),
 }))
 vi.mock("../../../src/features/registration/nameAvailability", () => ({
@@ -17,10 +15,6 @@ vi.mock("../../../src/features/registration/nameAvailability", () => ({
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: mocks.resolve,
   resolveTagForCommit: mocks.fresh,
-}))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ addEntry: mocks.add, getEntries: mocks.entries }) },
 }))
 import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
 
@@ -42,10 +36,9 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 let current: ReturnType<typeof useInlineContactSearch>
-const contacts: [] = []
-const refresh = vi.fn(async () => {})
+const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(contacts, query, refresh)
+  current = useInlineContactSearch(rows, query)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
@@ -54,9 +47,13 @@ function Probe({ query }: { query: string }) {
 }
 
 const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
 const { closeSession } = await import("../../../src/session/session")
+let add: MockInstance
 beforeEach(async () => {
-  openTestSession()
+  const contacts = testContacts()
+  add = vi.spyOn(contacts, "addEntry")
+  openTestSession({ contacts })
   await setIdentity({ handle: "me" })
 })
 afterEach(closeSession)
@@ -78,8 +75,7 @@ describe("shared inline contact verification", () => {
     vi.clearAllMocks()
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
-    mocks.add.mockResolvedValue(undefined)
-    mocks.entries.mockResolvedValue([])
+    add.mockResolvedValue(undefined)
     mocks.probe.mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
     container = document.createElement("div")
     document.body.append(container)
@@ -130,15 +126,15 @@ describe("shared inline contact verification", () => {
       first = current.save("alice")
     })
     expect(current.isSaving).toBe(true)
-    expect(mocks.add).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
     expect(await current.save("alice")).toBeNull()
     expect(mocks.fresh).toHaveBeenCalledTimes(1)
     await act(async () => {
       fresh.resolve(hit())
       await first
     })
-    expect(mocks.add).toHaveBeenCalledTimes(1)
-    expect(mocks.add).toHaveBeenCalledWith(
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(add).toHaveBeenCalledWith(
       expect.objectContaining({ tag: "alice", address: "0xalice" }),
     )
     expect(current.isSaving).toBe(false)
@@ -152,11 +148,11 @@ describe("shared inline contact verification", () => {
     })
     expect(current.saveError).toContain("Couldn't verify")
     expect(current.isSaving).toBe(false)
-    expect(mocks.add).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
     await act(async () => {
       await current.save("alice")
     })
-    expect(mocks.add).toHaveBeenCalledTimes(1)
+    expect(add).toHaveBeenCalledTimes(1)
     expect(current.saveError).toBe("")
   })
 
@@ -166,7 +162,7 @@ describe("shared inline contact verification", () => {
     await act(async () => {
       await current.save("alice")
     })
-    expect(mocks.add).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
     expect(current.saveError).toContain("Contact details changed")
     expect(mocks.resolve).toHaveBeenCalledTimes(2)
   })
@@ -188,7 +184,7 @@ describe("shared inline contact verification", () => {
         fresh.resolve(hit())
         await saving
       })
-      expect(mocks.add).not.toHaveBeenCalled()
+      expect(add).not.toHaveBeenCalled()
     },
   )
 
@@ -204,7 +200,7 @@ describe("shared inline contact verification", () => {
 
   it("retains persistence errors in the shared result state", async () => {
     await resolveQuery()
-    mocks.add.mockRejectedValue(new Error("Storage unavailable"))
+    add.mockRejectedValue(new Error("Storage unavailable"))
     await act(async () => {
       await current.save("alice")
     })

@@ -1,6 +1,7 @@
 import { act } from "react"
 import { provingProgress } from "@obsidion/proving-progress"
 import { runOperation, type OperationFlow } from "../../src/features/operations/operations"
+import { testOperations } from "./operations"
 
 let nextId = 0
 
@@ -13,8 +14,10 @@ export function asOperation<A extends unknown[], R>(
   flow: OperationFlow = "send",
 ): (...args: A) => Promise<R> {
   return (...args) =>
-    runOperation({ operationId: `op-test-${++nextId}`, flow, summary: "$25 to @alice" }, () =>
-      fn(...args),
+    runOperation(
+      testOperations(),
+      { operationId: `op-test-${++nextId}`, flow, summary: "$25 to @alice" },
+      () => fn(...args),
     )
 }
 

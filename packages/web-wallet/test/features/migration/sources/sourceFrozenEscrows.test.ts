@@ -27,19 +27,10 @@ vi.mock("@obsidion/sdk", () => ({
   PaylinkService: class {},
   TokenService: { create: async () => ({}) },
 }))
-vi.mock("../../../../src/session/session", () => ({
-  session: () => ({
-    activity: {
-      all: async () => {
-        h.reads++
-        return h.rows
-      },
-    },
-  }),
-}))
 vi.mock("@obsidion/front-core", () => ({
-  // A database stands for its own rows here.
-  storedActivity: (rows: unknown[]) => rows,
+  // A database stands for its own rows here, links folded in.
+  storedTransfers: (rows: unknown[]) => rows,
+  linkedActivity: (transfers: { all(): Promise<unknown[]> }) => transfers.all(),
   markPaylinkMigrated: (txHash: string) => {
     h.marked.push(txHash)
     return true
@@ -87,6 +78,12 @@ const own = {
   sessionLock: async <T>(fn: () => Promise<T>) => {
     h.locked++
     return fn()
+  },
+  transfers: {
+    all: async () => {
+      h.reads++
+      return h.rows
+    },
   },
 } as never
 const read = () => sourceLinkRows({ tuple, current, own })

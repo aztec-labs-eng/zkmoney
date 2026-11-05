@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type LaptopCreation, SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import { PhoneSteps } from "../../../src/features/identity/PhoneSteps"
 import { OnboardingSpinnerBody } from "../../../src/features/onboarding/OnboardingCard"
+import { openTestSession } from "../../support/session"
 
 /** The warning sits above whatever is running: the drawn-tag sheet's button, or the spinner. */
 describe("the extension warning in the busy presentations", () => {
@@ -16,6 +17,7 @@ describe("the extension warning in the busy presentations", () => {
     Node.DOCUMENT_POSITION_FOLLOWING
 
   beforeEach(() => {
+    openTestSession()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -90,6 +92,7 @@ describe("the Windows Hello lines on Chrome on Windows", () => {
     )
 
   beforeEach(() => {
+    openTestSession()
     ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(WINDOWS_CHROME_UA)
     container = document.createElement("div")
     document.body.appendChild(container)

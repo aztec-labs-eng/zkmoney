@@ -67,7 +67,7 @@ import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/sipaDeposits"
-import { bestEffort } from "../engine/errors"
+import { WalletError, bestEffort } from "../engine/errors"
 import { logger } from "../utils/logger"
 
 /**
@@ -306,7 +306,8 @@ function assemblePayload(
 /** The EntryPoint the install op is bound to; registration needs it present and non-zero. */
 function requireEntryPoint(env: OxideRegistrationEnv): Address {
   if (!env.entryPoint || /^0x0+$/.test(env.entryPoint)) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       "oxide registration env lacks a non-zero EntryPoint — the sweep installs the passkey through it",
     )
   }
@@ -547,7 +548,7 @@ let resumeTail: Promise<unknown> = Promise.resolve()
 
 function serialize<T>(run: () => Promise<T>): Promise<T> {
   const next = resumeTail.then(run, run)
-  resumeTail = next.catch(() => undefined)
+  resumeTail = bestEffort("unknown", next)
   return next
 }
 
@@ -685,11 +686,9 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     ...(deps.termsOf ? { terms: deps.termsOf(claim) } : {}),
     ...(deps.route ? { route: deps.route } : {}),
   })
-  try {
-    await deps.persistStealthScalar?.(derivation.stealthScalar)
-  } catch (err) {
-    logger.warn("[oxideRegistration] persistStealthScalar failed (re-derivable):", err)
-  }
+  // Re-derivable, so a failed write does not stop the registration.
+  if (deps.persistStealthScalar)
+    await bestEffort("unknown", deps.persistStealthScalar(derivation.stealthScalar))
 
   const consentSig = await consentFor(
     deps.masterSecret,
@@ -870,12 +869,9 @@ async function resumeTickBody(
   if (swept || sweptBefore || (spent && !opts.force)) return backoff(RESUME_DETECT_POLL_MS)
   if (!opts.force || (!spent && record.broadcast))
     return backoff(unreadDeposit ? RESUME_TRANSIENT_RETRY_MS : RESUME_DETECT_POLL_MS)
-  let signDeps: OxideSignDeps | null = null
-  try {
-    signDeps = (await deps.getSignDeps?.(record)) ?? null
-  } catch {
-    signDeps = null
-  }
+  const signDeps = deps.getSignDeps
+    ? (await bestEffort("unknown", deps.getSignDeps(record))) ?? null
+    : null
   if (!signDeps) {
     if (!spent && deps.oweBroadcast)
       await bestEffort("deposit.broadcastFailed", deps.oweBroadcast(record, { now: true }))

@@ -169,7 +169,7 @@ const { DepositExitModal, waitedLabel } = await import(
   "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 )
 const { StrandedRecoveryModal } = await import(
-  "../../../src/features/deposit/recovery/StrandedRecoveryModal"
+  "../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal"
 )
 const { SweepRefusedError } = await import("../../../src/features/sipa/sipaSweep")
 const { seedRegistration } = await import("../../support/registrationFixtures")
@@ -1071,6 +1071,7 @@ describe("StrandedRecoveryModal", () => {
     await act(() => new Promise((r) => setTimeout(r, 1)))
 
     expect(h.readStrandedToken).toHaveBeenCalledWith(
+      openTestSession(),
       stuck.sipaAddress,
       "0x00000000000000000000000000000000000000d4",
       "0x00000000000000000000000000000000000000e1",

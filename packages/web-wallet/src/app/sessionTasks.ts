@@ -3,14 +3,21 @@
  * here through its deps, so `session/` imports no feature.
  */
 import {
+  TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
+  createCatchUp,
   createRequests,
   createTagForwardResolver,
   derived,
   memoryStore,
+  nameL1ContactsByEns,
   oldVersionWithdrawalTask,
+  previousAccountFind,
+  previousAccountHistory,
+  previousAccountScan,
+  rebuildPaylinks,
   resource,
   reorg,
   savingsLookup,
@@ -18,6 +25,10 @@ import {
   transferScan,
   watchNotifications,
   watchPayerApprovals,
+  type BalanceStore,
+  type Contacts,
+  type Loaded,
+  type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -25,19 +36,28 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import {
+  PaylinkService,
+  createTransferEventSource,
   createWalletSyncSource,
+  encodePaylinkInline,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
 import { getConfig } from "../config/env"
+import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
+import { savedRotations } from "../features/backupPasskey/backupRotations"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
+import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
   oweRegistrationBroadcast,
   registrationExecutor,
   type RegistrationPayloads,
 } from "../features/broadcasts/registrationExecutor"
+import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
+import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
 import {
   createFundingStamps,
@@ -60,9 +80,16 @@ import {
   recordReorgOutcome,
 } from "../features/notifications/notifications"
 import { interruptedSweep, operationsSettle } from "../features/operations/operationsTasks"
+import { followProving } from "../features/operations/operations"
+import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
+import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
-import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
+import {
+  chainPricing,
+  registrationPricing,
+  type RegistrationPricing,
+} from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -81,86 +108,150 @@ import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDep
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { rescanWithdrawals, withdrawalRescan } from "../features/withdraw/withdrawGateway"
 import { wallClock } from "../lib/clock"
+import { ensClient } from "../lib/ens"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { legacyUnlisted } from "../platform/storage/requests"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { getL1Clients } from "../session/l1Wallet"
 import type { Page } from "./sessionDeps"
-import type { SessionCore, SignInDeps } from "../session/session"
+import type { SessionDeps, SignInDeps } from "../session/session"
 import {
   activityReads,
   contactActivity,
   feedBase,
   feedSources,
   mergedRows,
-  oldVersionWithdrawalRecords,
 } from "../ui/activity/feedSources"
+import { watchWithdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
+const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
+  records: [],
+  hydrated: true,
+}).readonly
+
+/** The stores and resources `openSession` builds the features over. */
+type Core = Parameters<SessionDeps["features"]>[0]
+
+const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
+  kind: "none",
+}).readonly
+
+/** Settings → Account history: a visitor has no event. */
+function accountHistory(session: Core): ReadonlyStore<AccountHistory> {
+  if (!session.backupRotations) return NO_HISTORY
+  return derived(
+    [
+      getPreviousAccountWatcher().state,
+      session.savedPreviousAccount.address,
+      session.backupRotations.view,
+    ] as const,
+    (state, saved, rotations) => selectAccountHistory(state, saved, savedRotations(rotations)),
+  )
+}
 
 /** What the feed, the bell and the contact lists read, and the watchers that write from them. */
-function views(core: SessionCore) {
-  const { db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
-  const processing = core.sipaProcessingObserver()?.states ?? NOTHING_WAITS
-  const reads = activityReads(activity)
+function views(session: Core) {
+  const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
+  const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
+  const reads = activityReads(transfers, paylinks, session.operations)
   const requests = createRequests({
     db,
-    payments: derived([reads.paying, sipaDeposits.view] as const, (rows, sipa) => ({
-      rows: rows.records,
-      deposits: sipa.records,
-      loaded: rows.loaded && sipa.loaded,
-      failed: rows.failed || sipa.failed,
-    })),
-    legacyUnlisted,
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
+    legacy: session.deps.database,
   })
-  const base = feedBase(requests, withdrawals, sipaDeposits, processing)
-  const rows = bellRows(activity, notifications, reads.open)
+  const base = feedBase(
+    requests,
+    withdrawals,
+    sipaDeposits,
+    processing,
+    paylinks,
+    session.operations,
+    session.savingsMoves,
+    {
+      upgrades: session.rollup.upgrades,
+      // A visitor's read would load the page-wide store under no account.
+      oldVersionWithdrawals: session.deps.signIn
+        ? session.rollup.oldVersionWithdrawals()
+        : NO_OLD_VERSION_WITHDRAWALS,
+    },
+    rotationView(session),
+  )
+  const rows = bellRows(transfers, paylinks, notifications, reads.open)
   const sources = notificationSources(
     base,
     rows,
-    core.identity,
+    session.identity,
     milestones,
-    core.registrations.view,
+    session.registrations.view,
+    session.operations,
+    session.savedPreviousAccount.address,
   )
-  // Home: the window, with every pending row, escrowed link and request payment.
-  const homeRows = mergedRows([activity.view, reads.pending, reads.open, reads.paying])
+  // Home: the window, with every pending row and request payment.
+  const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+  let history: ReadonlyStore<AccountHistory> | undefined
   return {
     requests,
     reads,
     base,
     homeRows,
     feed: feedSources(base, homeRows),
-    contactActivity: contactActivity(activity, requests, withdrawals, sipaDeposits),
+    contactActivity: contactActivity(transfers, reads, requests, withdrawals, sipaDeposits),
     bell: bell(sources, notifications),
     sources,
+    /** Only Settings reads it, so it is built on first read. */
+    get accountHistory() {
+      return (history ??= accountHistory(session))
+    },
   }
 }
 
-/** Builds the session's feature tasks, services and views over `core`. */
+/** Builds the session's feature tasks, services and views over its core, `session`. */
 export function sessionTasks(
-  core: SessionCore,
-  page: Pick<Page, "signup" | "pastUser" | "onboardingMock" | "demoDepositAddress">,
+  session: Core,
+  page: Pick<
+    Page,
+    "signup" | "pastUser" | "claims" | "wagmi" | "onboardingMock" | "demoDepositAddress"
+  >,
 ) {
-  const { deps, db, activity, withdrawals, sipaDeposits, notifications, milestones } = core
+  const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = session
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake } = core
+  const { account, token, wake, contacts, balanceStore } = session
   const stops: Array<() => void> = []
+  const registrationPayloads: RegistrationPayloads = new Map()
+  /** This page sends the address's broadcast itself: the task leaves it until released. */
+  const holdBroadcast = (address: string): (() => void) => {
+    const release = broadcasts.hold(address)
+    return () => {
+      release()
+      void wake(broadcasts.task)
+    }
+  }
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
-    built = views(core)
+    built = views(session)
     stops.push(watchNotifications(built.sources, wallClock, notifications))
-    if (signIn) {
-      // The payer of each paid request becomes a full contact.
+    if (contacts) {
       stops.push(
+        // The payer of each paid request becomes a full contact.
         watchPayerApprovals({
           requests: built.requests,
           rows: derived([built.reads.paying], (rows) => rows.records),
-          approve: (address) => signIn.contacts.approveAutoAdded(address),
+          approve: (address) => contacts.approveAutoAdded(address),
         }),
+        nameL1ContactsByEns(contacts, ensClient),
       )
     }
     return built
@@ -171,13 +262,15 @@ export function sessionTasks(
     signIn: SignInDeps,
     account: Resource<ObsidionAccount>,
     token: Resource<TokenService>,
+    contacts: Contacts,
+    balanceStore: BalanceStore,
   ) => {
     const scan = transferScan({
       wallet,
       account,
       token,
       contractService,
-      tag: () => core.identity.get().value?.handle,
+      tag: () => session.identity.get().value?.handle,
       endpointScope: () => deps.endpointScope,
       visible: deps.visible,
       coordinator: ({ wallet, account, token, contractService }, readBalances) =>
@@ -191,39 +284,47 @@ export function sessionTasks(
             contractService,
           }),
           db,
-          transactionStore: activity,
+          transactionStore: transfers,
+          operations: session.operations,
           // A fresh manifest: the contact cache never vouches for a sender.
           tags: createTagForwardResolver(resolveTagForCommit),
-          contacts: createContactsByL2(signIn.contacts),
+          contacts: createContactsByL2(contacts),
           token: token.metadata,
           balance: {
-            store: signIn.balances,
+            store: balanceStore,
             scope: balanceScope(deps.network, account.getCompleteAddress().toString()),
             tokenAddress: token.metadata.address,
           },
           // A pending row settles wherever it sits, even past the newest rows.
-          transactions: mergedRows([activity.view, open().reads.pending]),
+          transactions: mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
           withdrawals: withdrawals.list,
           milestones,
         }),
     })
-    const savings = savingsResource(
-      [wallet, account, token, contractService],
-      (wallet, account, tokenService, contractService) =>
-        openSavings({
-          wallet,
-          account,
-          tokenService,
-          network: deps.network,
-          contractService,
-          refreshBalance: () => scan.refreshBalance(),
-        }),
+    const savings = savingsResource([wallet, account, token, contractService], () =>
+      openSavings({
+        network: deps.network,
+        refreshBalance: () => scan.refreshBalance(),
+        session,
+      }),
+    )
+    const paylinks = paylinkSweep(
+      { wallet, account, token, contractService },
+      chainPass({
+        transfers,
+        paylinks: session.paylinks,
+        operations: session.operations,
+        db,
+        secretKey: () => deps.auth.getSecretKey(),
+        endpointScope: () => deps.endpointScope,
+      }),
+      wake,
     )
     const rescan = rescanWithdrawals({
       store: withdrawals,
       deployment: () => getOxideTuple(getConfig()),
       l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
-      wake: () => void wake(core.withdrawalTracker),
+      wake: () => void wake(session.withdrawalTracker),
     })
     const tasks = [
       scan.task,
@@ -235,15 +336,95 @@ export function sessionTasks(
       }),
       oldVersionWithdrawalTask({
         wallet,
-        records: oldVersionWithdrawalRecords(),
+        records: session.rollup.oldVersionWithdrawals(),
         settle: (id, wallet) =>
-          settleOldVersionWithdrawal(id, (hash) => broadcastState(wallet, hash)),
+          settleOldVersionWithdrawal(session.savingsMoves, id, (hash) =>
+            broadcastState(wallet, hash),
+          ),
       }),
-      ...historicImports(wallet, signIn, deps),
+      ...historicImports(
+        wallet,
+        { storageId: signIn.storageId, contacts },
+        { ...session, namespace, device: deps.device, sessionLock: deps.sessionLock },
+      ),
+      paylinks.task,
+      ticketClaim(
+        { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
+        {
+          ...session,
+          auth: deps.auth,
+          database: deps.database,
+          device: deps.device,
+          namespace,
+          claims: page.claims,
+          signup: page.signup,
+          registrationPayloads,
+          holdBroadcast,
+        },
+      ),
     ]
-    return { scan, savings, tasks }
+    const previous = signIn.previousAccount
+    if (previous) {
+      tasks.push(
+        previousAccountFind({ wallet, account, find: (ready) => previous.locate(ready) }),
+        previousAccountHistory({ wallet, account, read: (ready) => previous.readHistory(ready) }),
+        previousAccountScan({
+          wallet,
+          account,
+          token,
+          contractService,
+          previousAccount: (ready) => previous.registeredAddress(ready),
+          tag: () => session.identity.get().value?.handle,
+          endpointScope: () => deps.endpointScope,
+          scanner: ({ wallet, token, contractService }, address) =>
+            new TransferEventScanner({
+              source: createTransferEventSource({
+                wallet,
+                tokenAddress: token.metadata.address,
+                accountAddress: address,
+                contractService,
+              }),
+              db,
+              transactionStore: transfers,
+              tags: createTagForwardResolver(resolveTagForCommit),
+              contacts: createContactsByL2(contacts),
+              token: token.metadata,
+              // Its rows land live: the account's own scan holds the activity skeleton.
+              catchUp: createCatchUp(),
+            }),
+          links: async ({ wallet, account, token, contractService }, address, signal) => {
+            const masterSecret = await deps.auth.getSecretKey()
+            if (!masterSecret) return false
+            const { complete } = await rebuildPaylinks({
+              source: createTransferEventSource({
+                wallet,
+                tokenAddress: token.metadata.address,
+                accountAddress: address,
+                contractService,
+              }),
+              accountAddress: address,
+              masterSecret,
+              networkId: wallet.networkId,
+              endpointScope: deps.endpointScope,
+              signal,
+              paylinkService: new PaylinkService(wallet, account, token, contractService),
+              linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+              store: transfers,
+              links: session.paylinks,
+              db,
+              token: token.metadata,
+            })
+            return complete
+          },
+        }),
+      )
+    }
+    return { scan, savings, paylinks, tasks }
   }
-  const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const work =
+    signIn && account && token && contacts && balanceStore
+      ? accountWork(signIn, account, token, contacts, balanceStore)
+      : null
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
@@ -252,10 +433,10 @@ export function sessionTasks(
   const resolverDeployments = sipaKeys && resolverDeploymentsResource(sipaKeys)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const pipeline =
-    work && account && token && sipaKeys && resolverDeployments
+    work && account && token && contacts && sipaKeys && resolverDeployments
       ? sipaPipeline({
           store: sipaDeposits,
-          registrations: core.registrations,
+          registrations: session.registrations,
           db,
           wallet,
           keys: sipaKeys,
@@ -266,21 +447,25 @@ export function sessionTasks(
           milestones,
           visible: deps.visible,
           catchUp: deps.catchUp,
-          custody: deps.custody(core.registrations.view, sipaDeposits.view, withdrawals.list),
+          custody: deps.custody(session.registrations.view, sipaDeposits.view, withdrawals.list),
           stamps: fundingStamps,
+          contacts,
+          upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
-          async republish(sipa, sinceBlock) {
-            const at = Date.now()
-            const reopened = await sipaDeposits.apply(sipa, {
-              type: "broadcastRepublish",
-              sinceBlock,
-              at,
-            })
-            wakeBroadcasts()
-            return !!reopened
-          },
+          wakeBroadcasts,
         })
       : null
+  const previous = signIn?.previousAccount
+  if (previous) {
+    stops.push(
+      previous.serve({
+        session,
+        saved: session.savedPreviousAccount,
+        pipeline,
+        savings: work?.savings ?? null,
+      }),
+    )
+  }
   const railPending = memoryStore<RailPending>(undefined)
   const sipaAddresses =
     sipaKeys &&
@@ -289,23 +474,23 @@ export function sessionTasks(
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
-      identity: core.identity,
+      identity: session.identity,
       railPending: railPending.readonly,
       wakeBroadcasts,
       wake,
     })
   const { onIdle, ...broadcasting } = deps.broadcasts
-  const registrationPayloads: RegistrationPayloads = new Map()
   const registrationBroadcasts = {
     registrationPayloads,
     sipaDeposits,
-    nameClaims: core.nameClaims,
-    registrations: core.registrations,
-    accountRecord: core.accountRecord,
+    nameClaims: session.nameClaims,
+    registrations: session.registrations,
+    accountRecord: session.accountRecord,
     namespace,
     database: deps.database,
     device: deps.device,
-    identity: core.identity,
+    identity: session.identity,
+    auth: session.auth,
     signup: page.signup,
   }
   const registrationReads = resource(
@@ -313,18 +498,18 @@ export function sessionTasks(
     { from: [], lazy: true, backoff: "manual" },
     () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
   )
-  const detection = registrationDetection(core.registrations, registrationReads)
+  const detection = registrationDetection(session.registrations, registrationReads)
   const entering = registrationIdentity({
-    registrations: core.registrations,
+    registrations: session.registrations,
     sipaDeposits,
-    identity: core.identity,
+    identity: session.identity,
     signedIn: () => {
       const { storageId, msk } = deps.device.get()
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps, identity),
   })
-  const seeding = { ...registrationBroadcasts, auth: deps.auth, config: getConfig }
+  const seeding = { ...registrationBroadcasts, config: getConfig }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
@@ -332,12 +517,12 @@ export function sessionTasks(
   const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
-    await core.registrations.confirmTag(record.sipaAddress)
+    await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
   const entry = registrationEntry({
     ...pricing,
-    registrations: core.registrations,
+    registrations: session.registrations,
     sipaDeposits,
     withdrawals,
     registrationRecovery: recovery,
@@ -347,7 +532,8 @@ export function sessionTasks(
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...broadcasting,
     executors: (wallet) => ({
-      ...broadcasting.executors(wallet),
+      rotation: rotationExecutor(wallet, getConfig(), session),
+      slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
         getConfig(),
@@ -356,12 +542,12 @@ export function sessionTasks(
       ),
     }),
     wallet,
+    db,
     store: sipaDeposits,
-    operations: deps.operations,
+    operations: session.operations,
     txState: broadcastState,
-    scope: namespace.id,
   })
-  const { operations } = deps
+  const { operations } = session
   // They need the page's wallet: demo mode has none, so they never run.
   const tasks = [
     broadcasts.task,
@@ -373,24 +559,23 @@ export function sessionTasks(
       ? [
           registrationRederive({ wallet }, seeding),
           registrationHeal({ wallet }, seeding),
-          sponsoredRail({ wallet, account, contractService }, railPending),
+          sponsoredRail({ wallet, account, contractService }, railPending, session),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
       wallet,
-      activity,
+      transfers,
       withdrawals,
-      tracker: core.withdrawalTracker,
+      operations,
+      tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     }),
     operationsSettle({ wallet, operations }),
     interruptedSweep({
       wallet,
-      db,
-      activity,
       withdrawals,
       operations,
       activeSince: () => deps.activeSince,
@@ -411,22 +596,24 @@ export function sessionTasks(
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
-      stops.push(onIdle(() => void wake(broadcasts.task)))
+      stops.push(
+        onIdle(() => void wake(broadcasts.task)),
+        followProving(session.operations),
+        watchWithdrawReports({
+          withdrawals,
+          funnel: session.withdrawFunnel,
+          claims: session.owedClaims,
+        }),
+      )
     },
     views: open,
     services: {
       signup: page.signup,
       pastUser: page.pastUser,
+      claims: page.claims,
       onboardingMock: page.onboardingMock,
       demoDepositAddress: page.demoDepositAddress,
-      /** This page sends the address's broadcast itself: the task leaves it until released. */
-      holdBroadcast(address: string) {
-        const release = broadcasts.hold(address)
-        return () => {
-          release()
-          void wake(broadcasts.task)
-        }
-      },
+      holdBroadcast,
       /**
        * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
        * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
@@ -463,12 +650,14 @@ export function sessionTasks(
           tokenMetadata: (token) => tokenMetadata(config, token),
           displayFacts: loadDepositDisplayFacts,
           balance: readL1DepositTokenBalance,
-          l1Clients: getL1Clients,
+          l1Clients: (chainId, from) => getL1Clients(page.wagmi, chainId, from),
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
       /** Null for a visitor; its value is null without a sUSDS deployment. */
       savings: work?.savings ?? null,
+      /** The sent links' rescan and claim sweep. */
+      paylinkSweep: work?.paylinks ?? NO_SWEEP,
     },
     close() {
       for (const stop of stops) stop()
@@ -485,8 +674,32 @@ export function sessionTasks(
   }
 }
 
+type Services = ReturnType<typeof sessionTasks>["services"]
+
 declare module "../session/session" {
   interface SessionParts {
     features: ReturnType<typeof sessionTasks>
+  }
+  /** Each by name: a `Pick` of the session resolves without building these services' types. */
+  interface Session extends RegistrationPricing {
+    signup: Services["signup"]
+    pastUser: Services["pastUser"]
+    claims: Services["claims"]
+    onboardingMock: Services["onboardingMock"]
+    demoDepositAddress: Services["demoDepositAddress"]
+    holdBroadcast: Services["holdBroadcast"]
+    oweRegistrationBroadcast: Services["oweRegistrationBroadcast"]
+    registrationPayloads: Services["registrationPayloads"]
+    confirmTag: Services["confirmTag"]
+    registrationRecovery: Services["registrationRecovery"]
+    fundingTransfers: Services["fundingTransfers"]
+    railPending: Services["railPending"]
+    sipaKeys: Services["sipaKeys"]
+    sipaDiscovery: Services["sipaDiscovery"]
+    sipaAddresses: Services["sipaAddresses"]
+    sipaPipeline: Services["sipaPipeline"]
+    fundDeposit: Services["fundDeposit"]
+    savings: Services["savings"]
+    paylinkSweep: Services["paylinkSweep"]
   }
 }
