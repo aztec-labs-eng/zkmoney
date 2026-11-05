@@ -289,7 +289,10 @@ function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
             return
           }
           readCapped(response, bodyLimit, (error, body) => {
-            if (error) return reject(error)
+            if (error) {
+              request.destroy()
+              return reject(error)
+            }
             const ok = status >= 200 && status < 300
             resolve({ status, ok, json: async () => JSON.parse(body.toString("utf8")) })
           })
