@@ -160,7 +160,7 @@ beforeEach(() => {
   closeSession()
   // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
-  page.contractService = () => fixed("contractService", {} as never)
+  page.contractService = fixed("contractService", {} as never)
   page.config = h.config as never
   assignReads(page.chain, {
     otherManifestSources: h.otherSources,

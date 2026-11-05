@@ -6,13 +6,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import {
-  memoryStore,
-  resource,
-  setActiveGenerationNode,
-  type ReadonlyStore,
-  type Resource,
-} from "@obsidion/front-core"
+import { memoryStore, resource, type ReadonlyStore, type Resource } from "@obsidion/front-core"
 import { ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import { fireEvent } from "../lib/analytics"
@@ -116,7 +110,6 @@ export const createWallet =
 async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   try {
     const wallet = await create(node, target, barretenbergWasm())
-    setActiveGenerationNode(wallet.node)
     fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
@@ -132,38 +125,35 @@ async function boot(node: AztecNode, target: PxeTarget, create: CreateWallet) {
   }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const demanded = memoryStore(false)
-/** A screen asked for the wallet. */
-export const walletDemanded: ReadonlyStore<boolean> = demanded.readonly
-
-/** Stands in on a page whose tab opened no store: demo mode boots no wallet, so it stays pending. */
-const NO_WALLET = resource(
-  "wallet",
-  { from: [], lazy: true, backoff: "manual" },
-  () => new Promise<ObsidionWallet>(() => {}),
-)
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let page: Resource<ObsidionWallet> | undefined
-
-/** Builds the page's wallet over the active tab's store; the first call wins. */
-export function startPageWallet(
-  node: AztecNode,
-  target: PxeTarget,
-  create: CreateWallet,
-): Resource<ObsidionWallet> {
-  if (page) return page
-  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, () =>
-    boot(node, target, create),
-  )
-  page = {
-    ...built,
-    demand() {
-      demanded.set(true)
-      built.demand()
-    },
-  }
-  return page
+/** The page's wallet, the no-wallet stand-in until the active tab opens its store. */
+export interface PageWallet {
+  /** Pending until `openWallet`: demo mode opens none. */
+  wallet: Resource<ObsidionWallet>
+  /** A screen asked for the opened wallet. */
+  walletDemanded: ReadonlyStore<boolean>
+  /** Builds the wallet over the active tab's store; the first call wins. */
+  openWallet(node: AztecNode, target: PxeTarget, create: CreateWallet): void
 }
 
-export const pageWallet = (): Resource<ObsidionWallet> => page ?? NO_WALLET
+/** A demand before the store opens boots nothing, even once it opens. */
+export function createPageWallet(): PageWallet {
+  const demanded = memoryStore(false)
+  let opened: (() => Promise<ObsidionWallet | undefined>) | undefined
+  const built = resource("wallet", { from: [], lazy: true, backoff: "manual" }, async () =>
+    opened?.(),
+  )
+  return {
+    wallet: {
+      ...built,
+      demand() {
+        if (!opened) return
+        demanded.set(true)
+        built.demand()
+      },
+    },
+    walletDemanded: demanded.readonly,
+    openWallet(node, target, create) {
+      opened ??= () => boot(node, target, create)
+    },
+  }
+}

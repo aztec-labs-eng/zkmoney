@@ -23,7 +23,7 @@ import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import type { WebWalletConfig } from "../../config/env"
+import type { BootPage } from "../../ui/PxeBoot"
 import {
   clearTicketSignup,
   peekTicketSignup,
@@ -305,7 +305,7 @@ export function PaylinkVisitorScreen({
   let page: ReactNode
   if (tracking) {
     page = (
-      <InvitationChrome actions={bell} config={config}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <p className="ww-invite-modal-foot">
@@ -340,7 +340,7 @@ export function PaylinkVisitorScreen({
     // A closed link has nothing to offer: the message is the whole page. A link this browser is
     // cashing out reads as claimed once the burn lands, so that sheet stays up until it resolves.
     page = (
-      <InvitationChrome actions={bell} config={config}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
         </div>
@@ -361,7 +361,7 @@ export function PaylinkVisitorScreen({
       : "Slower. Public onchain payment."
     const externalPending = !error && (checking || (!unreadable && !countdown && !deps))
     page = (
-      <InvitationChrome actions={bell} config={config}>
+      <InvitationChrome actions={bell} page={session.page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
           {summary}
           <VisitorChoices
@@ -441,7 +441,7 @@ export function PaylinkVisitorScreen({
     )
   } else {
     page = (
-      <InvitationChrome actions={bell} config={config}>
+      <InvitationChrome actions={bell} page={session.page}>
         <PaylinkOnboardingScreen embedded inviteHeader={summary} />
       </InvitationChrome>
     )
@@ -486,17 +486,17 @@ export function PaylinkVisitorPending({
   offer,
   bell,
   onLogIn,
-  config,
+  page,
 }: {
   link: PaymentLink
   /** The network's ticket offer, once read. */
   offer: GoldenTicketOffer | null | undefined
   bell: ReactNode
   onLogIn: () => void
-  config: WebWalletConfig
+  page: BootPage
 }) {
   return (
-    <InvitationChrome actions={bell} config={config}>
+    <InvitationChrome actions={bell} page={page}>
       <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
         <VisitorSummary link={link} statusSettled={false} noVoucher={false} />
         {link.status === "unclaimed" && (

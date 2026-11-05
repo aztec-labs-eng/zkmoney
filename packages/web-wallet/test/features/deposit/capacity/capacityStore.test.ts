@@ -5,7 +5,8 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../../support/fakeReads"
-import type { PageFacts } from "../../../../src/session/pageChain"
+import { memoryStore, type ResourceState } from "@obsidion/front-core"
+import type { Session } from "../../../../src/session/session"
 
 const CHAIN = 11155111
 const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
@@ -64,7 +65,9 @@ const tuple = vi.hoisted(() => ({
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
 const fetchFailed = new Error()
-const page: PageFacts = {
+/** The page wallet: pending until a test boots it. */
+const wallet = memoryStore<ResourceState<{ node: unknown }>>({ status: "pending" })
+const page = {
   config,
   chain: fakeReads({
     oxideTuple: async () => {
@@ -88,9 +91,14 @@ const page: PageFacts = {
       },
     }),
   }),
-} as never
+} as unknown as Pick<Session["page"], "config" | "chain" | "capacity">
 
-const load = () => import("../../../../src/features/deposit/capacityStore")
+/** The module over fresh mocks, and a page registry over it. */
+const load = async () => {
+  const { capacityRegistry } = await import("../../../../src/features/deposit/capacityRegistry")
+  page.capacity = capacityRegistry(config as never, wallet as never)
+  return import("../../../../src/features/deposit/capacityStore")
+}
 const key = (portal: string, chainId = CHAIN) => ({ chainId, portal, token: TOKEN } as never)
 
 // The first load compiles the SDK bundle, which can take longer than one test's timeout.
@@ -98,6 +106,7 @@ beforeAll(() => load(), 60_000)
 
 beforeEach(() => {
   vi.resetModules()
+  wallet.set({ status: "pending" })
   reads.length = 0
   client.blockAgeSeconds = 0n
   nodes.preBoot = makeNode()
@@ -192,9 +201,7 @@ describe("capacityStore", () => {
   })
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
-    const { setActiveGenerationNode } = await import("@obsidion/front-core")
     const { createNode } = await import("@obsidion/sdk")
-    setActiveGenerationNode(undefined)
     const { depositCapacityStore } = await load()
     const store = depositCapacityStore(page, key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
@@ -203,9 +210,8 @@ describe("capacityStore", () => {
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
 
     const booted = makeNode()
-    setActiveGenerationNode(booted as never)
+    wallet.set({ status: "ready", value: { node: booted } })
     expect((await store.retry()).status).toBe("fresh")
     expect(booted.getSyncedL1Timestamp).toHaveBeenCalled()
-    setActiveGenerationNode(undefined)
   })
 })

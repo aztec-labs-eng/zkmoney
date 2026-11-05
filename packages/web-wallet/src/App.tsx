@@ -140,21 +140,20 @@ function createAppServices(
 /** The PXE and the contract service are up. Demo mode never boots a PXE, so it has no service. */
 function useBootReady(): boolean {
   const session = useSession()
-  const { bootStatus } = usePxeBoot(session.page.config)
-  // eslint-disable-next-line local/held-service -- ZKM-1852
+  const { bootStatus } = usePxeBoot(session.page)
   const contractService = useResource(session.contractService)
   return bootStatus === "ready" && (Boolean(contractService) || isDemoMode())
 }
 
 /** Holds a surface until the PXE and the contract service are up, starting a boot that waits. */
 export function BootHold() {
-  const { config } = useSession().page
-  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot(config)
+  const { page } = useSession()
+  const { bootStatus, bootError, retryBoot, demandBoot } = usePxeBoot(page)
   const ready = useBootReady()
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(demandBoot, [demandBoot])
   if (bootStatus === "error")
-    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={config} />
+    return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
   if (!ready) return <BootSplash />
   return <Outlet />
 }
@@ -347,9 +346,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 <ProfilePanel />
               </Suspense>
             )}
-            <PxeBootProvider pxeBoot={activeTab.pxeBoot} config={page.config}>
+            <PxeBootProvider pxeBoot={activeTab.pxeBoot} page={page}>
               <AppRouter preBoot={boot.page.preBoot}>
-                <BootDemand />
+                <BootDemand wallet={page.wallet} />
                 {/* L1 address screening (withdraw recipient, deposit EOA, registration payer) on every route. */}
                 <ScanNavigationProvider>
                   <ScreeningProvider screener={services.screener}>

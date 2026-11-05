@@ -14,19 +14,20 @@ import {
 } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import type { Session } from "../../session/session"
 import { depositCapacityStore } from "./capacityStore"
 
 /** Undefined in demo mode, which has no L1 chain to read. */
 export function sipaProcessingObserver(
-  { config, chain }: PageFacts,
+  page: Pick<Session["page"], "config" | "chain" | "capacity">,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver | undefined {
   if (import.meta.env.DEV && isDemoMode()) return undefined
+  const { config, chain } = page
   let client: ReturnType<typeof l1PublicClient> | undefined
   return createSipaProcessingObserver({
     deposits,
-    capacity: (key) => depositCapacityStore({ config }, key),
+    capacity: (key) => depositCapacityStore(page, key),
     readTerms: async (route) =>
       readSipaPortalTerms((client ??= l1PublicClient(config)), {
         ...route,

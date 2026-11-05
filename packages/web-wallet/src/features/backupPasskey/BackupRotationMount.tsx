@@ -16,7 +16,7 @@ export function BackupRotationMount(): null {
   const session = useSession()
   // eslint-disable-next-line local/held-service -- ZKM-1852
   const obsidionWallet = useResource(session.wallet)
-  const booted = usePxeBoot(session.page.config).bootStatus === "ready"
+  const booted = usePxeBoot(session.page).bootStatus === "ready"
   const { milestones, identity, backupRotations, pace } = session
   const ready = useAfter(milestones, AFTER)
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

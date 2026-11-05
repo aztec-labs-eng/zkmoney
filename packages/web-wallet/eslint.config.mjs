@@ -27,6 +27,7 @@ export default migrated({
     "src/features/deposit/sipaProcessing.ts",
     "src/features/deposit/sipaRail.ts",
     "src/features/deposit/sipaTasks.ts",
+    "src/features/deposit/capacityRegistry.ts",
     "src/features/identity/logout.ts",
     "src/features/identity/signOut.ts",
     "src/features/migration/residualNotes.ts",

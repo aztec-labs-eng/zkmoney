@@ -15,6 +15,7 @@ import {
   memoryStore,
   type ReadonlyStore,
   type Store,
+  type PortalCapacityRegistry,
   type Resource,
   type TeeSignerSource,
   valueOf,
@@ -72,7 +73,9 @@ import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
 import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pagePace } from "../platform/pagePace"
-import { pageWallet } from "../platform/wallet"
+import { createPageWallet, type PageWallet } from "../platform/wallet"
+import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
+import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { wagmiConfig } from "../session/wagmi"
 import type { PageChain } from "../session/pageChain"
 import { createPageChain, type PrimedReads } from "./pageChain"
@@ -105,7 +108,7 @@ async function seedTokenRow(network: Network, token: TokenService, rows: Persist
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page extends PageSessions {
+export interface Page extends PageSessions, PageWallet {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
@@ -130,7 +133,9 @@ export interface Page extends PageSessions {
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
-  contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
+  contractService: Resource<ContractService>
+  capacity: PortalCapacityRegistry
+  activeTab: ActiveTabHold
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -189,11 +194,17 @@ export function openPage(
       l1Chain: config.l1Chain,
       transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
       connect: (fleet, portal) => readyValue(chain.connectFleetSigner(fleet, portal)),
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      oxideClient: () => valueOf(page.contractService(pageWallet()))?.getOxideClient(),
+      oxideClient: () => valueOf(contractService)?.getOxideClient(),
     }))
-  // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
-  const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
+  const wallet = createPageWallet()
+  const contractService = contractServiceResource({
+    wallet: wallet.wallet,
+    network: config.network,
+    storage: new BrowserContractServiceStorage(config.network),
+    options: contractServiceOptions,
+    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
+    registerSponsorFpc: false,
+  })
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
   const page: Page = {
@@ -231,21 +242,10 @@ export function openPage(
       refresh: () => oxideSigner().refresh?.(),
     },
     wagmi,
-    contractService(wallet) {
-      let service = contractServices.get(wallet)
-      if (!service) {
-        service = contractServiceResource({
-          wallet,
-          network: config.network,
-          storage: new BrowserContractServiceStorage(config.network),
-          options: contractServiceOptions,
-          // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-          registerSponsorFpc: false,
-        })
-        contractServices.set(wallet, service)
-      }
-      return service
-    },
+    ...wallet,
+    contractService,
+    capacity: capacityRegistry(config, wallet.wallet),
+    activeTab: { attempts: 0 },
     sipaProcessingObserver: (deposits) => sipaProcessingObserver(page, deposits),
     ...dev,
   }
@@ -256,8 +256,6 @@ export function openPage(
 export const pageSessionDeps =
   (page: Page): PageSessionDeps =>
   (namespace, handoff) => {
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    const wallet = pageWallet()
     return {
       namespace,
       database: page.database,
@@ -265,8 +263,8 @@ export const pageSessionDeps =
       device: page.device,
       sessionLock: page.sessionLock,
       leaving: page.leaving,
-      wallet,
-      contractService: page.contractService(wallet),
+      wallet: page.wallet,
+      contractService: page.contractService,
       visible: page.visible,
       pace: page.pace,
       catchUp: syncCatchUp,
