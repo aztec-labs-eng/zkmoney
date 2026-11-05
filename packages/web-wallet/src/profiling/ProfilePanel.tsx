@@ -20,6 +20,7 @@ import { createPortal } from "react-dom"
 import { useResource } from "@obsidion/front-core"
 import { profiler, type ProfileReport, type ProfileRecord, type Category } from "./index"
 import { useSession } from "../session/session"
+import { useDomEffect } from "../ui/useDomEffect"
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -334,7 +335,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
 
   // ── Resize observer ────────────────────────────────────────────────────────
 
-  useEffect(() => {
+  useDomEffect(() => {
     const el = outerRef.current
     if (!el) return
     const ro = new ResizeObserver((entries) => setViewportW(entries[0].contentRect.width))
@@ -365,7 +366,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
 
   // ── Draw label canvas (virtualized: vertical scroll offset applied) ───────
 
-  useEffect(() => {
+  useDomEffect(() => {
     const canvas = labelCanvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext("2d")
@@ -441,7 +442,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
 
   // ── Draw chart canvas (virtualized: viewport-sized, drawing translated) ──
 
-  useEffect(() => {
+  useDomEffect(() => {
     const canvas = chartCanvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext("2d")
@@ -1015,7 +1016,7 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
 function ProfilePage({ report, onClose }: { report: ProfileReport; onClose: () => void }) {
   const [minDuration, setMinDuration] = useState(0.5)
 
-  useEffect(() => {
+  useDomEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose()
     }

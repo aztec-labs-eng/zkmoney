@@ -74,6 +74,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -163,7 +164,7 @@ function ContactDetail() {
   const routeVisit = useRef(0)
   // Only a new message scrolls the chat to its end.
   const latestMessage = messages.at(-1)?.id
-  useEffect(() => {
+  useDomEffect(() => {
     const el = chatBody.current
     if (phone) {
       const footer = chatFooter.current
@@ -176,7 +177,7 @@ function ContactDetail() {
   const requestAmountError = amountError(requestDraft?.amount ?? "")
   const requestAmountInvalid = Boolean(requestAmountError)
   const requesting = Boolean(requestDraft)
-  useEffect(() => {
+  useDomEffect(() => {
     if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
   }, [phone, requesting, requestAmountInvalid])
   // The keyboard covers the page's foot, so the page needs room below the form to scroll it clear.

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef } from "react"
+import { useEffect, useState, useRef } from "react"
 import {
   Icon,
   LiquidGlassPill,
@@ -73,6 +73,7 @@ import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDomLayoutEffect } from "../../useDomEffect"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
@@ -134,7 +135,7 @@ function QuickActions() {
   // row snapped to; Chromium then re-snaps to that same slide, which is now the last. Lead with
   // the first slide whenever the set changes.
   const slideSet = slides.map((slide) => slide.id).join()
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     if (row.current) row.current.scrollLeft = 0
   }, [slideSet])
   const scrollRow = (views: number) =>

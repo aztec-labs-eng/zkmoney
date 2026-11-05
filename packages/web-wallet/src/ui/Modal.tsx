@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
+import { createContext, useCallback, useContext, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { extensionAnswersPasskeys, onPasskeyRequest } from "@obsidion/passkey-web"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
+import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -19,7 +20,7 @@ export function ModalSuspension({ suspended, children }: { suspended: boolean; c
     else modal.resume()
     return () => { modals.current.delete(modal) }
   }, [])
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     active.current = suspended
     // Close from the top down; reopen in original show order so nested sheets stay on top.
     const stack = [...modals.current]
@@ -103,7 +104,7 @@ function useDialogFocus() {
   const opened = useRef(false)
   const paused = useRef(false)
   const cleanupCloseEvents = useRef(0)
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     closing.current = false
     const dialog = overlay.current
     return () => {
@@ -125,7 +126,7 @@ function useDialogFocus() {
     }
   }, [])
   // Previous passive cleanups (including the menu) restore their opener before this capture.
-  useEffect(() => {
+  useDomEffect(() => {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return
     opener.current = document.activeElement
@@ -198,7 +199,7 @@ export function ModalFrame({ label, role = "dialog", onClose, overlayClassName, 
 }) {
   const { overlay, closing, opened, paused, cleanupCloseEvents, suspended } = useDialogFocus()
   useKeyboardInset(overlay)
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
     if (!suspended && !paused.current && opened.current && dialog?.isConnected && !dialog.open && !closing.current) {

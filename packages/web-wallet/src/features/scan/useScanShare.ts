@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ScanDestination, ScanResult } from "./scanPayload"
+import { useDomEffect } from "../../ui/useDomEffect"
 
 type Surface = "scan" | "share"
 interface Session {
@@ -43,7 +44,7 @@ export function useScanShare(options: Options) {
       publish(null)
     }
   }, [session, visible, publish])
-  useEffect(() => {
+  useDomEffect(() => {
     if (visible || !focusAfterClose.current) return
     const request = focusAfterClose.current
     focusAfterClose.current = null

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import arrow from "../../../assets/onboarding/landing-arrow.svg"
 import savingsArt from "../../../assets/onboarding/landing-savings.webp"
 import withdrawArt from "../../../assets/onboarding/landing-withdraw.webp"
@@ -6,6 +6,7 @@ import chainsArt from "../../../assets/onboarding/landing-withdraw-chains.webp"
 import paylinksArt from "../../../assets/onboarding/landing-paylinks.webp"
 import { apyPercent } from "../../savings/EarningsCalculator"
 import { useLiveSavingsApy } from "../../savings/savingsGateway"
+import { useDomEffect } from "../../../ui/useDomEffect"
 
 const CARDS: {
   eyebrow: string
@@ -161,7 +162,7 @@ function useFitZoom() {
   const fit = () =>
     Math.min((window.innerHeight - LANDING_CHROME_HEIGHT) / 577, (window.innerWidth * 0.45) / 549)
   const [zoom, setZoom] = useState(fit)
-  useEffect(() => {
+  useDomEffect(() => {
     const onResize = () => setZoom(fit())
     window.addEventListener("resize", onResize)
     return () => window.removeEventListener("resize", onResize)

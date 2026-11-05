@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { Modal } from "../../ui/Modal"
 import { createScanHandoff } from "./scanHandoff"
 import type { ScanDestination, ScanResult } from "./scanPayload"
 import { useQrCamera } from "./useQrCamera"
+import { useDomLayoutEffect } from "../../ui/useDomEffect"
 import "./scanner.css"
 
 export interface ScannerModalProps {
@@ -36,7 +37,7 @@ export function ScannerModal(props: ScannerModalProps) {
     void handoff.current?.submit(payload)
   })
 
-  useLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     // A removed retry, torch or camera selector must not leave keyboard focus behind the dialog.
     if (!leaving.current && document.activeElement === document.body) closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])

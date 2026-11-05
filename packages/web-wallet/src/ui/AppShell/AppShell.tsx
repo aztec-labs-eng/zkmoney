@@ -38,6 +38,7 @@ import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
+import { useDomEffect } from "../useDomEffect"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -265,7 +266,7 @@ export function SidebarLayout({
   }, [notificationsOpen])
   // The phone header sticks once the page scrolls past its top padding.
   const [stuck, setStuck] = useState(false)
-  useEffect(() => {
+  useDomEffect(() => {
     const scroller = main.current
     if (!phone || !scroller) return
     const update = () => setStuck(scroller.scrollTop > 8)
