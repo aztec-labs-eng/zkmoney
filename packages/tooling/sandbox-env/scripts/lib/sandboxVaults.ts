@@ -30,6 +30,8 @@ export interface SandboxVault {
   /** `vault` when absent. */
   kind?: PositionKind
   name: string
+  /** What a token position shows as, such as ETH for WETH; the token's own symbol when absent. */
+  symbol?: string
   riskText: string
   conversion: PositionConversion
   share: VaultShare
@@ -39,13 +41,13 @@ export interface SandboxVault {
   path?: string
 }
 
-/** The feature key the deploy names a vault by: its feature is `fea-<key>-<label>`. */
-export const vaultFeatureKey = (vault: Pick<SandboxVault, "tag" | "kind">) =>
+/** The feature key the deploy names a position by: its feature is `fea-<key>-<label>`. */
+export const positionFeatureKey = (vault: Pick<SandboxVault, "tag" | "kind">) =>
   `${vault.kind ?? "vault"}-${vault.tag}`
 
 /** A vault's share bridge, when the deploy made one, and its position feature. */
 export interface VaultPosition {
-  /** {@link vaultFeatureKey}. */
+  /** {@link positionFeatureKey}. */
   key: string
   bridge?: Omit<SandboxBridgeOutputs, BridgePeriphery>
   feature: SandboxFeature
@@ -78,10 +80,8 @@ export function readSandboxVaults(path = SANDBOX_VAULTS_PATH): SandboxVault[] {
 }
 
 function sandboxVault(entry: unknown, where: string): SandboxVault {
-  const { tag, kind, name, riskText, conversion, share, priceFeed, path } = (entry ?? {}) as Record<
-    string,
-    unknown
-  >
+  const { tag, kind, name, symbol, riskText, conversion, share, priceFeed, path } = (entry ??
+    {}) as Record<string, unknown>
   const fail = (what: string): never => {
     throw new Error(`${where}: ${what}`)
   }
@@ -92,6 +92,7 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
   }
   if (path !== undefined && typeof path !== "string") fail(`path ${String(path)}`)
   if (typeof name !== "string" || !name) fail("name is missing")
+  if (symbol !== undefined && !(typeof symbol === "string" && symbol)) fail("symbol is blank")
   if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
   if (!POSITION_CONVERSIONS.includes(conversion as PositionConversion)) {
     fail(`conversion ${String(conversion)} is none of ${POSITION_CONVERSIONS.join(", ")}`)
@@ -126,7 +127,7 @@ export async function deployVaultPositions(params: {
 }): Promise<VaultPosition[]> {
   const positions: VaultPosition[] = []
   for (const vault of params.vaults) {
-    const key = vaultFeatureKey(vault)
+    const key = positionFeatureKey(vault)
     const priceFeed =
       vault.priceFeed && (await (params.priceFeed?.(vault.priceFeed) ?? vault.priceFeed))
     const feature = (position: string): SandboxFeature => ({

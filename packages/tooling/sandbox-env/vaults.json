@@ -93,6 +93,7 @@
     "tag": "eth",
     "kind": "token",
     "name": "ETH",
+    "symbol": "ETH",
     "riskText": "ETH's price moves against the dollar: a move out returns what the ETH is worth then, less the swap.",
     "conversion": "UniswapV3",
     "share": {

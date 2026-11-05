@@ -34,6 +34,7 @@ describe("readSandboxVaults", () => {
     const refused = (entry: object) => () => readSandboxVaults(listFile([{ ...MOCK, ...entry }]))
     expect(refused({ tag: "Sv_DAI" })).toThrow(/not kebab-case/)
     expect(refused({ name: "" })).toThrow(/name is missing/)
+    expect(refused({ symbol: "" })).toThrow(/symbol is blank/)
     expect(refused({ conversion: "Curve" })).toThrow(/conversion Curve/)
     expect(refused({ share: { mock: "a", bridge: "b" } })).toThrow(/share must be/)
     expect(refused({ share: { address: "0x12" } })).toThrow(/share must be/)

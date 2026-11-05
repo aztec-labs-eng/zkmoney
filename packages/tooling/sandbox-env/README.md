@@ -104,14 +104,14 @@ cd packages/tooling/sandbox-env
 pnpm positions list                              # 5 s; gauntlet-dai-core and sky are `ready`
 pnpm positions account create                    # 5 s; prints the account address
 pnpm positions account fund --amount 100         # 8 s; DAI 100
-pnpm positions add --vault gauntlet-dai-core --amount 20         # 30 s; prints the move, phase `claimed`, then DAI 80 and the shares
-pnpm positions withdraw --vault gauntlet-dai-core --amount all   # 35 s; DAI back, less two relayer tips
-pnpm positions add --vault sky --amount 20       # 35 s; route daiToUsds -> erc4626Deposit -> portalDeposit
-pnpm positions withdraw --vault sky --amount all # 40 s
+pnpm positions add --to gauntlet-dai-core --amount 20           # 30 s; prints the move, phase `claimed`, then DAI 80 and the shares
+pnpm positions withdraw --from gauntlet-dai-core --amount all   # 35 s; DAI back, less two relayer tips
+pnpm positions add --to sky --amount 20          # 35 s; route daiToUsds -> erc4626Deposit -> portalDeposit
+pnpm positions withdraw --from sky --amount all  # 40 s
 pnpm positions moves                             # every move with its L2 burn, L1 release and phase
 ```
 
-A round trip of 20 DAI costs about 0.5 DAI in relayer tips. `--account <alias>` keeps several accounts; `sandbox:down --wipe` drops them with the chain.
+A round trip of 20 DAI costs about 0.5 DAI in relayer tips. `balance`, `moves` and `add-bridge` take `--position <tag>`; `--vault <tag>` still works in place of any of these flags. `--account <alias>` keeps several accounts; `sandbox:down --wipe` drops them with the chain.
 
 The web wallet runs against the same stack: run the `pnpm dev` lines that `sandbox:up` prints and open http://localhost:5173 (passkeys need `localhost`). To fund it, copy the deposit address from its Deposit screen and run `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount 100`, which mints real DAI. The wallet has no vault-move screens; moves are CLI only.
 
@@ -125,20 +125,20 @@ To add a vault, add one entry to `vaults.json` and restart from `sandbox:down --
 
 ### Token positions: ETH and WBTC
 
-A row with `"kind": "token"` is a plain token on its own bridge, with no vault step: `share.address` is the token, `priceFeed` its Chainlink USD feed and `path` the Uniswap v3 pool hops from USDC (`<fee>` or `<fee>:<token>:<fee>`). Its feature is `fea-token-<tag>-<label>`. A move in buys USDC from the LitePSM and swaps it along `path`; a move out swaps back to DAI. Each swap's `minOut` is the feed's price less 2%. WBTC is the same shape as ETH with other values:
+A row with `"kind": "token"` is a plain token on its own bridge, with no vault step: `share.address` is the token, `symbol` what it shows as (the token's own symbol when absent), `priceFeed` its Chainlink USD feed and `path` the Uniswap v3 pool hops from USDC (`<fee>` or `<fee>:<token>:<fee>`). Its feature is `fea-token-<tag>-<label>`. A move in buys USDC from the LitePSM and swaps it along `path`; a move out swaps back to DAI. Each swap's `minOut` is the feed's price less 2%. WBTC is the same shape as ETH with other values:
 
 ```json
-{ "tag": "eth", "kind": "token", "name": "ETH", "riskText": "…", "conversion": "UniswapV3", "share": { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }, "priceFeed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", "path": "500" }
+{ "tag": "eth", "kind": "token", "name": "ETH", "symbol": "ETH", "riskText": "…", "conversion": "UniswapV3", "share": { "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }, "priceFeed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", "path": "500" }
 { "tag": "wbtc", "kind": "token", "name": "Bitcoin", "riskText": "…", "conversion": "UniswapV3", "share": { "address": "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" }, "priceFeed": "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c", "path": "3000" }
 ```
 
 The wrapped native token also moves as native ETH at its edges, through the `multi_step` feature's WETH adapter:
 
 ```shell
-pnpm positions account fund --vault eth --amount 0.01                 # wraps a dev account's ETH and deposits it into the WETH portal
-pnpm positions withdraw --vault eth --amount all --to <L1 address>    # unwrapWeth on the executor: the address receives ETH, less the relayer tip
-pnpm positions add --vault wbtc --amount 20                           # 20 DAI into WBTC: psmBuyGem -> uniswapV3ExactIn -> portalDeposit
-pnpm positions withdraw --vault wbtc --amount all
+pnpm positions account fund --to eth --amount 0.01                     # wraps a dev account's ETH and deposits it into the WETH portal
+pnpm positions withdraw --from eth --amount all --to-l1 <L1 address>   # unwrapWeth on the executor: the address receives ETH, less the relayer tip
+pnpm positions add --to wbtc --amount 20                               # 20 DAI into WBTC: psmBuyGem -> uniswapV3ExactIn -> portalDeposit
+pnpm positions withdraw --from wbtc --amount all
 ```
 
 The relayer tip of a move out is in the token, priced at its feed. Oxide's relayer values any token without `asset()` at one USD, so only a relayer that relays at a loss, as the sandbox's does, takes it.

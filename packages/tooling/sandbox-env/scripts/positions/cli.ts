@@ -1,20 +1,22 @@
 /**
- * Moves a sandbox zk.money account's DAI into a savings vault by name, and back, through
- * front-core's Positions service.
+ * Moves a sandbox zk.money account's DAI into a position by name, and back, through front-core's
+ * Positions service. A position is a vault's shares or a plain token, each on its own bridge.
  *
  * Usage: pnpm --filter @obsidion/sandbox-env positions <command>
- *   list                                     vaults.json's vaults and whether each can be moved into
+ *   list                                     vaults.json's positions and whether each can be moved into
  *   account create [--replace]               the account the other commands use
  *   account fund --amount <DAI>              deposits sandbox DAI to it
- *   balance [--vault <name>]                 its DAI and vault shares, the shares valued in their asset
- *   add --vault <name> --amount <DAI>        moves DAI into the vault
- *   withdraw --vault <name> --amount <shares|all>
- *                                            moves the vault's shares back to DAI
- *   moves [--vault <name>]                   settles what it can, then lists the moves
- *   recover --vault <name> --id <id> [--to <address>]
+ *   account fund --to <name> --amount <n>    wraps ETH into the wrapped native token's position
+ *   balance [--position <name>]              its DAI and positions, each in its presented unit
+ *   add --to <name> --amount <DAI>           moves DAI into the position
+ *   withdraw --from <name> --amount <n|all> [--to-l1 <address>]
+ *                                            moves the position back to DAI, or with --to-l1 the
+ *                                            wrapped native token to an L1 address as ETH
+ *   moves [--position <name>]                settles what it can, then lists the moves
+ *   recover --from <name> --id <id> [--to-l1 <address>]
  *                                            takes a move back while its route reverts
- *   add-bridge --vault <name>                says what a vault without a share bridge needs
- * A vault's name is its `vaults.json` tag. Every command takes --account <alias> (default
+ *   add-bridge --position <name>             says what a position without a bridge needs
+ * A position's name is its `vaults.json` tag. Every command takes --account <alias> (default
  * `default`); add, withdraw and moves take --wait <s> (default 300), how long to settle before
  * returning.
  */
@@ -25,7 +27,7 @@ import { selectPositionMoveState, WalletError } from "@obsidion/front-core/posit
 import type { WithdrawalRecord } from "@obsidion/front-core/positions"
 import { positionFeatures } from "@obsidion/core/oxide"
 import { readTokenPrice, VaultCapacityError } from "@obsidion/sdk"
-import { erc20Abi, formatUnits, parseUnits } from "viem"
+import { erc20Abi, erc4626Abi, formatUnits, parseUnits } from "viem"
 import type { Address, PublicClient } from "viem"
 import { readSandboxVaults } from "../lib/sandboxVaults.js"
 import type { SandboxVault } from "../lib/sandboxVaults.js"
@@ -40,13 +42,17 @@ const DEFAULT_WAIT_S = 300
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    account: { type: "string", default: "default" },
-    vault: { type: "string" },
-    amount: { type: "string" },
-    id: { type: "string" },
-    to: { type: "string" },
-    wait: { type: "string" },
-    replace: { type: "boolean", default: false },
+    "account": { type: "string", default: "default" },
+    "to": { type: "string" },
+    "from": { type: "string" },
+    "position": { type: "string" },
+    /** The old name of every position flag, accepted for one release of the scripts. */
+    "vault": { type: "string" },
+    "amount": { type: "string" },
+    "id": { type: "string" },
+    "to-l1": { type: "string" },
+    "wait": { type: "string" },
+    "replace": { type: "boolean", default: false },
   },
 })
 const alias = values.account
@@ -56,6 +62,16 @@ const waitMs = () => Number(values.wait ?? DEFAULT_WAIT_S) * 1000
 function required(value: string | undefined, flag: string): string {
   if (!value) throw new Error(`${flag} is required`)
   return value
+}
+
+/** The position tag the command's flag names, or `--vault`. */
+const tagOf = (flag: "to" | "from" | "position") => values[flag] ?? values.vault
+
+const requiredTag = (flag: "to" | "from" | "position") => required(tagOf(flag), `--${flag}`)
+
+/** `--to` names a position; an L1 address goes in `--to-l1`. */
+function refuseAddressTo(): void {
+  if (values.to) throw new Error("--to names a position; give the L1 recipient as --to-l1")
 }
 
 function table(rows: string[][]): void {
@@ -69,11 +85,46 @@ function table(rows: string[][]): void {
     )
 }
 
-async function token(l1: PublicClient, address: Address) {
+interface Unit {
+  symbol: string
+  decimals: number
+}
+
+async function token(l1: PublicClient, address: Address): Promise<Unit> {
   const read = <F extends "symbol" | "decimals">(functionName: F) =>
     l1.readContract({ address, abi: erc20Abi, functionName })
   const [symbol, decimals] = await Promise.all([read("symbol"), read("decimals")])
   return { symbol, decimals }
+}
+
+const amountIn = (value: bigint, unit: Unit) =>
+  `${formatUnits(value, unit.decimals)} ${unit.symbol}`
+
+interface PositionUnits {
+  kind: "vault" | "token"
+  /** What the bridge holds: a vault's shares, or the token under its presented symbol. */
+  share: Unit
+  /** What a vault's shares redeem for; a token's is its share. */
+  asset: Unit
+  priceFeed?: Address
+}
+
+/** How the position named `tag` prints. */
+async function positionUnits(opened: Opened, tag: string): Promise<PositionUnits> {
+  const featureId = featureOf(opened, tag)
+  const feature = positionFeatures(opened.deployment).positions.find((p) => p.id === featureId)
+  if (!feature) throw new WalletError("position.unknown", tag)
+  const { l1 } = opened.session
+  const address = feature.position.underlying as Address
+  const priceFeed = feature.priceFeed as Address | undefined
+  const held = await token(l1, address)
+  if (feature.kind === "token") {
+    const symbol = readSandboxVaults().find((v) => v.tag === tag)?.symbol ?? held.symbol
+    const share = { symbol, decimals: held.decimals }
+    return { kind: "token", share, asset: share, ...(priceFeed ? { priceFeed } : {}) }
+  }
+  const asset = await l1.readContract({ address, abi: erc4626Abi, functionName: "asset" })
+  return { kind: "vault", share: held, asset: await token(l1, asset) }
 }
 
 const AVAILABILITY: Record<PositionSummary["availability"], string> = {
@@ -120,7 +171,7 @@ async function withPositions(run: (opened: Opened) => Promise<void>): Promise<vo
   }
 }
 
-/** The feature of the vault `--vault` names. */
+/** The feature of the position named `tag`. */
 const featureOf = (opened: Opened, tag: string) =>
   vaultFeatureId(opened.deployment, readSandboxVaults().find((v) => v.tag === tag) ?? { tag })
 
@@ -133,31 +184,29 @@ async function printBalances(opened: Opened, tags: readonly string[]): Promise<v
   log(`account ${alias} ${session.account.getAddress()}`)
   log(`  ${unit.symbol.padEnd(8)} ${formatUnits(main, unit.decimals)}`)
   for (const name of tags) {
-    const b = await positions.balance(featureOf(opened, name))
-    const [share, asset] = await Promise.all([
-      token(session.l1, b.vault),
-      token(session.l1, b.asset),
+    const [b, units] = await Promise.all([
+      positions.balance(featureOf(opened, name)),
+      positionUnits(opened, name),
     ])
-    const usd = await usdOf(opened, b.featureId, b.assets, asset.decimals)
-    log(
-      `  ${name}: ${formatUnits(b.shares, share.decimals)} ${share.symbol} = ` +
-        `${formatUnits(b.assets, asset.decimals)} ${asset.symbol}${usd}`,
-    )
+    if (units.kind === "token") {
+      log(`  ${name}: ${amountIn(b.shares, units.share)}${await usdOf(opened, units, b.assets)}`)
+    } else {
+      log(`  ${name}: ${amountIn(b.shares, units.share)} = ${amountIn(b.assets, units.asset)}`)
+    }
   }
 }
 
-/** ` = $<usd>` at the position's feed, when it names one. */
-async function usdOf(opened: Opened, featureId: string, assets: bigint, decimals: number) {
-  const { priceFeed } = positionFeatures(opened.deployment).positions.find(
-    (p) => p.id === featureId,
-  ) ?? { priceFeed: undefined }
-  if (!priceFeed) return ""
+/** ` ($<usd>)` at the position's feed, when it names one. */
+async function usdOf(opened: Opened, units: PositionUnits, assets: bigint): Promise<string> {
+  if (!units.priceFeed) return ""
+  const { decimals } = units.asset
   const price = await readTokenPrice(opened.session.l1, {
     kind: "feed",
-    feed: priceFeed as Address,
+    feed: units.priceFeed,
     decimals,
   })
-  return ` = $${formatUnits((assets * price.usdPerToken) / 10n ** BigInt(decimals), 18)}`
+  const usd = (assets * price.usdPerToken) / 10n ** BigInt(decimals)
+  return ` ($${Number(formatUnits(usd, 18)).toFixed(2)})`
 }
 
 /** The tags of the vaults ready to move. */
@@ -175,7 +224,7 @@ const readyNames = (opened: Opened) => {
 
 async function balance(): Promise<void> {
   await withPositions((opened) =>
-    printBalances(opened, values.vault ? [values.vault] : readyNames(opened)),
+    printBalances(opened, tagOf("position") ? [tagOf("position")!] : readyNames(opened)),
   )
 }
 
@@ -190,10 +239,12 @@ async function account(): Promise<void> {
   if (action !== "fund") throw new Error("usage: positions account create|fund")
   const amountArg = required(values.amount, "--amount")
   await withPositions(async (opened) => {
-    if (values.vault) {
-      log(`wrapping ${amountArg} ETH into the ${values.vault} position...`)
-      await fundWithEth(opened, featureOf(opened, values.vault), parseUnits(amountArg, 18))
-      await printBalances(opened, [values.vault])
+    const tag = tagOf("to")
+    if (tag) {
+      const { share } = await positionUnits(opened, tag)
+      log(`wrapping ${amountArg} ETH into ${tag}...`)
+      await fundWithEth(opened, featureOf(opened, tag), parseUnits(amountArg, share.decimals))
+      await printBalances(opened, [tag])
       return
     }
     const { symbol, decimals } = await mainToken(opened)
@@ -208,26 +259,45 @@ function withdrawalOf(opened: Opened, id: string): WithdrawalRecord | undefined 
   return opened.positions.withdrawals.get().records.find((r) => r.localId === id)
 }
 
+/** The tag of the position `featureId` names. */
+const tagOfFeature = (opened: Opened, featureId: string) =>
+  readSandboxVaults().find((v) => featureOf(opened, v.tag) === featureId)?.tag
+
 async function printMove(opened: Opened, move: PositionMoveRecord): Promise<void> {
   const withdrawal = withdrawalOf(opened, move.id)
   const state = withdrawal ? selectPositionMoveState(move, withdrawal, Date.now()) : undefined
   const { quote } = move
-  const shown = (value: bigint) => value.toString()
-  log(`move ${move.direction} ${move.featureId}`)
+  const tag = tagOfFeature(opened, move.featureId)
+  const [main, units] = await Promise.all([
+    mainToken(opened),
+    tag ? positionUnits(opened, tag) : undefined,
+  ])
+  const raw = { symbol: "(base units)", decimals: 0 }
+  const { share, asset } = units ?? { share: raw, asset: raw }
+  const into = move.direction === "in"
+  const burned = into ? main : share
+  log(`move ${move.direction} ${tag ?? move.featureId}`)
   log(`  id            ${move.id}`)
-  log(`  amount        ${shown(move.amount)}`)
-  log(`  relayer tip   ${shown(quote.relayerTip)}`)
-  log(`  routed        ${shown(quote.routed)}`)
-  log(`  conversion    ${shown(quote.conversionOut)}, at least ${shown(quote.conversionMinOut)}`)
-  log(`  expected out  ${shown(quote.expectedOut)}`)
-  log(`  min out       ${shown(quote.minOut)}`)
+  log(`  amount        ${amountIn(move.amount, burned)}`)
+  log(`  relayer tip   ${amountIn(quote.relayerTip, burned)}`)
+  log(`  routed        ${amountIn(quote.routed, burned)}`)
+  const converted = into ? asset : main
+  log(
+    `  conversion    ${amountIn(quote.conversionOut, converted)}, ` +
+      `at least ${amountIn(quote.conversionMinOut, converted)}`,
+  )
+  if (units?.kind !== "token") {
+    const stepOut = into ? share : asset
+    log(`  vault step    ${amountIn(quote.expectedOut, stepOut)}`)
+    log(`  min out       ${amountIn(quote.minOut, stepOut)}`)
+  }
   log(`  route         ${move.route.steps.join(" -> ")}`)
   log(`  payload       ${move.route.payloadBytes} bytes`)
   if (withdrawal?.l2TxHash) {
     log(`  L2 burn       ${withdrawal.l2TxHash} (block ${withdrawal.blockNumber ?? "?"})`)
   }
   if (move.l1?.releaseTx) log(`  L1 release    ${move.l1.releaseTx}`)
-  if (move.deposit) log(`  deposit       ${shown(move.deposit.amount)}`)
+  if (move.deposit) log(`  deposit       ${amountIn(move.deposit.amount, into ? share : main)}`)
   log(`  phase         ${move.phase}`)
   log(`  state         ${JSON.stringify(state)}`)
   if (state && state.kind !== "done" && state.kind !== "failed") {
@@ -247,20 +317,25 @@ async function settleThenPrint(opened: Opened, move: PositionMoveRecord): Promis
 }
 
 async function startMove(direction: "in" | "out"): Promise<void> {
-  const name = required(values.vault, "--vault")
+  if (direction === "out") refuseAddressTo()
+  const name = requiredTag(direction === "in" ? "to" : "from")
   const amountArg = required(values.amount, "--amount")
   await withPositions(async (opened) => {
     const { positions } = opened
     const featureId = featureOf(opened, name)
-    const held = await positions.balance(featureId)
+    const [held, units] = await Promise.all([
+      positions.balance(featureId),
+      positionUnits(opened, name),
+    ])
     const amount =
       direction === "out"
         ? amountArg === "all"
           ? held.shares
-          : parseUnits(amountArg, (await token(opened.session.l1, held.vault)).decimals)
+          : parseUnits(amountArg, units.share.decimals)
         : parseUnits(amountArg, (await mainToken(opened)).decimals)
-    if (direction === "out" && values.to) {
-      await withdrawAsEth(opened, featureId, amount, values.to as Address, log)
+    const toL1 = values["to-l1"]
+    if (direction === "out" && toL1) {
+      await withdrawAsEth(opened, featureId, amount, toL1 as Address, units.share, log)
       await printBalances(opened, [name])
       return
     }
@@ -289,31 +364,33 @@ async function startMove(direction: "in" | "out"): Promise<void> {
 async function moves(): Promise<void> {
   await withPositions(async (opened) => {
     await opened.settle()
-    const records = opened.positions.moves
-      .get()
-      .records.filter((m) => !values.vault || m.featureId === featureOf(opened, values.vault))
+    const records = opened.positions.moves.get().records.filter((m) => {
+      const tag = tagOf("position")
+      return !tag || m.featureId === featureOf(opened, tag)
+    })
     if (!records.length) log(`account ${alias} has no moves`)
     for (const move of records) await printMove(opened, move)
   })
 }
 
 async function recover(): Promise<void> {
-  const name = required(values.vault, "--vault")
+  refuseAddressTo()
+  const name = requiredTag("from")
   const id = required(values.id, "--id")
   await withPositions(async (opened) => {
-    const to = (values.to ?? recoveryAddress(readStoredAccount(alias))) as Address
+    const to = (values["to-l1"] ?? recoveryAddress(readStoredAccount(alias))) as Address
     await opened.positions.recover(featureOf(opened, name), id, to)
   })
 }
 
 async function addBridge(): Promise<void> {
-  const name = required(values.vault, "--vault")
+  const name = requiredTag("position")
   const row = vaultRows(readSandboxVaults(), await sandboxPositions()).find(
     (r) => r.vault.tag === name,
   )
   if (!row) throw new WalletError("position.unknown", name)
   if (row.summary) {
-    log(`${name} already has its share bridge: ${row.summary.featureId}`)
+    log(`${name} already has its bridge: ${row.summary.featureId}`)
     return
   }
   throw new Error(

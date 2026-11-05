@@ -12,7 +12,15 @@ import {
   readVaultRouteDeployment,
 } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
-import { bytesToHex, createWalletClient, http, parseAbi, toHex, type Address } from "viem"
+import {
+  bytesToHex,
+  createWalletClient,
+  formatUnits,
+  http,
+  parseAbi,
+  toHex,
+  type Address,
+} from "viem"
 import { mnemonicToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { L1_RPC_URL } from "./account.js"
@@ -75,8 +83,10 @@ export async function withdrawAsEth(
   featureId: string,
   amount: bigint,
   to: Address,
+  unit: { symbol: string; decimals: number },
   log: (line: string) => void,
 ) {
+  const shown = (value: bigint) => `${formatUnits(value, unit.decimals)} ${unit.symbol}`
   const { session, account } = opened
   const position = tokenPosition(opened, featureId)
   const { executor: feature } = multiStepFeature(opened.deployment)
@@ -104,8 +114,8 @@ export async function withdrawAsEth(
     recovery: { salt: salts.recovery, account: account.recoveryAccount },
     nonce,
   })
-  log(`withdraw ${amount} WETH as ETH to ${to}`)
-  log(`  relayer tip   ${relayerTip}`)
+  log(`withdraw ${shown(amount)} to ${to} on L1`)
+  log(`  relayer tip   ${shown(relayerTip)}`)
   log(`  route         ${move.calls.map((c) => c.call).join(" -> ")} -> ${to}`)
   const before = await session.l1.getBalance({ address: to })
   const burned = await account.burn(
@@ -122,7 +132,7 @@ export async function withdrawAsEth(
   while (Date.now() < deadline) {
     const now = await session.l1.getBalance({ address: to })
     if (now > before) {
-      log(`  L1 ETH        ${to} received ${now - before} wei`)
+      log(`  received      ${formatUnits(now - before, 18)} ETH at ${to}`)
       return
     }
     await session.advance()

@@ -3,13 +3,13 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import { listPositions, positionCatalog } from "@obsidion/front-core/positions"
 import type { PositionListing, PositionSummary } from "@obsidion/front-core/positions"
 import { VAULT_CONVERSIONS } from "@obsidion/sdk"
-import { vaultFeatureKey, type SandboxVault } from "../lib/sandboxVaults.js"
+import { positionFeatureKey, type SandboxVault } from "../lib/sandboxVaults.js"
 
 /** The feature the deploy names a `vaults.json` entry by. */
 export const vaultFeatureId = (
   deployment: Pick<OxideDeployment, "label">,
   vault: Pick<SandboxVault, "tag" | "kind">,
-) => `fea-${vaultFeatureKey(vault)}-${deployment.label}`
+) => `fea-${positionFeatureKey(vault)}-${deployment.label}`
 
 export interface VaultRow {
   vault: SandboxVault
