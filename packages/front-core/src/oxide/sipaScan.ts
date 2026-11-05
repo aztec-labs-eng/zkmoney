@@ -261,7 +261,10 @@ export interface SipaScanResult {
   complete: boolean
   /** It found events with no record here: history replayed onto this device. */
   replaying: boolean
-  /** Resolver addresses found funded and recorded: the next pass reads them. */
+  /**
+   * Resolver addresses found funded and recorded: the next pass reads them, and the caller wakes
+   * the broadcasts they owe.
+   */
   resolverFunded: number
   /** SIPAs the saved pass found newly funded or newly swept. */
   found: number
@@ -574,7 +577,8 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     live()
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
-    // A funded resolver address is recorded now; the next pass reads its history.
+    // A funded resolver address is recorded now; the next pass reads its history. Nobody else
+    // publishes it, so it owes its broadcast, unless it holds only ETH, which no sweep moves.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
       if (!balances || deps.store.get(candidate.sipaAddress)) continue
@@ -585,7 +589,15 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
         now,
       })
       if (!fields) continue
-      deps.store.apply(candidate.sipaAddress, { type: "discovered", fields })
+      const address = candidate.sipaAddress
+      deps.store.apply(address, { type: "discovered", fields })
+      if (deps.republishes !== false && fields.tokenAddress !== NATIVE_ETH.address)
+        deps.store.apply(address, {
+          type: "broadcastOwed",
+          address,
+          owed: { kind: "deposit", source: { type: "slot" }, fundedAt: now },
+          at: now,
+        })
       result.resolverFunded += 1
     }
 
@@ -638,10 +650,6 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       logger.warn("[sipaScan] the pass did not save (reconciled next pass):", err)
     }
   }
-
-  // TODO: a resolver deposit whose discovery event never arrives (resolver or broadcaster failed)
-  // has a record only if the resolver window saw it funded (the chain's today and yesterday, a few
-  // nonces past the last one used). Anything older has no record and no exit.
 
   return finish()
 }

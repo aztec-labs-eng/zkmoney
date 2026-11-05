@@ -322,10 +322,10 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
-  /** A scan pass: the broadcasts it owes again run at once. */
+  /** A scan pass: the broadcasts it owes run at once. */
   const scanPass = async (pass: Parameters<typeof scanSipaDeposits>[0]) => {
     const result = await scanSipaDeposits(pass)
-    if (result.republished > 0) deps.wakeBroadcasts()
+    if (result.republished > 0 || result.resolverFunded > 0) deps.wakeBroadcasts()
     return result
   }
 
