@@ -10,7 +10,12 @@ import type {
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
-import { savingsLookup, transferScan, SAVINGS_LOOKUP_RETRY_MS } from "../../src/engine/transferScan"
+import type { PositionCatalog } from "../../src/engine/positions"
+import {
+  positionsLookup,
+  transferScan,
+  SAVINGS_LOOKUP_RETRY_MS,
+} from "../../src/engine/transferScan"
 import { later, onceSteps, periodicSteps, sessions, table } from "./taskTable"
 
 const TOKEN = { address: "0xmain", symbol: "USD", decimals: 18 }
@@ -62,12 +67,22 @@ describe("transferScan task", () => {
         }
       },
     })
+    const catalog = { all: [{ position: { l2Token: "0xshares" } }] } as unknown as PositionCatalog
     const lookup = async () => {
       lookups()
       if (lookupFails-- > 0) throw new Error("no deployment")
-      return { tokenService: { tokenAddress: "0xshares", ...reader(shares) } }
+      return { tokenAddress: "0xshares", ...reader(shares) }
     }
-    h.tasks.push(scan.task, savingsLookup({ wallet, account: account.resource, lookup, scan }))
+    h.tasks.push(
+      scan.task,
+      positionsLookup({
+        wallet,
+        account: account.resource,
+        catalog: fixed("catalog", catalog),
+        reader: lookup,
+        scan,
+      }),
+    )
     ends.push(h.end, scan.dispose)
     const read = () => readBalances()
     return { h, token, account, events, contexts, shares, lookups, readBalanceCoalesced, read }
@@ -113,7 +128,7 @@ describe("transferScan task", () => {
     expect(t.events).toEqual(["built", "full", "pass", "pass"])
   })
 
-  it("looks Savings up once per session, after the first balance, once the account is ready", async () => {
+  it("looks the positions up once per session, after the first balance, once the account is ready", async () => {
     const t = start({ lookupFails: 0 })
     t.token.ready(mainToken())
     await table(
@@ -122,7 +137,7 @@ describe("transferScan task", () => {
     )
   })
 
-  it("retries the Savings lookup, then reads its shares beside Main's, which survive a failed read", async () => {
+  it("retries the positions lookup, then reads their shares beside Main's, which survive a failed read", async () => {
     const t = start({ lookupFails: 1 })
     t.account.ready(ME)
     t.token.ready(mainToken())

@@ -334,7 +334,6 @@ describe("a recovered wallet's arriving deposits", () => {
     const arriving = arrivingFunds({
       deposits: await w.records(),
       burns: [],
-      moves: [],
       rows: [],
       ...(savingsUnknown ? { savingsUnknown } : { savingsToken: SUSDS, sharePrice: PRICE }),
     })

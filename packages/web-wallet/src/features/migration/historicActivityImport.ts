@@ -17,7 +17,6 @@ import {
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session, type SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 
@@ -45,7 +44,6 @@ export function importHistoricActivityOnce(
       transactions: own.activity,
       sipaDeposits: own.sipaDeposits,
       withdrawals: own.withdrawals,
-      savingsMoves: getSavingsMoveStore(),
       ownsStorage: () => stillCommitted(own),
       holdSession: own.sessionLock,
     })

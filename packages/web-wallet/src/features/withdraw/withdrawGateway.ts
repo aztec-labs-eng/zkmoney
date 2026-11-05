@@ -31,7 +31,6 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
-  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -45,7 +44,6 @@ import {
   withdrawalRecipients,
   task,
   within,
-  WalletError,
   withdrawalFailure,
   type Resource,
   type Task,
@@ -138,12 +136,8 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
-  /** The kind of each executor the token's burns name; plain when absent. */
-  executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
-  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
-  partial?: boolean
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
@@ -159,7 +153,7 @@ export interface RescanDeps {
 
 /**
  * Once per session and token: rebuild the records this browser lost from the account's own
- * recovery events on every token it holds, Savings' included, and wake the tracker for them.
+ * recovery events on every token it names, and wake the tracker for them.
  * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
  * time; a token missing from an earlier call is scanned when a later call names it. A failed pass,
  * or one that skipped a burn whose executor it could not read, is dropped so a later call tries
@@ -180,14 +174,7 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
         const forget = () => {
           if (passes.get(key) === made) passes.delete(key)
         }
-        const made = scan(deps, wallet, account, token, forget).then((records) => {
-          if (token.partial)
-            throw new WalletError(
-              "scan.incomplete",
-              `rescan ${token.label ?? key} ran without every executor`,
-            )
-          return records
-        })
+        const made = scan(deps, wallet, account, token, forget)
         passes.set(key, made)
         made.catch(forget)
         pass = made
@@ -198,7 +185,7 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   }
 }
 
-/** Rebuilds Main's withdrawals once per session; not retried, as the Savings replay runs it again. */
+/** Rebuilds Main's withdrawals once per session. */
 export function withdrawalRescan(
   needs: {
     wallet: Resource<ObsidionWallet>
@@ -211,6 +198,7 @@ export function withdrawalRescan(
     needs,
     after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
     every: "once",
+    backoff: { baseMs: 30_000, maxMs: 30_000 },
     async run({ wallet, account, token, signal }) {
       await within(rescan(wallet, account, [{ tokenService: token }]), "withdrawalRescan", {
         signal,
@@ -223,7 +211,7 @@ async function rescanToken(
   deps: RescanDeps,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-  { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
+  { tokenService, tuple, label }: RescanToken,
   forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const token = await tokenService.fetchTokenInformation()
@@ -241,7 +229,7 @@ async function rescanToken(
       accountAddress: account.getAddress().toString(),
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
+        withdrawalExecutorAt(address).catch((err) => {
           forget()
           throw err
         }),

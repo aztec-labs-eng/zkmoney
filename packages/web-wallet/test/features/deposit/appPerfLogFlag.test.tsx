@@ -17,8 +17,8 @@ vi.mock("../../../src/session/wagmi", () => ({
   wagmiConfig: () => ({}),
   rainbowkitTheme: {},
 }))
-vi.mock("../../../src/features/savings/savingsGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/savings/savingsGateway")>()),
+vi.mock("../../../src/features/savings/landingRate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/savings/landingRate")>()),
   prefetchLiveSavingsApy: () => {},
 }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({

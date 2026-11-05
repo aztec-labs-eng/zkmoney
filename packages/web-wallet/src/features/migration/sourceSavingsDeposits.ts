@@ -1,7 +1,7 @@
 import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
 import {
   deploymentScanRange,
-  savingsRoute,
+  skyRouteDirection,
   refundableSavingsDeposits,
   type FieldLike,
 } from "@obsidion/front-core"
@@ -53,7 +53,7 @@ export async function sourceSavingsDeposits(o: {
           sky
             ? [
                 {
-                  direction: sky.route === savingsRoute("in") ? ("in" as const) : ("out" as const),
+                  direction: skyRouteDirection(sky.route),
                   factory: sky.factory,
                   nonce: sky.nonce,
                   recipientCommitment: sky.recipientCommitment,

@@ -15,7 +15,6 @@ import {
   positionsServiceTasks,
   resource,
   reorg,
-  savingsLookup,
   sipaBroadcasts,
   transferScan,
   watchNotifications,
@@ -80,8 +79,6 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailPending } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { openSavings, savingsRescanToken } from "../features/savings/savingsGateway"
-import { savingsMovesReplay, savingsResource } from "../features/savings/savingsTasks"
 import { positionMovesOf, positionsResource } from "../features/savings/positionsSession"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -178,7 +175,7 @@ export function sessionTasks(
     return built
   }
   if (signIn) open()
-  /** An account's chain sync, its Savings and the background work over them. */
+  /** An account's chain sync, its positions and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
     account: Resource<ObsidionAccount>,
@@ -219,18 +216,6 @@ export function sessionTasks(
           milestones,
         }),
     })
-    const savings = savingsResource(
-      [wallet, account, token, contractService],
-      (wallet, account, tokenService, contractService) =>
-        openSavings({
-          wallet,
-          account,
-          tokenService,
-          network: deps.network,
-          contractService,
-          refreshBalance: () => scan.refreshBalance(),
-        }),
-    )
     const positions = positionsResource(
       {
         db,
@@ -256,7 +241,6 @@ export function sessionTasks(
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
-      savingsLookup({ wallet, account, scan, lookup: savingsRescanToken }),
       positionsLookup({
         wallet,
         account,
@@ -265,10 +249,6 @@ export function sessionTasks(
         scan,
       }),
       ...positionsServiceTasks(positions, milestones),
-      savingsMovesReplay({ wallet, account, token, savings }, milestones, {
-        rescan,
-        savingsToken: savingsRescanToken,
-      }),
       oldVersionWithdrawalTask({
         wallet,
         records: oldVersionWithdrawalRecords(),
@@ -277,7 +257,7 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
     ]
-    return { scan, savings, positions, tasks }
+    return { scan, positions, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
   const fundingStamps = createFundingStamps(sipaDeposits)
@@ -503,8 +483,6 @@ export function sessionTasks(
           desktop: { active: isDesktopL1SubmitActive, submit: submitViaDesktopBridge },
         })
       },
-      /** Null for a visitor; its value is null without a sUSDS deployment. */
-      savings: work?.savings ?? null,
       /** Null for a visitor; its value is null where the deployment has no vault position. */
       positionsService: work?.positions ?? null,
       /** The account's vault moves. */
@@ -515,7 +493,6 @@ export function sessionTasks(
     close() {
       for (const stop of stops) stop()
       work?.scan.dispose()
-      work?.savings.close()
       work?.positions.close()
       sipaKeys?.close()
       registrationReads.close()

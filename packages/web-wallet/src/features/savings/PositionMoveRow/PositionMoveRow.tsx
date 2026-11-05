@@ -14,6 +14,7 @@ import {
   positionMoveUsd,
 } from "../positionMoveView"
 import copy from "./PositionMoveRow.copy"
+import styles from "./PositionMoveRow.module.css"
 
 /** One vault move as the account `perspective` sees it: a credit on the side the funds land. */
 export function PositionMoveRow({
@@ -45,7 +46,7 @@ export function PositionMoveRow({
       amount={amount}
       statusLabel={positionMoveStatus(move, positionMoveState(move, burn, now))}
       avatarIcon="earn"
-      className="ww-savings-move-row"
+      className={styles.row}
       onClick={onOpen}
       ariaLabel={copy.open}
     />

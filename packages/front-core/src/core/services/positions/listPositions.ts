@@ -1,12 +1,12 @@
 // The profile's positions, joined with the deployment through the wallet registry's own join.
-import type { MultiStepFeature, PositionConversion } from "@obsidion/core/oxide"
+import type { MultiStepFeature } from "@obsidion/core/oxide"
 import type { VaultConversions } from "@obsidion/sdk"
 import { WalletError } from "../../../engine/errors"
 import type { Position, PositionCatalog } from "../../../engine/positions"
 import type { PositionAvailability, PositionSummary } from "./types"
 
 /** A vault or token position, which moves through the executor's routes. */
-export type VaultPosition = Exclude<Position, { kind: "sky" }> & {
+export type VaultPosition = Position & {
   executor: MultiStepFeature
 }
 
@@ -16,18 +16,15 @@ export interface ListedPosition {
   position?: VaultPosition
 }
 
-const isVault = (position: Position): position is VaultPosition =>
-  position.kind !== "sky" && position.executor !== undefined
+const isVault = (position: Position): position is VaultPosition => position.executor !== undefined
 
 function listed(position: Position, conversions: VaultConversions): ListedPosition {
   const { featureId, display } = position
-  const conversion: PositionConversion | undefined =
-    position.kind === "sky" ? undefined : position.conversion
   const summary = {
     featureId,
     kind: position.kind,
     name: display?.name,
-    conversion,
+    conversion: position.conversion,
     exitOnly: position.exitOnly,
   }
   if (!isVault(position)) {

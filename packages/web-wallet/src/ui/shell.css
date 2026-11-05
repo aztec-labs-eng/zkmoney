@@ -349,7 +349,6 @@
 }
 /* The small digits that tick under the Savings figure between reads; count scales with the balance. */
 .ww-home__balance-value small,
-.ww-home__balance .ww-home__earned small,
 .ww-account-switcher__menu strong small,
 .ww-account-switcher__total b small {
   margin-left: 2px;
@@ -358,24 +357,6 @@
   color: inherit;
   opacity: 0.6;
   font-variant-numeric: tabular-nums;
-}
-/* Earnings to date under the Savings balance (Harry's growth figure, #2198). */
-.ww-home__balance .ww-home__earned {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-}
-.ww-home__balance .ww-home__earned b {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-.ww-home__balance .ww-home__earned b[data-positive] {
-  color: var(--accent-green);
-}
-.ww-home__balance .ww-home__earned small {
-  font-size: 0.85em;
 }
 /* The loading shimmer clipped to the glyphs, in step with the "Syncing deposits" pill: the figure
    is real but may still rise as replayed deposits land. A pay method's line waiting on its answer
@@ -4733,12 +4714,6 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
-/* A check line under the facts: aligned with them, wrapping anywhere a long error needs. */
-.ww-sheet__note--check {
-  width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
 /* A status with its reason beneath, right-aligned in a fact or detail row. */
 .ww-status-reason {
   display: flex;
@@ -7584,11 +7559,6 @@ details[open] .ww-withdraw__warning-chevron {
 }
 .ww-account-switcher__total b {
   color: var(--text-primary);
-}
-/* "From Main Account" wraps rather than clipping to "From Main A…" beside a wide status pill. */
-.ww-shell .ww-savings-move-row .zkm-activity-row__name {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* The calculator sheet. */

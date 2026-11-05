@@ -10,6 +10,7 @@ import type { Address } from "viem"
 import {
   type After,
   type CheckSpent,
+  deploymentPositions,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   PendingPaylinkMigrationService,
@@ -34,7 +35,6 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { session as openSession, type Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
-import { getSavingsTuple } from "../savings/savingsGateway"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -130,8 +130,8 @@ export async function migrationFeatureListed(waiting: readonly FeatureWait[]): P
 /** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
-  /** The destination product's symbol; absent for the pinned deployment. */
-  symbol?: string
+  /** The destination position's feature id; absent for the pinned deployment. */
+  product?: string
 }
 
 export async function probeAccountResiduals(
@@ -170,11 +170,15 @@ export async function probeAccountResiduals(
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     throw new ManifestUnavailableError(error)
   })
-  const savings = await getSavingsTuple(config).catch((error) => {
-    console.warn("[migration] the Savings deployment failed to load:", error)
-    return undefined
+  const products = await (async () => {
+    const { deployment, pinned } = await getOxideDeployment(config)
+    return deploymentPositions(deployment, pinned)
+      .filter((p) => p.kind === "vault")
+      .map((p) => ({ tuple: p.position.tuple, product: p.featureId }))
+  })().catch((error: unknown) => {
+    console.warn("[migration] the positions failed to load:", error)
+    return []
   })
-  const products = savings ? [{ tuple: savings, symbol: "sUSDS" }] : []
   const detected = await detectHistoricDeployments({
     ...config.oxideProfile,
     network: config.network,
@@ -184,12 +188,12 @@ export async function probeAccountResiduals(
     products: products.map((p) => p.tuple),
   })
   const { current, historic: listed } = detected
-  const symbolOf = (tuple: OxideEnvTuple) =>
-    products.find((p) => p.tuple.portal.toLowerCase() === tuple.portal.toLowerCase())?.symbol
+  const productOf = (tuple: OxideEnvTuple) =>
+    products.find((p) => p.tuple.portal.toLowerCase() === tuple.portal.toLowerCase())?.product
   const destinations = new Map(
     [...detected.destinations].map(([portal, tuple]) => [
       portal,
-      { tuple, symbol: symbolOf(tuple) },
+      { tuple, product: productOf(tuple) },
     ]),
   )
   const accountId = account.getAddress().toString()
@@ -317,7 +321,7 @@ export async function probeAccountResiduals(
   // Each pass answers whether the source's history is in and its links were checked.
   const passes = new Map<string, Promise<boolean>>()
   for (const tuple of historic) {
-    if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
+    if (destinations.get(tuple.portal.toLowerCase())?.product) continue
     const pass = chainFor(tuple)
       .then(async (chain) => {
         if (chain.kind !== "generation") return true

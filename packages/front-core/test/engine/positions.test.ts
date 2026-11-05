@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
   createPositions,
@@ -38,7 +38,9 @@ const bridge = (id: string, underlying: string, portal: string, byte: string) =>
 })
 
 /** Shaped as oxide's v6 releases: features keyed by id, beside features of other projects. */
-const deployment = (sky: Record<string, string> = { dai: "brg-dai-v6", sUsds: "brg-susds-v6" }) =>
+const deployment = (
+  sky: Record<string, string> = { main: "brg-dai-v6", position: "brg-susds-v6" },
+) =>
   pinnedOxideDeployment(
     {
       schemaVersion: "5",
@@ -64,11 +66,17 @@ const deployment = (sky: Record<string, string> = { dai: "brg-dai-v6", sUsds: "b
             },
             "fea-sky-v6": {
               project: "sky",
-              bridges: sky,
+              bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
               contracts: {
                 skyEscrowFactory: SKY_FACTORY,
                 skyWithdrawalExecutor: `0x${"5e".repeat(20)}`,
               },
+            },
+            "fea-vault-sky-v6": {
+              project: "position",
+              bridges: sky,
+              contracts: {},
+              variables: { conversion: "DaiUsds" },
             },
             "fea-vault-morpho-v6": {
               project: "position",
@@ -85,7 +93,7 @@ const deployment = (sky: Record<string, string> = { dai: "brg-dai-v6", sUsds: "b
   ).deployment
 
 const SKY: PositionListing = {
-  featureId: "fea-sky-v6",
+  featureId: "fea-vault-sky-v6",
   vault: SUSDS,
   portal: SUSDS_PORTAL.toLowerCase(),
   name: "Sky Savings",
@@ -112,7 +120,7 @@ describe("positionCatalog", () => {
     expect(errors).toEqual([])
     expect(positions.map((p) => [p.featureId, p.kind, p.exitOnly])).toEqual([
       ["fea-vault-morpho-v6", "vault", false],
-      ["fea-sky-v6", "sky", false],
+      ["fea-vault-sky-v6", "vault", false],
     ])
     expect(positions[0]).toMatchObject({
       executor: {
@@ -129,19 +137,15 @@ describe("positionCatalog", () => {
       conversion: "DaiUsds",
       display: { name: MORPHO.name, curator: MORPHO.curator, riskText: MORPHO.riskText },
     })
-    expect(positions[1]).toMatchObject({
-      factory: SKY_FACTORY,
-      position: { portal: SUSDS_PORTAL },
-      sky: {
-        factory: { address: SKY_FACTORY },
-        deployments: { savings: { portal: SUSDS_PORTAL } },
-      },
-    })
+    expect(positions[1]).toMatchObject({ position: { portal: SUSDS_PORTAL } })
   })
 
   it("shows nothing the profile does not list", () => {
     expect(selectPositions(catalogOf([]), nothingHeld)).toEqual({ positions: [], errors: [] })
-    expect(catalogOf([]).all.map((p) => p.featureId)).toEqual(["fea-sky-v6", "fea-vault-morpho-v6"])
+    expect(catalogOf([]).all.map((p) => p.featureId)).toEqual([
+      "fea-vault-sky-v6",
+      "fea-vault-morpho-v6",
+    ])
   })
 
   it("reports a listed position the manifest lacks, and shows the rest", () => {
@@ -150,7 +154,7 @@ describe("positionCatalog", () => {
       nothingHeld,
     )
 
-    expect(positions.map((p) => p.featureId)).toEqual(["fea-sky-v6"])
+    expect(positions.map((p) => p.featureId)).toEqual(["fea-vault-sky-v6"])
     expect(errors).toEqual([{ featureId: "fea-vault-aave-v6", code: "position.unlisted" }])
   })
 
@@ -165,10 +169,8 @@ describe("positionCatalog", () => {
     expect(error?.detail).toContain(unknown)
   })
 
-  it("reports a listed Sky whose feature is unusable as one the manifest lacks", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const catalog = catalogOf([SKY], deployment({ sUsds: "brg-susds-v6" }))
-    warn.mockRestore()
+  it("lists no retired Sky escrow feature", () => {
+    const catalog = catalogOf([{ ...SKY, featureId: "fea-sky-v6" }])
 
     expect(catalog.listed).toEqual([])
     expect(catalog.errors).toEqual([{ featureId: "fea-sky-v6", code: "position.unlisted" }])
@@ -186,15 +188,15 @@ describe("positionCatalog", () => {
     expect(positions).toEqual([])
     expect(errors.map((e) => [e.featureId, e.code])).toEqual([
       ["fea-vault-morpho-v6", "position.mismatch"],
-      ["fea-sky-v6", "position.mismatch"],
+      ["fea-vault-sky-v6", "position.mismatch"],
     ])
   })
 
   it("keeps a position whose Main is another bridge than the pinned one out", () => {
-    const catalog = catalogOf([SKY], deployment({ dai: "brg-vault-v6", sUsds: "brg-susds-v6" }))
+    const catalog = catalogOf([SKY], deployment({ main: "brg-vault-v6", position: "brg-susds-v6" }))
 
     expect(catalog.all.map((p) => p.featureId)).toEqual(["fea-vault-morpho-v6"])
-    expect(catalog.errors).toEqual([{ featureId: "fea-sky-v6", code: "position.unlisted" }])
+    expect(catalog.errors).toEqual([{ featureId: "fea-vault-sky-v6", code: "position.unlisted" }])
   })
 
   it("marks a position exit-only where the profile does", () => {
@@ -226,7 +228,7 @@ describe("createPositions", () => {
 
     expect(positions.get()?.positions.map((p) => [p.featureId, p.exitOnly, p.display])).toEqual([
       ["fea-vault-morpho-v6", false, expect.objectContaining({ name: MORPHO.name })],
-      ["fea-sky-v6", true, undefined],
+      ["fea-vault-sky-v6", true, undefined],
     ])
   })
 
@@ -237,7 +239,7 @@ describe("createPositions", () => {
 
     balances.set({ hydrated: true, entries: [entry(SUSDS_L2, 0n), entry(VAULT_L2, 9n, "other")] })
 
-    expect(held?.positions.map((p) => p.featureId)).toEqual(["fea-sky-v6"])
+    expect(held?.positions.map((p) => p.featureId)).toEqual(["fea-vault-sky-v6"])
     expect(positions.get()?.positions).toEqual([])
   })
 

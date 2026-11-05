@@ -1,7 +1,7 @@
 /** How a vault move reads on a row and its sheet: its state, figure and the position it names. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { savingsMoveLabel } from "@obsidion/front-core"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { SavingsDirection, WithdrawalRecord } from "@obsidion/front-core"
 import { selectPositionMoveState, sharesUsd, toUsd } from "@obsidion/front-core/positions"
 import type {
   PositionFigure,
@@ -10,6 +10,7 @@ import type {
   PositionMoveState,
 } from "@obsidion/front-core/positions"
 import type { StatusLabel } from "@obsidion/web-ds"
+import { usdAtomicFloor } from "../../ui/format"
 
 /** The move's state; proving until its burn's record is loaded. */
 export const positionMoveState = (
@@ -50,3 +51,7 @@ export function positionMoveUsd(
 /** The move's position in the holdings: its name and figure. */
 export const movePosition = (holdings: PositionHoldings | undefined, move: PositionMoveRecord) =>
   holdings?.positions.find((p) => p.featureId === move.featureId)
+
+/** What the tray and the bell call a move while it sends: a move in's dollar value, else its route. */
+export const moveSummary = (direction: SavingsDirection, amount: bigint): string =>
+  direction === "in" ? `${usdAtomicFloor(amount)} to Savings` : "Savings to Main Account"

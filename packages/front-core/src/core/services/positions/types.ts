@@ -41,7 +41,7 @@ export type PositionAvailability = "ready" | "noRoute" | "unlisted" | "mismatch"
 export interface PositionSummary {
   featureId: string
   /** Absent on an entry the manifest lacks. */
-  kind?: PositionKind | "sky"
+  kind?: PositionKind
   /** The profile's name, absent on an entry the manifest lacks. */
   name?: string
   conversion?: PositionConversion

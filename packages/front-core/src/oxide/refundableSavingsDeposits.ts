@@ -4,9 +4,25 @@ import { chunkedContractEvents } from "@obsidion/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"
-import { readSkyFactoryPortals } from "../core/services/savings/savingsDeployment"
+import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "../utils/logger"
+
+/** A retired Sky escrow's direction: a stake moved into Savings. */
+export const skyRouteDirection = (route: SkyRoute): "in" | "out" =>
+  route === SkyRoute.Stake ? "in" : "out"
+
+/** `factory`'s `DAI_PORTAL()` and `SUSDS_PORTAL()`: where its escrows deposit. */
+async function readSkyFactoryPortals(client: Pick<PublicClient, "readContract">, factory: Address) {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({
+      address: factory,
+      abi: SkyEscrowFactoryAbi,
+      functionName,
+    }) as Promise<Address>
+  const [daiPortal, sUsdsPortal] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { daiPortal, sUsdsPortal }
+}
 
 /** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {

@@ -51,7 +51,7 @@ Start the v5 source with `WS_NUM_HISTORIC_CHECKPOINTS=0` to retain its full hist
 
 ## Sky savings
 
-The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUSDS Portal with zk-sUSDS, the `SkyWithdrawalExecutor` that redeems a withdrawal's shares to DAI, and the `SkyEscrowFactory` that moves funds between the DAI and sUSDS Portals. Like every bridge, the sUSDS bridge deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The deployment's `features` entry `fea-sky-<label>` lists the Sky executor and the escrow factory in oxide's shape, with the bridges they bind by role (`sUsds`, `dai`); the wallet reads Savings from it. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
+The sUSDS bridge holds Sky's savings shares: USDS, DaiUsds and sUSDS (mocks on a plain sandbox, mainnet's on a fork) and the sUSDS Portal with zk-sUSDS. Like every bridge, it deploys its own `PlainWithdrawalExecutor`, which the manifest names as its `plainWithdrawalExecutor` with that executor's subsidy as its `withdrawalSubsidy`. The `sky` vault row moves into it, so Savings reads it as the position `fea-vault-sky-<label>`. The profile lists the bridge as its sUSDS asset, and the relayer serves both bridges.
 
 ## Vault positions
 
@@ -64,7 +64,7 @@ The sUSDS bridge is laid out as staging's: mock USDS, DaiUsds and sUSDS, the sUS
 A share Portal comes from the deployment's factory, with its own plain executor and subsidies but no forwarding-table row. A `None` vault must hold DAI. The moves route through `fea-multistep-<label>`: the `MultiStepExecutor` and its ERC-4626, portal-deposit and Sky converter adapters. The list holds:
 
 - `svdai`, the Sandbox Vault, a MetaMorpho stand-in: `contracts/src/MockVault.sol`, OpenZeppelin's ERC-4626 over the sandbox DAI, with a liquidity knob (`maxRedeem` and `maxWithdraw` report what can leave now, and a redeem past it reverts with MetaMorpho's `NotEnoughLiquidity()`), a deposit cap (`maxDeposit` is 0 once the vault holds it) and a share price that rises when DAI is sent to it. The package's `build` compiles it with Foundry into `contracts/out`, which the deploy reads, and fails when `forge` is not on `PATH`; `test:native` runs its forge tests.
-- `sky`, Sky savings through the route (`DaiUsds`) over the sUSDS bridge, so the profile lists Sky's position as `fea-vault-sky-<label>`, not `fea-sky-<label>`. On a plain sandbox the sUSDS is `MockSUsds`, which has no `maxDeposit` or `maxRedeem`; oxide's `ERC4626Adapter` calls only `deposit` and `redeem`.
+- `sky`, Sky savings through the route (`DaiUsds`) over the sUSDS bridge, so the profile lists Sky's position as `fea-vault-sky-<label>`. On a plain sandbox the sUSDS is `MockSUsds`, which has no `maxDeposit` or `maxRedeem`; oxide's `ERC4626Adapter` calls only `deposit` and `redeem`.
 - On a mainnet fork, real vaults: `gauntlet-dai-core` and `aave-dai` (`None`), and USDC vaults through `Psm` (the LitePSM in, Uniswap v3 out, over the fork's Maker PSM and Uniswap v3 adapters on `fea-multistep-<label>`). Mainnet DAI vaults are thin; the depth is in USDC.
 
 Turn a mock vault's knobs on the running sandbox with (`--vault <tag>` picks one; the first by default):
@@ -169,7 +169,7 @@ For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount
 
 ## Portal roll (`pnpm oxide:sandbox:roll-portal`)
 
-Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), a DAI bridge alone, and appends it to `deployments[]` under its own label (`sandbox-<n>`). Sky savings stays on A's deployment, whose escrow factory is bound to A's DAI Portal. The roll writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
+Deploys a second oxide portal stack on the **running** sandbox (same ERC20 / registry), a DAI bridge alone, and appends it to `deployments[]` under its own label (`sandbox-<n>`). Sky savings stays on A's deployment. The roll writes `sandbox.historic.json` holding portal A alone for a second relayer that still finalizes withdrawals there, and moves the sandbox pin (`OXIDE_PORTAL` in `oxide-relayer/.env.sandbox`) to B. Fund private notes on A **before** rolling — `fund-sipa` / `fund-asserted` read the pinned tuple and would hit B afterwards. Do not re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
 B goes on `AZTEC_NODE_URL`'s rollup. On a second rollup (`scripts/destinationRollup.sh`, :8081), the roll also deploys the Obsidion contracts and a NamePortal there, keeps A's profile version beside B's, and runs each relayer against its own portal's node (`--source-node`, default :8080, for A). The [runbook](../../../docs/sandbox-e2e-runbook.md) §6c walks it.
 

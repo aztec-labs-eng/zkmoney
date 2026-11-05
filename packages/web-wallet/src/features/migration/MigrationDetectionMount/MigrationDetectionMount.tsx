@@ -1,6 +1,7 @@
 import { upgradeApprovals, type MigrationQueueJob } from "../runMigrationQueue"
 import { backgroundSend, runGatedMigrationQueue } from "../gatedMigration"
 import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { useSavingsView } from "../../savings/savingsView"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../../ui/Modal"
 /**
@@ -28,7 +29,6 @@ import {
   dataKey,
   loadRecords,
   useContractServiceContext,
-  useSavingsPosition,
   useStore,
   retryableStop,
   readSavingsPrice,
@@ -351,7 +351,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useSavingsPosition()
+  const savings = useSavingsView()
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(

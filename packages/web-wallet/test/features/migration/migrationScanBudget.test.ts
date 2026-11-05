@@ -225,9 +225,7 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   l1MulticallClient: () => (h.active.current as CountingClient).client,
   getOtherManifestSources: async () => [],
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: async () => undefined,
+  getOxideDeployment: async () => ({ deployment: { features: [], bridges: [] } }),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({

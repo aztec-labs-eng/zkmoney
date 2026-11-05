@@ -27,7 +27,6 @@ import {
   type Transaction,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getSavingsMoveStore } from "../../features/savings/savingsMoveStore"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -52,10 +51,8 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
 }
 
 // A record source mirrors its list for the page's life, so each is built once per page.
-let moves: ReadonlyStore<FeedSources["moves"]> | undefined
 let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
 
-const savingsMoves = () => (moves ??= legacyRecords(getSavingsMoveStore()))
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
 
@@ -109,7 +106,6 @@ export function feedBase(
       sipaDeposits.view,
       withdrawals.list,
       upgradesStore(),
-      savingsMoves(),
       positionMoves,
       oldVersionWithdrawalRecords(),
       processing,
@@ -123,7 +119,6 @@ export function feedBase(
       deposits,
       withdrawals,
       upgrades,
-      moves,
       positionMoves,
       oldVersionWithdrawals,
       processing,
@@ -136,7 +131,6 @@ export function feedBase(
       deposits,
       withdrawals,
       upgrades: upgrades.value,
-      moves,
       positionMoves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,

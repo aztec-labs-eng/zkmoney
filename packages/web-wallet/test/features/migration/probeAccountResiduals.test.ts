@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   latestChainSeconds: vi.fn(),
   probe: vi.fn(),
   detect: vi.fn(),
-  savingsTuple: vi.fn(),
+  positions: vi.fn(),
   derive: vi.fn(),
   setupSipaDiscovery: vi.fn(),
   fetchSipaEvents: vi.fn(),
@@ -51,6 +51,7 @@ vi.mock("@obsidion/front-core", async (original) => ({
   },
   PendingPaylinkMigrationStore: { get: () => ({}) },
   HISTORIC_ACTIVITY_IMPORTED_KEY: "imported",
+  deploymentPositions: h.positions,
   deriveStealthKey: () => ({ publicKey: { x: 1n, y: 2n } }),
   deriveRefundableSipaSources: h.derive,
   deploymentScanRange: async () => ({ fromBlock: 1n, toBlock: 1n }),
@@ -79,9 +80,6 @@ vi.mock("../../../src/config/oxideTuple", () => ({
   getOtherManifestSources: h.otherSources,
   getOxideDeployment: h.deployment,
   invalidateOxideDeployment: h.invalidate,
-}))
-vi.mock("../../../src/features/savings/savingsGateway", () => ({
-  getSavingsTuple: h.savingsTuple,
 }))
 const fakeAuth = () => ({
   getSecretKey: async () => {
@@ -179,7 +177,7 @@ beforeEach(() => {
   h.sourceChain.mockImplementation(async (active) => ({ kind: "pxe", ...active }))
   h.isReadableSource.mockResolvedValue(true)
   h.otherSources.mockResolvedValue([])
-  h.savingsTuple.mockResolvedValue(undefined)
+  h.positions.mockReturnValue([])
   h.deployment.mockResolvedValue({ deployment: { features: [], bridges: [] } })
   h.route.mockReturnValue(undefined)
   h.settled.mockReturnValue(false)
@@ -337,7 +335,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
 
   it("finds the Savings migration destination without profile assets", async () => {
     const savings = { ...current, portal: "0xsavings" }
-    h.savingsTuple.mockResolvedValue(savings)
+    h.positions.mockReturnValue([
+      { kind: "vault", featureId: "fea-vault-sky", position: { tuple: savings } },
+    ])
     const v5 = { ...tuple, portal: "0xv5susds" }
     h.detect.mockResolvedValue({
       current,
@@ -346,7 +346,7 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     })
     const found = await probeAccountResiduals(wallet, account, undefined)
     expect(h.detect.mock.calls[0]![0].products).toEqual([savings])
-    expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, symbol: "sUSDS" })
+    expect(found!.destinations.get(v5.portal)).toEqual({ tuple: savings, product: "fea-vault-sky" })
   })
 
   it("fails, rather than reads no history, when another generation's manifest can't be read", async () => {
@@ -551,7 +551,9 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     it("rebuilds its history with every source of its rollup, a settled one too", async () => {
       const savings = { ...current, portal: "0xsavings" }
       const v5Savings = { ...v5, portal: "0xv5susds", l2Token: `0x${"0d".repeat(32)}` }
-      h.savingsTuple.mockResolvedValue(savings)
+      h.positions.mockReturnValue([
+        { kind: "vault", featureId: "fea-vault-sky", position: { tuple: savings } },
+      ])
       h.detect.mockResolvedValue({
         current,
         historic: [v5, v5Savings],

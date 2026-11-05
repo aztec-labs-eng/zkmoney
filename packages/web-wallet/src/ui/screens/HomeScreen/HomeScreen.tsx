@@ -6,14 +6,7 @@ import {
   ProgressSpinner,
   Spinner,
 } from "@obsidion/web-ds"
-import {
-  savingsEarned,
-  savingsEarningsPending,
-  selectHome,
-  selectHomeMain,
-  useStore,
-  useResource,
-} from "@obsidion/front-core"
+import { selectHome, selectHomeMain, useStore, useResource } from "@obsidion/front-core"
 import type { SavingsDirection, SavingsPosition } from "@obsidion/front-core"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
@@ -40,7 +33,7 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { PositionLines } from "../../../features/savings/PositionLines/PositionLines"
-import { savingsFeed, useSavingsView } from "../../../features/savings/savingsView"
+import { useSavingsView } from "../../../features/savings/savingsView"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -297,17 +290,9 @@ function Home() {
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
-  const engine = savings.holdings !== undefined
-  const savingsList = savingsFeed(feed, engine)
-  // Position moves carry no cost basis: the earned figure is the escrow's alone.
-  const savingsLedger = engine ? undefined : feed.savings.ledger
+  const savingsList = feed.positions
   // What old versions still hold that no balance here shows.
-  const oldVersionLeft = oldVersionLeftovers({
-    moves: feed.savings.items,
-    items: feed.items,
-    sharePrice: engine ? undefined : savings.position?.sharePrice,
-    network: networkId,
-  })
+  const oldVersionLeft = oldVersionLeftovers({ items: feed.items, network: networkId })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
   const { shown: mainShown, known: mainKnown } = selectHomeMain(balance, {
     arriving: arriving.main,
@@ -328,57 +313,6 @@ function Home() {
       ? mainShown + savingsShown
       : undefined
   const savingsText = hideBal ? HIDDEN : savingsValueText ?? "—"
-  // What the shares held now have earned: their value (ticking when it ticks) less what they cost.
-  // Shown once the position's value is read, while there is a position or a counted move.
-  const earnable =
-    savingsLedger !== undefined &&
-    estimate.value !== undefined &&
-    ((savings.position?.shares ?? 0n) > 0n || savingsLedger.counted > 0)
-  const sharesHeld = savings.position?.shares ?? 0n
-  const earned =
-    earnable && savingsLedger && estimate.value !== undefined
-      ? savingsEarned(savingsLedger, estimate.value, sharesHeld)
-      : undefined
-  // Figures still being read from the escrow runs: the slot says so instead of going blank.
-  const calculating =
-    earnable && !!savingsLedger && earned === undefined && savingsEarningsPending(savingsLedger)
-  // Nothing in the slot: the console says why, with every input, once per change.
-  const hiddenKey =
-    onSavings && !hideBal && earned === undefined && !calculating
-      ? [
-          savings.hydrated,
-          savings.position?.shares,
-          savings.position?.value,
-          estimate.value,
-          savingsLedger?.counted,
-          savingsLedger?.shares,
-          savingsLedger?.basis,
-          savingsLedger?.excluded.map((e) => `${e.withdrawalLocalId}:${e.reason}:${e.backfilling}`),
-        ].join("|")
-      : undefined
-  useEffect(() => {
-    if (hiddenKey === undefined) return
-    console.info(
-      `[savings] earnings hidden: hydrated=${savings.hydrated} position=${
-        savings.position
-          ? `${savings.position.shares} shares, value ${savings.position.value}`
-          : "none"
-      } estimate=${estimate.value ?? "none"} ledger=${
-        savingsLedger
-          ? `counted ${savingsLedger.counted}, shares ${savingsLedger.shares}, basis ${
-              savingsLedger.basis
-            }, excluded [${savingsLedger.excluded
-              .map(
-                (e) =>
-                  `${e.withdrawalLocalId} (${e.reason}${e.backfilling ? ", backfilling" : ""})`,
-              )
-              .join(", ")}]`
-          : "not read yet"
-      }`,
-    )
-    // Keyed on what the line would say, so it prints once per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenKey])
   const totalText = hideBal ? HIDDEN : totalValue === undefined ? "—" : usdAtomicFloor(totalValue)
   const balanceText = onSavings ? savingsText : mainText
   const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
@@ -528,34 +462,11 @@ function Home() {
             )}
           </span>
         )}
-        {onSavings && (apyLabel || (!hideBal && (earned !== undefined || calculating))) && (
+        {onSavings && apyLabel && (
           <div className={styles.homeBalanceMeta}>
-            {apyLabel && (
-              <span className={`${styles.pill} ${styles.pillGreen}`} title={copy.apyTitle}>
-                {apyLabel}
-              </span>
-            )}
-            {!hideBal && earned !== undefined && (
-              <span className="ww-home__earned" title={copy.earnedTitle}>
-                <b data-positive={earned > 0n || undefined}>
-                  {earned > 0n ? "+" : ""}
-                  {earned < 0n || !savingsLedger ? (
-                    usdAtomicFloor(earned)
-                  ) : (
-                    <TickingUsd
-                      position={savings.position}
-                      at={(value) => savingsEarned(savingsLedger, value, sharesHeld) ?? earned}
-                    />
-                  )}{" "}
-                  {copy.earned}
-                </b>
-              </span>
-            )}
-            {!hideBal && earned === undefined && calculating && (
-              <span className="ww-home__earned" title={copy.earnedTitle}>
-                <b data-testid="earned-calculating">{copy.calculating}</b>
-              </span>
-            )}
+            <span className={`${styles.pill} ${styles.pillGreen}`} title={copy.apyTitle}>
+              {apyLabel}
+            </span>
           </div>
         )}
         {onSavings && !hideBal && savings.lines.length > 0 && (
@@ -634,9 +545,7 @@ function Home() {
             {card}
             <SavingsCards
               onCalculator={() => setSheet("calculator")}
-              {...(savings.holdings
-                ? { vaults: savings.holdings.positions.filter((p) => !p.exitOnly) }
-                : {})}
+              vaults={savings.holdings.positions.filter((p) => !p.exitOnly)}
             />
           </div>
         ) : (

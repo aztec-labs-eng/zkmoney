@@ -7,7 +7,7 @@ import { markInAppBrowser } from "./features/identity/inAppHost"
 import { warmBoot } from "./bootWarmup"
 import { setSponsorAccountsResolver } from "./features/registration/claimSponsorship"
 import { sessionSponsorAccounts } from "./features/registration/sponsorAccounts"
-import { prefetchLiveSavingsApy } from "./features/savings/savingsGateway"
+import { prefetchLiveSavingsApy } from "./features/savings/landingRate"
 import { openPage, type PageBoot } from "./app/sessionDeps"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the

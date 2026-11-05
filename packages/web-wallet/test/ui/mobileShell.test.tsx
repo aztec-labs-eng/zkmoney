@@ -164,7 +164,7 @@ const render = (
       auth: fakeAuth(),
       account: state.unlocked ? {} : null,
       positions: memoryStore<PositionsRegistry | undefined>({
-        positions: state.savings ? [{ featureId: "fea-sky", kind: "sky" } as Position] : [],
+        positions: state.savings ? [{ featureId: "fea-vault-sky", kind: "vault" } as Position] : [],
         errors: [],
       }),
     })

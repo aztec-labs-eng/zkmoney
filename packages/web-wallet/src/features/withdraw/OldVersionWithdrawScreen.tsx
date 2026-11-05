@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatUnits, isAddress, type Address, type Hex } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { savingsValue, useSavingsPosition } from "@obsidion/front-core"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { readSavingsPrice, savingsValue } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient } from "../../config/oxideTuple"
@@ -91,13 +92,27 @@ async function refundGasUsd(reads: readonly SourceRead[]) {
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
 
+/** The share price of the vault a Savings source refunds; undefined until read. */
+function useSourceSharePrice(source: WithdrawableSource["source"] | undefined): bigint | undefined {
+  const [price, setPrice] = useState<bigint>()
+  const vault = source && (bridgeUnderlying(source) as Address)
+  useEffect(() => {
+    if (!vault) return
+    readSavingsPrice(l1PublicClient(getConfig()), vault).then(
+      (read) => setPrice(read.sharePrice),
+      (error: unknown) => console.warn("[oldVersionWithdraw] share price read failed", error),
+    )
+  }, [vault])
+  return price
+}
+
 export function OldVersionWithdrawScreen() {
   const config = getConfig()
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  const sharePrice = useSavingsPosition().position?.sharePrice
+  const sharePrice = useSourceSharePrice(sources.find((s) => s.savings)?.source)
   // The sources the screen opened with: a scan after the withdrawal must not reset them.
   const opened = useRef(sources)
   const [destination, setDestination] = useState("")

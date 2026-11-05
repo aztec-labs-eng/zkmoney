@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
   records: new Map<string, unknown>(),
-  noted: vi.fn(),
   /** The refund nullifier each L1 transaction ran. */
   ran: new Map<string, string>(),
 }))
@@ -34,7 +33,6 @@ vi.mock("../../../../src/config/oxideTuple", () => ({
   }),
 }))
 vi.mock("../../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
-vi.mock("../../../../src/features/savings/savingsMoveStore", () => ({ noteRefundedSavingsMoves: m.noted }))
 
 const {
   noteSelfRefunded,
@@ -67,7 +65,6 @@ const record = {
 beforeEach(() => {
   m.records = new Map([["w1", record]])
   m.ran = new Map()
-  m.noted.mockReset()
 })
 
 describe("following a withdrawal of old-version funds", () => {
@@ -77,8 +74,6 @@ describe("following a withdrawal of old-version funds", () => {
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { ids: ["b", "c"] }],
     })
-    // The Savings moves whose deposits the refund returned end as recovered.
-    expect(m.noted).toHaveBeenCalledWith([{ leafIndex: "7", amount: "1" }], TO, "0xaaa")
 
     m.ran.set("0xbbb", "c")
     expect(await settleOldVersionWithdrawal("w1")).toMatchObject({
@@ -162,7 +157,6 @@ describe("processing an old-version withdrawal manually", () => {
       allSent: true,
       refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xself", dropped: undefined }],
     })
-    expect(m.noted).toHaveBeenCalledWith([], TO, "0xself")
   })
 
   it("keeps a refund the user sent counted when a check that read L2 before it lands after", async () => {

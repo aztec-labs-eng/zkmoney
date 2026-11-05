@@ -23,7 +23,6 @@ export default migrated({
     "src/hooks/useResource.ts",
     "src/hooks/createAccount.ts",
     "src/hooks/useAfter.ts",
-    "src/contexts/useSavingsContext.tsx",
   ],
   tests: [
     "test/engine/**/*.ts",
@@ -36,7 +35,6 @@ export default migrated({
     "test/services/transactions/WalletSyncCoordinator.test.ts",
     "test/services/transactions/balanceReadBeforeClaim.test.ts",
     "test/services/paylinkRescan.test.ts",
-    "test/hooks/useSavings.test.tsx",
     "test/utils/activityFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
     "test/oxide/pipeline/*.ts",
