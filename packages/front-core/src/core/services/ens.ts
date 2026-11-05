@@ -20,25 +20,28 @@ function isNormalized(name: string): boolean {
   }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const names = new Map<string, Promise<string | null>>()
+/** An address's ENS primary name. Best effort: any failure reads as none. */
+export type EnsNames = (address: Address) => Promise<string | null>
 
-/** The address's ENS primary name, cached per address. Best effort: any failure reads as none. */
-export function lookupEnsName(getClient: GetEnsClient, address: Address): Promise<string | null> {
-  const key = address.toLowerCase()
-  let name = names.get(key)
-  if (!name) {
-    name = (async () => {
-      const primary = (await getClient()?.getEnsName({ address })) ?? null
-      // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
-      return primary && isNormalized(primary) ? primary : null
-    })().catch(() => {
-      names.delete(key)
-      return null
-    })
-    names.set(key, name)
+/** Primary-name lookups over `getClient`, cached per address; a failed one is read again. */
+export function ensNames(getClient: GetEnsClient): EnsNames {
+  const names = new Map<string, Promise<string | null>>()
+  return (address) => {
+    const key = address.toLowerCase()
+    let name = names.get(key)
+    if (!name) {
+      name = (async () => {
+        const primary = (await getClient()?.getEnsName({ address })) ?? null
+        // ENSIP-19: an unnormalized primary name reads as none, so a look-alike name never shows.
+        return primary && isNormalized(primary) ? primary : null
+      })().catch(() => {
+        names.delete(key)
+        return null
+      })
+      names.set(key, name)
+    }
+    return name
   }
-  return name
 }
 
 /** Dotted text with no empty label: what ENS's guidelines say to look up. */

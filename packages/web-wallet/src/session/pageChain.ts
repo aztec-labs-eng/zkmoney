@@ -6,6 +6,8 @@ import type {
 } from "@obsidion/core/oxide"
 import type {
   EnsClient,
+  EnsNames,
+  RegistryTagResolution,
   Resource,
   SkyFactoryPortals,
   SipaRecordRoute,
@@ -100,8 +102,12 @@ export interface PageChain {
   /** The Savings bridge; null where the pinned deployment has none. */
   savingsTuple: Resource<OxideEnvTuple | null>
   broadcasterArtifact: ReturnType<typeof webBroadcasterArtifact>
+  /** `tag`'s Registry resolution; a demand once it settles reads again. */
+  tagResolution(tag: string): Resource<RegistryTagResolution>
   /** The L1's ENS client, or null when that chain has no ENS registry (a local chain). */
   ensClient(): EnsClient | null
+  /** ENS primary names over {@link ensClient}, read once per address. */
+  ensName: EnsNames
 }
 
 /** What a page-wide read takes: the page's config and its memoized reads. */

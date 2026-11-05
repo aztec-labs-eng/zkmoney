@@ -209,8 +209,12 @@ describe("createPageChain", () => {
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
       skySavings: reads.skySavings,
       savingsTuple: reads.savingsTuple,
+      tagResolution: reads.tagResolution("alice"),
     } satisfies Record<
-      Exclude<keyof PageChain, "invalidateDeployment" | "broadcasterArtifact" | "ensClient">,
+      Exclude<
+        keyof PageChain,
+        "invalidateDeployment" | "broadcasterArtifact" | "ensClient" | "ensName"
+      >,
       Resource<unknown>
     >
     const settled = Promise.allSettled(

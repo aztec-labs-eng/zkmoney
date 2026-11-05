@@ -11,6 +11,7 @@ import {
 import { readDeploymentTable, readSipaPortalTerms } from "@obsidion/sdk"
 import {
   resource,
+  ensNames,
   fetchSignupResolverRecord,
   fixed,
   fleetSignerConnector,
@@ -41,6 +42,7 @@ import {
   readWithRetry,
 } from "../features/token/oxideToken"
 import type { PageChain } from "../session/pageChain"
+import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { withTimeout } from "../lib/withTimeout"
 
@@ -300,12 +302,18 @@ export function createPageChain(
     savingsTuple: resource("savingsTuple", ON_DEMAND, async () =>
       (await savings()).savingsTuple(reads),
     ),
+    tagResolution: keyedResource(
+      "tagResolution",
+      (tag: string) => resolveTagViaRegistry({ config, chain: reads }, tag),
+      { keep: 0 },
+    ),
     broadcasterArtifact: webBroadcasterArtifact(resolve),
     ensClient: () => {
       const chain = l1ChainFor(config.l1ChainId)
       if (!chain.contracts?.ensUniversalResolver) return null
       return createPublicClient({ chain, transport: l1Transport(config) })
     },
+    ensName: ensNames(() => reads.ensClient()),
   }
   return reads
 }
