@@ -334,7 +334,7 @@ function createServiceProxy({
     const fail = (error) => {
       upstream.destroy()
       // The rest of the body is never read: the 413 closes the connection.
-      response.setHeader("Connection", "close")
+      if (error.tooLarge && !response.headersSent) response.setHeader("Connection", "close")
       finish(error.tooLarge ? 413 : 502, error.tooLarge ? "Body too large" : "Bad gateway")
     }
 

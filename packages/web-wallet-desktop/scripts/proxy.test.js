@@ -3,6 +3,7 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const http = require("node:http")
+const https = require("node:https")
 const { L1_SERVICE } = require("../src/proxy")
 const { listen, post, startLauncher, startUpstream, waitFor } = require("./fake-tor")
 
@@ -62,4 +63,34 @@ test("eviction closes an idle group's socket and lets an in-flight request finis
   assert.equal((await held).status, 200)
   // b's agent closes once its last request ends.
   await waitFor(() => upstream.seen.closed === 2)
+})
+
+test("a body past the cap after an upstream failure answered does not throw", async () => {
+  const port = await startLauncher({ services: l1(), bodyLimit: 100 })
+  const request = https.request({
+    host: "127.0.0.1",
+    port,
+    path: "/svc/l1/shared",
+    method: "POST",
+    rejectUnauthorized: false,
+    // Kept alive, the server reads the body past its answer.
+    agent: new https.Agent({ keepAlive: true }),
+    headers: {
+      "Host": "localhost",
+      "Content-Type": "application/json",
+      "Sec-Fetch-Site": "same-origin",
+      "Transfer-Encoding": "chunked",
+      // Nothing listens there: the upstream fails while the body is still open.
+      "X-Obsidion-L1-Upstream": "http://127.0.0.1:1/",
+    },
+  })
+  request.on("error", () => {})
+  request.write("[")
+  const status = await new Promise((resolve) =>
+    request.on("response", (r) => resolve(r.statusCode)),
+  )
+  assert.equal(status, 502)
+  request.end("x".repeat(200))
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  request.agent.destroy()
 })
