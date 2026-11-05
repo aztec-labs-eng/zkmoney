@@ -48,11 +48,10 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import { getConfig } from "../config/env"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { getOxideTuple, l1PublicClient } from "../config/oxideTuple"
+import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -362,10 +361,8 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      deployment: () => getOxideTuple(getConfig()),
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
+      deployment: () => session.page.chain.oxideTuple(),
+      l1Symbol: (token) => tokenMetadata(session.page.config, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
     }
     const rescan = rescanWithdrawals(rescanDeps)
@@ -535,8 +532,7 @@ export function sessionTasks(session: Core) {
   const registrationReads = resource(
     "registrationReads",
     { from: [], lazy: true, backoff: "manual" },
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    () => buildWebDetectionDeps(getConfig(), registrationBroadcasts),
+    () => buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
   const detection = registrationDetection(session.registrations, registrationReads)
   const entering = registrationIdentity({
@@ -549,15 +545,15 @@ export function sessionTasks(session: Core) {
     },
     save: (identity) => saveIdentity(deps, identity),
   })
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const seeding = { ...registrationBroadcasts, config: getConfig }
+  const seeding = { ...registrationBroadcasts, config: () => session.page.config }
   const recovery = registrationRecovery(seeding)
   const refunds = registrationRefunds({ ...seeding, recovery })
   // A visitor's claim prices its link's split too.
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const pricing = registrationPricing(chainPricing(getConfig))
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const funding = fundingTransfers(chainFunding(getConfig), sipaDeposits)
+  const pricing = registrationPricing(chainPricing(() => session.page.config))
+  const funding = fundingTransfers(
+    chainFunding(() => session.page.config),
+    sipaDeposits,
+  )
   /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
     await session.registrations.confirmTag(record.sipaAddress)
@@ -576,13 +572,11 @@ export function sessionTasks(session: Core) {
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
-      // eslint-disable-next-line local/page-singleton -- ZKM-1778
-      rotation: rotationExecutor(wallet, getConfig(), session),
+      rotation: rotationExecutor(wallet, session.page.config, session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
       registration: registrationExecutor(
         wallet,
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        getConfig(),
+        session.page.config,
         registrationBroadcasts,
         contractService,
       ),
@@ -698,13 +692,11 @@ export function sessionTasks(session: Core) {
       sipaPipeline: pipeline,
       /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
       fundDeposit(params: FundDepositParams) {
-        // eslint-disable-next-line local/page-singleton -- ZKM-1778
-        const config = getConfig()
+        const { config } = session.page
         return fundDeposit(params, {
           deposits: sipaDeposits,
           wakeBroadcasts,
-          // eslint-disable-next-line local/page-singleton -- ZKM-1778
-          tuple: () => getOxideTuple(config),
+          tuple: () => session.page.chain.oxideTuple(),
           publicClient: l1PublicClient(config),
           pace: deps.pace,
           tokenMetadata: (token) => tokenMetadata(config, token),
