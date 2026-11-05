@@ -13,7 +13,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { validateHostname } = require("../src/config")
-const { bundleFiles } = require("./fetch-tor")
+const { bundleFiles, isCurrent } = require("./fetch-tor")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -150,27 +150,15 @@ function assertTorBundle(root, platform, arch) {
   const pin = readJson(path.join(root, "package.json")).torBundle
   const dir = path.join(root, "tor", target)
   const fetchHint = `run node scripts/fetch-tor.js ${target}`
-  let problem = null
-  if (!pin?.sha256?.[target]) {
-    problem = `package.json torBundle pins no Tor bundle for ${target}`
-  } else {
-    const missing = bundleFiles(platform).filter((file) => !fs.existsSync(path.join(dir, file)))
-    if (missing.length) {
-      problem = `tor/${target} lacks ${missing.join(", ")} — ${fetchHint}`
-    }
+  const refuse = (problem) => {
+    throw new Error(`Refusing to package — ${problem}`)
   }
-  if (!problem) {
-    let stamp = null
-    try {
-      stamp = readJson(path.join(dir, ".bundle.json"))
-    } catch {
-      // A missing or unreadable stamp is a foreign tree.
-    }
-    if (stamp?.version !== pin.version || stamp?.sha256 !== pin.sha256[target]) {
-      problem = `tor/${target} is not the pinned Tor bundle ${pin.version} — ${fetchHint}`
-    }
+  if (!pin?.sha256?.[target]) refuse(`package.json torBundle pins no Tor bundle for ${target}`)
+  const missing = bundleFiles(platform).filter((file) => !fs.existsSync(path.join(dir, file)))
+  if (missing.length) refuse(`tor/${target} lacks ${missing.join(", ")} — ${fetchHint}`)
+  if (!isCurrent(dir, pin.version, pin.sha256[target])) {
+    refuse(`tor/${target} is not the pinned Tor bundle ${pin.version} — ${fetchHint}`)
   }
-  if (problem) throw new Error(`Refusing to package — ${problem}`)
 }
 
 // The package root comes from __dirname; the hook's context supplies only the target.
