@@ -25,6 +25,7 @@ export interface SessionValues {
   sweepFee?: unknown
   registrationSchedule?: unknown
   receiveCodes?: unknown
+  railPending?: unknown
 }
 
 /** Values the session holds as they are, not as resources. */
@@ -39,6 +40,7 @@ const PLAIN = new Set([
   "contacts",
   "backupRotations",
   "receiveCodes",
+  "railPending",
 ])
 
 const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value

@@ -9,6 +9,8 @@ export interface EntryConditions {
   /** The session's credential is the account's first passkey. */
   sessionIsRoot: boolean
   verified: boolean
+  /** The sign-up registration has yet to reach the rollup; the publish subscribes through it. */
+  registering: boolean
   routeLive: boolean
   /** A Savings move has yet to land; it would land on the one-key account. */
   savingsMoving: boolean
@@ -52,6 +54,7 @@ export function entryBlock(
 ): EntryBlock | undefined {
   if (!c.sessionIsRoot) return { line: "Use your first passkey to add a backup" }
   if (!c.verified) return { line: "This account is not registered yet" }
+  if (c.registering) return { line: "Your registration is still finishing. Try again in a moment." }
   if (!c.routeLive) return { line: "Not available on this network yet" }
   // Before the withdrawal line: a Savings move's burn is a withdrawal too.
   if (c.savingsMoving) return { line: "Finish your Savings move first", action: "savings" }

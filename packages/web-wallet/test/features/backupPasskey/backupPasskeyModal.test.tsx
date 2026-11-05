@@ -146,14 +146,17 @@ import {
   credentialIdToMetadata,
   loadRecords,
   memoryBackend,
+  memoryStore,
   type BackupRotations,
   type MemoryBackend,
+  type Store,
 } from "@obsidion/front-core"
 import { SIGN_UP_SHEET_COPY } from "@obsidion/passkey-web"
 import {
   backupReminderDismissed,
   backupSeenOnChain,
 } from "../../../src/features/backupPasskey/backupReminder"
+import type { RailPending } from "../../../src/features/registration/sponsoredRailReadiness"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -266,11 +269,18 @@ function listKeys(count: number) {
 
 let backend: MemoryBackend
 let rotations: BackupRotations
+let rail: Store<RailPending>
 
 beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
-  openTestSession({ auth: fakeAuth(), wallet: h.obsidionWallet, backupRotations: rotations })
+  rail = memoryStore<RailPending>(false)
+  openTestSession({
+    auth: fakeAuth(),
+    wallet: h.obsidionWallet,
+    backupRotations: rotations,
+    railPending: rail.readonly,
+  })
   localStorage.clear()
   page.extension = "none"
   page.kept = undefined
@@ -490,6 +500,24 @@ describe("the Passkeys modal's add entry", () => {
     h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 3, renews: true } }
     await mount()
     expect(entryLine()).toBe("Not enough sponsored transactions left this period")
+  })
+
+  it("waits while the sign-up registration is still reaching the rollup", async () => {
+    h.allowance = { ...ready, state: { kind: "not-subscribed", maxTx: 10, renews: true } }
+    rail.set({ pending: "message" })
+    await mount()
+    expect(entry()?.disabled).toBe(true)
+    expect(entryLine()).toBe("Your registration is still finishing. Try again in a moment.")
+    await act(async () => root.unmount())
+    container.remove()
+    rail.set(undefined)
+    await mount()
+    expect(entryLine()).toBe("Checking…")
+    await act(async () => root.unmount())
+    container.remove()
+    rail.set({ pending: "read-error" })
+    await mount()
+    expect(entryLine()).toBe("Could not check, try again")
   })
 
   it("sends the user to Savings while a Savings move has yet to land", async () => {

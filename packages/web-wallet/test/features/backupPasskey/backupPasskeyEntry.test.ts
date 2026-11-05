@@ -10,6 +10,7 @@ const amount = (atomic: bigint) => `${atomic / DAI} DAI`
 const ready: EntryConditions = {
   sessionIsRoot: true,
   verified: true,
+  registering: false,
   routeLive: true,
   savingsMoving: false,
   withdrawalInFlight: false,
@@ -29,6 +30,9 @@ describe("the add entry's conditions", () => {
   it("names each unmet condition", () => {
     expect(block({ sessionIsRoot: false })?.line).toBe("Use your first passkey to add a backup")
     expect(block({ verified: false })?.line).toBe("This account is not registered yet")
+    expect(block({ registering: true })?.line).toBe(
+      "Your registration is still finishing. Try again in a moment.",
+    )
     expect(block({ routeLive: false })?.line).toBe("Not available on this network yet")
     expect(block({ savingsMoving: true })).toEqual({
       line: "Finish your Savings move first",
