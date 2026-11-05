@@ -199,7 +199,8 @@ function restoreIds(body, ids) {
   return Buffer.from(JSON.stringify(parsed))
 }
 
-// Reads a stream up to `limit` bytes. Calls `done(error, body)` once; `error.tooLarge` past it.
+// Reads a stream up to `limit` bytes. Calls `done(error, body)` once; `error.tooLarge` past it, and
+// the caller ends the stream.
 function readCapped(stream, limit, done) {
   const chunks = []
   let size = 0
@@ -212,7 +213,6 @@ function readCapped(stream, limit, done) {
   stream.on("data", (chunk) => {
     size += chunk.length
     if (size <= limit) return chunks.push(chunk)
-    stream.destroy()
     settle(Object.assign(new Error("too large"), { tooLarge: true }))
   })
   stream.on("error", (error) => settle(error))
@@ -333,6 +333,8 @@ function createServiceProxy({
     }
     const fail = (error) => {
       upstream.destroy()
+      // The rest of the body is never read: the 413 closes the connection.
+      response.setHeader("Connection", "close")
       finish(error.tooLarge ? 413 : 502, error.tooLarge ? "Body too large" : "Bad gateway")
     }
 
@@ -354,7 +356,10 @@ function createServiceProxy({
         }
         readCapped(upstreamResponse, bodyLimit, (error, body) => {
           if (done) return
-          if (error) return finish(502, error.tooLarge ? "Answer too large" : "Bad gateway")
+          if (error) {
+            upstream.destroy()
+            return finish(502, error.tooLarge ? "Answer too large" : "Bad gateway")
+          }
           const answer = restoreIds(body, ids)
           const outHeaders = { "cache-control": "no-store", "content-length": answer.length }
           for (const header of RESPONSE_HEADERS) {

@@ -138,6 +138,12 @@ test("refuses redirects and cross-site callers, and holds the size caps and the 
   assert.equal((await send(port, "shared", batch(A), at("/hang"))).status, 504)
   const requests = upstream.seen.requests.length
   assert.equal((await send(port, "shared", batch(...Array(20).fill(A)))).status, 413)
+  const chunked = await post(port, "/svc/l1/shared", {
+    upstream: "default",
+    body: JSON.stringify(batch(...Array(20).fill(A))),
+    headers: { "Transfer-Encoding": "chunked" },
+  })
+  assert.equal(chunked.status, 413)
   const crossSite = await post(port, "/svc/l1/shared", {
     upstream: "default",
     headers: { "Sec-Fetch-Site": "cross-site" },
