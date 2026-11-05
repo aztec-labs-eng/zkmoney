@@ -16,6 +16,7 @@ export default migrated({
     "src/features/contacts/contactPay.ts",
     "src/features/contacts/requestActions.ts",
     "src/features/broadcasts/slotExecutor.ts",
+    "src/features/deposit/depositHandOutFlow.ts",
     "src/features/deposit/fundDeposit.ts",
     "src/features/deposit/sipaAddresses.ts",
     "src/features/deposit/sipaProcessing.ts",
