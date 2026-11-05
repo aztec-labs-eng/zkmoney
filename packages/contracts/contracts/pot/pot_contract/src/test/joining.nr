@@ -116,7 +116,7 @@ unconstrained fn closed_pot_refuses_joins() {
 unconstrained fn pot_cannot_claim_an_invite() {
     let c = cast();
     let w = c.w;
-    // With Frank's link, Eve tries to seat the pot itself: its transfer to itself needs no authwit.
+    // Eve uses Frank's link to make the pot a member: its transfer to itself needs no authwit.
     let _ = w.env.call_private_opts(
         w.eve,
         CallPrivateOptions::new().with_additional_scopes([c.pot]),

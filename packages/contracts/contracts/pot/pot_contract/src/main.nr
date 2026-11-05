@@ -144,8 +144,8 @@ pub contract Pot {
     // OPEN AND JOIN
     // =============================================
 
-    /// Checks the config and the invites against the address, publishes the invites, and seats the
-    /// creator with `amount`. The creator's transfer authwit is the consent.
+    /// Checks the config and the invites against the address, publishes the invites, and adds the
+    /// creator as a member with `amount`. The creator's transfer authwit is the consent.
     #[external("private")]
     fn open(
         config: PotConfig,
@@ -176,7 +176,7 @@ pub contract Pot {
 
         self.call_self.publish_invites(invites);
 
-        self.internal.seat(config.creator, amount, tag);
+        self.internal.add_member(config.creator, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
             config.creator,
             self.address,
@@ -250,7 +250,7 @@ pub contract Pot {
             )
             .deliver(to_pot(self.address));
 
-        self.internal.seat(account, amount, tag);
+        self.internal.add_member(account, amount, tag);
         self.call(OxideToken::at(config.token).transfer(
             account,
             self.address,
@@ -260,9 +260,9 @@ pub contract Pot {
         ));
     }
 
-    /// The member claim holds an account to one invite; the balance opens with the buy-in.
+    /// An account is added once, so it holds at most one invite. Its balance opens with the buy-in.
     #[internal("private")]
-    fn seat(account: AztecAddress, amount: u128, tag: Field) {
+    fn add_member(account: AztecAddress, amount: u128, tag: Field) {
         self.storage.members.at(account).at(self.address).claim();
         self.storage.balances.at(account).initialize(BalanceNote { amount }, self.address).deliver(
             to_pot(self.address),

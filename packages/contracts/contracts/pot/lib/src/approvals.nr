@@ -23,7 +23,7 @@ pub fn count_approvers(approvers: [AztecAddress; MAX_MEMBERS]) -> u32 {
     count
 }
 
-/// `threshold` approvals once that many members are seated, every member's before. Approvals
+/// `threshold` approvals once the pot has that many members, every member's before. Approvals
 /// exist only for members, so the second case means the whole roster.
 pub fn approval_met(approvals: u32, threshold: u8, members: u8) -> bool {
     let needed = if members < threshold {

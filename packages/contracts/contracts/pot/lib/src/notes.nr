@@ -1,6 +1,6 @@
 use aztec::{macros::notes::note, protocol::traits::{Deserialize, Packable, Serialize}};
 
-/// How many members are seated, and whether a closing proposal ran.
+/// The member count, and whether a closing proposal ran.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct StateNote {

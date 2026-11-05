@@ -188,7 +188,7 @@ export function potApprovers(accounts: AztecAddress[]): AztecAddress[] {
   return padded(sorted, POT_MAX_MEMBERS, AztecAddress.ZERO, "approvers")
 }
 
-/** `threshold` approvals once that many members are seated, every member's before. */
+/** `threshold` approvals once the pot has that many members, every member's before. */
 export function potApprovalMet(approvals: number, threshold: number, members: number): boolean {
   return approvals >= Math.min(threshold, members)
 }
