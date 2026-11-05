@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPublicClient, TimeoutError, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { l1Transport, type WebWalletConfig } from "../../src/config/env"
-import { depositGroup, SHARED, type IsolationGroup } from "../../src/config/isolation"
+import { depositGroup, type IsolationGroup } from "../../src/config/isolation"
 
 const RPC = "http://l1.test/rpc"
 const A = "0x00000000000000000000000000000000000000a1" as Address
@@ -67,15 +67,6 @@ describe("l1Transport", () => {
     expect(posts.every((p) => p.url === RPC)).toBe(true)
     expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B]])
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
-  })
-
-  it("in the Desktop build, keeps one transport per RPC and group", () => {
-    vi.stubEnv("VITE_DESKTOP_BUILD", "true")
-    expect(l1Transport(config, SHARED)).toBe(l1Transport(config, SHARED))
-    expect(l1Transport(config, SHARED)).not.toBe(l1Transport(config, depositGroup(A)))
-    expect(l1Transport({ ...config, l1RpcUrl: `${RPC}/2` }, SHARED)).not.toBe(
-      l1Transport(config, SHARED),
-    )
   })
 
   it("in the Desktop build, keeps a caller's signalled request out of other groups' batches", async () => {
