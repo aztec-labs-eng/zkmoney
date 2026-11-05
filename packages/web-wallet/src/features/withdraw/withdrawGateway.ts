@@ -7,19 +7,17 @@
  * this module only wakes the session's withdrawal tracker.
  *
  * The tracker reads the L1 through sdk readers over the tuple's portal
- * ({@link withdrawalRails}); front-core originates no contract call.
+ * (`PageChain.withdrawalRails`); front-core originates no contract call.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { createPublicClient, formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   createWithdrawEventSource,
-  L1SwapEscrowReader,
-  L1WithdrawalFinalizationReader,
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
@@ -37,7 +35,6 @@ import {
   conflictingPendingTx,
   deriveBootstrapKey,
   deriveSwapEscrowRecoverySalt,
-  findBlockAtTime,
   newWithdrawalLocalId,
   PendingTxConflictError,
   rebuildWithdrawals,
@@ -57,11 +54,10 @@ import {
   type WithdrawalRescanDeps,
   type AddressScreener,
   type FieldLike,
-  type TrackerRails,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "../token/oxideToken"
@@ -74,7 +70,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee } from "./withdrawalFee"
-import type { PageFacts, PageChain } from "../../session/pageChain"
+import type { PageChain } from "../../session/pageChain"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 
 /** Progress stages the modal's proving view renders. */
@@ -84,10 +80,6 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-function l1Client(config: WebWalletConfig) {
-  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
-}
-
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
   tuple: OxideEnvTuple,
@@ -96,38 +88,6 @@ export async function currentDeployment(
   return wiring
     ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
     : undefined
-}
-
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let rails: { tuple: OxideEnvTuple; value: TrackerRails | null } | undefined
-
-/**
- * The tracker's L1 readers over the manifest tuple, built once per tuple; null when the tuple
- * lacks the oxide-rails coordinates, where withdrawals are unavailable.
- */
-export async function withdrawalRails({ config, chain }: PageFacts): Promise<TrackerRails | null> {
-  const tuple = await readyValue(chain.oxideTuple)
-  if (rails?.tuple === tuple) return rails.value
-  const wiring = resolveWithdrawalWiring(tuple)
-  const publicClient = l1Client(config) as unknown as ConstructorParameters<
-    typeof L1WithdrawalFinalizationReader
-  >[0]
-  const readerFor = (d: { portal: Hex }) =>
-    new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal })
-  const value: TrackerRails | null = wiring && {
-    finalizationReader: readerFor(wiring),
-    deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-    // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
-    readerForDeployment: readerFor,
-    // The swap leg watches the escrow itself; the factory comes off each record.
-    swapEscrowReader: new L1SwapEscrowReader(publicClient, {
-      dai: requireTupleField(tuple, "token") as Address,
-    }),
-    l1BlockAt: async (ms) =>
-      findBlockAtTime(publicClient, Math.floor(ms / 1000), await publicClient.getBlockNumber()),
-  }
-  rails = { tuple, value }
-  return value
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */

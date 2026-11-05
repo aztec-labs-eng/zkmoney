@@ -200,6 +200,8 @@ describe("createPageChain", () => {
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
       withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
+      withdrawalRails: reads.withdrawalRails,
+      swapSimulator: reads.swapSimulator(DEMO_OXIDE_TUPLE),
       skyFactoryPortalsAt: reads.skyFactoryPortalsAt(PORTAL),
       teeSignerOfToken: reads.teeSignerOfToken(FEE_TOKEN),
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),

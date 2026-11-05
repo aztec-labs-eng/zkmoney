@@ -38,7 +38,7 @@ import {
   readWithRetry,
 } from "../features/token/oxideToken"
 import type { PageChain } from "../session/pageChain"
-import { withdrawalReads } from "../features/withdraw/executorReads"
+import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { withTimeout } from "../lib/withTimeout"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
@@ -240,6 +240,9 @@ export function createPageChain(
     bridgeOfToken: keyedResource("bridgeOfToken", (token: string) => bridgeOfToken(reads, token), {
       keep: 0,
     }),
+    withdrawalRails: resource("withdrawalRails", ON_DEMAND, async () =>
+      trackerRails(client(), await readyValue(tuple)),
+    ),
     ...withdrawalReads(client),
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     teeSignerOfToken: keyedResource(

@@ -46,7 +46,6 @@ import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { withdrawalRails } from "../features/withdraw/withdrawGateway"
 import { liveSavingsApy, type LiveApy } from "../features/savings/savingsGateway"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
@@ -262,7 +261,6 @@ export const pageSessionDeps =
       pace: page.pace,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      withdrawalRails: () => withdrawalRails(page),
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,

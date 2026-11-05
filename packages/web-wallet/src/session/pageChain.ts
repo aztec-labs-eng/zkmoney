@@ -4,11 +4,18 @@ import type {
   OxideDeploymentTable,
   PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
-import type { EnsClient, Resource, SkyFactoryPortals, SkySavings } from "@obsidion/front-core"
+import type {
+  EnsClient,
+  Resource,
+  SkyFactoryPortals,
+  SkySavings,
+  TrackerRails,
+} from "@obsidion/front-core"
 import type {
   OxideTokenImmutables,
   PortalDomain,
   RegisteredTeeSigner,
+  SwapOnWithdrawSimulator,
   WithdrawalExecutor,
   WithdrawalExecutorKind,
 } from "@obsidion/sdk"
@@ -69,6 +76,10 @@ export interface PageChain {
   ): Resource<WithdrawalExecutor>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): Resource<Address>
+  /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
+  withdrawalRails: Resource<TrackerRails | null>
+  /** The swap-on-withdraw simulator over `tuple`'s escrow factory, executor and token. */
+  swapSimulator(tuple: OxideEnvTuple): Resource<SwapOnWithdrawSimulator>
   /** The portals a Sky escrow factory's escrows deposit into. */
   skyFactoryPortalsAt(factory: Address): Resource<SkyFactoryPortals>
   /** The co-signer of `token`'s deployment. */
