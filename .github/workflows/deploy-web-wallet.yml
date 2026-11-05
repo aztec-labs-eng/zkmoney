@@ -1,0 +1,46 @@
+# A merge to main publishes the staging wallet through Deploy zkMoney with only the web wallet
+# layer. A dispatch of Deploy zkMoney republishes it.
+
+name: Deploy Staging Wallet
+
+on:
+  push:
+    branches: [main]
+    # Only the sources that reach the bundle or the svc proxy Lambda. A backend, iac or docs merge
+    # must not queue behind the staging deploy for a byte-identical bundle.
+    paths:
+      - "packages/web-wallet/**"
+      - "packages/metrics-policy/**"
+      - "packages/front-core/**"
+      - "packages/design-system/**"
+      - "packages/sdk/**"
+      - "packages/core/**"
+      - "packages/config-client/**"
+      - "packages/passkey-web/**"
+      - "packages/proving-progress/**"
+      - "packages/contracts/**"
+      - "packages/generation-v5/**"
+      - "packages/oxide-build/**"
+      - "vendor/**"
+      - "pnpm-lock.yaml"
+      - "iac/modules/app-tier/modules/web-wallet/lambda/**"
+      - ".github/workflows/deploy-web-wallet.yml"
+      - ".github/scripts/web-wallet-publish.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  zkmoney:
+    name: zkMoney
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-new-version.yml
+    with:
+      target: staging
+      infra: false
+      contracts: false
+      backend: false
+      web_wallet: true
+    secrets: inherit
