@@ -184,12 +184,16 @@ export interface SessionDeps {
   features(core: Core): SessionFeatures
   /** What every session of the page shares (`app/sessionDeps.ts`). */
   page: SessionPage
-  /** Builds the deps of the next session this page opens. */
-  sessions: PageSessionDeps
 }
 
 /** The deps of this page's session for a namespace: `app/sessionDeps.ts` builds them. */
 export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) => SessionDeps
+
+/** The page's one way to change sessions; `app/sessionDeps.ts` builds it over the page's deps. */
+export interface PageSessions {
+  /** {@link switchSession} over the page's session deps. */
+  switchTo(namespace: Namespace, handoff?: ObsidionAccount): Session
+}
 
 /**
  * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
@@ -359,7 +363,6 @@ type Views = ReturnType<SessionFeatures["views"]>
 export interface Session
   extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
     Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
-  sessions: PageSessionDeps
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
   tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
@@ -397,7 +400,6 @@ export function openSession(deps: SessionDeps): Session {
   return {
     namespace,
     page: deps.page,
-    sessions: deps.sessions,
     /** The page's database, every namespace's. */
     database: deps.database,
     auth: deps.auth,
@@ -587,7 +589,7 @@ export function switchSession(
  * that started in `session` carries on in that one.
  */
 export const handOffAccount = (session: Session, account: ObsidionAccount): Session =>
-  switchSession(activeNamespace(session.device), session.sessions, account)
+  session.page.switchTo(activeNamespace(session.device), account)
 
 /** Stops the open session's work for a page that is leaving; it stays current for the last render. */
 export function stopSession(): void {
@@ -626,8 +628,8 @@ export async function followSavedSession(
   current.set(next)
 }
 
-/** What a commit takes from the session it starts in: the page's auth, pointers and session deps. */
-export type CommitScope = Pick<Session, "auth" | "device" | "sessions">
+/** What a commit takes from the session it starts in: the page's auth, pointers and switch. */
+export type CommitScope = Pick<Session, "auth" | "device"> & { page: PageSessions }
 
 /**
  * Commits a sign-in's secret, and hands back the committed namespace's session: the commit waits
@@ -640,7 +642,7 @@ export async function commitSecret(
 ): Promise<{ generation: number; session: Session } | false> {
   const generation = await session.auth.commitSecret(input, stillOwns)
   if (generation === false) return false
-  return { generation, session: switchSession(activeNamespace(session.device), session.sessions) }
+  return { generation, session: session.page.switchTo(activeNamespace(session.device)) }
 }
 
 /** The open session's account record; none for a visitor or before a session opens. */

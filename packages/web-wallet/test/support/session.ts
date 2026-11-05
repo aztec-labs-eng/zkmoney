@@ -1,6 +1,6 @@
 import { fixed, type Balances } from "@obsidion/front-core"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
-import { pageSessionDeps } from "../../src/app/sessionDeps"
+import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
@@ -46,15 +46,25 @@ const PLAIN = new Set([
 const isResource = (value: unknown) => typeof value === "object" && !!value && "demand" in value
 
 /**
+ * A test page, `over` in place, whose `switchTo` opens real sessions. `testPage` stubs it, so it
+ * imports no app graph.
+ */
+export function sessionPage(auth?: unknown, over: Partial<Page> = {}): Page {
+  const page: Page = {
+    ...testPage(auth),
+    ...over,
+    switchTo: (namespace, handoff) => switchSession(namespace, pageSessionDeps(page), handoff),
+  }
+  return page
+}
+
+/**
  * Makes the committed namespace's real session current, with each given value in place of its
  * resource, ready from the start; a resource given stands as it is. A value left out keeps the
  * session's own resource.
  */
 export function openTestSession(values: SessionValues = {}): Session {
-  const session = switchSession(
-    activeNamespace(testCore().device),
-    pageSessionDeps(testPage(values.auth)),
-  )
+  const session = sessionPage(values.auth).switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
     if (value === undefined) continue
     Object.defineProperty(session, name, {

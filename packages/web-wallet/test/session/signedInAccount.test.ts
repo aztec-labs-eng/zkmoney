@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { testPage, testCore } from "../support/page"
+import { sessionPage } from "../support/session"
 import { createAccountRecord, createOperations } from "@obsidion/front-core"
 import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
@@ -55,7 +56,7 @@ describe("commitSecret", () => {
     } as never)
 
   it("hands the flow the committed account's session, not the one it started in", async () => {
-    const page = testPage(committingAuth("account-a"))
+    const page = sessionPage(committingAuth("account-a"))
     const visitor = switchSession(activeNamespace(page.device), pageSessionDeps(page))
     expect(visitor.namespace.id).toBeNull()
     const committed = await commitSecret(visitor, {} as CommitSecretInput, () => true)
@@ -68,7 +69,7 @@ describe("commitSecret", () => {
   })
 
   it("hands back nothing, and keeps the session, when the commit lands nothing", async () => {
-    const page = testPage(committingAuth("account-a", false))
+    const page = sessionPage(committingAuth("account-a", false))
     const visitor = switchSession(activeNamespace(page.device), pageSessionDeps(page))
     expect(await commitSecret(visitor, {} as CommitSecretInput, () => true)).toBe(false)
     expect(openedSession.get()).toBe(visitor)
@@ -77,7 +78,10 @@ describe("commitSecret", () => {
 
 describe("handOffAccount", () => {
   it("hands a visitor's flow the account's session, where its operation and record land", async () => {
-    const visitor = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    const visitor = switchSession(
+      activeNamespace(testCore().device),
+      pageSessionDeps(sessionPage()),
+    )
     expect(visitor.namespace.id).toBeNull()
     await writeDeviceKeys(deviceDb, { storageId: "account-a" })
     const session = handOffAccount(visitor, {} as ObsidionAccount)

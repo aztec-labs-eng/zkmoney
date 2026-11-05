@@ -274,8 +274,8 @@ const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 const signInDeps = {
   accounts,
   get session() {
-    const { device, sessions } = openTestSession()
-    return { auth: h.service as never, device, sessions }
+    const { device, page } = openTestSession()
+    return { auth: h.service as never, device, page }
   },
 }
 

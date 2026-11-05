@@ -85,6 +85,9 @@ export function testPage(auth?: unknown): Page {
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),
+    switchTo: () => {
+      throw new Error("testPage switches no session")
+    },
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
     wagmi: testWagmi,

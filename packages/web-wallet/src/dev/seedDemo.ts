@@ -30,13 +30,8 @@ import { activateTab } from "../platform/storage/activeTab"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
-import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
-import {
-  activeNamespace,
-  commitSecret,
-  followSavedSession,
-  signedInAccount,
-} from "../session/session"
+import { openPage, type Page } from "../app/sessionDeps"
+import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import type { Session } from "../session/session"
 import {
   disableDemoMode,
@@ -93,8 +88,8 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
   }
-  const session = { auth: page.auth, device: page.device, sessions: pageSessionDeps(page) }
-  const committed = await commitSecret(session, unlocked, () => true)
+  const scope = { auth: page.auth, device: page.device, page }
+  const committed = await commitSecret(scope, unlocked, () => true)
   if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
   await new WebPasskeyIdentityMap(page.database, rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
@@ -252,7 +247,7 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   await writeDeviceKeys(page.database, { hideBalances: "false" })
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
-  await followSavedSession(page.device, pageSessionDeps(page))
+  await sessionLoaded(page.switchTo(activeNamespace(page.device)))
   // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
   // Its token lists still read the table.
   if (scenario === "onboarding") {

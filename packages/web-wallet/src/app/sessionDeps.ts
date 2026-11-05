@@ -54,7 +54,13 @@ import {
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
-import { accountsOfSession, followSavedSession, type PageSessionDeps } from "../session/session"
+import {
+  accountsOfSession,
+  followSavedSession,
+  switchSession,
+  type PageSessionDeps,
+  type PageSessions,
+} from "../session/session"
 import { sessionTasks } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
@@ -91,7 +97,7 @@ async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
 }
 
 /** What the page entry builds once, after the config resolves: every session it opens shares it. */
-export interface Page {
+export interface Page extends PageSessions {
   database: Database
   auth: WebAlphaAuthService
   visible: ReadonlyStore<boolean>
@@ -160,6 +166,7 @@ export function openPage(
     rollup: rollupMigrationStores(),
     proving: createProvingGate(),
     walletPrompt: createWalletPrompt(),
+    switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource: {
       get label() {
         return oxideSigner().label
@@ -226,7 +233,6 @@ export const pageSessionDeps =
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: sessionTasks,
       page,
-      sessions: pageSessionDeps(page),
       rollup: page.rollup,
       ...(namespace.id
         ? {
