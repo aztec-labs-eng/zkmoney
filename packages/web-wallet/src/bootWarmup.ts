@@ -1,5 +1,5 @@
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/sdk"
-import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleAuth"
+import { GOOGLE_CALLBACK_PATH } from "./features/paylink/googleRelay"
 import { warmBarretenberg } from "./platform/bbWasm"
 import { ACTIVE_TAB_LOCK } from "./platform/storage/activeTabLifecycle"
 import { originWasFresh } from "./platform/storage/freshOrigin"

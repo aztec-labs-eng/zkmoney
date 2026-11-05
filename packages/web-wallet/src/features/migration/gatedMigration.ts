@@ -8,6 +8,8 @@ import {
   runListedOperation,
   type OperationInput,
 } from "../operations/operations"
+import type { Operations } from "@obsidion/front-core"
+import type { MigrationSendGate } from "@obsidion/sdk"
 import { runUserFlow } from "../provingGate"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 
@@ -16,12 +18,14 @@ import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
  * turn on the prover, and no user flow waits for it. Do not call it from inside a user flow or from
  * inside another background operation, because it would wait for itself.
  */
-export function backgroundSend<T>(step: (operationId?: string) => Promise<T>): Promise<T> {
-  return runBackgroundOperation(
-    { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
-    (op) => step(op.operationId),
-  )
-}
+export const backgroundSend =
+  (operations: Operations): MigrationSendGate =>
+  (step) =>
+    runBackgroundOperation(
+      operations,
+      { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
+      (op) => step(op.operationId, op.sent),
+    )
 
 /**
  * Runs a queue as one listed operation: the bell shows it and it keeps the tab until it ends. Only
@@ -30,6 +34,7 @@ export function backgroundSend<T>(step: (operationId?: string) => Promise<T>): P
  * each transaction through {@link backgroundSend}.
  */
 export function runGatedMigrationQueue<T extends MigrationQueueJob>(
+  operations: Operations,
   operation: OperationInput,
   jobs: T[],
   options: Omit<Parameters<typeof runMigrationQueue<T>>[1], "prepare" | "exclusive"> & {
@@ -40,11 +45,11 @@ export function runGatedMigrationQueue<T extends MigrationQueueJob>(
     onEnd?(sent: boolean): void
   },
 ): Promise<boolean> {
-  return runListedOperation(operation, async () => {
+  return runListedOperation(operations, operation, async () => {
     const sent = await runMigrationQueue(jobs, {
       ...options,
       prepare: runUserFlow,
-      exclusive: backgroundSend,
+      exclusive: backgroundSend(operations),
     })
     options.onEnd?.(sent)
     return sent

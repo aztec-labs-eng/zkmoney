@@ -19,6 +19,7 @@ import { sepolia } from "viem/chains"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   composeWireNameHash,
+  memoryStore,
   registrationCommitments,
   resetDeploymentScanRangeForTests,
 } from "@obsidion/front-core"
@@ -177,16 +178,17 @@ const h = vi.hoisted(() => ({
   identity: { current: null as { address: string; handle: string } | null },
 }))
 
-vi.mock("../../../src/session/session", () => ({
-  session: () => ({
-    namespace: { id: "acct" },
-    device: { get: () => ({ storageId: "acct" }) },
-    activity: { all: async () => [] },
-    withdrawals: { ready: Promise.resolve(), all: async () => [] },
-    notifications: {},
-    auth: { getSecretKey: async () => "0x01" },
-  }),
-}))
+/** The session the probe runs in. */
+const session = {
+  namespace: { id: "acct" },
+  device: { get: () => ({ storageId: "acct" }) },
+  transfers: { all: async () => [] },
+  paylinks: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+  operations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+  withdrawals: { ready: Promise.resolve(), all: async () => [] },
+  notifications: {},
+  auth: { getSecretKey: async () => "0x01" },
+} as never
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   PendingPaylinkMigrationService: class {
@@ -292,7 +294,7 @@ async function boot(
     if (chain.rejectSources) throw new Error("exceed maximum block range: 50000")
     return sourcesOf(sources)
   })
-  const found = await probeAccountResiduals(wallet, account, h.identity.current?.handle)
+  const found = await probeAccountResiduals(session, wallet, account, h.identity.current?.handle)
   return { l1, residuals: found?.residuals ?? [] }
 }
 

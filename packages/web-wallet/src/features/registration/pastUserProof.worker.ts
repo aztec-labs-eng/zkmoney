@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import { proveNoirCircuit, type NoirCircuit } from "../../platform/noirProver"
 import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
@@ -17,7 +18,11 @@ const log = (msg: string, ...rest: unknown[]) => console.log(`[past-user] ${msg}
 async function loadLeaves(url: string): Promise<Uint8Array> {
   // The list is served with an hour's cache; a dev stack regenerates it on every restart.
   const res = await fetch(url, { cache: import.meta.env.DEV ? "no-cache" : "default" })
-  if (!res.ok) throw new Error(`The past-user list did not load (HTTP ${res.status}).`)
+  if (!res.ok)
+    throw new WalletError(
+      "pastUser.unchecked",
+      `The past-user list did not load (HTTP ${res.status}).`,
+    )
   return new Uint8Array(await res.arrayBuffer())
 }
 

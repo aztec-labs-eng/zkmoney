@@ -10,24 +10,18 @@ export { paylinkStatusFor, PAYLINK_STATUS_LABEL } from "./paylinkStatus"
 export type { PaylinkStatusKind } from "./paylinkStatus"
 export { paylinkRowView } from "./paylinkRowView"
 export {
+  backupLinkHold,
+  backupLinks,
   canCancelAt,
   creatorLinkAction,
   isOpenCreatorLink,
   isOtherRollupLink,
   linkMadeBy,
   paylinkStatusIsUnspent,
+  type BackupLinkHold,
   type CreatorLinkAction,
 } from "./creatorLinkAction"
 export type { PaylinkRecovery, PaylinkRowStatusLabel, PaylinkRowView } from "./paylinkRowView"
-export {
-  isRefundInFlight,
-  markRefundInFlight,
-  clearRefundInFlight,
-  onRefundInFlightChanged,
-  refundInFlightVersion,
-  refundsInFlight,
-  withRefundInFlight,
-} from "./refundInFlight"
 export {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
@@ -36,16 +30,12 @@ export {
   PaylinkWindowClosedError,
 } from "./refundRevert"
 export {
-  PaylinkClaimReconciler,
   checkSpentViaPaylinkService,
   demotePaylinkClaim,
   markPaylinkMigrated,
+  sweepLinks,
 } from "./PaylinkClaimReconciler"
-export type {
-  CheckSpent,
-  ReconcilerStorage,
-  PaylinkClaimReconcilerDeps,
-} from "./PaylinkClaimReconciler"
+export type { CheckSpent, LinkSweepDeps, SpendCheckInput } from "./PaylinkClaimReconciler"
 export {
   PendingPaylinkMigrationStore,
   PENDING_PAYLINK_MIGRATION_STORAGE_KEY,

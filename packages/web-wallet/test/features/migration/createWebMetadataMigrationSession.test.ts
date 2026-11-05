@@ -16,7 +16,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   createMetadataMigrationSession: h.session,
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
-  BalanceStorage: { get: () => ({}) },
   WalletSyncCoordinator: {},
   BROADCASTS_STORAGE_KEY: "broadcasts",
   OPERATIONS_STORAGE_KEY: "operations",
@@ -27,9 +26,6 @@ vi.mock("@obsidion/sdk", () => ({
   frozenRuntimeFromSourceGeneration: vi.fn(),
 }))
 vi.mock("../../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
-vi.mock("../../../src/session/session", () => ({
-  session: () => ({ activity: { all: async () => [] } }),
-}))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
   getFeeTokenBridgeTuple: async () => ({ portal: `0x${"ab".repeat(20)}` }),
@@ -81,7 +77,12 @@ async function compose(): Promise<Run> {
     account,
     deposits: { get: async () => undefined },
     auth: { signMetadataChallenge: h.sign } as never,
-    own: { namespace: { id: "wallet-1" }, device: testCore().device } as never,
+    own: {
+      namespace: { id: "wallet-1" },
+      device: testCore().device,
+      balanceStore: {},
+      transfers: { all: async () => [] },
+    } as never,
     handle: undefined,
     contractService: {} as never,
     toTokenService: {} as never,

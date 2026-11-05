@@ -12,6 +12,7 @@ import {
   type CheckSpent,
   deploymentScanRange,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
+  linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
 } from "@obsidion/front-core"
@@ -31,7 +32,7 @@ import {
   l1MulticallClient,
 } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { session as openSession, type Session } from "../../session/session"
+import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { getSavingsTuple } from "../savings/savingsGateway"
@@ -64,13 +65,14 @@ import {
 } from "./historicResiduals"
 
 function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
-  const { activity, notifications } = own
+  const { transfers, paylinks, operations, notifications } = own
+  const rows = () => linkedActivity(transfers, paylinks, operations)
   return {
-    activity,
+    rows,
     pendingPaylinks: new PendingPaylinkMigrationService({
       store: PendingPaylinkMigrationStore.get(webStorage),
       notifications,
-      accountTransactions: () => activity.all(),
+      accountTransactions: rows,
       checkSpent,
       ownsStorage: () => stillCommitted(own),
     }),
@@ -80,13 +82,16 @@ function pendingPaylinkService(own: Session, checkSpent?: CheckSpent) {
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
 export async function reconcilePendingPaylinks(
+  session: Session,
   wallet: ObsidionWallet,
   checkSpent?: CheckSpent,
 ): Promise<void> {
-  const own = openSession()
   const sec = await chainSeconds(wallet)
   if (sec != null)
-    await pendingPaylinkService(own, checkSpent).pendingPaylinks.reconcile(sec, wallet.networkId)
+    await pendingPaylinkService(session, checkSpent).pendingPaylinks.reconcile(
+      sec,
+      wallet.networkId,
+    )
 }
 
 /** Whether `destination`'s deployment publishes a usable migration route for `source`. */
@@ -135,6 +140,7 @@ export interface ResidualDestination {
 }
 
 export async function probeAccountResiduals(
+  session: Session,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
   /** The account's name: its registration addresses are found from it. */
@@ -164,8 +170,7 @@ export async function probeAccountResiduals(
     )
   // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = l1MulticallClient(config)
-  const own = openSession()
-  const storageId = own.namespace.id
+  const storageId = session.namespace.id
   // Unread, its sources would read as no history: the probe fails as a manifest that cannot be read.
   const otherSources = await getOtherManifestSources(config).catch((error) => {
     throw new ManifestUnavailableError(error)
@@ -214,15 +219,15 @@ export async function probeAccountResiduals(
     }
   }
 
-  const { activity, pendingPaylinks } = pendingPaylinkService(own)
+  const { rows, pendingPaylinks } = pendingPaylinkService(session)
   const chainSec = await chainSeconds(wallet)
-  const msk = await own.auth.getSecretKey()
+  const msk = await session.auth.getSecretKey()
   if (!msk || !storageId) {
     console.info("[migration] wallet locked — probe skipped")
     return null
   }
   // The key and the link rows must be the account the probe started for.
-  if (!stillCommitted(own)) {
+  if (!stillCommitted(session)) {
     console.info("[migration] account changed — probe skipped")
     return null
   }
@@ -233,14 +238,14 @@ export async function probeAccountResiduals(
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
   // A retired deployment on another rollup is read through that rollup's node and PXE.
   const chainFor = (tuple: OxideEnvTuple) =>
-    sourceChain({ wallet, account }, current, tuple, own.auth)
+    sourceChain({ wallet, account }, current, tuple, session.auth)
   const found = await probeHistoricResiduals({
     wallet,
     account,
     publicClient,
     current,
     historic,
-    rows: await activity.all(),
+    rows: await rows(),
     nowSec: chainSec,
     frozenSource: async (tuple, depositDescriptors) => {
       const chain = await chainFor(tuple)
@@ -258,7 +263,7 @@ export async function probeAccountResiduals(
         })),
       ]
       const unverifiedMoves = () => (unverified.size ? { unverifiedMoves: unverified.size } : {})
-      const paylinkRows = () => sourceLinkRows({ tuple, current, own })
+      const paylinkRows = () => sourceLinkRows({ tuple, current, own: session })
       if (chain.kind === "pxe") {
         const summary = await frozenSourceSummary({
           client: publicClient,
@@ -321,16 +326,16 @@ export async function probeAccountResiduals(
     const pass = chainFor(tuple)
       .then(async (chain) => {
         if (chain.kind !== "generation") return true
-        const { session } = chain
+        const { session: migration } = chain
         // `/tags`: a source read before counterparty tags were checked is read once more for them.
         const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
-          session.rollupAddress
+          migration.rollupAddress
         }/${tuple.l2Token.toLowerCase()}/tags`
-        const replay = importHistoricActivityOnce(storageId, {
+        const replay = importHistoricActivityOnce(session, storageId, {
           key,
           read: () =>
             readSourceHistory({
-              session,
+              session: migration,
               tuple,
               publicClient,
               masterSecret: msk,
@@ -344,11 +349,11 @@ export async function probeAccountResiduals(
         }).catch((error) =>
           console.warn(`[migration] history replay failed for ${tuple.portal}:`, error),
         )
-        if (!(await own.milestones.after(REFUNDED_AFTER))) return false
+        if (!(await session.milestones.after(REFUNDED_AFTER))) return false
         // Its boot stage reports a failed import of this browser's databases.
-        await Promise.allSettled([replay, importHistoricActivityOnce(storageId)])
-        await markRefundedSourceLinks({ session, tuple, current, own })
-        if (!stillCommitted(own)) return false
+        await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
+        await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
+        if (!stillCommitted(session)) return false
         // A link row either import brings in later would miss its refund check.
         const imported = await Promise.all(
           [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => webStorage.getItem(k)),
@@ -394,11 +399,11 @@ export async function probeAccountResiduals(
     }),
   )
   // A scan that outlived its account writes nothing; the next account's probe reads its own.
-  if (!stillCommitted(own)) {
+  if (!stillCommitted(session)) {
     console.info("[migration] account changed — probe results dropped")
     return null
   }
-  const { withdrawals } = own
+  const { withdrawals } = session
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
   await pendingPaylinks.recordPending(pending, wallet.networkId)
@@ -426,7 +431,7 @@ export async function probeAccountResiduals(
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
       .then(async (done) => {
-        if (!done || !stillCommitted(own)) return
+        if (!done || !stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
         recordRetiredSourceRead(accountId, r.tuple.portal, {

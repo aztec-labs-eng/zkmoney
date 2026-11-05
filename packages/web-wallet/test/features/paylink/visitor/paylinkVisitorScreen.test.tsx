@@ -53,10 +53,10 @@ vi.mock("../../../../src/features/paylink/claimStash", async (importOriginal) =>
   receivesToAccount: (
     await importOriginal<typeof import("../../../../src/features/paylink/claimStash")>()
   ).receivesToAccount,
-  stashClaimLink,
-  stashTicketSignup: (...args: unknown[]) => {
+  stashClaimLink: (_: unknown, fragment: string) => stashClaimLink(fragment),
+  stashTicketSignup: (_: unknown, ticket: unknown) => {
     ticketStashed = true
-    return stashTicketSignup(...args)
+    return stashTicketSignup(ticket)
   },
   clearTicketSignup,
   peekTicketSignup: () => saved.value ?? (ticketStashed ? { fragment: "frag" } : null),

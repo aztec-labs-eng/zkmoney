@@ -292,22 +292,24 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
   })
 }
 
-/** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
+/**
+ * Wait for `successText`, failing FAST with the modal report if an error surfaces instead. One wait
+ * covers both, so none outlives the call: when two pending actions reach a locator handler at the
+ * same moment, Playwright resumes only one, and the other waits out its whole timeout.
+ */
 export async function raceErrorModal(page: Page, successText: string, timeout = 300_000) {
-  await Promise.race([
-    page.getByText(successText).waitFor({ timeout }),
-    page
-      .getByRole("alertdialog")
-      .waitFor({ timeout })
-      .then(async () => {
-        throw new Error(
-          `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(
-            0,
-            400,
-          )}`,
-        )
-      }),
-  ])
+  const success = page.getByText(successText)
+  const alert = page.getByRole("alertdialog").filter({ visible: true })
+  // `first()` picks in page order, so a hidden match must not be in the running.
+  await success.filter({ visible: true }).or(alert).first().waitFor({ timeout })
+  if ((await alert.count()) > 0) {
+    throw new Error(
+      `flow surfaced an error instead of "${successText}": ${(await bodyText(page)).slice(0, 400)}`,
+    )
+  }
+  // As strict as a plain wait on the text: more than one match, hidden ones included, fails.
+  const matches = await success.count()
+  if (matches > 1) throw new Error(`"${successText}" matches ${matches} elements`)
 }
 
 /**

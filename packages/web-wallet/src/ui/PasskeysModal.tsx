@@ -22,6 +22,7 @@ import {
   type ParsedKeyMetadata,
   type ReadonlyStore,
   useResource,
+  useStore,
 } from "@obsidion/front-core"
 import {
   BACKUP_ADD_SHEET_COPY,
@@ -41,7 +42,12 @@ import { l1PublicClient } from "../config/oxideTuple"
 import { useSponsoredAllowance } from "../features/allowance/useSponsoredAllowance"
 import { BACKUP_ADD_ICONS, backupAddSheetOptions } from "../features/backupPasskey/backupAddOptions"
 import { startBackupAdd } from "../features/backupPasskey/backupPasskeyAdd"
-import { approveCopy, entryCopy, panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
+import {
+  approveCopy,
+  entryCopy,
+  linksCopy,
+  panelCopy,
+} from "../features/backupPasskey/backupPasskeyCopy"
 import {
   entryBlock,
   type EntryAction,
@@ -59,19 +65,22 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../features/backupPasskey/backupPasskeyRuntime"
-import {
-  rereadBackupRotation,
-  useBackupRotation,
-} from "../features/backupPasskey/backupRotationStore"
+import { backupSeenOnChain } from "../features/backupPasskey/backupReminder"
+import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import { KeyWarningLine, StepsNote } from "../features/identity/PhoneSteps"
 import { SignUpChoiceSelect } from "../features/identity/SignUpChoiceSelect"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
+import {
+  useSponsoredRailPending,
+  useSponsoredRailReadFailed,
+} from "../features/registration/sponsoredRailReadiness"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import type { DeviceState } from "../platform/storage/deviceKeys"
+import { reloadPage } from "../platform/storage/walletStorage"
 import { authenticatorFor, type AuthenticatorRecord } from "../platform/auth/WebPasskeyIdentityMap"
 import { Modal } from "./Modal"
-import { MAX_PASSKEY_NAME, readPasskeyNames, savePasskeyName } from "./passkeyNames"
+import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import { handOffAccount, useSession } from "../session/session"
 
 type KeyLabel = "Sign-up" | "Backup" | "Unknown key"
@@ -159,14 +168,14 @@ function providerFor(record: AuthenticatorRecord | undefined): string | undefine
 }
 
 const actionLabel: Record<EntryAction, string> = {
-  sponsorship: "Sponsored transactions",
   activity: "Activity",
   migration: "Upgrade",
+  savings: "Savings",
 }
 
 type EntryState = "checking" | "unreadable" | "ready" | EntryBlock
 
-/** The sponsored sends the whole flow takes besides the moves: the publish and the funding. */
+/** The sponsored sends the whole flow takes besides the refunds and moves: the publish and the funding. */
 const FIXED_USES = 2
 
 /**
@@ -192,6 +201,8 @@ function BackupEntry({
 }) {
   const allowance = useSponsoredAllowance()
   const chain = useBackupEntryFacts(wallet, contractService, keys !== "unverified")
+  const registering = useSponsoredRailPending()
+  const railFailed = useSponsoredRailReadFailed()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   // The row waits for this read, so a device whose own manager cannot hold a backup sees its line
@@ -206,7 +217,8 @@ function BackupEntry({
       live = false
     }
   }, [])
-  const { auth } = useSession()
+  const session = useSession()
+  const { auth } = session
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [reach, setReach] = useState<PhoneReach>()
   const [picked, setPicked] = useState<BackupAddChoice>()
@@ -239,18 +251,28 @@ function BackupEntry({
   const sessionIsRoot = keys === "unverified" || keys.rows.some((row) => row.signsHere)
   let entry: EntryState
   const snapshot = allowance.snapshot
-  const facts = keys === "unverified" ? UNREGISTERED_FACTS : chain.facts
-  if (snapshot.status === "unavailable" || facts === "unreadable") entry = "unreadable"
-  else if (snapshot.status !== "ready" || facts === "checking" || !device) entry = "checking"
+  const verified = keys !== "unverified"
+  const facts = verified ? chain.facts : UNREGISTERED_FACTS
+  // An account not registered yet has no rail to read: its own line names that first.
+  if (snapshot.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
+    entry = "unreadable"
+  else if (
+    snapshot.status !== "ready" ||
+    facts === "checking" ||
+    !device ||
+    (verified && registering === undefined)
+  )
+    entry = "checking"
   else
     entry =
       entryBlock(
         {
           ...facts,
           sessionIsRoot,
-          verified: keys !== "unverified",
-          registered: snapshot.state.kind !== "not-subscribed",
-          usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.moves),
+          verified,
+          registering: registering === true,
+          // An account with no subscription yet can start: the publish, its first batch, subscribes.
+          usesLeft: allowanceCovers(snapshot.state, FIXED_USES + facts.links + facts.moves),
         },
         formatDai,
       ) ?? "ready"
@@ -265,6 +287,7 @@ function BackupEntry({
     attempt.current = abort
     try {
       const deps = await buildBackupAddDeps({
+        session,
         wallet,
         owner: keys.owner,
         ...(option ? { choice: option.id } : {}),
@@ -326,6 +349,11 @@ function BackupEntry({
       {entry === "ready" && (
         <p className="ww-sheet__note" data-testid="backup-add-ahead">
           {approveCopy.ahead}
+        </p>
+      )}
+      {entry === "ready" && typeof facts === "object" && facts.links > 0 && (
+        <p className="ww-sheet__note" data-testid="backup-add-links">
+          {linksCopy(facts.links)}
         </p>
       )}
       <div className="ww-contacts__group">
@@ -494,8 +522,9 @@ const UNREGISTERED_FACTS: EntryFacts = {
   chunk: { kind: "fits" },
   plan: true,
   moves: 0,
+  savingsMoving: false,
   withdrawalInFlight: false,
-  openLink: false,
+  links: 0,
   historicBalance: false,
 }
 
@@ -509,10 +538,11 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const { contractService } = useContractServiceContext()
-  const { auth, device, identity } = useSession()
-  const obsidionWallet = useResource(useSession().wallet)
+  const session = useSession()
+  const { auth, database, device, identity, backupRotations } = session
+  const obsidionWallet = useResource(session.wallet)
   const [keys, setKeys] = useState<AccountKeys | "unreadable" | "unverified">()
-  const [names, setNames] = useState(readPasskeyNames)
+  const names = useStore(device, (s) => s.passkeyNames)
   const [reads, setReads] = useState(0)
   const pending = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
   // Any account's record stands in only once the key read has failed; while it is out, no record
@@ -542,7 +572,9 @@ export function PasskeysModal({
       identity.get().value?.address,
     ).then(
       (read) => {
-        if (!cancelled) setKeys(read)
+        if (cancelled) return
+        setKeys(read)
+        if (typeof read === "object" && read.authKeyCount > 1) backupSeenOnChain.set(true)
       },
       () => {
         if (!cancelled) setKeys("unreadable")
@@ -563,9 +595,10 @@ export function PasskeysModal({
     let stale = false
     setDepsFailed(false)
     buildBackupFlowDeps({
+      session,
       wallet: obsidionWallet,
       owner: record.owner as Address,
-      switchAccount: handOffAccount,
+      switchAccount: (account) => handOffAccount(session, account),
     }).then(
       (built) => {
         if (stale) return
@@ -580,7 +613,7 @@ export function PasskeysModal({
     return () => {
       stale = true
     }
-  }, [record, obsidionWallet, depsRun])
+  }, [record, obsidionWallet, depsRun, backupRotations, session])
 
   // A pending record shows whatever the account's key count is, and whether or not the keys could
   // be read, so it can always be finished or dropped. A new add starts only on a one-key account
@@ -638,7 +671,7 @@ export function PasskeysModal({
                   key={row.pubkeyHex}
                   row={row}
                   name={names[row.pubkeyHex]}
-                  onRename={(name) => setNames(savePasskeyName(row.pubkeyHex, name))}
+                  onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
                 />
               ))}
             </div>
@@ -686,7 +719,7 @@ export function PasskeysModal({
             <button
               type="button"
               className="zkm-btn-reset ww-deposit__link"
-              onClick={rereadBackupRotation}
+              onClick={() => void reloadPage()}
               data-testid="backup-store-retry"
             >
               {panelCopy.tryAgain}

@@ -31,7 +31,8 @@ import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/acti
 import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
-import { activeRollup, removeOldWalletKeys } from "../platform/storage/rollupStorage"
+import { activeRollup } from "../platform/storage/rollupStorage"
+import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
@@ -113,8 +114,10 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await originWasFresh()
       await openWalletStore(activeRollup(), { persistent: await opfsAvailable() })
       try {
-        await page.device.load()
+        // A retired database's preferences first: the device load carries older builds'
+        // `localStorage` copies only into keys still absent.
         await carryRetiredConfig(page.database)
+        await page.device.load()
         // A boot failure reports under the saved consent, which the wallet database holds.
         bindSavedConsent(page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet

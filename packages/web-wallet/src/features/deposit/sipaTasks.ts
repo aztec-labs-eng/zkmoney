@@ -20,11 +20,13 @@ import {
   selfSipaResolverKeys,
   stopIfAborted,
   task,
-  UpgradeActivity,
+  type UpgradeActivity,
   upsertDepositL1WalletContact,
   within,
   memoryStore,
   type CatchUp,
+  type Contacts,
+  type UpsertDepositL1WalletContactParams,
   type Database,
   type Milestones,
   type ReadonlyStore,
@@ -48,7 +50,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { fireEvent } from "../../lib/analytics"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import { txAmountCap } from "../token/oxideToken"
@@ -132,10 +133,14 @@ export interface SipaPipelineDeps {
   /** A registration holds funds in signup's custody. */
   custody: ReadonlyStore<boolean>
   stamps: FundingStamps
+  /** Where each deposit's funding wallet is saved. */
+  contacts: Pick<Contacts, "upsertL1WalletContact">
   /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
-  /** Owes the landed broadcast of `sipa` again from L2 block `sinceBlock`; false when none landed. */
-  republish(sipa: Address, sinceBlock: number): Promise<boolean>
+  /** Runs the broadcasts a pass owes again. */
+  wakeBroadcasts(): void
+  /** The upgrade runs, whose direct deposits each get a record. */
+  upgrades: Pick<UpgradeActivity, "directBatches">
 }
 
 /** A pass's inputs read once per run. */
@@ -206,14 +211,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       networkId: wallet.networkId,
       registrationScheduleFor: (sipa: string) =>
         registrationScheduleForSipa(deps.registrations, sipa),
-      onFundingWalletDetected: upsertDepositL1WalletContact,
-      onSweptAddressFunded: async (sipa: Address) => {
-        if (!(await deps.republish(sipa, Number(await wallet.node.getBlockNumber()))))
-          console.warn(`[sipa] ${sipa} has no landed broadcast to repeat; stuck exits remain`)
-      },
-      // Only this wallet's own broadcasts can be repeated; a resolver-published address cannot.
-      onSweepOverdue: async (sipa: Address) =>
-        deps.republish(sipa, Number(await wallet.node.getBlockNumber())),
+      onFundingWalletDetected: (funder: UpsertDepositL1WalletContactParams) =>
+        upsertDepositL1WalletContact(deps.contacts, funder),
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
@@ -225,7 +224,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     wallet: ObsidionWallet,
     recipient: AztecAddress,
     inputs: { tuple: OxideEnvTuple; rows: readonly SipaRow[] },
-    tokenServiceFor: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
+    tokenServiceFor?: (l2Token: string) => Promise<Pick<TokenService, "claimSweptDeposit">>,
   ) => ({
     store,
     node: wallet.node as never,
@@ -265,7 +264,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
       batches: async () =>
         (
-          await UpgradeActivity.get(webStorage).directBatches()
+          await deps.upgrades.directBatches()
         ).filter((batch) =>
           batch.run.toLowerCase().endsWith(`/${recipient.toString().toLowerCase()}`),
         ),
@@ -323,6 +322,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
+  /** A scan pass: the broadcasts it owes again run at once. */
+  const scanPass = async (pass: Parameters<typeof scanSipaDeposits>[0]) => {
+    const result = await scanSipaDeposits(pass)
+    if (result.republished > 0) deps.wakeBroadcasts()
+    return result
+  }
+
   /** What every pass leaves for the screens and the funding stamps. */
   const observed = async (result: SipaScanResult) => {
     if (result.chainTime !== undefined) chainTime.set(result.chainTime)
@@ -340,7 +346,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       const result: SipaScanResult = await within(
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(store, wallet.networkId)
-          return scanSipaDeposits({
+          return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: false,
             signal,
@@ -375,7 +381,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           const candidates = deps.visible.get()
             ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
             : []
-          return scanSipaDeposits({
+          return scanPass({
             ...scanDeps(wallet, keys, keys.recipient, inputs),
             discover: true,
             resolverCandidates: candidates,
@@ -432,7 +438,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       await readyValue(deps.discovery)
       return oneAtATime("passFor", undefined, async () => {
         const inputs = await railInputs(store, wallet.value.networkId)
-        const scanned = await scanSipaDeposits({
+        const scanned = await scanPass({
           ...scanDeps(wallet.value, keys.value, recipient, inputs),
           discover: true,
         })
@@ -440,6 +446,27 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           claimDeps(wallet.value, recipient, inputs, tokenServiceFor),
         )
         return { completed: scanned.complete && claimed.complete, scanned, claimed }
+      })
+    },
+    /**
+     * One scan over `recipient`, another account of the session's key, that records the deposits it
+     * finds and claims or publishes nothing: that account's history, for Activity. Deposits already
+     * claimed, on any device, are saved as claimed so Activity lists them.
+     */
+    async historyFor(recipient: AztecAddress): Promise<{ completed: boolean }> {
+      const wallet = deps.wallet.get()
+      const keys = deps.keys.get()
+      if (wallet.status !== "ready" || keys.status !== "ready") return { completed: false }
+      await readyValue(deps.discovery)
+      return oneAtATime("historyFor", undefined, async () => {
+        const inputs = await railInputs(store, wallet.value.networkId)
+        const scanned = await scanSipaDeposits({
+          ...scanDeps(wallet.value, keys.value, recipient, inputs),
+          republishes: false,
+          discover: true,
+        })
+        const settled = await claimSipaDeposits(claimDeps(wallet.value, recipient, inputs))
+        return { completed: scanned.complete && settled.complete }
       })
     },
   }

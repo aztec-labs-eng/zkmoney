@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("@obsidion/web-ds", () => ({}))
 
 const { errorLine } = await import("../../../src/features/backupPasskey/BackupPasskeyPanel")
-const { LeftoverPasskeyError } = await import("../../../src/features/backupPasskey/backupPasskeyAdd")
+const { LeftoverPasskeyError } = await import(
+  "../../../src/features/backupPasskey/backupPasskeyAdd"
+)
 
 const leftover = "stays on your device"
 const count = (line: string) => line.split(leftover).length - 1

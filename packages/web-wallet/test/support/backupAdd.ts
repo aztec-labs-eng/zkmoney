@@ -1,12 +1,16 @@
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
-  BackupRotationStore,
+  createBackupRotations,
   fundingLocalId,
+  memoryBackend,
+  openDatabase,
   moveProgress,
   persistedRotation,
   type BackupRotationRecord,
+  type BackupRotations,
   type BackupRotationStored,
+  type MemoryBackend,
   type FundingRow,
   type SipaDeposit,
   type SweepSeen,
@@ -18,7 +22,7 @@ import { vi } from "vitest"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
-import { FakePasskeyCeremony, MemoryStorage } from "./fakePasskeyCeremony"
+import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 
 export const OWNER = `0x${"11".repeat(20)}` as Address
 export const MASTER_KEY = new Uint8Array(32).fill(7)
@@ -27,6 +31,10 @@ export const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as `0
 export const SIPA = addr(20)
 export const TWO_KEY = word(0x2b)
 const DAI = 10n ** 18n
+
+/** An account's rotations over `backend`: a store over the same backend is a reload. */
+export const testRotations = (backend: MemoryBackend = memoryBackend()): BackupRotations =>
+  createBackupRotations({ db: openDatabase(backend) })
 
 /** Creates on the fake and hands back the PRF the creation returned, kept aside for the test. */
 export const fakeDriver =
@@ -54,12 +62,12 @@ export function makeBackupAddDeps(
   opts: {
     driver?: BackupCreationDriver
     seal?: BackupAddDeps["seal"]
-    storage?: MemoryStorage
-    store?: BackupRotationStore
+    backend?: MemoryBackend
+    store?: BackupRotations
   } = {},
 ) {
-  const storage = opts.storage ?? new MemoryStorage()
-  const store = opts.store ?? new BackupRotationStore(storage)
+  const backend = opts.backend ?? memoryBackend()
+  const store = opts.store ?? testRotations(backend)
   const ceremony = new FakePasskeyCeremony()
   const seen: { prf?: Uint8Array } = {}
   const outcomes: ("succeeded" | "failed")[] = []
@@ -93,7 +101,7 @@ export function makeBackupAddDeps(
     now: () => ++now,
     attemptId: () => "attempt-1",
   }
-  return { deps, store, storage, ceremony, seen, outcomes }
+  return { deps, store, backend, ceremony, seen, outcomes }
 }
 
 /** A signed change as the store keeps it. */
@@ -219,7 +227,7 @@ const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
  * asked and move the world on; the re-root succeeds at once and the move sends over the fake node.
  */
 export function makeFlowDeps(
-  opts: { storage?: MemoryStorage; store?: BackupRotationStore; world?: Partial<World> } = {},
+  opts: { backend?: MemoryBackend; store?: BackupRotations; world?: Partial<World> } = {},
 ) {
   const world: World = {
     clock: { t: 2000 },
@@ -235,8 +243,8 @@ export function makeFlowDeps(
     verdict: VERIFIED,
     ...opts.world,
   }
-  const storage = opts.storage ?? new MemoryStorage()
-  const store = opts.store ?? new BackupRotationStore(storage)
+  const backend = opts.backend ?? memoryBackend()
+  const store = opts.store ?? testRotations(backend)
   const nextHash = () => word(0x100 + ++world.hashes)
   const { signature: _signature, ...prepared } = persistedRotation(storedRotation())
   const deps: BackupFlowDeps = {
@@ -289,8 +297,11 @@ export function makeFlowDeps(
       tokens: vi.fn(async () => ["tok"]),
       shape: vi.fn(async () => world.shape),
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
-      cap: 2n * DAI,
+      cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
+      links: vi.fn(async () => []),
+      refundable: vi.fn(async () => "now" as const),
+      refund: vi.fn(async () => undefined),
       // The one-key balance leaves with each chunk, as one note.
       send: vi.fn(async (_token: string, amount: bigint, onTxHash) => {
         const hash = nextHash()
@@ -302,5 +313,5 @@ export function makeFlowDeps(
       declined: vi.fn(isPasskeyCancelled),
     },
   }
-  return { deps, world, store, storage }
+  return { deps, world, store, backend }
 }

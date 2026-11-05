@@ -5,14 +5,15 @@ import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
  * on-chain registration fee out of the deposit (a broadcast-time waiver is honored), and bridges
  * the remainder — manual only skips the relayer, never the fee.
  *
- * Nothing extra is persisted for this path: one passkey assertion recovers the master secret, the
- * derivation is recomputed and checked against the record's address before anything is signed
- * (fail closed), and the NameClaim comes from the device cache or a claim-server re-request (see
- * `requireNameClaim`). The submission rides the same injected-wallet / desktop-bridge channel as
- * the plain deposit's self-sweep.
+ * Only the submitted transaction is persisted for this path: one passkey assertion recovers the
+ * master secret, the derivation is recomputed and checked against the record's address before
+ * anything is signed (fail closed), and the NameClaim comes from the device cache or a claim-server
+ * re-request (see `requireNameClaim`). The submission rides the same injected-wallet /
+ * desktop-bridge channel as the plain deposit's self-sweep.
  */
 
 import { createPublicClient, formatUnits, type Address, type Hex, type PublicClient } from "viem"
+import type { Config } from "wagmi"
 import { registrationFloor } from "@obsidion/core/constants"
 import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
@@ -26,6 +27,7 @@ import {
   consentDigest,
   readSipaFunding,
   settledBalance,
+  submissionGone,
   type AddressScreener,
   type OxideL1Reader,
   type OxideRegistrationEnv,
@@ -36,6 +38,7 @@ import {
   type SipaFundingToken,
   type SipaProcessingState,
   type SipaSweepSubject,
+  type SubmittedTx,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -78,6 +81,7 @@ export async function assertScreened(
 }
 
 export interface ManualRegistrationSweepOptions {
+  wagmi: Config
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey" | "account">
   /** Bridge mode: the address the deposit fee is paid to. */
@@ -117,7 +121,7 @@ export interface RegistrationSweepDeps {
 
 /** `runRegistrationSweep` over this browser's deployment, L1 reads and exit channel. */
 export async function manualRegistrationSweep(
-  own: Pick<
+  session: Pick<
     Session,
     "registrations" | "sipaDeposits" | "nameClaims" | "sipaProcessingObserver" | "signup"
   >,
@@ -133,7 +137,7 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
-      claim: (...args) => requireNameClaim(own, ...args),
+      claim: (...args) => requireNameClaim(session, ...args),
       schedule: () => readRegistrationSchedule(config),
       cap: () =>
         getFeeTokenBridgeTuple(config).then((fee) =>
@@ -141,7 +145,7 @@ export async function manualRegistrationSweep(
         ),
       tokens: () => sipaFundingTokens(config, record.depositToken as Address, "registration"),
       capacity: (live) =>
-        own.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
+        session.sipaProcessingObserver?.refreshForSweep(record.sipaAddress, live) ??
         Promise.resolve(undefined),
       channel: () =>
         registrationSweepChannel(
@@ -149,8 +153,8 @@ export async function manualRegistrationSweep(
           createPublicClient({ transport: l1Transport(config) }),
           opts,
         ),
-      registrations: own.registrations,
-      sipaDeposits: own.sipaDeposits,
+      registrations: session.registrations,
+      sipaDeposits: session.sipaDeposits,
     },
     record,
     opts,
@@ -158,9 +162,8 @@ export async function manualRegistrationSweep(
 }
 
 /**
- * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash;
- * the record gets `sweepTxHash` stamped and the detection tick confirms from the Sweep event as
- * usual — this path never writes `sweptAt` itself.
+ * Re-derive, guard, and submit the registration sweep for `record`. Resolves to the L1 tx hash. A
+ * sweep already submitted settles before another is signed.
  */
 export async function runRegistrationSweep(
   deps: RegistrationSweepDeps,
@@ -168,6 +171,20 @@ export async function runRegistrationSweep(
   opts: ManualRegistrationSweepOptions,
 ): Promise<Hex> {
   const { env, tuple, client: publicClient } = deps
+  const submitted = record.submittedSweep
+  const learned = (tx: SubmittedTx) =>
+    bestEffort(
+      "unknown",
+      deps.registrations.apply(record.sipaAddress, { type: "sweepSubmitted", tx }),
+    )
+  if (submitted && !(await submissionGone(publicClient, submitted, learned, Date.now())))
+    return settleSweep(deps, record, await deps.channel(), submitted.txHash)
+  // A replaced or dropped sweep is cleared; the balance read below refuses a swept address.
+  if (submitted)
+    await deps.registrations.apply(record.sipaAddress, {
+      type: "submissionFailed",
+      txHash: submitted.txHash,
+    })
   const derivation = await deriveRecordedRegistrationSipa(
     deps.derive,
     {
@@ -319,8 +336,27 @@ export async function runRegistrationSweep(
   )
 
   const hash = await submitSweep(channel, call.to, call.data)
+  const at = Date.now()
+  const sent = await bestEffort("unknown", publicClient.getTransaction({ hash }))
+  const saved = {
+    type: "sweepSubmitted",
+    tx: { txHash: hash, at, from: sent?.from, nonce: sent?.nonce },
+  } as const
+  await bestEffort("unknown", deps.registrations.apply(record.sipaAddress, saved))
+  return settleSweep(deps, record, channel, hash, checkCapacity)
+}
+
+/** Waits out a submitted sweep's receipt: a landed one is stamped, a failed one cleared. */
+async function settleSweep(
+  deps: RegistrationSweepDeps,
+  record: PendingRegistrationRecord,
+  channel: L1ExitChannel,
+  hash: Hex,
+  checkCapacity?: () => Promise<SipaProcessingState | undefined>,
+): Promise<Hex> {
   if (!(await channel.waitForReceipt(hash))) {
-    const state = await bestEffort("unknown", checkCapacity())
+    await deps.registrations.apply(record.sipaAddress, { type: "submissionFailed", txHash: hash })
+    const state = checkCapacity && (await bestEffort("unknown", checkCapacity()))
     throw revertedSweepError(hash, state, [
       "registration.sweepReverted",
       "registration.sweepRevertedCapacity",
@@ -346,7 +382,11 @@ async function registrationSweepChannel(
 ): Promise<L1ExitChannel> {
   const config = getConfig()
   if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+    return await injectedWalletChannel(config, {
+      wagmi: opts.wagmi,
+      from: opts.from,
+      onStage: opts.onStage,
+    })
   }
   if (!opts.destination) {
     throw new WalletError("sweep.tipDestinationMissing")

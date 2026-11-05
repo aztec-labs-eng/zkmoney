@@ -5,7 +5,7 @@ import { isDemoMode } from "../dev/demoFlag"
 import { hasConnectStash } from "../features/contacts/connectReceive"
 import { InvitationChrome } from "../features/onboarding/InvitationChrome"
 import { readDrawnOffer } from "../features/registration/signupStash"
-import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep"
+import { CreateWalletStep } from "../features/onboarding/steps/CreateWalletStep/CreateWalletStep"
 import { useLandingRate } from "../features/onboarding/steps/LandingFeatureCards"
 import { stashClaimLink } from "../features/paylink/claimStash"
 import { withExpiry } from "../features/paylink/claimWindow"
@@ -30,7 +30,8 @@ function preBootPage(): PreBootPage | undefined {
   try {
     // A dev build's `?mock=` onboarding preview opens its own modals.
     const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
-    if (isDemoMode() || preview || readDrawnOffer(tabStash) || hasConnectStash()) return undefined
+    if (isDemoMode() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
+      return undefined
     const { pathname, search, hash } = location
     if (pathname === "/") return { kind: "landing" }
     if (pathname === "/claim") {
@@ -97,7 +98,7 @@ function PreBootVisitor({ link }: { link: PaymentLink }) {
   // The offer needs no wallet: read now, the page has it when it mounts.
   useEffect(prefetchGoldenTicketOffer, [])
   // Saved as the page does, so a sign-in started here still claims the link.
-  useEffect(() => stashClaimLink(link.fragment), [link.fragment])
+  useEffect(() => stashClaimLink(tabStash, link.fragment), [link.fragment])
   const offer = usePrefetchedGoldenTicketOffer()
   return (
     <ShellRoot>

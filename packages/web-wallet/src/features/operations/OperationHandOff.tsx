@@ -19,7 +19,8 @@ import type { OperationRecord } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
-import { currentOperation, getOperationStore } from "./operations"
+import { useSession } from "../../session/session"
+import { currentOperation } from "./operations"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
@@ -63,6 +64,7 @@ export function OperationHandOff({
 }: OperationHandOffProps) {
   const [beat, setBeat] = useState<PayWorkingBeat>("preparing")
   const [, refresh] = useReducer((n: number) => n + 1, 0)
+  const { operations } = useSession()
   const rootId = useRef<string | undefined>(undefined)
   const left = useRef(false)
   const leaveRef = useRef(onLeave)
@@ -70,20 +72,20 @@ export function OperationHandOff({
   const leave = useCallback(() => {
     if (left.current) return
     left.current = true
-    const store = getOperationStore()
-    if (rootId.current) void store.markHandedOff(rootId.current).catch(() => {})
+    if (rootId.current)
+      void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
     leaveRef.current()
-  }, [])
+  }, [operations])
   useImperativeHandle(ref, () => ({ leave }), [leave])
 
   // The flow's operation is the root one running when this mounts, or the first to start after.
   useEffect(() => {
-    const store = getOperationStore()
     const check = () => {
-      rootId.current ??= currentOperation(store.list())?.operationId
-      const root = rootId.current ? store.get(rootId.current) : null
+      const live = operations.live.get()
+      rootId.current ??= currentOperation(operations.running.get(), live)?.operationId
+      const root = operations.view.get().records.find((r) => r.operationId === rootId.current)
       if (until === "prepared") {
-        if (root && leftPage(root, store.isLive(root.operationId))) leave()
+        if (root && leftPage(root, live.has(root.operationId))) leave()
         else refresh()
         return
       }
@@ -93,17 +95,17 @@ export function OperationHandOff({
         return refresh()
       }
       if (root?.provingStartedAt !== undefined) leave()
-      else if (root && leftPage(root, store.isLive(root.operationId))) leave()
+      else if (root && leftPage(root, live.has(root.operationId))) leave()
       else refresh()
     }
     check()
-    const offLive = store.onLiveChanged(check)
-    const offList = store.onListChanged(check)
+    const offLive = operations.live.subscribe(check)
+    const offList = operations.view.subscribe(check)
     return () => {
       offLive()
       offList()
     }
-  }, [leave, until])
+  }, [leave, until, operations])
 
   useEffect(() => {
     if (until === "prepared" && prepared) leave()
@@ -124,10 +126,10 @@ export function OperationHandOff({
     }
   }, [leave, until])
 
-  const store = getOperationStore()
   const root = rootId.current
+  const live = operations.live.get()
   const child = root
-    ? store.list().find((r) => r.parent === root && store.isLive(r.operationId))
+    ? operations.view.get().records.find((r) => r.parent === root && live.has(r.operationId))
     : undefined
   const label = child ? flowCopy(child.flow).live : undefined
   // Up from the first beat: the browser's sheet is modal, so the line should be up before it.

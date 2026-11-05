@@ -1,7 +1,8 @@
 // An account's tasks run once their needs are ready, once per session. The Savings replay rebuilds
-// both tokens' burns, then settles once, then reaches `movesReplayed`, as does a failed replay.
+// both tokens' burns, then settles once, then reaches `movesReplayed`, as does a failed replay, which
+// the backup add's entry still tells apart.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fixed, startRuntime, valueOf, type ContactStorage } from "@obsidion/front-core"
+import { fixed, startRuntime, valueOf, type Contacts } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { historicImports } from "../../src/features/migration/historicActivityImport"
 import { namespaceOf } from "../../src/session/session"
@@ -9,13 +10,15 @@ import { testCore } from "../support/page"
 import {
   SAVINGS_RETRY_MS,
   savingsMovesReplay,
+  savingsMovesReplayed,
   savingsResource,
 } from "../../src/features/savings/savingsTasks"
 import { withdrawalRescan } from "../../src/features/withdraw/withdrawGateway"
 import { later, onceSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
 
 const WALLET = { node: "node" } as unknown as ObsidionWallet
-const ACCOUNT = {} as ObsidionAccount
+const ADDRESS = `0x${"0a".repeat(32)}`
+const ACCOUNT = { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount
 const TOKEN = { symbol: "DAI" } as unknown as TokenService
 const CONTRACTS = {} as ContractService
 const flush = () => vi.advanceTimersByTimeAsync(0)
@@ -86,9 +89,12 @@ describe("savingsMovesReplay", () => {
     expect(r.settle).not.toHaveBeenCalled()
     expect(r.mark).not.toHaveBeenCalled()
 
+    expect(savingsMovesReplayed(ADDRESS)).toBeUndefined()
     rebuilt()
     await flush()
     expect(r.mark.mock.calls).toEqual([["movesReplayed"]])
+    expect(savingsMovesReplayed(ADDRESS.toUpperCase())).toBe(true)
+    expect(savingsMovesReplayed(`0x${"0b".repeat(32)}`)).toBeUndefined()
     expect(r.settle).toHaveBeenCalledTimes(1)
     expect(r.settle.mock.invocationCallOrder[0]).toBeLessThan(r.mark.mock.invocationCallOrder[0]!)
   })
@@ -109,10 +115,12 @@ describe("savingsMovesReplay", () => {
     r.h.start()
     await flush()
     expect(r.mark).toHaveBeenCalledWith("movesReplayed")
+    expect(savingsMovesReplayed(ADDRESS)).toBe(false)
     expect(r.settle).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(SAVINGS_RETRY_MS)
     expect(r.savingsToken).toHaveBeenCalledTimes(2)
     expect(r.settle).toHaveBeenCalledTimes(1)
+    expect(savingsMovesReplayed(ADDRESS)).toBe(true)
   })
 
   it("replays once per session, once Savings is ready", async () => {
@@ -177,9 +185,9 @@ describe("the account's one-shot rescans and imports", () => {
     const wallet = later<ObsidionWallet>("wallet")
     const activity = vi.fn(async () => null)
     const contacts = vi.fn<(storageId: string, contacts: unknown) => Promise<number>>(async () => 0)
-    const account = { storageId: "acct", contacts: {} as ContactStorage }
+    const account = { storageId: "acct", contacts: {} as Contacts }
     const own = { ...testCore(), namespace: namespaceOf("acct") }
-    h.tasks.push(...historicImports(wallet.resource, account, own, { activity, contacts }))
+    h.tasks.push(...historicImports(wallet.resource, account, own as never, { activity, contacts }))
     await table(
       onceSteps(h, () => wallet.ready(WALLET)),
       () => activity.mock.calls.length,

@@ -61,11 +61,6 @@ export class FileStorageAdapter implements IStorageAdapter {
     this.apply([[key, null]])
   }
 
-  async clear(): Promise<void> {
-    this.flush({})
-    this.map = {}
-  }
-
   /** Memory takes the writes only once the file holds them, so a failed write leaves neither. */
   private apply(ops: readonly Op[]): void {
     const next = { ...this.map }

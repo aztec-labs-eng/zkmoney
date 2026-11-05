@@ -21,7 +21,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  BalanceStorage,
   bestEffort,
   checkSpentViaPaylinkService,
   type After,
@@ -208,13 +207,15 @@ function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean 
 }
 
 export function MigrationDetectionMount() {
-  const obsidionWallet = useResource(useSession().wallet)
-  const obsidionAccount = useResource(useSession().account)
-  const tokenService = useResource(useSession().token)
-  const { auth, balances, sipaDeposits, registrations, device, namespace, identity } = useSession()
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const tokenService = useResource(session.token)
+  const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
+    session
   const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
-  const { notifications, milestones } = useSession()
+  const { notifications, milestones, operations } = session
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [historic, setHistoric] = useState<OxideEnvTuple[]>()
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
@@ -332,7 +333,7 @@ export function MigrationDetectionMount() {
     const answered = upgradeMovedFunds(account)
     if (answered !== undefined) decide(answered)
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(obsidionAccount)
+    webAccountRecordStale({ auth }, obsidionAccount)
       .then((stale) => {
         console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
         decide(stale)
@@ -345,7 +346,7 @@ export function MigrationDetectionMount() {
       live = false
       clearTimeout(wait)
     }
-  }, [obsidionAccount])
+  }, [auth, obsidionAccount])
   const chooseFirst =
     account === undefined
       ? undefined
@@ -396,6 +397,7 @@ export function MigrationDetectionMount() {
       let found: Awaited<ReturnType<typeof probeAccountResiduals>>
       try {
         found = await probeAccountResiduals(
+          session,
           obsidionWallet,
           obsidionAccount,
           identity.get().value?.handle,
@@ -427,7 +429,7 @@ export function MigrationDetectionMount() {
       // A source that froze since the last probe is historic now.
       setHistoric(found.historic ?? [])
     },
-    [obsidionWallet, obsidionAccount, identity],
+    [session, obsidionWallet, obsidionAccount, identity],
   )
   useEffect(() => () => clearTimeout(probeRetry.current), [refresh])
 
@@ -441,6 +443,7 @@ export function MigrationDetectionMount() {
       if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
       const found = await probeAccountResiduals(
+        session,
         obsidionWallet,
         obsidionAccount,
         identity.get().value?.handle,
@@ -474,7 +477,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       clearTimeout(retry)
     }
-  }, [obsidionWallet, obsidionAccount, checks, milestones, identity])
+  }, [session, obsidionWallet, obsidionAccount, checks, milestones, identity])
 
   // The sources that wait for their migration feature: a saved run of one waits with it.
   const featurePending = residuals
@@ -508,13 +511,13 @@ export function MigrationDetectionMount() {
       setFollowing(count(1))
       try {
         const destination = destinationOf(source)!
-        const session = await createWebMetadataMigrationQuietly(
+        const migration = await createWebMetadataMigrationQuietly(
           {
             wallet: obsidionWallet,
             account: obsidionAccount,
             deposits: sipaDeposits,
             auth,
-            own: { device, namespace },
+            own: session,
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -532,24 +535,28 @@ export function MigrationDetectionMount() {
           observing.signal,
         )
         const unsubscribe = shown
-          ? session.controller.subscribe(() => {
+          ? migration.controller.subscribe(() => {
               if (observing.signal.aborted) return
               setResumeSource(source)
-              setMetadataRecord(session.controller.getSnapshot())
+              setMetadataRecord(migration.controller.getSnapshot())
             })
           : () => {}
         try {
-          await session.controller.load()
+          await migration.controller.load()
           const record = await runMetadataMigration(
-            session.controller,
+            migration.controller,
             promptless
               ? {
                   signal: observing.signal,
                   promptless: true,
-                  exclusive: backgroundSend,
+                  exclusive: backgroundSend(operations),
                 }
               : // A re-send of a late batch waits its turn on the prover too.
-                { signal: observing.signal, observeOnly: true, exclusive: backgroundSend },
+                {
+                  signal: observing.signal,
+                  observeOnly: true,
+                  exclusive: backgroundSend(operations),
+                },
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
@@ -643,10 +650,10 @@ export function MigrationDetectionMount() {
 
   useEffect(() => {
     if (!obsidionWallet) return
-    void reconcilePendingPaylinks(obsidionWallet, checkSpent).catch((error) =>
+    void reconcilePendingPaylinks(session, obsidionWallet, checkSpent).catch((error) =>
       console.warn("[migration] paylink reconcile failed:", error),
     )
-  }, [obsidionWallet, checkSpent, scanRevision])
+  }, [session, obsidionWallet, checkSpent, scanRevision])
 
   // A destination with a metadata registry settles every source through the record update.
   const metadataFlow = !!current?.accountMetadataRegistry
@@ -673,7 +680,8 @@ export function MigrationDetectionMount() {
       !obsidionAccount ||
       !current ||
       !tokenService ||
-      !contractService
+      !contractService ||
+      !balanceStore
     ) {
       setChecked(undefined)
       return
@@ -718,13 +726,11 @@ export function MigrationDetectionMount() {
             unread = true
             continue
           }
-          await BalanceStorage.get(webStorage)
-            .updateBalance(
+          await balanceStore
+            .write(
               oldVersionScope(tuple.portal, obsidionAccount.getAddress().toString()),
               tuple.l2Token,
               0n,
-              undefined,
-              { strict: true },
             )
             .catch((error) => {
               unread = true
@@ -734,13 +740,13 @@ export function MigrationDetectionMount() {
         }
         try {
           const destination = destinationOf(tuple)!
-          const session = await createWebMetadataMigrationQuietly(
+          const migration = await createWebMetadataMigrationQuietly(
             {
               wallet: obsidionWallet,
               account: obsidionAccount,
               deposits: sipaDeposits,
               auth,
-              own: { device, namespace },
+              own: session,
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -759,8 +765,8 @@ export function MigrationDetectionMount() {
             FREEZE_POLL_MS,
             () => setManifestUnread(true),
           )
-          if (!(await session.holdings())) unread = true
-          if (quoting) next.set(portal, await session.service.quote())
+          if (!(await migration.holdings())) unread = true
+          if (quoting) next.set(portal, await migration.service.quote())
           logStep(`quote ${tuple.portal}`)
         } catch (error) {
           unread = true
@@ -778,6 +784,7 @@ export function MigrationDetectionMount() {
       reading.abort()
     }
   }, [
+    session,
     auth,
     device,
     namespace,
@@ -795,6 +802,7 @@ export function MigrationDetectionMount() {
     current,
     tokenService,
     contractService,
+    balanceStore,
     milestones,
   ])
   const quoted = checked?.residuals === residuals ? checked : undefined
@@ -853,7 +861,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace },
+                  own: session,
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -875,7 +883,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace },
+                  own: session,
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -990,13 +998,13 @@ export function MigrationDetectionMount() {
     // A manifest that cannot be read holds the check, which reads as still checking, until it can.
     const reading = new AbortController()
     void (async () => {
-      const session = await createWebMetadataMigrationQuietly(
+      const migration = await createWebMetadataMigrationQuietly(
         {
           wallet: ask.obsidionWallet,
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace },
+          own: session,
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1007,13 +1015,13 @@ export function MigrationDetectionMount() {
         FREEZE_POLL_MS,
         () => setManifestUnread(true),
       )
-      const needed = await session.service.needsMigration()
+      const needed = await migration.service.needsMigration()
       logStep("registration answer")
       if (!cancelled) setRegistrationAnswer({ ask, needed })
       // Display only: a failed read leaves the sheet without its approvals and never fails the check.
       if (needed)
         void (async () => {
-          const approvals = await session.service.consentApprovals()
+          const approvals = await migration.service.consentApprovals()
           if (!cancelled)
             setRegistrationAnswer((now) => (now?.ask === ask ? { ...now, approvals } : now))
         })().catch((error) => console.warn("[migration] approvals read failed:", error))
@@ -1025,7 +1033,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [auth, device, namespace, registrationAsk, sipaDeposits, identity])
+  }, [session, auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1450,13 +1458,13 @@ export function MigrationDetectionMount() {
   const queueJob = async (tuple: OxideEnvTuple, signal: AbortSignal): Promise<QueueJob> => {
     const destination = destinationOf(tuple)!
     const registration = tuple.portal.toLowerCase() === current!.portal.toLowerCase()
-    const session = await createWebMetadataMigrationQuietly(
+    const migration = await createWebMetadataMigrationQuietly(
       {
         wallet: obsidionWallet!,
         account: obsidionAccount!,
         deposits: sipaDeposits,
         auth,
-        own: { device, namespace },
+        own: session,
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1472,14 +1480,14 @@ export function MigrationDetectionMount() {
       },
       signal,
     )
-    await session.controller.load()
+    await migration.controller.load()
     const residual = residuals.find(
       (r) => r.tuple.portal.toLowerCase() === tuple.portal.toLowerCase(),
     )
     const quote = residual && quoteOf(residual)
     return {
       tuple,
-      controller: session.controller,
+      controller: migration.controller,
       summary: registration
         ? registers && registrationApprovals !== undefined
           ? { fees: "0", approvals: registrationApprovals }
@@ -1574,6 +1582,7 @@ export function MigrationDetectionMount() {
           // Only the prepare pass is a user flow; each send is its own background operation.
           let approved = false
           const sent = await runGatedMigrationQueue(
+            operations,
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
@@ -1627,13 +1636,13 @@ export function MigrationDetectionMount() {
         return
       }
       const destination = destinationOf(source)!
-      const session = await createWebMetadataMigrationQuietly(
+      const migration = await createWebMetadataMigrationQuietly(
         {
           wallet: obsidionWallet,
           account: obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace },
+          own: session,
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(
@@ -1650,11 +1659,11 @@ export function MigrationDetectionMount() {
         },
         run.signal,
       )
-      const unsubscribe = session.controller.subscribe(() => {
-        if (!run.signal.aborted) setMetadataRecord(session.controller.getSnapshot())
+      const unsubscribe = migration.controller.subscribe(() => {
+        if (!run.signal.aborted) setMetadataRecord(migration.controller.getSnapshot())
       })
       try {
-        await session.controller.load()
+        await migration.controller.load()
         setResumeSource(source)
         const progress = {
           signal: run.signal,
@@ -1663,6 +1672,7 @@ export function MigrationDetectionMount() {
             beforeApproval(approved, total, run.signal),
         }
         const sent = await runListedOperation(
+          operations,
           {
             operationId: `migration_${crypto.randomUUID()}`,
             flow: "migration",
@@ -1679,7 +1689,7 @@ export function MigrationDetectionMount() {
             // The user's own pass asks for the approvals and builds the proofs. It sends
             // nothing, and it ends before the send pass starts.
             const prepared = await runUserFlow(() =>
-              runMetadataMigration(session.controller, {
+              runMetadataMigration(migration.controller, {
                 ...progress,
                 prepareOnly: true,
                 retry: true,
@@ -1691,13 +1701,13 @@ export function MigrationDetectionMount() {
             if (!prepared) return prepared
             // The send pass can wait for the subsidy or for the registration run's
             // sponsorship. Thus it is not a user flow, and each send is a background step.
-            const record = await runMetadataMigration(session.controller, {
+            const record = await runMetadataMigration(migration.controller, {
               ...progress,
               beforeApproval: undefined,
               retry: true,
               prompts: false,
               untilArriving: true,
-              exclusive: backgroundSend,
+              exclusive: backgroundSend(operations),
               onPrepared: () => setPrepared(true),
             })
             stopped(record)
@@ -1707,10 +1717,10 @@ export function MigrationDetectionMount() {
         // The rest follows from chain evidence, with no prompt. Only a late batch is sent again.
         const record =
           sent?.phase === "arriving"
-            ? await runMetadataMigration(session.controller, {
+            ? await runMetadataMigration(migration.controller, {
                 signal: run.signal,
                 observeOnly: true,
-                exclusive: backgroundSend,
+                exclusive: backgroundSend(operations),
               })
             : sent
         if (run.signal.aborted) return

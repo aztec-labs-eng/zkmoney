@@ -5,7 +5,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { l1TxUrl } from "../../ui/detailRows"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
-import { cutoverAccount } from "../cutover/account"
+import { useCutoverAccount } from "../cutover/account"
 import {
   upgradingCopy,
   withdrawChoiceCopy as choiceCopy,
@@ -93,7 +93,7 @@ export function WithdrawChoice(props: {
   return (
     <>
       <CutoverPage
-        account={cutoverAccount()}
+        account={useCutoverAccount()}
         onBack={props.onBack}
         testId="cutover-withdraw-choice"
         footer={
@@ -203,7 +203,7 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
   ]
   return (
     <ProgressScreen
-      account={cutoverAccount()}
+      account={useCutoverAccount()}
       testId="cutover-withdrawing"
       percent={sending ? 38 : 1}
       caption={slow ? upgradingCopy.longerRing : sending ? upgradingCopy.left(2) : copy.withdrawing}
@@ -253,7 +253,7 @@ export function WalletProgress(props: {
   const body = copy.approveBody(props.approveIn)
   return (
     <ProgressScreen
-      account={cutoverAccount()}
+      account={useCutoverAccount()}
       testId="cutover-wallet-withdrawing"
       percent={proving ? 20 : approving ? 38 : 72}
       caption={approving ? copy.waitingYou : proving ? copy.withdrawing : upgradingCopy.left(2)}
@@ -283,7 +283,7 @@ export function WithdrawDone(props: {
   hashes: Hex[]
   onClose: () => void
 }) {
-  const [shown] = useState(cutoverAccount)
+  const [shown] = useState(useCutoverAccount())
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
   const open = (hash: Hex) => window.open(l1TxUrl(hash), "_blank", "noopener")
   return (
