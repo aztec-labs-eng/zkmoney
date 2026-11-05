@@ -1,7 +1,7 @@
 use crate::test::utils::{
     approve, balance, cast, cast_pot, change, contribute, DAY, deploy_pot, execute, FRANK_SECRET,
     join, META, MIN, no_rows, now, open, pay, pot_config, proposal, propose, refund_everyone,
-    settlement, wallet, withdraw, World,
+    PotSetup, settlement, wallet, withdraw, World,
 };
 use aztec::protocol::{address::AztecAddress, traits::ToField};
 use oxide_token_contract::OxideToken;
@@ -19,14 +19,14 @@ unconstrained fn approvals_stay_in_their_pot() {
 
     let other = cast_pot(&mut w, OTHER_SECRET);
     open(w, other, MIN);
-    join(w, other.address, w.bob, 0, MIN);
-    join(w, other.address, w.carol, 0, MIN);
+    join(w, other, w.bob, 0, MIN);
+    join(w, other, w.carol, 0, MIN);
     propose(w, other.address, w.alice, p);
     execute(w, other.address, w.bob, p, [w.alice, w.bob]);
 }
 
 /// A second pot of Alice's naming Bob, Carol, Eve, and a link of its own.
-unconstrained fn other_pot(w: &mut World) -> AztecAddress {
+unconstrained fn other_pot(w: &mut World) -> PotSetup {
     let (mut invitees, mut labels) = no_rows();
     invitees[0] = w.bob.to_field();
     invitees[1] = w.carol.to_field();
@@ -38,10 +38,10 @@ unconstrained fn other_pot(w: &mut World) -> AztecAddress {
     let config = pot_config(*w, w.alice, 2, 5, now(*w) + 30 * DAY, invitees, labels);
     let setup = deploy_pot(w, OTHER_SECRET, config, invitees, labels);
     open(*w, setup, MIN);
-    setup.address
+    setup
 }
 
-#[test(should_fail_with = "cannot prove claim exists")]
+#[test(should_fail_with = "no such row")]
 unconstrained fn tag_row_stays_in_its_pot() {
     let c = cast();
     let mut w = c.w;
@@ -49,7 +49,7 @@ unconstrained fn tag_row_stays_in_its_pot() {
     join(w, other, w.dave, 0, MIN);
 }
 
-#[test(should_fail_with = "cannot prove claim exists")]
+#[test(should_fail_with = "no such row")]
 unconstrained fn link_row_stays_in_its_pot() {
     let c = cast();
     let mut w = c.w;
@@ -70,7 +70,7 @@ unconstrained fn pot_holds_every_balance() {
     let c = cast();
     let w = c.w;
     assert_pot_holds_every_balance(w, c.pot);
-    join(w, c.pot, w.frank, FRANK_SECRET, 35);
+    join(w, c.setup, w.frank, FRANK_SECRET, 35);
     assert_pot_holds_every_balance(w, c.pot);
     contribute(w, c.pot, w.bob, 12);
     assert_pot_holds_every_balance(w, c.pot);

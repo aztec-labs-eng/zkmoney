@@ -119,7 +119,7 @@ export class PotContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'state' | 'balances' | 'rows' | 'claimed_rows' | 'members' | 'approvals' | 'executed' | 'closed'> {
+  public static get storage(): ContractStorageLayout<'config' | 'state' | 'balances' | 'claimed_rows' | 'members' | 'approvals' | 'executed' | 'closed'> {
       return {
         config: {
       slot: new Fr(1n),
@@ -130,25 +130,22 @@ state: {
 balances: {
       slot: new Fr(3n),
     },
-rows: {
+claimed_rows: {
       slot: new Fr(4n),
     },
-claimed_rows: {
+members: {
       slot: new Fr(5n),
     },
-members: {
+approvals: {
       slot: new Fr(6n),
     },
-approvals: {
+executed: {
       slot: new Fr(7n),
     },
-executed: {
-      slot: new Fr(8n),
-    },
 closed: {
-      slot: new Fr(9n),
+      slot: new Fr(8n),
     }
-      } as ContractStorageLayout<'config' | 'state' | 'balances' | 'rows' | 'claimed_rows' | 'members' | 'approvals' | 'executed' | 'closed'>;
+      } as ContractStorageLayout<'config' | 'state' | 'balances' | 'claimed_rows' | 'members' | 'approvals' | 'executed' | 'closed'>;
     }
     
 
@@ -168,7 +165,7 @@ closed: {
     contribute: ((account: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** execute(proposal: struct, approvers: array) */
-    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, accounts: AztecAddressLike[], credits: (bigint | number)[], debits: (bigint | number)[], recipients: AztecAddressLike[], amounts: (bigint | number)[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    execute: ((proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[], payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, approvers: AztecAddressLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** executed(proposal_hash: field) */
     executed: ((proposal_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -185,8 +182,8 @@ closed: {
     /** is_member(account: struct) */
     is_member: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** join(account: struct, invite_secret: field, tag: field, amount: integer, meta: array, transfer_nonce: field) */
-    join: ((account: AztecAddressLike, invite_secret: FieldLike, tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** join(account: struct, invite_secret: field, invitees: array, labels: array, tag: field, amount: integer, meta: array, transfer_nonce: field) */
+    join: ((account: AztecAddressLike, invite_secret: FieldLike, invitees: FieldLike[], labels: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -195,22 +192,19 @@ closed: {
     open: ((config: { creator: AztecAddressLike, token: AztecAddressLike, min_contribution: (bigint | number), threshold: (bigint | number), max_members: (bigint | number), refund_at: (bigint | number), rows_hash: FieldLike }, invitees: FieldLike[], labels: FieldLike[], tag: FieldLike, amount: (bigint | number), meta: FieldLike[], transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose(member: struct, proposal: struct, authwit_nonce: field) */
-    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, accounts: AztecAddressLike[], credits: (bigint | number)[], debits: (bigint | number)[], recipients: AztecAddressLike[], amounts: (bigint | number)[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    propose: ((member: AztecAddressLike, proposal: { salt: FieldLike, valid_until: (bigint | number), close: boolean, changes: { account: AztecAddressLike, credit: (bigint | number), debit: (bigint | number) }[], payments: { recipient: AztecAddressLike, amount: (bigint | number) }[] }, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** push(account: struct, amount: integer) */
-    push: ((account: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** row(invitee: field) */
-    row: ((invitee: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** row_claimed(invitee: field) */
+    row_claimed: ((invitee: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(account: struct, amount: integer, authwit_nonce: field) */
-    withdraw: ((account: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(account: struct, amount: integer) */
+    withdraw: ((account: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
@@ -321,7 +315,7 @@ ProposedPayments: {
                             }
                         }
                     ],
-                    "path": "Pot::Payment"
+                    "path": "pot_lib::proposal::Payment"
                 }
             }
         }
@@ -381,7 +375,7 @@ ProposedChanges: {
                             }
                         }
                     ],
-                    "path": "Pot::Change"
+                    "path": "pot_lib::proposal::Change"
                 }
             }
         }

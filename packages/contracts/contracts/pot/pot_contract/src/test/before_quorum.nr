@@ -1,23 +1,25 @@
 // A 3-of-5 pot holds only Alice and Bob.
 use crate::test::utils::{
     approve, balance, cast_rows, DAY, deploy_pot, execute, join, MIN, no_rows, now, open,
-    pot_config, POT_SECRET, propose, refund_everyone, state, wallet, withdraw, World, world,
+    pot_config, POT_SECRET, PotSetup, propose, refund_everyone, state, wallet, withdraw, World,
+    world,
 };
-use aztec::protocol::{address::AztecAddress, traits::ToField};
+use aztec::protocol::traits::ToField;
 
-unconstrained fn under_filled() -> (World, AztecAddress) {
+unconstrained fn under_filled() -> (World, PotSetup) {
     let mut w = world();
     let (invitees, labels) = cast_rows(w);
     let config = pot_config(w, w.alice, 3, 5, now(w) + 30 * DAY, invitees, labels);
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
-    join(w, setup.address, w.bob, 0, MIN);
-    (w, setup.address)
+    join(w, setup, w.bob, 0, MIN);
+    (w, setup)
 }
 
 #[test]
 unconstrained fn under_filled_pot_runs_with_everyone() {
-    let (w, pot) = under_filled();
+    let (w, setup) = under_filled();
+    let pot = setup.address;
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
@@ -27,7 +29,8 @@ unconstrained fn under_filled_pot_runs_with_everyone() {
 
 #[test(should_fail_with = "not enough approvals")]
 unconstrained fn under_filled_pot_needs_everyone() {
-    let (w, pot) = under_filled();
+    let (w, setup) = under_filled();
+    let pot = setup.address;
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     execute(w, pot, w.alice, p, [w.alice]);
@@ -35,21 +38,23 @@ unconstrained fn under_filled_pot_needs_everyone() {
 
 #[test(should_fail_with = "not enough approvals")]
 unconstrained fn newcomer_must_approve_too() {
-    let (w, pot) = under_filled();
+    let (w, setup) = under_filled();
+    let pot = setup.address;
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
-    join(w, pot, w.carol, 0, MIN);
+    join(w, setup, w.carol, 0, MIN);
     execute(w, pot, w.bob, p, [w.alice, w.bob]);
 }
 
 #[test]
 unconstrained fn newcomer_approval_completes_the_run() {
-    let (w, pot) = under_filled();
+    let (w, setup) = under_filled();
+    let pot = setup.address;
     let p = refund_everyone(w);
     propose(w, pot, w.alice, p);
     approve(w, pot, w.bob, p);
-    join(w, pot, w.carol, 0, MIN);
+    join(w, setup, w.carol, 0, MIN);
     approve(w, pot, w.carol, p);
     execute(w, pot, w.carol, p, [w.alice, w.bob, w.carol]);
     assert(state(w, pot).closed);

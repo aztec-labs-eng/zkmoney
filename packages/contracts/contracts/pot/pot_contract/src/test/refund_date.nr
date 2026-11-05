@@ -1,6 +1,6 @@
 use crate::test::utils::{
-    approve, balance, Cast, cast, contribute, execute, join, MIN, propose, push, settlement, wallet,
-    withdraw,
+    approve, balance, Cast, cast, contribute, execute, join, MIN, propose, settlement, wallet,
+    withdraw, withdraw_as,
 };
 
 unconstrained fn past_refund_date() -> Cast {
@@ -10,12 +10,12 @@ unconstrained fn past_refund_date() -> Cast {
 }
 
 #[test]
-unconstrained fn anyone_pushes_balances_home() {
+unconstrained fn anyone_sends_balances_home() {
     let c = past_refund_date();
     let w = c.w;
-    push(w, c.pot, w.eve, w.alice, 20);
-    push(w, c.pot, w.eve, w.bob, 20);
-    push(w, c.pot, w.eve, w.carol, 20);
+    withdraw_as(w, c.pot, w.eve, w.alice, 20);
+    withdraw_as(w, c.pot, w.eve, w.bob, 20);
+    withdraw_as(w, c.pot, w.eve, w.carol, 20);
     assert_eq(wallet(w, w.alice), 100);
     assert_eq(wallet(w, w.bob), 100);
     assert_eq(wallet(w, w.carol), 100);
@@ -40,7 +40,7 @@ unconstrained fn unsettled_game_refunds_buy_ins() {
 #[test(should_fail_with = "refund date has passed")]
 unconstrained fn no_join_after_refund_date() {
     let c = past_refund_date();
-    join(c.w, c.pot, c.w.dave, 0, MIN);
+    join(c.w, c.setup, c.w.dave, 0, MIN);
 }
 
 #[test(should_fail_with = "refund date has passed")]
@@ -78,11 +78,11 @@ unconstrained fn contribution_fails_at_the_refund_date() {
 }
 
 #[test]
-unconstrained fn push_works_at_the_refund_date() {
+unconstrained fn anyone_withdraws_at_the_refund_date() {
     let c = cast();
     let w = c.w;
     w.env.mine_block_at(c.setup.config.refund_at);
-    push(w, c.pot, w.eve, w.bob, 20);
+    withdraw_as(w, c.pot, w.eve, w.bob, 20);
     assert_eq(wallet(w, w.bob), 100);
 }
 
@@ -90,7 +90,7 @@ unconstrained fn push_works_at_the_refund_date() {
 unconstrained fn silent_member_still_refunded() {
     let c = past_refund_date();
     let w = c.w;
-    push(w, c.pot, w.bob, w.carol, 20);
+    withdraw_as(w, c.pot, w.bob, w.carol, 20);
     assert_eq(wallet(w, w.carol), 100);
     assert_eq(balance(w, c.pot, w.carol), 0);
 }

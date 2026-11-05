@@ -6,14 +6,15 @@ import {
   POT_MAX_ROWS,
   potApprovalMet,
   potApprovers,
+  potConfigArgs,
   potConfigHash,
   potLinkInvitee,
   potProposalArgs,
   potProposalHash,
   potRowArrays,
   potRowsHash,
-} from "../../../src/services/pot/potHashing.js"
-import type { PotProposal, PotRow } from "../../../src/services/pot/potHashing.js"
+} from "../../../src/services/pot/potRules.js"
+import type { PotProposal, PotRow } from "../../../src/services/pot/potRules.js"
 
 // The vectors `pot/lib`'s Noir tests pin (config.nr, proposal.nr).
 const ROWS_VECTOR = "0x114d06b934cb6588e640b7255a1efa6f289708816ff66ced0c891da004895ea1"
@@ -28,12 +29,12 @@ const fourRows: PotRow[] = [0, 1, 2, 3].map((i) => ({
   label: new Fr(0x200n + BigInt(i)),
 }))
 
-describe("pot hashing", () => {
-  it("matches the contract's rows, invite and config hashes", async () => {
+describe("pot rules", () => {
+  it("matches the contract's rows, invite and config hashes, and maps the config for `open`", async () => {
     const rowsHash = await potRowsHash(fourRows)
     expect(rowsHash.toString()).toBe(ROWS_VECTOR)
     expect((await potLinkInvitee(new Fr(7n))).toString()).toBe(INVITE_VECTOR)
-    const configHash = await potConfigHash({
+    const config = {
       creator: address(0xa11cen),
       token: address(0x70cn),
       minContribution: 20n,
@@ -41,8 +42,17 @@ describe("pot hashing", () => {
       maxMembers: 5,
       refundAt: 1_800_000_000n,
       rowsHash,
+    }
+    expect((await potConfigHash(config)).toString()).toBe(CONFIG_VECTOR)
+    expect(potConfigArgs(config)).toEqual({
+      creator: config.creator,
+      token: config.token,
+      min_contribution: 20n,
+      threshold: 2,
+      max_members: 5,
+      refund_at: 1_800_000_000n,
+      rows_hash: rowsHash,
     })
-    expect(configHash.toString()).toBe(CONFIG_VECTOR)
   })
 
   it("matches the contract's proposal hash, whatever order the changes come in", async () => {
@@ -59,9 +69,9 @@ describe("pot hashing", () => {
       payments: [{ recipient: address(0xba5n), amount: 7n }],
     }
     const args = potProposalArgs(proposal)
-    expect(args.accounts.slice(0, 3).map((a) => a.toBigInt())).toEqual([0xan, 0xbn, 0xcn])
-    expect(args.accounts).toHaveLength(POT_MAX_MEMBERS)
-    expect(args.recipients).toHaveLength(2)
+    expect(args.changes.slice(0, 3).map((c) => c.account.toBigInt())).toEqual([0xan, 0xbn, 0xcn])
+    expect(args.changes).toHaveLength(POT_MAX_MEMBERS)
+    expect(args.payments).toHaveLength(2)
     expect((await potProposalHash(args)).toString()).toBe(PROPOSAL_VECTOR)
   })
 

@@ -17,8 +17,7 @@ pub global MAX_PAYMENTS: u32 = 2;
 pub global ROWS_PER_EVENT: u32 = 5;
 pub global CHANGES_PER_EVENT: u32 = 3;
 
-/// Rows and balance changes are applied in frames of their own, each with its own per-call limits.
-pub global ROWS_PER_FRAME: u32 = 2 * ROWS_PER_EVENT;
+/// Balance changes are applied in frames of their own, each with its own per-call limits.
 pub global CHANGES_PER_FRAME: u32 = 8;
 
 /// "POTC", "POTR", "POTI", "POTP". `@obsidion/core/constants` pins the same values.

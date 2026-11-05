@@ -1,11 +1,6 @@
-use crate::{
-    Pot,
-    test::utils::{
-        approve, balance, Cast, cast, execute, propose, push, relay_withdraw, settlement, wallet,
-        withdraw,
-    },
+use crate::test::utils::{
+    approve, balance, Cast, cast, execute, propose, settlement, wallet, withdraw, withdraw_as,
 };
-use aztec::test::helpers::test_environment::CallPrivateOptions;
 
 /// After the settlement: Alice 45, Bob 15, Carol 0, closed.
 unconstrained fn settled() -> Cast {
@@ -53,28 +48,18 @@ unconstrained fn withdrawal_in_parts() {
     assert_eq(wallet(w, w.alice), 125);
 }
 
-#[test(should_fail_with = "Unknown auth witness for message hash")]
-unconstrained fn others_cannot_withdraw_a_balance() {
-    let c = settled();
-    let w = c.w;
-    let _ = w.env.call_private_opts(
-        w.carol,
-        CallPrivateOptions::new().with_additional_scopes([c.pot, w.alice]),
-        Pot::at(c.pot).withdraw(w.alice, 45, 1),
-    );
-}
-
-#[test(should_fail_with = "refund date not reached")]
-unconstrained fn no_push_before_refund_date() {
-    let c = settled();
-    push(c.w, c.pot, c.w.carol, c.w.alice, 45);
-}
-
 #[test]
-unconstrained fn relayed_withdrawal_with_authwit() {
+unconstrained fn anyone_sends_a_balance_to_its_member() {
     let c = settled();
     let w = c.w;
-    relay_withdraw(w, c.pot, w.alice, 45);
+    withdraw_as(w, c.pot, w.relayer, w.alice, 45);
     assert_eq(wallet(w, w.alice), 125);
+    assert_eq(wallet(w, w.relayer), 0);
     assert_eq(balance(w, c.pot, w.alice), 0);
+}
+
+#[test(should_fail_with = "cannot prove claim exists")]
+unconstrained fn nobody_sends_a_balance_while_open() {
+    let c = cast();
+    withdraw_as(c.w, c.pot, c.w.carol, c.w.bob, 20);
 }

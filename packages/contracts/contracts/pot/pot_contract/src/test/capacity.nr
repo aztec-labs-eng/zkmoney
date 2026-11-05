@@ -1,6 +1,6 @@
 use crate::test::utils::{
     approve, balance, change, closing, DAY, deploy_pot, execute, join, MIN, new_member, no_rows,
-    now, open, pot_config, POT_SECRET, proposal, propose, row, wallet, withdraw, World, world,
+    now, open, pot_config, POT_SECRET, proposal, propose, row_claimed, wallet, withdraw, World, world,
 };
 use aztec::protocol::{address::AztecAddress, traits::ToField};
 use pot_lib::{MAX_MEMBERS, MAX_ROWS, proposal::Proposal};
@@ -17,9 +17,7 @@ unconstrained fn full_pot_opens() {
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
     for i in 0..MAX_ROWS {
-        let r = row(w, setup.address, invitees[i]);
-        assert(r.exists);
-        assert(!r.claimed);
+        assert(!row_claimed(w, setup.address, invitees[i]));
     }
 }
 
@@ -53,7 +51,7 @@ unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress;
     let setup = deploy_pot(&mut w, POT_SECRET, config, invitees, labels);
     open(w, setup, MIN);
     for i in 1..MAX_MEMBERS {
-        join(w, setup.address, members[i], 0, MIN);
+        join(w, setup, members[i], 0, MIN);
     }
     (w, setup.address, members)
 }

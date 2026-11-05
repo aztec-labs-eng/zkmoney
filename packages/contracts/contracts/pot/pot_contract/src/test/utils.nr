@@ -15,10 +15,9 @@ use oxide_token_contract::OxideToken;
 use pot_lib::{
     config::{compute_link_invitee, compute_rows_hash, PotConfig},
     MAX_MEMBERS,
-    MAX_PAYMENTS,
     MAX_ROWS,
     notes::StateNote,
-    proposal::Proposal,
+    proposal::{Change, Payment, Proposal},
 };
 
 pub global START: u128 = 100;
@@ -210,8 +209,8 @@ pub unconstrained fn cast() -> Cast {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
     open(w, setup, MIN);
-    join(w, setup.address, w.bob, 0, MIN);
-    join(w, setup.address, w.carol, 0, MIN);
+    join(w, setup, w.bob, 0, MIN);
+    join(w, setup, w.carol, 0, MIN);
     Cast { w, pot: setup.address, setup }
 }
 
@@ -257,19 +256,30 @@ pub unconstrained fn open_with(
     );
 }
 
+/// Joins with the rows the pot's `Rows` events carry.
 pub unconstrained fn join(
     w: World,
-    pot: AztecAddress,
+    setup: PotSetup,
     account: AztecAddress,
     invite_secret: Field,
     amount: u128,
 ) {
+    let pot = setup.address;
     let nonce = fresh_nonce(w);
     authorize_transfer(w, account, pot, amount, nonce);
     w.env.call_private_opts(
         account,
         scoped(pot),
-        Pot::at(pot).join(account, invite_secret, TAG, amount, META, nonce),
+        Pot::at(pot).join(
+            account,
+            invite_secret,
+            setup.invitees,
+            setup.labels,
+            TAG,
+            amount,
+            META,
+            nonce,
+        ),
     );
 }
 
@@ -338,32 +348,18 @@ pub unconstrained fn execute_raw(
 }
 
 pub unconstrained fn withdraw(w: World, pot: AztecAddress, account: AztecAddress, amount: u128) {
-    w.env.call_private_opts(account, scoped(pot), Pot::at(pot).withdraw(account, amount, 0));
+    withdraw_as(w, pot, account, account, amount);
 }
 
-pub unconstrained fn relay_withdraw(
-    w: World,
-    pot: AztecAddress,
-    account: AztecAddress,
-    amount: u128,
-) {
-    let call = Pot::at(pot).withdraw(account, amount, fresh_nonce(w));
-    add_private_authwit_from_call(w.env, account, w.relayer, call);
-    w.env.call_private_opts(
-        w.relayer,
-        CallPrivateOptions::new().with_additional_scopes([pot, account]),
-        call,
-    );
-}
-
-pub unconstrained fn push(
+/// `caller` sends `account`'s withdrawal.
+pub unconstrained fn withdraw_as(
     w: World,
     pot: AztecAddress,
     caller: AztecAddress,
     account: AztecAddress,
     amount: u128,
 ) {
-    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).push(account, amount));
+    w.env.call_private_opts(caller, scoped(pot), Pot::at(pot).withdraw(account, amount));
 }
 
 // =============================================
@@ -384,8 +380,8 @@ pub unconstrained fn is_member(w: World, pot: AztecAddress, account: AztecAddres
     w.env.execute_utility(Pot::at(pot).is_member(account))
 }
 
-pub unconstrained fn row(w: World, pot: AztecAddress, invitee: Field) -> Pot::RowStatus {
-    w.env.execute_utility(Pot::at(pot).row(invitee))
+pub unconstrained fn row_claimed(w: World, pot: AztecAddress, invitee: Field) -> bool {
+    w.env.execute_utility(Pot::at(pot).row_claimed(invitee))
 }
 
 // =============================================
@@ -397,11 +393,8 @@ pub unconstrained fn proposal(w: World) -> Proposal {
         salt: 1,
         valid_until: now(w) + DAY,
         close: false,
-        accounts: [AztecAddress::zero(); MAX_MEMBERS],
-        credits: [0; MAX_MEMBERS],
-        debits: [0; MAX_MEMBERS],
-        recipients: [AztecAddress::zero(); MAX_PAYMENTS],
-        amounts: [0; MAX_PAYMENTS],
+        changes: std::mem::zeroed(),
+        payments: std::mem::zeroed(),
     }
 }
 
@@ -421,7 +414,7 @@ pub unconstrained fn change(
     let mut out = p;
     let mut count = 0;
     for i in 0..MAX_MEMBERS {
-        if !p.accounts[i].is_zero() {
+        if !p.changes[i].account.is_zero() {
             count += 1;
         }
     }
@@ -429,29 +422,24 @@ pub unconstrained fn change(
     let mut at = count;
     for i in 0..MAX_MEMBERS {
         if (i < count) & (at == count) {
-            if account.to_field().lt(p.accounts[i].to_field()) {
+            if account.to_field().lt(p.changes[i].account.to_field()) {
                 at = i;
             }
         }
     }
     for i in 0..MAX_MEMBERS {
         if (i > at) & (i <= count) {
-            out.accounts[i] = p.accounts[i - 1];
-            out.credits[i] = p.credits[i - 1];
-            out.debits[i] = p.debits[i - 1];
+            out.changes[i] = p.changes[i - 1];
         }
     }
-    out.accounts[at] = account;
-    out.credits[at] = credit;
-    out.debits[at] = debit;
+    out.changes[at] = Change { account, credit, debit };
     out
 }
 
 pub unconstrained fn pay(p: Proposal, recipient: AztecAddress, amount: u128) -> Proposal {
     let mut out = p;
-    let slot = if p.recipients[0].is_zero() { 0 } else { 1 };
-    out.recipients[slot] = recipient;
-    out.amounts[slot] = amount;
+    let slot = if p.payments[0].recipient.is_zero() { 0 } else { 1 };
+    out.payments[slot] = Payment { recipient, amount };
     out
 }
 

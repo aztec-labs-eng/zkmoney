@@ -2,7 +2,7 @@ use crate::{
     Pot,
     test::utils::{
         authorize_transfer, balance, cast_pot, cast_rows, DAY, deploy_pot, FRANK_SECRET, is_member,
-        join, META, MIN, now, open, open_with, pot_config, POT_SECRET, row, scoped, state, TAG,
+        join, META, MIN, now, open, open_with, pot_config, POT_SECRET, row_claimed, scoped, state, TAG,
         wallet, World, world,
     },
 };
@@ -29,11 +29,8 @@ unconstrained fn creator_opens_pot_with_buy_in() {
         w.dave.to_field(),
         compute_link_invitee(FRANK_SECRET),
     ] {
-        let r = row(w, pot, invitee);
-        assert(r.exists);
-        assert(!r.claimed);
+        assert(!row_claimed(w, pot, invitee));
     }
-    assert(!row(w, pot, w.eve.to_field()).exists);
 }
 
 #[test(should_fail_with = "below the minimum contribution")]
@@ -183,7 +180,7 @@ unconstrained fn opening_needs_the_creator() {
 unconstrained fn joining_fails_before_open() {
     let mut w = world();
     let setup = cast_pot(&mut w, POT_SECRET);
-    join(w, setup.address, w.bob, 0, MIN);
+    join(w, setup, w.bob, 0, MIN);
 }
 
 #[test(should_fail_with = "Failed to get a note")]

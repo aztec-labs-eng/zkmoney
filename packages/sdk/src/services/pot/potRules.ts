@@ -1,3 +1,8 @@
+/**
+ * The pot's rules (`pot/lib` in `@obsidion/contracts`): the hashes its address and approvals
+ * commit to, the argument layouts its calls take, and its approval rule. Domain types are
+ * camelCase; each `pot*Args` maps one to the snake_case shape the binding takes.
+ */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -8,7 +13,6 @@ import {
   DOM_SEP__POT_ROWS,
 } from "@obsidion/core/constants"
 
-/** The pot contract's sizes (`pot/lib` in `@obsidion/contracts`). */
 export const POT_MAX_MEMBERS = 16
 export const POT_MAX_ROWS = POT_MAX_MEMBERS - 1
 export const POT_MAX_PAYMENTS = 2
@@ -33,6 +37,17 @@ export interface PotConfig {
   rowsHash: Fr
 }
 
+/** A config as `open` takes it. */
+export interface PotConfigArgs {
+  creator: AztecAddress
+  token: AztecAddress
+  min_contribution: bigint
+  threshold: number
+  max_members: number
+  refund_at: bigint
+  rows_hash: Fr
+}
+
 export interface PotChange {
   account: AztecAddress
   credit: bigint
@@ -52,33 +67,33 @@ export interface PotProposal {
   payments: PotPayment[]
 }
 
-/** A proposal as the contract takes it: changes by increasing account, zero-padded. */
+/** A proposal as `propose` and `execute` take it: changes by increasing account, zero-padded. */
 export interface PotProposalArgs {
   salt: Fr
   valid_until: bigint
   close: boolean
-  accounts: AztecAddress[]
-  credits: bigint[]
-  debits: bigint[]
-  recipients: AztecAddress[]
-  amounts: bigint[]
+  changes: PotChange[]
+  payments: PotPayment[]
 }
 
-function paddedRows(rows: PotRow[]): PotRow[] {
-  if (rows.length > POT_MAX_ROWS) throw new Error(`a pot has at most ${POT_MAX_ROWS} rows`)
-  const empty: PotRow = { invitee: Fr.ZERO, label: Fr.ZERO }
-  return [...rows, ...Array<PotRow>(POT_MAX_ROWS - rows.length).fill(empty)]
+const NO_ROW: PotRow = { invitee: Fr.ZERO, label: Fr.ZERO }
+const NO_CHANGE: PotChange = { account: AztecAddress.ZERO, credit: 0n, debit: 0n }
+const NO_PAYMENT: PotPayment = { recipient: AztecAddress.ZERO, amount: 0n }
+
+function padded<T>(items: T[], length: number, pad: T, what: string): T[] {
+  if (items.length > length) throw new Error(`a pot takes at most ${length} ${what}`)
+  return [...items, ...Array<T>(length - items.length).fill(pad)]
 }
 
-/** The rows as `open` takes them, zero-padded. */
+/** The rows as `open` and `join` take them, zero-padded. */
 export function potRowArrays(rows: PotRow[]): { invitees: Fr[]; labels: Fr[] } {
-  const padded = paddedRows(rows)
-  return { invitees: padded.map((row) => row.invitee), labels: padded.map((row) => row.label) }
+  const all = padded(rows, POT_MAX_ROWS, NO_ROW, "rows")
+  return { invitees: all.map((row) => row.invitee), labels: all.map((row) => row.label) }
 }
 
 export function potRowsHash(rows: PotRow[]): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    paddedRows(rows).flatMap((row) => [row.invitee, row.label]),
+    padded(rows, POT_MAX_ROWS, NO_ROW, "rows").flatMap((row) => [row.invitee, row.label]),
     DOM_SEP__POT_ROWS,
   )
 }
@@ -86,6 +101,18 @@ export function potRowsHash(rows: PotRow[]): Promise<Fr> {
 /** A link row's invitee. Only the holder of the link knows `inviteSecret`. */
 export function potLinkInvitee(inviteSecret: Fr): Promise<Fr> {
   return poseidon2HashWithSeparator([inviteSecret], DOM_SEP__POT_INVITE)
+}
+
+export function potConfigArgs(config: PotConfig): PotConfigArgs {
+  return {
+    creator: config.creator,
+    token: config.token,
+    min_contribution: config.minContribution,
+    threshold: config.threshold,
+    max_members: config.maxMembers,
+    refund_at: config.refundAt,
+    rows_hash: config.rowsHash,
+  }
 }
 
 export function potConfigHash(config: PotConfig): Promise<Fr> {
@@ -104,44 +131,30 @@ export function potConfigHash(config: PotConfig): Promise<Fr> {
 }
 
 export function potProposalArgs(proposal: PotProposal): PotProposalArgs {
-  if (proposal.changes.length > POT_MAX_MEMBERS)
-    throw new Error(`a proposal changes at most ${POT_MAX_MEMBERS} balances`)
-  if (proposal.payments.length > POT_MAX_PAYMENTS)
-    throw new Error(`a proposal makes at most ${POT_MAX_PAYMENTS} payments`)
   const changes = [...proposal.changes].sort((a, b) =>
     compareFields(a.account.toField(), b.account.toField()),
   )
-  const changePad = POT_MAX_MEMBERS - changes.length
-  const paymentPad = POT_MAX_PAYMENTS - proposal.payments.length
   return {
     salt: proposal.salt,
     valid_until: proposal.validUntil,
     close: proposal.close,
-    accounts: [
-      ...changes.map((c) => c.account),
-      ...Array<AztecAddress>(changePad).fill(AztecAddress.ZERO),
-    ],
-    credits: [...changes.map((c) => c.credit), ...Array<bigint>(changePad).fill(0n)],
-    debits: [...changes.map((c) => c.debit), ...Array<bigint>(changePad).fill(0n)],
-    recipients: [
-      ...proposal.payments.map((p) => p.recipient),
-      ...Array<AztecAddress>(paymentPad).fill(AztecAddress.ZERO),
-    ],
-    amounts: [...proposal.payments.map((p) => p.amount), ...Array<bigint>(paymentPad).fill(0n)],
+    changes: padded(changes, POT_MAX_MEMBERS, NO_CHANGE, "changes"),
+    payments: padded(proposal.payments, POT_MAX_PAYMENTS, NO_PAYMENT, "payments"),
   }
 }
 
 export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
+  const { changes, payments } = args
   return poseidon2HashWithSeparator(
     [
       args.salt,
       new Fr(args.valid_until),
       new Fr(args.close ? 1n : 0n),
-      ...args.accounts.map((a) => a.toField()),
-      ...args.credits.map((v) => new Fr(v)),
-      ...args.debits.map((v) => new Fr(v)),
-      ...args.recipients.map((a) => a.toField()),
-      ...args.amounts.map((v) => new Fr(v)),
+      ...changes.map((c) => c.account.toField()),
+      ...changes.map((c) => new Fr(c.credit)),
+      ...changes.map((c) => new Fr(c.debit)),
+      ...payments.map((p) => p.recipient.toField()),
+      ...payments.map((p) => new Fr(p.amount)),
     ],
     DOM_SEP__POT_PROPOSAL,
   )
@@ -149,12 +162,8 @@ export function potProposalHash(args: PotProposalArgs): Promise<Fr> {
 
 /** The approvers as `execute` takes them: increasing, zero-padded. */
 export function potApprovers(accounts: AztecAddress[]): AztecAddress[] {
-  if (accounts.length > POT_MAX_MEMBERS) throw new Error(`at most ${POT_MAX_MEMBERS} approvers`)
   const sorted = [...accounts].sort((a, b) => compareFields(a.toField(), b.toField()))
-  return [
-    ...sorted,
-    ...Array<AztecAddress>(POT_MAX_MEMBERS - sorted.length).fill(AztecAddress.ZERO),
-  ]
+  return padded(sorted, POT_MAX_MEMBERS, AztecAddress.ZERO, "approvers")
 }
 
 /** `threshold` approvals once that many members are seated, every member's before. */
