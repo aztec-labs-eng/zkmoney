@@ -37,7 +37,7 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
     async read(position, conversions) {
       const chainId = BigInt(await l1.getChainId())
       const { executor: feature } = position
-      const featurePosition = { ...position, id: position.featureId }
+      const featurePosition = asFeature(position)
       const [deployment, conversion] = await Promise.all([
         readVaultRouteDeployment(l1, { chainId, executor: feature, position: featurePosition }),
         bindVaultConversion(conversions, l1, { chainId, feature, position: featurePosition }),
@@ -56,26 +56,23 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
       position.kind === "token" &&
       !!position.executor &&
       wrapsNative(l1, position.executor, position.position.underlying as Hex),
-    async quoteToL1(route, position, amount, recipient) {
-      const source = { ...position, id: position.featureId }
-      const target = { position: source, native: true }
-      const quote = await quoteSend(l1, route.deployment, requireExecutor(position), {
-        source,
-        target,
+    quoteSend: (route, position, send, amount) =>
+      quoteSend(l1, route.deployment, requireExecutor(position), {
+        source: asFeature(position),
+        target: { position: asFeature(send.as), native: send.native },
         amount,
-        recipient,
+        recipient: send.recipient,
         eth,
-      })
-      return quote.relayerTip
-    },
-    buildToL1: (route, position, recipient, args) =>
+      }),
+    buildSend: (route, send, quote, args) =>
       buildSend(
         route.deployment,
-        requireExecutor(position),
+        requireExecutor(send.as),
         {
-          target: { position: { ...position, id: position.featureId }, native: true },
-          recipient,
-          minOut: 0n,
+          target: { position: asFeature(send.as), native: send.native },
+          recipient: send.recipient,
+          minOut: quote.minOut,
+          ...(quote.path ? { path: quote.path } : {}),
         },
         args,
       ),
@@ -103,6 +100,8 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
     head: () => l1.getBlockNumber(),
   }
 }
+
+const asFeature = (position: VaultPosition) => ({ ...position, id: position.featureId })
 
 function requireExecutor(position: VaultPosition): MultiStepFeature {
   if (!position.executor) throw new WalletError("position.noRoute", position.featureId)

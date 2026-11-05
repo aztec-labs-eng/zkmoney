@@ -7,11 +7,20 @@
  *   account create [--replace]               the account the other commands use
  *   account fund --amount <DAI>              deposits sandbox DAI to it
  *   account fund --to <name> --amount <n>    wraps ETH into the wrapped native token's position
+ *   account fund --to-sipa <tag|SIPA> --amount <DAI>
+ *                                            funds another user's SIPA with sandbox DAI
  *   balance [--position <name>]              its DAI and positions, each in its presented unit
  *   add --to <name> --amount <DAI>           moves DAI into the position
  *   withdraw --from <name> --amount <n|all> [--to-l1 <address>]
  *                                            moves the position back to DAI, or with --to-l1 the
  *                                            wrapped native token to an L1 address as ETH
+ *   send --from <name> --amount <n|all> [--as <name>] (--to-l1 <address> | --to-user <tag|SIPA>)
+ *                                            pays a token position to L1, swapped into --as's
+ *                                            token; wrapped ETH reaches --to-l1 as ETH
+ *   sipa-send --to-user <tag|SIPA> --amount <ETH> [--from <name>] [--native]
+ *                                            pays a SIPA ETH from the dev account, as WETH unless
+ *                                            --native; with --from, `send --to-user`
+ *   sipa-rows                                adds the forwarding-table rows token positions lack
  *   moves [--position <name>]                settles what it can, then lists the moves
  *   recover --from <name> --id <id> [--to-l1 <address>]
  *                                            takes a move back while its route reverts
@@ -20,21 +29,25 @@
  * `default`); add, withdraw and moves take --wait <s> (default 300), how long to settle before
  * returning.
  */
+import { execFileSync } from "node:child_process"
 import { parseArgs } from "node:util"
 import { waitForMoveState } from "@obsidion/front-core/positions"
 import type { PositionMoveRecord, PositionSummary } from "@obsidion/front-core/positions"
 import { selectPositionMoveState, WalletError } from "@obsidion/front-core/positions"
 import type { WithdrawalRecord } from "@obsidion/front-core/positions"
-import { positionFeatures } from "@obsidion/core/oxide"
-import { readTokenPrice, VaultCapacityError } from "@obsidion/sdk"
-import { erc20Abi, erc4626Abi, formatUnits, parseUnits } from "viem"
+import { multiStepFeature, positionFeatures } from "@obsidion/core/oxide"
+import { readTokenPrice, VaultCapacityError, wrapsNative } from "@obsidion/sdk"
+import { erc20Abi, erc4626Abi, formatUnits, isAddress, parseUnits } from "viem"
 import type { Address, PublicClient } from "viem"
 import { readSandboxVaults } from "../lib/sandboxVaults.js"
 import type { SandboxVault } from "../lib/sandboxVaults.js"
 import { createAccount, readStoredAccount, recoveryAddress } from "./account.js"
-import { fundWithEth, withdrawAsEth } from "./ethEdges.js"
+import { fundWithEth } from "./ethEdges.js"
+import { sendPosition, untilSwept } from "./send.js"
+import { addTokenSipaRows, NATIVE_AT_SIPA, resolveSipa, sendEthToSipa, sipaSees } from "./sipa.js"
 import { fundAccount, openPositionsSession, sandboxPositions } from "./session.js"
 import type { Opened } from "./session.js"
+import type { Unit } from "./send.js"
 import { vaultFeatureId, vaultRows } from "./vaultRows.js"
 
 const DEFAULT_WAIT_S = 300
@@ -51,6 +64,10 @@ const { positionals, values } = parseArgs({
     "amount": { type: "string" },
     "id": { type: "string" },
     "to-l1": { type: "string" },
+    "to-user": { type: "string" },
+    "to-sipa": { type: "string" },
+    "as": { type: "string" },
+    "native": { type: "boolean", default: false },
     "wait": { type: "string" },
     "replace": { type: "boolean", default: false },
   },
@@ -85,12 +102,9 @@ function table(rows: string[][]): void {
     )
 }
 
-interface Unit {
-  symbol: string
-  decimals: number
-}
+const ETH: Unit = { symbol: "ETH", decimals: 18 }
 
-async function token(l1: PublicClient, address: Address): Promise<Unit> {
+async function tokenUnit(l1: PublicClient, address: Address): Promise<Unit> {
   const read = <F extends "symbol" | "decimals">(functionName: F) =>
     l1.readContract({ address, abi: erc20Abi, functionName })
   const [symbol, decimals] = await Promise.all([read("symbol"), read("decimals")])
@@ -117,14 +131,14 @@ async function positionUnits(opened: Opened, tag: string): Promise<PositionUnits
   const { l1 } = opened.session
   const address = feature.position.underlying as Address
   const priceFeed = feature.priceFeed as Address | undefined
-  const held = await token(l1, address)
+  const held = await tokenUnit(l1, address)
   if (feature.kind === "token") {
     const symbol = readSandboxVaults().find((v) => v.tag === tag)?.symbol ?? held.symbol
     const share = { symbol, decimals: held.decimals }
     return { kind: "token", share, asset: share, ...(priceFeed ? { priceFeed } : {}) }
   }
   const asset = await l1.readContract({ address, abi: erc4626Abi, functionName: "asset" })
-  return { kind: "vault", share: held, asset: await token(l1, asset) }
+  return { kind: "vault", share: held, asset: await tokenUnit(l1, asset) }
 }
 
 const AVAILABILITY: Record<PositionSummary["availability"], string> = {
@@ -159,7 +173,8 @@ async function list(): Promise<void> {
 }
 
 /** Main's L1 token, which every move in is denominated in. */
-const mainToken = (opened: Opened) => token(opened.session.l1, opened.main.underlying as Address)
+const mainToken = (opened: Opened) =>
+  tokenUnit(opened.session.l1, opened.main.underlying as Address)
 
 async function withPositions(run: (opened: Opened) => Promise<void>): Promise<void> {
   readStoredAccount(alias)
@@ -238,6 +253,14 @@ async function account(): Promise<void> {
   }
   if (action !== "fund") throw new Error("usage: positions account create|fund")
   const amountArg = required(values.amount, "--amount")
+  const sipa = values["to-sipa"]
+  if (sipa) {
+    const target = isAddress(sipa) ? ["--sipa", sipa] : ["--tag", sipa]
+    execFileSync("pnpm", ["oxide:sandbox:fund-sipa", ...target, "--amount", amountArg], {
+      stdio: "inherit",
+    })
+    return
+  }
   await withPositions(async (opened) => {
     const tag = tagOf("to")
     if (tag) {
@@ -335,8 +358,7 @@ async function startMove(direction: "in" | "out"): Promise<void> {
         : parseUnits(amountArg, (await mainToken(opened)).decimals)
     const toL1 = values["to-l1"]
     if (direction === "out" && toL1) {
-      await withdrawAsEth(opened, featureId, amount, toL1 as Address, units.share, log)
-      await printBalances(opened, [name])
+      await sendFrom(opened, name, amount, { l1: toL1 as Address })
       return
     }
     let move: PositionMoveRecord
@@ -359,6 +381,113 @@ async function startMove(direction: "in" | "out"): Promise<void> {
     await settleThenPrint(opened, move)
     await printBalances(opened, [name])
   })
+}
+
+/** The token position named `tag`'s feature. */
+function tokenFeature(opened: Opened, tag: string) {
+  const featureId = featureOf(opened, tag)
+  const feature = positionFeatures(opened.deployment).positions.find((p) => p.id === featureId)
+  if (feature?.kind !== "token") throw new Error(`${tag} is no token position`)
+  return feature
+}
+
+/** Pays `amount` of `name` to an L1 address, or a user's SIPA, in the token of `--as`. */
+async function sendFrom(
+  opened: Opened,
+  name: string,
+  amount: bigint,
+  to: { l1: Address } | { user: string },
+): Promise<void> {
+  const { l1 } = opened.session
+  const asTag = values.as ?? name
+  const as = tokenFeature(opened, asTag)
+  const token = as.position.underlying as Address
+  const { executor } = multiStepFeature(opened.deployment)
+  const native = "l1" in to && !!executor && (await wrapsNative(l1, executor, token))
+  const [source, out] = await Promise.all([
+    positionUnits(opened, name),
+    positionUnits(opened, asTag),
+  ])
+  const unit = native ? ETH : "user" in to ? await tokenUnit(l1, token) : out.share
+  await sendPosition(
+    opened,
+    {
+      featureId: tokenFeature(opened, name).id,
+      amount,
+      recipient: "l1" in to ? to.l1 : await resolveSipa(opened, to.user),
+      as: { featureId: as.id, token },
+      native,
+      ...("user" in to ? { sipa: true as const } : {}),
+    },
+    { source: source.share, out: unit },
+    waitMs(),
+    log,
+  )
+  await printBalances(opened, [name])
+}
+
+/** `--to-l1 <address>` or `--to-user <tag|SIPA>`; `sipa-send` takes `--to` for the user too. */
+function recipientFlag(userFlags: ("to-user" | "to")[]): { l1: Address } | { user: string } {
+  const l1 = values["to-l1"]
+  const user = userFlags.map((flag) => values[flag]).find(Boolean)
+  if (!l1 === !user) throw new Error("give one of --to-l1 <address> or --to-user <tag|SIPA>")
+  return l1 ? { l1: l1 as Address } : { user: user! }
+}
+
+async function send(): Promise<void> {
+  refuseAddressTo()
+  const name = requiredTag("from")
+  const amountArg = required(values.amount, "--amount")
+  const to = recipientFlag(["to-user"])
+  await withPositions(async (opened) => {
+    const featureId = tokenFeature(opened, name).id
+    const [held, units] = await Promise.all([
+      opened.positions.balance(featureId),
+      positionUnits(opened, name),
+    ])
+    const amount = amountArg === "all" ? held.shares : parseUnits(amountArg, units.share.decimals)
+    await sendFrom(opened, name, amount, to)
+  })
+}
+
+/** ETH to a user's SIPA: the dev account's, wrapped unless `--native`, or `--from`'s position. */
+async function sipaSend(): Promise<void> {
+  const to = recipientFlag(["to-user", "to"])
+  if (!("user" in to)) throw new Error("sipa-send pays a SIPA: give --to-user <tag|SIPA>")
+  if (values.from) {
+    Object.assign(values, { "to": undefined, "to-user": to.user })
+    return send()
+  }
+  const amount = parseUnits(required(values.amount, "--amount"), ETH.decimals)
+  await withPositions(async (opened) => {
+    const { l1 } = opened.session
+    const { executor } = multiStepFeature(opened.deployment)
+    const tokens = positionFeatures(opened.deployment).positions.filter((p) => p.kind === "token")
+    const wrapped = executor
+      ? await Promise.all(
+          tokens.map(async (p) => {
+            const token = p.position.underlying as Address
+            return (await wrapsNative(l1, executor, token)) ? token : undefined
+          }),
+        )
+      : []
+    const weth = wrapped.find(Boolean)
+    if (!weth) throw new Error("no token position holds the wrapped native token")
+    const sipa = await resolveSipa(opened, to.user)
+    const symbol = values.native ? "ETH" : (await tokenUnit(l1, weth)).symbol
+    log(
+      `send ${formatUnits(amount, ETH.decimals)} ${symbol} from the dev account to ${sipa} (SIPA)`,
+    )
+    const sees = values.native ? NATIVE_AT_SIPA : await sipaSees(opened, weth, symbol)
+    log(`  recipient     ${sees}`)
+    await sendEthToSipa(opened, weth, sipa, amount, values.native)
+    log(`  sent`)
+    if (!sees.startsWith("stray")) await untilSwept(opened, weth, sipa, Date.now() + waitMs(), log)
+  })
+}
+
+async function sipaRows(): Promise<void> {
+  await withPositions((opened) => addTokenSipaRows(opened, log))
 }
 
 async function moves(): Promise<void> {
@@ -407,6 +536,9 @@ const COMMANDS: Record<string, () => Promise<void>> = {
   account,
   "add": () => startMove("in"),
   "withdraw": () => startMove("out"),
+  send,
+  "sipa-send": sipaSend,
+  "sipa-rows": sipaRows,
   moves,
   recover,
   "add-bridge": addBridge,

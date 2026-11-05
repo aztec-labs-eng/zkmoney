@@ -69,9 +69,9 @@ export interface WithdrawalOptions {
   /**
    * A vault move, as `buildVaultMove` built it: the burn pays the manifest's `MultiStepExecutor`,
    * which `recipient` must name, under a route through the manifest's adapters. Nothing else rides
-   * the burn tx.
+   * the burn tx. A send's route pays `payee` too.
    */
-  multiStep?: { feature: MultiStepFeature; operation: WithdrawOperation }
+  multiStep?: { feature: MultiStepFeature; operation: WithdrawOperation; payee?: Address }
 }
 
 /** Where a burn settles and what rides its tx; the burn itself is a direct withdraw or a nested one. */
@@ -132,7 +132,7 @@ export async function planPayout(
   }
   if (options.multiStep) {
     if (options.escrow || options.swap) throw new Error("A vault move runs no escrow")
-    const { feature, operation } = options.multiStep
+    const { feature, operation, payee } = options.multiStep
     if (
       !operation.executor.equals(burn.recipient) ||
       operation.amount !== burn.amount ||
@@ -147,6 +147,7 @@ export async function planPayout(
         payload: decodeMultiStepPayload(operation.userPayload),
       },
       feature,
+      payee,
     )
   }
   const executor = EthAddress.fromString(options.escrow?.executor ?? tuple.plainWithdrawalExecutor)

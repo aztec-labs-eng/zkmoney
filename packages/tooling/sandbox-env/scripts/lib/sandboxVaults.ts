@@ -39,6 +39,8 @@ export interface SandboxVault {
   priceFeed?: Address
   /** A `UniswapV3` swap's pool hops from USDC: `<fee>(:<token>:<fee>)*`. */
   path?: string
+  /** A token position's direct pools to other tokens: `<token>:<fee>(,<token>:<fee>)*`. */
+  pairs?: string
   /** Where the wallet reads the rate; without one it shows none. */
   yield?: { kind: "sky-ssr" | "sharePrice" }
 }
@@ -53,6 +55,23 @@ export interface VaultPosition {
   key: string
   bridge?: Omit<SandboxBridgeOutputs, BridgePeriphery>
   feature: SandboxFeature
+}
+
+/**
+ * A token row's Deposit sweep tip: one base unit, as the table refuses none. A tip is in the row's
+ * token, which the sandbox relayer does not price; it sweeps at a loss.
+ */
+export const TOKEN_SWEEP_TIP = 1n
+
+/** The forwarding-table row of each token position's bridge: a SIPA sweeps its token there. */
+export function tokenSipaRows(
+  positions: readonly VaultPosition[],
+): { token: Address; portal: Address }[] {
+  return positions.flatMap(({ key, bridge }) =>
+    key.startsWith("token-") && bridge
+      ? [{ token: bridge.token as Address, portal: bridge.portal as Address }]
+      : [],
+  )
 }
 
 type BridgePeriphery =
@@ -92,6 +111,7 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
     share,
     priceFeed,
     path,
+    pairs,
     yield: rate,
   } = (entry ?? {}) as Record<string, unknown>
   const fail = (what: string): never => {
@@ -103,6 +123,7 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
     fail(`priceFeed ${String(priceFeed)} is not an address`)
   }
   if (path !== undefined && typeof path !== "string") fail(`path ${String(path)}`)
+  if (pairs !== undefined && typeof pairs !== "string") fail(`pairs ${String(pairs)}`)
   if (typeof name !== "string" || !name) fail("name is missing")
   if (symbol !== undefined && !(typeof symbol === "string" && symbol)) fail("symbol is blank")
   if (typeof riskText !== "string" || !riskText) fail("riskText is missing")
@@ -154,6 +175,7 @@ export async function deployVaultPositions(params: {
         conversion: vault.conversion,
         ...(priceFeed ? { priceFeed } : {}),
         ...(vault.path ? { path: vault.path } : {}),
+        ...(vault.pairs ? { pairs: vault.pairs } : {}),
       },
     })
     if ("bridge" in vault.share) {

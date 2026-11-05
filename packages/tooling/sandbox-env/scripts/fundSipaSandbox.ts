@@ -17,8 +17,9 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { OxideSipaIntent, readDepositFee, resolveSipaAddress, sendEmptyTxs } from "@obsidion/sdk"
+import { OxideSipaIntent, readDepositFee, sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
+import { resolveTag } from "./lib/sipaTag.js"
 import { readSandboxManifest, readable, sandboxPortal, sandboxTuple } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
@@ -78,39 +79,6 @@ function requirePrivateKey(value: string): Hex {
     throw new Error("private key must be a 0x-prefixed 32-byte hex string")
   }
   return value as Hex
-}
-
-/**
- * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
- * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
- * broadcast from the recipient before the relayer will sweep it.
- */
-async function resolveTag(
-  publicClient: PublicClient,
-  tuple: OxideEnvTuple,
-  tag: string,
-): Promise<Address> {
-  if (!tuple.sipaResolver) {
-    throw new Error("sandbox manifest is missing shared.sipaResolver")
-  }
-  if (!tuple.ensDomain) {
-    throw new Error("sandbox manifest is missing shared.ensDomain")
-  }
-  const name = `${tag}.${tuple.ensDomain}`
-  try {
-    // The sdk builds against the @aztec/viem fork; same duck type, incompatible nominal types.
-    return await resolveSipaAddress(publicClient as never, tuple.sipaResolver as Address, name)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    // The resolver rejects an unowned name; the metadata registry rejects an owner with no record.
-    if (
-      message.includes("Resolver__UserNotFound") ||
-      message.includes("AccountMetadataRegistry__UserRecordNotFound")
-    ) {
-      throw new Error(`no wallet is registered as "${name}" — onboard it first, or pass --sipa`)
-    }
-    throw error
-  }
 }
 
 async function main(): Promise<void> {

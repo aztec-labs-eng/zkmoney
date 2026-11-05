@@ -1,9 +1,9 @@
 // A vault move is one burn to the deployment's `MultiStepExecutor`, whose route the relayer runs
 // into the other bridge's portal. The move and its burn's withdrawal are seeded in one write.
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import type { VaultConversions, VaultMove } from "@obsidion/sdk"
+import type { SendQuote, VaultConversions, VaultMove } from "@obsidion/sdk"
 import { bytesToHex } from "viem"
-import type { Address, Hex } from "viem"
+import type { Hex } from "viem"
 import type { Database } from "../../../engine/database"
 import { toFailure, WalletError } from "../../../engine/errors"
 import type { PositionMoves } from "../../../engine/positionMoves"
@@ -14,7 +14,14 @@ import { runWithdrawalBurn } from "../bridge/runWithdrawalBurn"
 import type { WithdrawalRecord } from "../bridge/types"
 import { readyPosition } from "./listPositions"
 import type { ListedPosition, VaultPosition } from "./listPositions"
-import type { PositionQuote, PositionsAccount, VaultRoute, VaultRoutes } from "./types"
+import type {
+  PositionQuote,
+  PositionsAccount,
+  PositionSend,
+  SendTo,
+  VaultRoute,
+  VaultRoutes,
+} from "./types"
 
 export interface PositionsDeps {
   listed: readonly ListedPosition[]
@@ -178,36 +185,53 @@ export async function runPositionMove(
   return record
 }
 
-/** The relayer tip of {@link runWithdrawalToL1}. */
-export async function quoteWithdrawalToL1(
+/** A token position, `featureId`'s, sent as `to` asks. */
+async function planSend(
+  deps: Pick<PositionsDeps, "listed" | "conversions" | "routes">,
+  featureId: string,
+  to: SendTo,
+): Promise<{ position: VaultPosition; route: VaultRoute; send: PositionSend }> {
+  const position = readyPosition(deps.listed, featureId)
+  const as = to.as ? readyPosition(deps.listed, to.as) : position
+  if (position.kind !== "token" || as.kind !== "token") {
+    throw new WalletError("position.noRoute", `${featureId} sends as a token position only`)
+  }
+  if (to.native && !(await deps.routes.wrapsNative(as))) {
+    throw new WalletError("position.notNative", as.featureId)
+  }
+  const route = await deps.routes.read(position, deps.conversions)
+  return { position, route, send: { recipient: to.recipient, as, native: !!to.native } }
+}
+
+/** What {@link runPositionSend} tips and pays. */
+export async function quotePositionSend(
   deps: Pick<PositionsDeps, "listed" | "conversions" | "routes">,
   featureId: string,
   amount: bigint,
-  recipient: Address,
-): Promise<bigint> {
-  const position = readyPosition(deps.listed, featureId)
-  const route = await deps.routes.read(position, deps.conversions)
-  return deps.routes.quoteToL1(route, position, amount, recipient)
+  to: SendTo,
+): Promise<SendQuote> {
+  const { position, route, send } = await planSend(deps, featureId, to)
+  return deps.routes.quoteSend(route, position, send, amount)
 }
 
-/** Burns `amount` of a wrapped native token position, paid to `recipient` on L1 as ETH. */
-export async function runWithdrawalToL1(
+/** Burns `amount` of a token position, paid to `to.recipient` on L1. */
+export async function runPositionSend(
   deps: PositionsDeps,
   featureId: string,
   amount: bigint,
-  recipient: Address,
+  to: SendTo,
 ): Promise<WithdrawalRecord> {
   const { routes, account } = deps
-  const position = readyPosition(deps.listed, featureId)
-  if (!(await routes.wrapsNative(position))) throw new WalletError("position.notNative", featureId)
-  const route = await routes.read(position, deps.conversions)
-  const [relayerTip, token] = await Promise.all([
-    routes.quoteToL1(route, position, amount, recipient),
+  const { position, route, send } = await planSend(deps, featureId, to)
+  const recipient = send.recipient
+  const [quote, token] = await Promise.all([
+    routes.quoteSend(route, position, send, amount),
     routes.token(position.position.underlying as Hex),
   ])
+  const { relayerTip } = quote
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
   const salts = account.salts(nonce)
-  const move = routes.buildToL1(route, position, recipient, {
+  const move = routes.buildSend(route, send, quote, {
     from: account.address,
     amount,
     proverTip: 0n,
@@ -246,7 +270,7 @@ export async function runWithdrawalToL1(
           operationId,
           source,
           amount,
-          multiStep: { feature: position.executor, operation: move.operation },
+          multiStep: { feature: position.executor, operation: move.operation, payee: recipient },
         },
         onTxHash,
       ),

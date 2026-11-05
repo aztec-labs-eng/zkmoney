@@ -31,6 +31,8 @@ export const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 export const VAULT_PORTAL = "0x3E6142c98D83c8D14b09668d90583E940A646458"
 export const PSM_VAULT = "0x00000000000000000000000000000000000000b2" as Address
 export const PSM_PORTAL = "0x4E6142c98D83c8D14b09668d90583E940A646458"
+export const WETH = "0x00000000000000000000000000000000000000f1" as Address
+export const WETH_PORTAL = "0x5E6142c98D83c8D14b09668d90583E940A646458"
 export const RELEASE_TX = `0x${"de".repeat(32)}` as Hash
 export const BURN_TX = `0x${"bb".repeat(32)}`
 
@@ -43,50 +45,64 @@ const bridge = (id: string, underlying: string, portal: string, byte: string) =>
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
 })
 
-export const DEPLOYMENT = pinnedOxideDeployment(
-  {
-    schemaVersion: "5",
-    deployments: [
-      {
-        label: "dep-sandbox",
-        deployedAt: "2026-10-13T20:24:20.754Z",
-        updatedAt: "2026-10-14T20:24:20.754Z",
-        chainId: "31337",
-        rollupVersion: "1",
-        enclaveUrl: "https://enclave.example/rpc",
-        feeToken: DAI,
-        bridges: [
-          bridge("brg-dai", DAI, DAI_PORTAL, "a1"),
-          bridge("brg-vault", VAULT, VAULT_PORTAL, "c3"),
-          bridge("brg-psm", PSM_VAULT, PSM_PORTAL, "d4"),
-        ],
-        features: {
-          "fea-vault-mock": {
-            project: "position",
-            bridges: { main: "brg-dai", position: "brg-vault" },
-            contracts: {},
-            variables: { conversion: "None" },
-          },
-          "fea-vault-psm": {
-            project: "position",
-            bridges: { main: "brg-dai", position: "brg-psm" },
-            contracts: {},
-            variables: { conversion: "Psm" },
-          },
-          "fea-multistep-sandbox": {
-            project: "multi_step",
-            bridges: {},
-            contracts: {
-              multiStepExecutor: EXECUTOR,
-              erc4626Adapter: "0x00000000000000000000000000000000000000e2",
-              portalDepositAdapter: "0x00000000000000000000000000000000000000e3",
-              skyConverterAdapter: "0x00000000000000000000000000000000000000e4",
-            },
+const manifest = (bridges: object[] = [], features: object = {}) => ({
+  schemaVersion: "5",
+  deployments: [
+    {
+      label: "dep-sandbox",
+      deployedAt: "2026-10-13T20:24:20.754Z",
+      updatedAt: "2026-10-14T20:24:20.754Z",
+      chainId: "31337",
+      rollupVersion: "1",
+      enclaveUrl: "https://enclave.example/rpc",
+      feeToken: DAI,
+      bridges: [
+        bridge("brg-dai", DAI, DAI_PORTAL, "a1"),
+        bridge("brg-vault", VAULT, VAULT_PORTAL, "c3"),
+        bridge("brg-psm", PSM_VAULT, PSM_PORTAL, "d4"),
+        ...bridges,
+      ],
+      features: {
+        ...features,
+        "fea-vault-mock": {
+          project: "position",
+          bridges: { main: "brg-dai", position: "brg-vault" },
+          contracts: {},
+          variables: { conversion: "None" },
+        },
+        "fea-vault-psm": {
+          project: "position",
+          bridges: { main: "brg-dai", position: "brg-psm" },
+          contracts: {},
+          variables: { conversion: "Psm" },
+        },
+        "fea-multistep-sandbox": {
+          project: "multi_step",
+          bridges: {},
+          contracts: {
+            multiStepExecutor: EXECUTOR,
+            erc4626Adapter: "0x00000000000000000000000000000000000000e2",
+            portalDepositAdapter: "0x00000000000000000000000000000000000000e3",
+            skyConverterAdapter: "0x00000000000000000000000000000000000000e4",
           },
         },
       },
-    ],
-  },
+    },
+  ],
+})
+
+export const DEPLOYMENT = pinnedOxideDeployment(manifest(), { portal: DAI_PORTAL }).deployment
+
+/** {@link DEPLOYMENT} with a wrapped native token position, which the profile lists as WETH_LISTING. */
+export const WETH_DEPLOYMENT = pinnedOxideDeployment(
+  manifest([bridge("brg-weth", WETH, WETH_PORTAL, "e5")], {
+    "fea-token-weth": {
+      project: "position",
+      bridges: { main: "brg-dai", position: "brg-weth" },
+      contracts: {},
+      variables: { conversion: "None" },
+    },
+  }),
   { portal: DAI_PORTAL },
 ).deployment
 
@@ -97,6 +113,8 @@ const listing = (featureId: string, vault: string, portal: string): PositionList
   name: featureId,
   riskText: "test",
 })
+
+export const WETH_LISTING = listing("fea-token-weth", WETH, WETH_PORTAL)
 
 /** The profile's positions: one ready, one with no route, one the manifest lacks, one wrong. */
 export const LISTINGS: PositionListing[] = [
@@ -164,8 +182,13 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
         ],
       } as never),
     wrapsNative: async () => false,
-    quoteToL1: async () => QUOTE.relayerTip,
-    buildToL1: (_route, _position, _recipient, args) =>
+    quoteSend: async (_route, _position, _send, amount) => ({
+      relayerTip: QUOTE.relayerTip,
+      routed: amount - QUOTE.relayerTip,
+      out: amount - QUOTE.relayerTip,
+      minOut: 0n,
+    }),
+    buildSend: (_route, _send, _quote, args) =>
       ({
         operation: {
           executor: EthAddress.fromString(EXECUTOR),

@@ -7,9 +7,15 @@ import { settlePositionMoves } from "../../../src/core/services/positions/settle
 import { waitForMoveState } from "../../../src/core/services/positions/waitForMoveState"
 import { later, periodicSteps, sessions, table } from "../../engine/taskTable"
 import { DAI, DEPLOYMENT, deposited, harness, LISTINGS, VAULT } from "./fixtures"
+import { WETH_DEPLOYMENT, WETH_LISTING } from "./fixtures"
 import type { Harness } from "./fixtures"
 
-function open(h: Harness, wallet = later<unknown>("wallet").resource): PositionsService {
+function open(
+  h: Harness,
+  wallet = later<unknown>("wallet").resource,
+  listings = LISTINGS,
+  deployment = DEPLOYMENT,
+): PositionsService {
   const { conversions, routes, account, db, moves, withdrawals, node, operationId, wake, now } =
     h.deps
   return openPositions({
@@ -24,8 +30,8 @@ function open(h: Harness, wallet = later<unknown>("wallet").resource): Positions
     wake,
     now,
     wallet,
-    listings: LISTINGS,
-    deployment: DEPLOYMENT,
+    listings,
+    deployment,
     pinned: { portal: DEPLOYMENT.bridges[0]!.portal },
   })
 }
@@ -59,15 +65,19 @@ describe("openPositions", () => {
     expect(quote).toHaveBeenCalledWith(expect.anything(), "in", 100n, { tipsOnTop: true })
   })
 
-  it("pays a wrapped native token position to an L1 address, tracked by its withdrawal alone", async () => {
+  it("sends a token position to an L1 address, tracked by its withdrawal alone", async () => {
     const h = harness()
-    const to = "0x00000000000000000000000000000000000005a1"
-    await expect(open(h).withdrawToL1("fea-vault-mock", 10n, to)).rejects.toMatchObject({
+    const to = { recipient: "0x00000000000000000000000000000000000005a1" as const, native: true }
+    const positions = open(h, undefined, [...LISTINGS, WETH_LISTING], WETH_DEPLOYMENT)
+    await expect(positions.send("fea-vault-mock", 10n, to)).rejects.toMatchObject({
+      code: "position.noRoute",
+    })
+    await expect(positions.send("fea-token-weth", 10n, to)).rejects.toMatchObject({
       code: "position.notNative",
     })
     vi.spyOn(h.deps.routes, "wrapsNative").mockResolvedValue(true)
-    const record = await open(h).withdrawToL1("fea-vault-mock", 10n, to)
-    expect(record).toMatchObject({ recipient: to, amount: "10", tokenSymbol: "DAI" })
+    const record = await positions.send("fea-token-weth", 10n, to)
+    expect(record).toMatchObject({ recipient: to.recipient, amount: "10", tokenSymbol: "DAI" })
     expect(h.deps.moves.list.get().records).toEqual([])
   })
 

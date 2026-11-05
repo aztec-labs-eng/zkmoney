@@ -124,7 +124,10 @@ export function useSavingsMover(
   const quoteToL1 = useCallback(
     async (amount: bigint, recipient: Address): Promise<MoveQuote> => {
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
-      const tip = await service.quoteToL1(selected, amount, recipient)
+      const { relayerTip: tip } = await service.quoteSend(selected, amount, {
+        recipient,
+        native: true,
+      })
       if (tip >= amount) throw new SavingsFeeError(sharesUsd(tip, figure))
       const value = sharesUsd(amount, figure)
       const net = sharesUsd(amount - tip, figure)
@@ -178,7 +181,7 @@ export function useSavingsMover(
     async moveToL1(amount, recipient, onStage) {
       if (!service || !selected) throw new WalletError("wallet.notReady")
       onStage("proving")
-      await service.withdrawToL1(selected, amount, recipient)
+      await service.send(selected, amount, { recipient, native: true })
     },
   }
 }

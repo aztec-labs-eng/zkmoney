@@ -72,18 +72,20 @@ export function shareReader(
 
 /**
  * Throws unless the withdrawal pays the manifest's executor and its route funds and calls only the
- * feature's adapters, so a stale or foreign deployment never receives a move.
+ * feature's adapters, or the `payee` a send names, so a stale or foreign deployment never receives
+ * a move.
  */
 export function assertRouteOnFeature(
   withdrawal: { executor: Address; payload: MultiStepPayload },
   feature: MultiStepFeature,
+  payee?: Address,
 ): void {
   if (!isAddressEqual(withdrawal.executor, feature.multiStepExecutor as Address)) {
     throw new Error(
       `The route runs on ${withdrawal.executor}, not the manifest's ${feature.multiStepExecutor}`,
     )
   }
-  const adapters = Object.values(feature.adapters) as Address[]
+  const adapters = [...(Object.values(feature.adapters) as Address[]), ...(payee ? [payee] : [])]
   const { payload } = withdrawal
   const paid = [
     payload.remainderRecipient,

@@ -93,4 +93,9 @@ describe("assertRouteOnFeature", () => {
   ])("refuses a route that $name a contract the manifest does not name", ({ payload }) => {
     expect(() => assertRouteOnFeature({ ...built, payload }, FEATURE)).toThrow(`pays ${stranger}`)
   })
+
+  it("takes a send that pays its named payee", () => {
+    const payload = { ...built.payload, remainderRecipient: stranger }
+    expect(() => assertRouteOnFeature({ ...built, payload }, FEATURE, stranger)).not.toThrow()
+  })
 })

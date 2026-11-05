@@ -4,6 +4,7 @@ import type { MultiStepFeature, OxideBridge, PositionConversion } from "@obsidio
 import type {
   BoundConversion,
   SendArgs,
+  SendQuote,
   VaultConversions,
   VaultLimits,
   VaultMove,
@@ -79,20 +80,15 @@ export interface VaultRoutes {
   build(route: VaultRoute, args: VaultMoveArgs): VaultMove
   /** Whether the position's token is the chain's wrapped native token, which leaves as ETH. */
   wrapsNative(position: VaultPosition): Promise<boolean>
-  /** The relayer tip, in the position's token, of `amount` paid to `recipient` as ETH. */
-  quoteToL1(
+  /** The tip, in the position's token, of `amount` sent as `send` asks, and its swap's floor. */
+  quoteSend(
     route: VaultRoute,
     position: VaultPosition,
+    send: PositionSend,
     amount: bigint,
-    recipient: Address,
-  ): Promise<bigint>
-  /** The burn that pays `recipient` the position's token as ETH. */
-  buildToL1(
-    route: VaultRoute,
-    position: VaultPosition,
-    recipient: Address,
-    args: SendArgs,
-  ): VaultMove
+  ): Promise<SendQuote>
+  /** The burn that pays `send.recipient` what `quote` priced. */
+  buildSend(route: VaultRoute, send: PositionSend, quote: SendQuote, args: SendArgs): VaultMove
   findDeposit(
     route: VaultRoute,
     args: Parameters<typeof findVaultMoveDeposit>[2],
@@ -115,8 +111,8 @@ export interface PositionBurn {
   operationId: string
   source: OxideBridge
   amount: bigint
-  /** The withdrawal `buildVaultMove` built, on the executor `feature` names. */
-  multiStep: { feature: MultiStepFeature; operation: VaultMove["operation"] }
+  /** The withdrawal `buildVaultMove` built, on the executor `feature` names; a send's pays `payee`. */
+  multiStep: { feature: MultiStepFeature; operation: VaultMove["operation"]; payee?: Address }
 }
 
 export interface PositionDeposit {
@@ -125,6 +121,24 @@ export interface PositionDeposit {
   messageKey: Hex
   secret: Fr
 }
+
+/** Where a send pays: `recipient` on L1, in the token of the token position `as`. */
+export interface PositionSend {
+  recipient: Address
+  as: VaultPosition
+  /** Unwraps the wrapped native token to ETH. */
+  native: boolean
+}
+
+/** A send's recipient on L1, and the feature id of the token position whose token it gets. */
+export interface SendTo {
+  recipient: Address
+  /** The sent position's own when absent. */
+  as?: string
+  native?: boolean
+}
+
+export type PositionSendQuote = SendQuote
 
 /** The account's L2 side, which each front supplies. */
 export interface PositionsAccount {
@@ -164,13 +178,13 @@ export interface Positions {
   /** Moves `shares` of the vault back to Main; resolves once the burn is on L2. */
   withdraw(featureId: string, shares: bigint): Promise<PositionMoveRecord>
   recover(featureId: string, id: string, to: Address): Promise<PositionMoveRecord>
-  /** The relayer tip of {@link withdrawToL1}, in the position's token. */
-  quoteToL1(featureId: string, amount: bigint, recipient: Address): Promise<bigint>
+  /** What {@link send} tips, in the position's token, and pays. */
+  quoteSend(featureId: string, amount: bigint, to: SendTo): Promise<SendQuote>
   /**
-   * Pays `amount` of a wrapped native token position to `recipient` on L1 as ETH; resolves once
-   * the burn is on L2. Its withdrawal record tracks it.
+   * Pays `amount` of a token position to an L1 address, swapped or unwrapped as `to` asks;
+   * resolves once the burn is on L2. Its withdrawal record tracks it.
    */
-  withdrawToL1(featureId: string, amount: bigint, recipient: Address): Promise<WithdrawalRecord>
+  send(featureId: string, amount: bigint, to: SendTo): Promise<WithdrawalRecord>
   /** Newest first. */
   readonly moves: ReadonlyStore<Loaded<PositionMoveRecord>>
   /** The burns' records, which the moves' states read. */
