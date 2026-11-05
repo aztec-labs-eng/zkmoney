@@ -11,6 +11,7 @@ import initABI, {
 import { Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { barretenbergWasm } from "./bbWasmPath"
+import type { IosSettings } from "./bbWasmPath"
 
 export interface NoirCircuit {
   bytecode: string
@@ -34,14 +35,14 @@ function initWasm(): Promise<void> {
 export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
 
 /**
- * bb.js's page-wide instance, the one the PXE's ClientIVC prover takes too, so the wasm module, its
- * worker pool and the reference string load once. It outlives every proof. The logger is the one
- * the PXE's prover would pass, so its thread-count line still prints.
+ * bb.js's instance for this thread, which the page's PXE prover takes too, so the wasm module, its
+ * worker pool and the reference string load once. Its first start sets its options, and it outlives
+ * every proof. The logger is the one the PXE's prover would pass, so its thread-count line prints.
  */
-export function proverBackend(): Promise<Barretenberg> {
+export function proverBackend(ios?: IosSettings): Promise<Barretenberg> {
   return Barretenberg.initSingleton({
     logger: createLogger("pxe:prover").verbose,
-    ...barretenbergWasm(),
+    ...barretenbergWasm(ios),
   })
 }
 
@@ -69,7 +70,7 @@ export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
   label: string,
-  onLap?: (lap: NoirProofLap, ms: number) => void,
+  { onLap, ios }: { onLap?: (lap: NoirProofLap, ms: number) => void; ios?: IosSettings } = {},
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const started = performance.now()
   await initWasm()
@@ -89,7 +90,7 @@ export async function proveNoirCircuit(
     throw circuitError(circuit, err)
   })
   step("witness", "witness solved")
-  const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend())
+  const backend = new UltraHonkBackend(circuit.bytecode, await proverBackend(ios))
   step("backend", "backend ready")
   const result = await backend.generateProof(compressWitness(solved))
   console.log(`[${label}] proof in ${lap("proof")}ms`)
