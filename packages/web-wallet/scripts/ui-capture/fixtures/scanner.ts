@@ -1,19 +1,18 @@
 import {
   CONNECT_FORMAT_VERSION,
-  ContactStorage,
   buildHandshakeLink,
   deriveBootstrapKey,
   encodeInline,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import { session } from "../../../src/session/session"
+import { captureSession } from "./control"
 import { getConfig } from "../../../src/config/env"
 import { demoClaimFragments } from "../../../src/dev/demoFixtures"
 import { entryPath } from "./data"
 
 /** Test-only corpus through production encoders. It does not register contacts or submit funds. */
 export async function scannerCorpus() {
-  const masterSecret = await session().auth.getSecretKey()
+  const masterSecret = await captureSession().auth.getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
   const paylink = demoClaimFragments().direct
   // A link is complete before its deposit lands, so the prepared form is the same fragment.
@@ -27,7 +26,7 @@ export async function scannerCorpus() {
         xmtpHandle: deriveBootstrapKey(masterSecret).address,
         uuid: "00000000-0000-4000-8000-000000000001",
         time: Date.now(),
-        tag: "a".repeat(32),
+        tag: "a".repeat(31),
         l2Address: `0x${"17".repeat(32)}`,
       }),
     ),
@@ -36,4 +35,4 @@ export async function scannerCorpus() {
     request: entryPath("request"),
   }
 }
-export async function scannerContacts() { return ContactStorage.get().getEntries() }
+export async function scannerContacts() { return (await captureSession().contacts?.all()) ?? [] }

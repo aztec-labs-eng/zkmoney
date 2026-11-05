@@ -7,13 +7,6 @@ import type {
   SavingsPosition,
   SavingsQuote,
 } from "../core/services/savings/types"
-import { useCachedRecords, type CachedRecordSource } from "./useCachedRecords"
-
-const NO_MOVES: CachedRecordSource<SavingsMoveRecord> = {
-  load: async () => {},
-  list: () => [],
-  onListChanged: () => () => {},
-}
 
 export interface SavingsState {
   /** False where the profile lists no savings asset. */
@@ -21,8 +14,6 @@ export interface SavingsState {
   position: SavingsPosition | null
   /** True once the first read has answered, with a figure or not. */
   hydrated: boolean
-  /** Newest first. */
-  moves: SavingsMoveRecord[]
   refresh(): Promise<void>
   quote(direction: SavingsDirection, amount: bigint): Promise<SavingsQuote>
   move(
@@ -32,11 +23,10 @@ export interface SavingsState {
   ): Promise<SavingsMoveRecord>
 }
 
-/** The Savings position and moves over the composed source. */
+/** The Savings position over the composed source, and its moves. */
 export function useSavings(): SavingsState {
   const source = useSavingsSource()
   const { position, hydrated, refresh } = useSavingsPosition()
-  const { records: moves } = useCachedRecords(source?.moves ?? NO_MOVES)
   const quote = useCallback<SavingsState["quote"]>(
     (direction, amount) => {
       if (!source) throw new Error("Savings is not available")
@@ -53,5 +43,5 @@ export function useSavings(): SavingsState {
     },
     [source, refresh],
   )
-  return { available: source !== null, position, hydrated, moves, refresh, quote, move }
+  return { available: source !== null, position, hydrated, refresh, quote, move }
 }

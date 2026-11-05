@@ -15,6 +15,13 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import {
+  createOwedClaims,
+  fixed,
+  memoryBackend,
+  openDatabase,
+  type OwedClaims,
+} from "@obsidion/front-core"
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
@@ -124,17 +131,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
-const { webStorage } = await import("../../../../src/platform/storage/WebStorageAdapter")
-const { activeNamespace, closeSession, switchSession, session } = await import(
+const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
 )
+const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(
-  () =>
-    void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
-)
+/** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
+let claims: OwedClaims
+beforeEach(() => {
+  claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
+  switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth())))
+})
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
     withdrawals()
@@ -142,16 +151,21 @@ const clearWithdrawals = () =>
       .records.map((r) => withdrawals().remove(r.localId)),
   )
 
-const deps = (compliant = true) =>
+const fakeWallet = () => ({
+  networkId: "0xnet",
+  node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
+  pxe: {},
+})
+const deps = (compliant = true, wallet = fakeWallet()) =>
   ({
-    wallet: {
-      networkId: "0xnet",
-      node: { getTxReceipt: vi.fn(async () => ({ status: TxStatus.PENDING })) },
-      pxe: {},
-    },
-    contractService: { getContractAddress: async () => ({ toString: () => "0xtoken" }) },
-    teeSigner: { _id: "enclave" },
     rollupAddress: `0x${"ab".repeat(20)}`,
+    session: Object.assign(Object.create(openTestSession()), {
+      owedClaims: claims,
+      wallet: fixed("wallet", wallet),
+      contractService: fixed("contractService", {
+        getContractAddress: async () => ({ toString: (): string => "0xtoken" }),
+      }),
+    }),
     screener: { screen: async () => ({ compliant, reason: { message: "Sanctioned address" } }) },
   } as unknown as Parameters<typeof cashOutLink>[0])
 
@@ -171,14 +185,19 @@ describe("cashOutLink", () => {
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
     expect(planSwapLeg).toHaveBeenCalledWith(
-      expect.anything(),
+      expect.any(Function),
       "USDC",
       RECIPIENT,
       ESCROW,
       quote,
-      { account: RECIPIENT, secret: linkSecret },
       SOURCE,
     )
+    // The bearer recovers with the link's secret, whatever the deployment.
+    const [recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [() => Promise<unknown>]
+    await expect(recoverer()).resolves.toEqual({
+      account: RECIPIENT,
+      secret: linkSecret,
+    })
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
       l1Recipient: { toString(): string }
       withdrawal: { tuple: unknown; l1: unknown; swap?: unknown }
@@ -269,7 +288,7 @@ describe("cashOutLink", () => {
       // Nothing was owed for the refused link.
       await reportPaylinkClaims(
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-        webStorage,
+        claims,
       )
       expect(claimedEvents()).toHaveLength(1)
     } finally {
@@ -318,11 +337,11 @@ describe("cashOutLink", () => {
       await sendLikeTheWallet(args as WalletSendOptions, L2_TX, () => {})
       throw new Error("Node rejected withdrawal")
     })
-    const dependencies = deps()
-    vi.mocked(dependencies.wallet.node.getTxReceipt).mockResolvedValue({
-      status: TxStatus.DROPPED,
-    } as never)
-    await expect(cashOutLink(dependencies, "fragment", RECIPIENT)).rejects.toThrow(/Node rejected/)
+    const wallet = fakeWallet()
+    wallet.node.getTxReceipt.mockResolvedValue({ status: TxStatus.DROPPED })
+    await expect(cashOutLink(deps(true, wallet), "fragment", RECIPIENT)).rejects.toThrow(
+      /Node rejected/,
+    )
     expect(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)[0]?.phase,
     ).toBe("failed")
@@ -349,7 +368,7 @@ describe("cashOutLink claim reporting", () => {
     // The withdrawals view reporting again finds nothing owed.
     await reportPaylinkClaims(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
+      claims,
     )
     expect(claimedEvents()).toHaveLength(1)
   })
@@ -360,7 +379,7 @@ describe("cashOutLink claim reporting", () => {
     analytics.enabled = true
     await reportPaylinkClaims(
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
-      webStorage,
+      claims,
     )
     expect(claimedEvents()).toHaveLength(0)
   })

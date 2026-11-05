@@ -32,8 +32,12 @@ import {
   TRANSFER_SCAN_REORG_MARGIN,
 } from "../transactions/TransferEventScanner"
 import { logger } from "../../../utils/logger"
+import {
+  LEGACY_PAYLINK_RESCAN_CURSOR,
+  carriedScanCursor,
+} from "../../../storageMigrations/scanCursors"
 
-const CURSOR_STORAGE_KEY = "@obsidion/paylink-rescan/cursor/v2"
+const CURSOR_PREFIX = "acct/paylinkRescanCursor/"
 
 export interface PaylinkRescanDeps {
   source: Pick<
@@ -86,9 +90,12 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
   // PXE's synced block: events past it are not decryptable yet, so the cursor never passes it.
   const anchor = Math.min(head, (await deps.source.anchorBlock?.()) ?? head)
   const scope = deps.endpointScope ? `/${deps.endpointScope}` : ""
-  const cursorKey = `${CURSOR_STORAGE_KEY}/${deps.networkId}${scope}/${me}`
+  const suffix = `${deps.networkId}${scope}/${me}`
+  const cursorKey = CURSOR_PREFIX + suffix
   const start = deps.fromBlock ?? 1
-  const cursor = await loadCursor(deps.db, cursorKey)
+  const cursor = block(
+    await carriedScanCursor(deps.db, cursorKey, LEGACY_PAYLINK_RESCAN_CURSOR + suffix),
+  )
   // A cursor past the anchor means PXE was rebuilt or head regressed: resume from the anchor.
   const from = Math.max(start, Math.min(cursor ?? start, anchor) - TRANSFER_SCAN_REORG_MARGIN)
   if (deps.signal?.aborted) return partial
@@ -288,7 +295,7 @@ function usdToken(deps: PaylinkRescanDeps, rawAmount: string) {
   return { ...buildTokenInTxService({ ...deps.token, rawAmount }), price: 1 }
 }
 
-async function loadCursor(db: Pick<Database, "get">, key: string): Promise<number | undefined> {
-  const n = Number((await db.get(key)) ?? NaN)
+function block(raw: string | undefined): number | undefined {
+  const n = Number(raw ?? NaN)
   return Number.isFinite(n) && n > 0 ? n : undefined
 }

@@ -7,7 +7,10 @@ import {
 } from "../../src/xmtp/inboxDriver"
 import type { XmtpClientManagerLike } from "../../src/xmtp/types"
 import type { RequestReceiveStatus } from "../../src/xmtp/requestReceiverTypes"
-import type { IStorageAdapter } from "../../src/core/storages/adapter"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createXmtpCursors } from "../../src/engine/xmtpCursors"
+import { LEGACY_XMTP_CURSORS_KEY } from "../../src/storageMigrations/xmtpCursors"
 
 const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
@@ -15,20 +18,25 @@ const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
 // The retired transfer lane's content type — now just another unknown content id.
 const LEGACY_TRANSFER_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 
-class InMemoryStorage implements IStorageAdapter {
-  store = new Map<string, string>()
-  async getItem(key: string) {
-    return this.store.get(key) ?? null
+/** An account database: each driver, like each page load, opens its own cursor store over it. */
+class AccountDb {
+  readonly entries: Map<string, string>
+  constructor(seed: Record<string, string> = {}) {
+    this.entries = new Map(Object.entries(seed))
   }
-  async setItem(key: string, value: string) {
-    this.store.set(key, value)
+  cursors() {
+    return createXmtpCursors({ db: openDatabase(memoryBackend(this.entries)) })
   }
-  async removeItem(key: string) {
-    this.store.delete(key)
-  }
-  async clear() {
-    this.store.clear()
-  }
+}
+
+/** The saved cursors, each a number when lossless, as assertions compare them. */
+async function saved(db: AccountDb) {
+  const map = await db.cursors().load()
+  const cursors = Object.entries(map.cursors).map(([id, ns]) => [
+    id,
+    BigInt(Number(ns)) === ns ? Number(ns) : ns,
+  ])
+  return { ...map, cursors: Object.fromEntries(cursors) as Record<string, number | bigint> }
 }
 
 interface FakeMessage {
@@ -198,7 +206,7 @@ function buildDriver(opts: {
   xmtp: XmtpClientManagerLike
   requestReceiver?: RequestReceiverLike
   currentAccount?: () => Promise<CurrentAccountInfo | null>
-  storage?: IStorageAdapter
+  storage?: AccountDb
   requestBudgetPerCycle?: number
   pollIntervalMs?: number
 }) {
@@ -206,7 +214,7 @@ function buildDriver(opts: {
     xmtp: opts.xmtp,
     requestReceiver: opts.requestReceiver,
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
-    asyncStorage: opts.storage ?? new InMemoryStorage(),
+    cursors: (opts.storage ?? new AccountDb()).cursors(),
     requestBudgetPerCycle: opts.requestBudgetPerCycle,
     pollIntervalMs: opts.pollIntervalMs,
     logger: { log: () => {}, warn: () => {} },
@@ -332,14 +340,14 @@ describe("XmtpInboxReceiverDriver", () => {
         ],
       })
       const receiver = acceptingRequestReceiver()
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
       expect(receiver.process).toHaveBeenCalledTimes(3)
       // Both conversations' cursors advanced.
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(200)
       expect(stored.cursors.convB).toBe(150)
       expect(stored.installationId).toBe("install-A")
@@ -379,11 +387,11 @@ describe("XmtpInboxReceiverDriver", () => {
           return { status: "accepted", kind: "request" }
         },
       }
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
-      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const after1 = await saved(storage)
       // Cursor stuck at m1.sentNs because m2 deferred.
       expect(after1.cursors.convA).toBe(100)
 
@@ -409,12 +417,12 @@ describe("XmtpInboxReceiverDriver", () => {
           return { status: "accepted", kind: "request" }
         },
       }
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
 
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(300)
     })
 
@@ -433,11 +441,11 @@ describe("XmtpInboxReceiverDriver", () => {
           return { status: "accepted", kind: "request" }
         },
       }
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(100)
     })
   })
@@ -458,7 +466,7 @@ describe("XmtpInboxReceiverDriver", () => {
         ],
       })
       const receiver = acceptingRequestReceiver()
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
@@ -466,7 +474,7 @@ describe("XmtpInboxReceiverDriver", () => {
       // Request receiver only saw the single payment-request message.
       expect(receiver.process).toHaveBeenCalledTimes(1)
       expect(fedRequestIds(receiver)).toEqual(["m3"])
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(300)
     })
 
@@ -474,12 +482,12 @@ describe("XmtpInboxReceiverDriver", () => {
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, storage })
 
       await driver.pollOnce()
 
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(100)
     })
   })
@@ -495,7 +503,7 @@ describe("XmtpInboxReceiverDriver", () => {
         ],
       })
       const receiver = acceptingRequestReceiver()
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({
         xmtp,
         requestReceiver: receiver,
@@ -505,13 +513,13 @@ describe("XmtpInboxReceiverDriver", () => {
 
       await driver.pollOnce()
       expect(receiver.process).toHaveBeenCalledTimes(2)
-      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      let stored = await saved(storage)
       expect(stored.cursors.convA).toBe(200)
       expect(stored.resumeConversationId).toBe("convA")
 
       await driver.pollOnce()
       expect(receiver.process).toHaveBeenCalledTimes(3)
-      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      stored = await saved(storage)
       expect(stored.cursors.convA).toBe(300)
       expect(stored.resumeConversationId).toBeUndefined()
     })
@@ -562,15 +570,13 @@ describe("XmtpInboxReceiverDriver", () => {
 
   describe("installationId binding", () => {
     it("resets cursor map on installationId mismatch", async () => {
-      const storage = new InMemoryStorage()
-      // Pre-seed with a different installationId and a populated cursor.
-      await storage.setItem(
-        "@obsidion/xmtp-inbox-driver/cursors/v1",
-        JSON.stringify({
+      // An older build's map, under a different installationId.
+      const storage = new AccountDb({
+        [LEGACY_XMTP_CURSORS_KEY]: JSON.stringify({
           installationId: "install-OLD",
           cursors: { convA: 999 },
         }),
-      )
+      })
 
       const xmtp = buildFakeXmtp({
         installationId: "install-NEW",
@@ -583,9 +589,42 @@ describe("XmtpInboxReceiverDriver", () => {
 
       // The reset clears the stale 999, so m1 (sentNs=100) is reprocessed.
       expect(receiver.process).toHaveBeenCalledTimes(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.installationId).toBe("install-NEW")
       expect(stored.cursors.convA).toBe(100)
+    })
+  })
+
+  describe("carried cursors", () => {
+    it("resumes from an older build's cursor, so nothing replays", async () => {
+      const storage = new AccountDb({
+        [LEGACY_XMTP_CURSORS_KEY]: JSON.stringify({
+          installationId: "install-A",
+          cursors: { convA: 100 },
+        }),
+      })
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100), requestMsg("m2", 200)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      await buildDriver({ xmtp, requestReceiver: receiver, storage }).pollOnce()
+
+      expect(fedRequestIds(receiver)).toEqual(["m2"])
+      expect((await saved(storage)).cursors.convA).toBe(200)
+    })
+
+    it("reads nothing while the older build's cursors do not parse", async () => {
+      const storage = new AccountDb({ [LEGACY_XMTP_CURSORS_KEY]: "{not-json" })
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
+      await driver.pollOnce()
+      await driver.probeOnce()
+
+      expect(receiver.process).not.toHaveBeenCalled()
+      expect(storage.entries.get(LEGACY_XMTP_CURSORS_KEY)).toBe("{not-json")
     })
   })
 
@@ -628,13 +667,13 @@ describe("XmtpInboxReceiverDriver", () => {
         messagesAfterThrowsFor: new Set(["convA"]),
       })
       const receiver = acceptingRequestReceiver()
-      const storage = new InMemoryStorage()
+      const storage = new AccountDb()
       const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
       expect(receiver.process).toHaveBeenCalledTimes(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      const stored = await saved(storage)
       expect(stored.cursors.convA).toBeUndefined()
       expect(stored.cursors.convB).toBe(200)
     })
@@ -819,8 +858,6 @@ describe("dirty-signal drain (Unit 3)", () => {
     XmtpInboxReceiverDriver.resetInstance()
   })
 
-  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
-
   it("drains only the dirty conversations, not the whole consented set", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
@@ -829,14 +866,14 @@ describe("dirty-signal drain (Unit 3)", () => {
       ],
     })
     const receiver = acceptingRequestReceiver()
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
     ;(driver as any).dirtyIds.add("convA")
 
     await (driver as any).drainDirty()
 
     expect(receiver.process).toHaveBeenCalledTimes(1)
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
     expect(stored.cursors.convB ?? 0).toBe(0) // convB never touched
     // Targeted drain resolves via findConversation — no full-sweep listConversations.
@@ -873,7 +910,7 @@ describe("dirty-signal drain (Unit 3)", () => {
       ],
     })
     const receiver = acceptingRequestReceiver()
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const driver = buildDriver({
       xmtp,
       requestReceiver: receiver,
@@ -888,7 +925,7 @@ describe("dirty-signal drain (Unit 3)", () => {
     // The single budget slot went to the ALLOWED conversation; the unknown one
     // was re-queued.
     expect(receiver.process).toHaveBeenCalledTimes(1)
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
     expect(stored.cursors.convU ?? 0).toBe(0)
     expect((driver as any).dirtyIds.has("convU")).toBe(true)
@@ -988,8 +1025,6 @@ describe("tiered backstop probe (Unit 5)", () => {
     XmtpInboxReceiverDriver.resetInstance()
   })
 
-  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
-
   it("syncs once and reads locally — no per-conversation network sync", async () => {
     const convs = Array.from({ length: 5 }, (_, i) => ({
       id: `c${i}`,
@@ -1036,13 +1071,13 @@ describe("tiered backstop probe (Unit 5)", () => {
       conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
     })
     const receiver = acceptingRequestReceiver()
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
     await driver.probeOnce()
 
     expect(receiver.process).toHaveBeenCalledTimes(1)
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
   })
 
@@ -1064,10 +1099,8 @@ describe("characterization (U3 hoist)", () => {
     XmtpInboxReceiverDriver.resetInstance()
   })
 
-  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
-
   it("cursor map round-trips through storage across driver instances (no re-feed)", async () => {
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const conversations = [{ id: "convA", messages: [requestMsg("m1", 100)] }]
 
     const receiver1 = acceptingRequestReceiver()
@@ -1090,7 +1123,7 @@ describe("characterization (U3 hoist)", () => {
     await driver2.pollOnce()
     expect(receiver2.process).not.toHaveBeenCalled()
 
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
   })
 
@@ -1099,7 +1132,7 @@ describe("characterization (U3 hoist)", () => {
     // are exactly representable doubles, so they must round-trip storage exactly.
     const NS1 = 2 ** 60
     const NS2 = 2 ** 60 + 256
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const conversations = [{ id: "convA", messages: [requestMsg("m1", NS1)] }]
 
     const receiver1 = acceptingRequestReceiver()
@@ -1110,7 +1143,7 @@ describe("characterization (U3 hoist)", () => {
     })
     await driver1.pollOnce()
     expect(receiver1.process).toHaveBeenCalledTimes(1)
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(BigInt(stored.cursors.convA)).toBe(BigInt(NS1))
 
     // Reload from storage: m1 must NOT be re-fed; a strictly-newer m2 must be.
@@ -1125,7 +1158,7 @@ describe("characterization (U3 hoist)", () => {
     await driver2.pollOnce()
     expect(receiver2.process).toHaveBeenCalledTimes(1)
     expect(fedRequestIds(receiver2)).toEqual(["m2"])
-    const stored2 = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored2 = await saved(storage)
     expect(BigInt(stored2.cursors.convA)).toBe(BigInt(NS2))
   })
 
@@ -1134,7 +1167,7 @@ describe("characterization (U3 hoist)", () => {
     // so any number round-trip would collapse them onto 2^60.
     const NS1 = 2n ** 60n + 1n
     const NS2 = 2n ** 60n + 2n
-    const storage = new InMemoryStorage()
+    const storage = new AccountDb()
     const conversations = [{ id: "convA", messages: [requestMsg("m1", NS1)] }]
 
     const receiver1 = acceptingRequestReceiver()
@@ -1145,7 +1178,7 @@ describe("characterization (U3 hoist)", () => {
     })
     await driver1.pollOnce()
     expect(receiver1.process).toHaveBeenCalledTimes(1)
-    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored = await saved(storage)
     expect(BigInt(stored.cursors.convA)).toBe(NS1)
 
     // Reload: m1 (== cursor) must not re-feed; m2 (cursor + 1) must.
@@ -1160,7 +1193,7 @@ describe("characterization (U3 hoist)", () => {
     await driver2.pollOnce()
     expect(receiver2.process).toHaveBeenCalledTimes(1)
     expect(fedRequestIds(receiver2)).toEqual(["m2"])
-    const stored2 = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    const stored2 = await saved(storage)
     expect(BigInt(stored2.cursors.convA)).toBe(NS2)
   })
 
@@ -1356,7 +1389,7 @@ describe("payment-request dispatch", () => {
         },
       },
       currentAccount: async () => SAMPLE_ACCOUNT,
-      asyncStorage: new InMemoryStorage(),
+      cursors: new AccountDb().cursors(),
       logger: {
         log: () => {},
         warn: (...args: unknown[]) => warns.push(args.map(String).join(" ")),

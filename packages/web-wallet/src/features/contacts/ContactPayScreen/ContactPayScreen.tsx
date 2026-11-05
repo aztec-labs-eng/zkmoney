@@ -5,7 +5,6 @@ import { Modal } from "../../../ui/Modal"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
-  ContactStorage,
   exceedsBalance,
   useContractServiceContext,
   useStore,
@@ -40,6 +39,7 @@ import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "../../limits/withdrawalLimit"
+import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "./ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -47,15 +47,15 @@ import { fmt } from "../../../lib/fmt"
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
  *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
- *  (no local row — the fulfilled signal must not require one), the packet's `requesterAddress`
- *  pin, and the note. amount 0 = any-amount link (starts on the amount phase). */
+ *  (no local row — the fulfilled signal must not require one), the packet's requester pin, and
+ *  the note. amount 0 = any-amount link (starts on the amount phase). */
 interface PayScreenState {
   request?: {
     id: string
     tag?: string
     amount: number
     source?: "link"
-    requesterAddress?: string
+    requesterPin?: string
     note?: string
     /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
     link?: string
@@ -90,8 +90,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const balances = useSession().balances
-  const { identity } = useSession()
+  const session = useSession()
+  const balances = session.balances
+  const { identity } = session
   const { contractService } = useContractServiceContext()
   const balance = useStore(balances.view)
   const main = balance.main
@@ -110,13 +111,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   useEffect(() => {
     if (routerState?.contact) return
     let current = true
-    ContactStorage.get()
-      .getEntries()
+    accountContacts(session)
+      .all()
       .then(async (entries) => {
         const found = findContactEntry(entries, idOrTag ?? "")
         const next =
           found ??
-          (request ? null : await lookUpUnsavedContact(idOrTag ?? "", identity.get().value?.handle))
+          (request
+            ? null
+            : await lookUpUnsavedContact(session, idOrTag ?? "", identity.get().value?.handle))
         if (current) setEntry(next)
       })
       .catch((e) => {
@@ -239,12 +242,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         isSend
           ? {
               mode: "send",
-              deps: {
-                wallet: obsidionWallet,
-                account: obsidionAccount,
-                tokenService,
-                contractService,
-              },
+              session,
               tag,
               senderTag,
               amountDisplay: amount,
@@ -254,7 +252,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             }
           : {
               mode: "request",
-              deps: { tokenService, wallet: obsidionWallet },
+              session,
               tag,
               senderTag,
               amountDisplay: amount,

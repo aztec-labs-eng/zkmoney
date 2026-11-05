@@ -24,11 +24,11 @@ import {
   useDepositTokens,
 } from "../../features/sipa/loadDepositFacts"
 import { bridgeFeeUsd, profileBridge } from "../../features/deposit/bridgeChains"
-import { OriginTokenIcon } from "../../features/deposit/DepositAddressSheet"
+import { OriginTokenIcon } from "../../features/deposit/DepositAddressSheet/DepositAddressSheet"
 import { ChainIcon } from "../ChainIcon"
 import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice"
+import { DepositProcessingNotice } from "../../features/deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../../features/deposit/sipaProcessing"
 import { PendingLimitsLink } from "../../features/limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../lib/explorer"

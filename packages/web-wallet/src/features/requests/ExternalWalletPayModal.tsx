@@ -29,8 +29,8 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"
 import { usdBalance, shortL1Addr, tokenFigure } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
-import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal"
-import type { CarriedAmount } from "../deposit/DepositFromWalletModal"
+import { DepositFromWalletModal } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
+import type { CarriedAmount } from "../deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { ChangeWalletPicker } from "../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
 import { DepositQrSheet } from "../deposit/DepositQrSheet"
 import { useL1Wallet } from "../../session/l1Wallet"
@@ -119,7 +119,8 @@ export function ExternalWalletPayModal({
   // Dev `/pay/<tag>?mock=<view>` (src/dev/mockPay.tsx). Production drops it.
   const mock = import.meta.env.DEV ? mockPay() : undefined
   const realL1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const l1 = (import.meta.env.DEV ? useMockL1(mock, config.l1ChainId) : undefined) ?? realL1
+  const l1 =
+    (import.meta.env.DEV ? useMockL1(mock, config.l1ChainId, realL1.wagmi) : undefined) ?? realL1
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account

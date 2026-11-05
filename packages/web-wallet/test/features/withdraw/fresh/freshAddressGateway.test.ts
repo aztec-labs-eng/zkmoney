@@ -4,6 +4,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore } from "../../../support/page"
+import { openTestSession } from "../../../support/session"
+import type { AccountKit } from "../../../../src/session/session"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -77,16 +79,14 @@ const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 const { submitFreshAddressWithdrawal } = await import(
   "../../../../src/features/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(
   () =>
     void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage(fakeAuth()))),
 )
 afterEach(closeSession)
-const withdrawals = () => session().withdrawals
+const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
   useRawAmount?: boolean
@@ -106,17 +106,23 @@ const exitMock = () =>
   }))
 
 type Given = { screen?: () => Promise<unknown> }
-const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) =>
-  ({
+const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
+  const kit = {
     wallet: { networkId: "0xnet", node: { getContract: async () => ({}) }, pxe: {} },
     account: { getAddress: () => ({ toString: () => "0xuser" }) },
     contractService: {},
-    screener: { screen: vi.fn(screen) },
     tokenService: {
       fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
       exitToL1PrivateSponsored: exitMock(),
     },
-  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0])
+  }
+  const session = openTestSession({ ...kit, token: kit.tokenService })
+  return {
+    ...kit,
+    screener: { screen: vi.fn(screen) },
+    session,
+  } as unknown as Parameters<typeof submitFreshAddressWithdrawal>[0] & AccountKit
+}
 
 const exitCalls = (d: ReturnType<typeof deps>) =>
   (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock.calls as ExitCall[]

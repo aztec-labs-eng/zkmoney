@@ -13,7 +13,7 @@ import {
   type PaylinkTransaction,
 } from "@obsidion/front-core"
 import { recoverSponsoredLink } from "../../../src/features/paylink/sponsoredPaylink"
-import { closeSession, session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { seedBootConfig } from "../../support/seedBootConfig"
 import { openTestSession } from "../../support/session"
 
@@ -33,8 +33,25 @@ afterEach(closeSession)
 
 it("reads the link as refunding from the tap, before any chain read", async () => {
   await seedBootConfig()
-  const own = openTestSession()
-  await own.transfers.importHistoricRows([
+  let tip!: (block: unknown) => void
+  const session = openTestSession({
+    wallet: {
+      networkId: "0xnet",
+      node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
+    },
+    account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
+    contractService: {},
+    teeSigner: {},
+    token: {
+      fetchTokenInformation: async () => ({
+        address: "0xdai",
+        name: "DAI",
+        symbol: "DAI",
+        decimals: 18,
+      }),
+    },
+  })
+  await session.transfers.importHistoricRows([
     {
       action: "Pay To Email",
       emailPaymentAction: "Pay To Email",
@@ -50,26 +67,11 @@ it("reads the link as refunding from the tap, before any chain read", async () =
       refundableUntil: NOW + 3_600,
     } as PaylinkTransaction,
   ])
-  let tip!: (block: unknown) => void
-  const deps = {
-    wallet: {
-      networkId: "0xnet",
-      node: { getBlockData: () => new Promise((resolve) => (tip = resolve)) },
-    },
-    account: { getAddress: () => ({ toString: () => `0x${"22".repeat(32)}` }) },
-    tokenService: {
-      fetchTokenInformation: async () => ({
-        address: "0xdai",
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 18,
-      }),
-    },
-  } as unknown as Parameters<typeof recoverSponsoredLink>[0]
+  const deps = { session } as unknown as Parameters<typeof recoverSponsoredLink>[0]
   const run = recoverSponsoredLink(deps, fragment)
-  const ops = session().operations.view
+  const ops = openTestSession().operations.view
   await expect.poll(() => ops.get().records.length).toBe(1)
-  const [link] = await loadRecords(session().paylinks.view)
+  const [link] = await loadRecords(openTestSession().paylinks.view)
   expect(withOperation(link, operationIndex(ops.get().records)).refunding).toBeDefined()
   tip({ header: { globalVariables: { timestamp: BigInt(NOW) } } })
   await expect(run).rejects.toThrow()

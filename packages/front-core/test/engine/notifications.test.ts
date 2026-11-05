@@ -23,7 +23,7 @@ import {
   type NotificationState,
   type Notifications,
 } from "../../src/engine/notifications"
-import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/engine/notificationsLegacy"
+import { APP_NOTIFICATION_STORAGE_KEY } from "../../src/storageMigrations/notifications"
 import { memoryStore, derived } from "../../src/engine/store"
 import type { Transaction } from "../../src/types/transactions"
 

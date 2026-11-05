@@ -20,6 +20,7 @@ import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
 import { normalize } from "viem/ens"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 
 /** The connect format version this build mints. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"
@@ -184,7 +185,6 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
 /** Mirror of front-core `normalizeTag`. A tag is an ENS label, and the charset can spell ones
  * ENSIP-15 rejects ("bob_smith", "xn--foo"), so the same normalizer decides here too. */
 const TAG_CHARSET = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
-const MAX_TAG_LENGTH = 32
 
 function normalizeTag(input: string): string | null {
   let tag = input.trim().toLowerCase()

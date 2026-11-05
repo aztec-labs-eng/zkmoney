@@ -64,8 +64,8 @@ import { useProvingOutcome } from "../../../ui/hooks"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { Warning } from "../../../ui/Warning"
-import { chargedAmount } from "../../deposit/DepositFromWalletModal"
-import { CoinIcon } from "../../deposit/DepositAddressSheet"
+import { chargedAmount } from "../../deposit/DepositFromWalletModal/DepositFromWalletModal"
+import { CoinIcon } from "../../deposit/DepositAddressSheet/DepositAddressSheet"
 import { useL1Wallet } from "../../../session/l1Wallet"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { ChangeWalletPicker } from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker"
@@ -891,14 +891,8 @@ export function WithdrawFlow({
   }
 
   const submit = async (next: WithdrawPlan) => {
-    // The confirm CTA gates on `ready`, so the four context values are present here.
-    const deps: WithdrawDeps = {
-      wallet: obsidionWallet!,
-      account: obsidionAccount!,
-      tokenService: tokenService!,
-      contractService: contractService!,
-      screener: screened.screener,
-    }
+    // The confirm CTA gates on `ready`, so the session's resources are ready here.
+    const deps: WithdrawDeps = { screener: screened.screener, session }
     const { route } = next
     // A Cash address saves as ether.fi, so the next visit knows it.
     const saveAs = { etherfi: etherfiCash, unsaved: !!chosen?.unsaved }
@@ -964,13 +958,14 @@ export function WithdrawFlow({
       // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
       const mined = record.phase !== "submitting"
       const durationMs = elapsed()
-      if (mined && route.kind !== "bridge") void recordBurnDuration(durationMs)
+      if (mined && route.kind !== "bridge")
+        void recordBurnDuration(session.burnDurations, durationMs)
       fireEvent("withdraw_submitted", {
         duration_ms: mined ? durationMs : undefined,
         amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
       })
-      if (route.kind !== "bridge" && !saveAs.unsaved)
-        void upsertSavedL1WalletContact({
+      if (route.kind !== "bridge" && !saveAs.unsaved && session.contacts)
+        void upsertSavedL1WalletContact(session.contacts, {
           address: next.recipient,
           name: saveAs.etherfi ? next.name ?? ETHERFI_CONTACT_NAME : next.name,
           provider: saveAs.etherfi ? ETHERFI_PROVIDER : undefined,
@@ -1417,7 +1412,8 @@ export function WithdrawFlow({
           }
           onClick={() => {
             if (!target) return
-            if (!usingSaved && keep) void saveEtherfiAddress(target, savedEtherfi ?? undefined)
+            if (!usingSaved && keep && session.contacts)
+              void saveEtherfiAddress(session.contacts, target, savedEtherfi ?? undefined)
             setChosen({
               recipient: target,
               name: ETHERFI_CONTACT_NAME,

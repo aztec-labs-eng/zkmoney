@@ -11,7 +11,6 @@ import {
   maximumSendForCapacity,
   unresolvedSendState,
   useStore,
-  WalletError,
   type AddressRoute,
   type SIPADepositPhase,
   type UnresolvedSend,
@@ -65,9 +64,9 @@ import {
   DepositFromWalletModal,
   type CarriedAmount,
   type SentDeposit,
-} from "../DepositFromWalletModal"
+} from "../DepositFromWalletModal/DepositFromWalletModal"
 import { DepositSentSheet } from "../DepositSentSheet"
-import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal"
+import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal"
 import {
@@ -125,7 +124,7 @@ import {
   LimitsRow,
   type DepositSheetPhase,
   type DepositSpottedProblem,
-} from "../DepositAddressSheet"
+} from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../WaitingBlock"
 import type { DepositStage } from "../sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
@@ -292,7 +291,7 @@ function DepositScreenBody({
   const busy = useUserFlowActive()
   const realL1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // eslint-disable-next-line react-hooks/rules-of-hooks -- `import.meta.env.DEV` is a build-time constant
-  const l1 = (import.meta.env.DEV ? useMockL1(mock, l1ChainId) : undefined) ?? realL1
+  const l1 = (import.meta.env.DEV ? useMockL1(mock, l1ChainId, realL1.wagmi) : undefined) ?? realL1
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
@@ -1246,13 +1245,10 @@ function DepositScreenBody({
         onSendFailed={() => setSent(undefined)}
         onFeeChanged={reloadFacts}
         onApproving={(submission) =>
-          holds
-            .apply({ type: "held", send: { address: shown.address, at: Date.now(), submission } })
-            .catch((err: unknown) => {
-              // Another send's hold refuses it, and shows; a hold not saved refuses it too.
-              if (err instanceof WalletError && err.code === "deposit.sendHeld") throw err
-              throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
-            })
+          holds.apply({
+            type: "held",
+            send: { address: shown.address, at: Date.now(), submission },
+          })
         }
         onNotApproved={(submission) =>
           // Its hold can land after the refusal; nothing was sent, so it goes.

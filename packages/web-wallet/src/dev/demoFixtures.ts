@@ -43,7 +43,7 @@ export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
 export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
-/** L2 oxide token — the address TokenStorage and BalanceStorage agree on. */
+/** L2 oxide token — the address the token rows and the balance store agree on. */
 export const DEMO_L2_TOKEN = `0x${"5c".repeat(32)}`
 
 /** The network every seeded record is stamped with: demo mode boots no wallet. */

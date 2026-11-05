@@ -1,6 +1,5 @@
 import {
   accountRecordStale,
-  BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
   readSavingsPrice,
@@ -30,11 +29,12 @@ import {
   getRetiredRollupSources,
   l1MulticallClient,
 } from "../../config/oxideTuple"
+import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
-import type { SessionDeps } from "../../session/session"
+import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
@@ -54,10 +54,13 @@ export const webMetadataMigrationKey = (
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
 /** `accountRecordStale` with this session's key and the pinned deployment. */
-export async function webAccountRecordStale(account: ObsidionAccount): Promise<boolean> {
+export async function webAccountRecordStale(
+  session: Pick<Session, "auth">,
+  account: ObsidionAccount,
+) {
   const config = getConfig()
   const [keys, current, metadataCurrent] = await Promise.all([
-    collectOnboardingKeys(account),
+    collectOnboardingKeys(session, account),
     getOxideTuple(config),
     getFeeTokenBridgeTuple(config),
   ])
@@ -77,8 +80,8 @@ export async function createWebMetadataMigration(params: {
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
-  /** The session the run is for. */
-  own: Pick<SessionDeps, "device" | "namespace">
+  /** The session the run is for; the run records old-version holdings in its balance store. */
+  own: Session
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -96,11 +99,12 @@ export async function createWebMetadataMigration(params: {
   const config = getConfig()
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = l1MulticallClient(config)
-  const keys = await collectOnboardingKeys(params.account)
+  const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id
+  const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !stillCommitted(own)) throw new SessionChangedError()
+  if (!storageId || !balances || !stillCommitted(own)) throw new SessionChangedError()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!stillCommitted(own) || own.device.get().credentialId !== credentialId) {
@@ -210,12 +214,11 @@ export async function createWebMetadataMigration(params: {
               ).sharePrice,
             )
       checkSession()
-      await BalanceStorage.get(webStorage).updateBalance(
+      await balances.write(
         oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
         params.historic.l2Token,
         value,
         anchor,
-        { strict: true },
       )
     },
     storage: {
@@ -305,6 +308,7 @@ export async function createWebMetadataMigration(params: {
           await usableRoute(context.destination.portal, context.destination.operationExecutor)
         ).deployment,
         wrapRefundSigner: savedRefundSigner,
+        startProver: proverBackend,
         source: { tuple: params.historic, tokenService: sourceContext.tokenService },
         sourceChain: chain?.kind === "pxe" ? chain : undefined,
         depositDescriptors,

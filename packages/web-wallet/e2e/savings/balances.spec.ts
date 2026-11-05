@@ -7,7 +7,7 @@ import {
   continueSignIn,
   FLOW_TIMEOUT,
   forwardBrowserProblems,
-  readAccountStorage,
+  readAccountRecords,
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
@@ -22,7 +22,6 @@ import { depositIntoWallet, navigateTo } from "../support/wallet"
  * out, so the recovered device holds an unspent deposit that only the replay of its moves finds.
  */
 const DEPOSIT_TOKENS = 40n
-const MOVES_KEY = "@obsidion/savings/moves"
 const SAMPLE_MS = 100
 const RECOVERY_WATCH_MS = Number(process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? 150_000)
 const CLAIM_WATCH_MS = 15_000
@@ -164,8 +163,8 @@ async function move(
   return found
 }
 
-const moves = async (page: Page): Promise<StoredMove[]> =>
-  Object.values((await readAccountStorage<Record<string, StoredMove>>(page, MOVES_KEY)) ?? {})
+const moves = (page: Page): Promise<StoredMove[]> =>
+  readAccountRecords<StoredMove>(page, "savingsMoves")
 
 const text = async (page: Page, selector: string): Promise<string | null> => {
   const node = page.locator(selector).first()

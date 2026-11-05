@@ -29,6 +29,9 @@ export type ErrorCode =
   | "contact.unregistered"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
+  /** Another contact holds the address, tag, email or wallet. */
+  | "contact.duplicate"
+  | "contact.nameTaken"
   | "request.undelivered"
   | "messaging.anotherTab"
   | "messaging.unsupported"

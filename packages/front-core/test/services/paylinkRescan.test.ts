@@ -271,9 +271,9 @@ describe("rebuildPaylinks", () => {
 })
 
 describe("paylink rescan cursor", () => {
-  const KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
+  const KEY = `acct/paylinkRescanCursor/network-A/${ME}`
   const cursors = (backend: MemoryBackend) =>
-    [...backend.entries.keys()].filter((k) => k.startsWith("@obsidion/paylink-rescan/"))
+    [...backend.entries.keys()].filter((k) => k.startsWith("acct/paylinkRescanCursor/"))
 
   it("resumes a reorg margin behind the saved cursor and saves PXE's synced block", async () => {
     const { deps, backend } = makeDeps([])
@@ -294,6 +294,17 @@ describe("paylink rescan cursor", () => {
     expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201)
     await rebuildPaylinks({ ...deps, source })
     expect(source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+  })
+
+  it("resumes from an older build's cursor and never writes it", async () => {
+    const { deps, backend } = makeDeps([])
+    const OLDER = `@obsidion/paylink-rescan/cursor/v2/network-A/${ME}`
+    backend.entries.set(OLDER, "150")
+    deps.source.headBlock.mockResolvedValue(200)
+    await rebuildPaylinks(deps)
+    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(150 - 64, 201)
+    expect(backend.entries.get(KEY)).toBe("200")
+    expect(backend.entries.get(OLDER)).toBe("150")
   })
 
   it("keeps neither the rebuilt rows nor the cursor when their save fails", async () => {
@@ -329,7 +340,7 @@ describe("paylink rescan cursor", () => {
   })
 
   describe("endpoint scope", () => {
-    const SCOPED_KEY = `@obsidion/paylink-rescan/cursor/v2/network-A/A/${ME}`
+    const SCOPED_KEY = `acct/paylinkRescanCursor/network-A/A/${ME}`
 
     it("keeps the cursor under the scoped key and never touches the unscoped one", async () => {
       const { deps, backend } = makeDeps([])

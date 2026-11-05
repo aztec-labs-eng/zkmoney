@@ -131,6 +131,7 @@ export function notificationSources(
   milestones: Pick<Milestones, "after">,
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
+  previousAccount: ReadonlyStore<string | undefined>,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -141,8 +142,9 @@ export function notificationSources(
       operations.ended,
       operations.running,
       waitsOver(milestones, BELL_AFTER),
+      previousAccount,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started) => ({
+    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
@@ -154,6 +156,7 @@ export function notificationSources(
       // Newest first: the bell speaks for the account's latest registration.
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       account: identity.value?.address,
+      previousAccount,
       operations: {
         ended: ended.filter(listsEnding),
         // A sent withdrawal is already its own record's live row.

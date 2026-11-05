@@ -94,7 +94,7 @@ const l1 = vi.hoisted(() => ({
 }))
 vi.mock("../../../src/session/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 const walletSend = vi.hoisted(() => ({ props: undefined as Record<string, any> | undefined }))
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: (props: Record<string, any>) => {
     walletSend.props = props
     return <div data-testid="wallet-send" />

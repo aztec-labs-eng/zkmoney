@@ -85,7 +85,7 @@ describe("DepositScreen — deposit quote", () => {
   const openDrawer = async () => {
     await openDepositSheet("TEST")
     await act(async () =>
-      container.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      container.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
   }
 

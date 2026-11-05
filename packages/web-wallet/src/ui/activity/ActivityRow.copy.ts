@@ -10,7 +10,9 @@ export default {
     unknown: "Unknown",
     unknownSender: "Unknown sender",
     tag: "@{tag}",
-    backupPasskey: "Backup passkey",
+    backupPasskeyAdded: "Backup passkey added",
+    // Proposed: a backup passkey funding's title until its add runs.
+    backupPasskeyFunding: "Backup passkey funding",
     bridgeIn: "Bridge in",
   },
   badge: {
@@ -23,7 +25,6 @@ export default {
     oneTransfer: "1 transfer",
     transfers: "{count} transfers",
     arrivedOf: "{arrived} of {total} arrived",
-    funding: "Funding",
     oldVersion: "Old version",
   },
   status: {

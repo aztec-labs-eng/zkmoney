@@ -5,12 +5,10 @@ import {
   task,
   TxInFlightError,
   within,
+  type BackupRotations,
   type OperationRecord,
-  type Operations,
-  type RegistrationStore,
   type Resource,
   type Task,
-  type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
@@ -26,9 +24,11 @@ import { latestChainSeconds } from "./chainTime"
 import { claimWaitSeconds, withExpiry } from "./claimWindow"
 import type { Claims, ClaimsState } from "./claims"
 import { peekClaimStash } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
-import { linkClaimed, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
+import type { ReadyPaylinkDeps } from "./sponsoredPaylink"
 import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 
@@ -118,14 +118,17 @@ export function ticketClaimView(
 }
 
 export type TicketClaimNeeds = {
-  [K in Exclude<keyof SponsoredPaylinkDeps, "rollupAddress">]: Resource<SponsoredPaylinkDeps[K]>
+  [K in "wallet" | "account" | "tokenService" | "teeSigner" | "contractService"]: Resource<
+    ReadyPaylinkDeps[K]
+  >
 }
 
 /** What the task calls out to, bound late for the suites that mock these modules. */
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
-  open: async (address: string) => (await claimVerdictNow(address)) === "open",
+  open: async (address: string, rotations: BackupRotations | null) =>
+    (await claimVerdictNow(address, rotations)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -161,12 +164,11 @@ export function linkOf(fragment: string): PaymentLink | null {
  */
 export function ticketClaim(
   needs: TicketClaimNeeds,
-  own: EmailClaimOwner & {
-    claims: Claims
-    withdrawals: Withdrawals
-    registrations: Pick<RegistrationStore, "view">
-    operations: Pick<Operations, "view">
-  },
+  own: EmailClaimOwner &
+    PaylinkSession & {
+      claims: Claims
+      backupRotations: BackupRotations | null
+    },
   io = TICKET_CLAIM_IO,
 ): Task {
   const { claims } = own
@@ -176,8 +178,8 @@ export function ticketClaim(
     // A claim in flight is the user's transaction: hiding the page never aborts it.
     whenHidden: TICKET_CLAIM_MS,
     backoff: { baseMs: TICKET_CLAIM_MS, maxMs: 60_000 },
-    async run({ signal, wallet, account, tokenService, teeSigner, contractService }) {
-      const fragment = peekClaimStash()
+    async run({ signal, wallet, account, contractService }) {
+      const fragment = peekClaimStash(tabStash)
       if (!fragment) return
       const linkId = claimLinkId(fragment)
       const ended = () => {
@@ -196,7 +198,8 @@ export function ticketClaim(
       if (!own.withdrawals.list.get().hydrated) return
       const address = account.getAddress().toString()
       const burns = () => own.withdrawals.list.get().records
-      const signup = () => ticketSignupContinuation(fragment, address, burns())?.activation.state
+      const signup = () =>
+        ticketSignupContinuation(own, fragment, address, burns())?.activation.state
       const activation = signup()
       const link = linkOf(fragment)
       const ready = activation === "ready" && link !== null
@@ -206,14 +209,15 @@ export function ticketClaim(
             within(io.chainSeconds(wallet.node), "chain time", { signal }),
           )
         : undefined
-      const open = ready && (await within(io.open(address), "claim verdict", { signal }))
+      const open =
+        ready && (await within(io.open(address, own.backupRotations), "claim verdict", { signal }))
       const gate = ticketClaimGate({ activation, link, chainNow, open })
       if (gate.kind !== "claim" || !link) return
-      const rollupAddress = wallet.networkId
-      const deps = { wallet, account, tokenService, teeSigner, contractService, rollupAddress }
+      const deps = { rollupAddress: wallet.networkId, session: own }
       // This tab's earlier read never says claimed: a claim made elsewhere is read now, and the
       // review it opens reads it too.
-      if (await within(io.claimed(deps, fragment), "link claimed", { signal })) {
+      const read = { wallet, contractService, account }
+      if (await within(io.claimed(read, fragment), "link claimed", { signal })) {
         claims.decline(fragment)
         return claims.request(fragment)
       }

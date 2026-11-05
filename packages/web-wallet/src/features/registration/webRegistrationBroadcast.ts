@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { getWebBroadcasterArtifact, getWebOxideToken } from "../../config/classArtifacts"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
@@ -35,12 +36,11 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
-  type NameClaims,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
 } from "@obsidion/front-core"
 
-import { claimSponsorContext } from "./claimSponsorship"
+import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import {
   getFeeTokenBridgeTuple,
@@ -61,8 +61,8 @@ export interface WebRegistrationBroadcasterDeps {
   config: WebWalletConfig
   /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
   handle: string
-  /** The account's NameClaims, where the fresh claim is cached. */
-  nameClaims: Pick<NameClaims, "put">
+  /** The session whose NameClaims cache the fresh claim. */
+  session: ClaimSponsorDeps["session"]
 }
 
 /**
@@ -71,11 +71,11 @@ export interface WebRegistrationBroadcasterDeps {
  * registration's broadcast, wherever it is sent.
  */
 export async function cacheFreshClaim(
-  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle" | "nameClaims">,
+  deps: Pick<WebRegistrationBroadcasterDeps, "account" | "config" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
 ): Promise<void> {
   const tuple = await getOxideTuple(deps.config)
-  await deps.nameClaims.put({
+  await deps.session.nameClaims.put({
     address: deps.account.getAddress().toString(),
     handle: deps.handle,
     nameHash: composeWireNameHash(deps.handle, requireTupleField(tuple, "ensDomain")),
@@ -108,7 +108,8 @@ export async function registeredBroadcaster(
 ): Promise<BroadcasterContract> {
   const address = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Broadcaster"))
   const instance = await wallet.node.getContract(address)
-  if (!instance) throw new Error(`Broadcaster instance not found at ${address}`)
+  if (!instance)
+    throw new WalletError("config.invalid", `Broadcaster instance not found at ${address}`)
   const artifact = await getWebBroadcasterArtifact(wallet, address, instance)
   // The instance is read once: the registration takes the one the artifact lookup used.
   await ensureContractRegisteredInPXE(
@@ -191,12 +192,15 @@ export async function registrationBroadcastCalls(
 export function createWebRegistrationBroadcaster(
   deps: WebRegistrationBroadcasterDeps,
 ): RegistrationBroadcaster {
-  const { wallet, account, contractService } = deps
+  const { session, wallet, account, contractService } = deps
   return async (payload: RegistrationBroadcastPayload, attempt = {}) => {
     const address = account.getAddress()
     await cacheFreshClaim(deps, payload)
     const [sponsor, broadcastCalls] = await Promise.all([
-      claimSponsorContext({ wallet, account, contractService }, RAIL_REGISTRATION_BROADCAST),
+      claimSponsorContext(
+        { session, wallet, account, contractService },
+        RAIL_REGISTRATION_BROADCAST,
+      ),
       registrationBroadcastCalls(deps, payload).then(async (interactions) =>
         (
           await Promise.all(interactions.map((call) => call.request()))

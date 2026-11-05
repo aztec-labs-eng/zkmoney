@@ -1,4 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react"
+import { useStore } from "@obsidion/front-core"
 import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../../ui/flow/Crumb"
@@ -15,10 +16,11 @@ import {
   rememberDepositNetwork,
 } from "../../../platform/storage/lastDepositNetwork"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
+import { useSession } from "../../../session/session"
 import { tokenName } from "../../withdraw/withdrawAssets"
 import { preferredBridgeChain } from "../bridgeChains"
 import type { BridgeRoute } from "../bridgeChains"
-import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet"
+import { CoinIcon, OriginTokenIcon } from "../DepositAddressSheet/DepositAddressSheet"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer"
 import { mockDeposit } from "../../../dev/mockDeposit"
 import walletCopy from "../../../ui/flow/ChangeWalletPicker/ChangeWalletPicker.copy"
@@ -161,7 +163,8 @@ export function DepositFlow({
   const [mode, setMode] = useState<PickerMode>("start")
   // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
-  const [lastNetwork, setLastNetwork] = useState(lastDepositNetwork)
+  const { device, database } = useSession()
+  const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainName },
@@ -208,8 +211,7 @@ export function DepositFlow({
     setChainId(nextChain)
     // A payment's network is not a deposit's.
     if (!intro) {
-      rememberDepositNetwork(nextChain)
-      setLastNetwork(nextChain)
+      rememberDepositNetwork(database, nextChain)
     }
     if (!kept) return undefined
     setSymbol(kept.symbol)

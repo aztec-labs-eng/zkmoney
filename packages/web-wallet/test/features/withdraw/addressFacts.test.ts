@@ -8,7 +8,6 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
-import { testCore, testPage } from "../../support/page"
 import type {
   AddressFacts,
   AddressFactsRead,
@@ -24,17 +23,14 @@ vi.mock("../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: h.getEntries }) },
   lookupEnsName: async () => null,
 }))
 
 const { readAddressFacts, useAddressFacts, verdictFromFacts } = await import(
   "../../../src/features/withdraw/addressFacts"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../src/session/session"
-)
-const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
+const { closeSession } = await import("../../../src/session/session")
+const { openTestSession } = await import("../../support/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address
@@ -209,7 +205,7 @@ describe("useAddressFacts", () => {
     })
 
   beforeEach(() => {
-    switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
+    openTestSession({ contacts: { all: h.getEntries } })
     vi.useFakeTimers()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -242,7 +238,7 @@ describe("useAddressFacts", () => {
   })
 
   it("reads after the debounce through the store and the contacts", async () => {
-    await session().withdrawals.create({
+    await openTestSession().withdrawals.create({
       ...rec({ localId: "w1", startTime: 1 }),
       networkId: "0xnet",
     })

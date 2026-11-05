@@ -29,6 +29,10 @@ const SPED_UP = `0x${"5e".repeat(32)}` as Hex
 const SPOKE_POOL = `0x${"b5".repeat(20)}` as Address
 
 const sent = vi.hoisted(() => ({ txs: [] as { to: string; data: string }[] }))
+vi.mock("wagmi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("wagmi")>()),
+  useConfig: () => ({}),
+}))
 vi.mock("../../../src/session/l1Wallet", () => ({
   isWalletRejection: () => false,
   getL1Clients: async () => ({

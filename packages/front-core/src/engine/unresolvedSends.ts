@@ -1,21 +1,22 @@
-import type { Database, Write } from "./database"
+import type { Database } from "./database"
 import { WalletError } from "./errors"
-import { decodeRecord, encodeRecord, persistentStore, type RecordSet } from "./persistentStore"
+import { persistentStore, type RecordSet } from "./persistentStore"
 import { isUnfundedSipaDeposit } from "./sipaDepositTransition"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "./store"
+import { migrateUnresolvedSends } from "../storageMigrations/unresolvedSends"
 
 /**
- * A desktop deposit whose send was approved with no known hash. The browser wallet may still send
- * it, so the deposit screen holds new funding until funds reach that address or the user starts
- * again.
+ * A send approved, or put to a wallet, with no known hash: a desktop deposit or a registration
+ * payment. The wallet may still send it, so new funding is held until funds reach that address, a
+ * hash is known, or the user starts again.
  */
 export interface UnresolvedSend {
   id: typeof HOLD
   address: string
   /** Epoch ms of the approval. */
   at: number
-  /** The desktop submission approved; every approval of one submission carries the same id. */
+  /** The submission approved; every approval of one submission carries the same id. */
   submission?: string
 }
 
@@ -24,6 +25,10 @@ export type UnresolvedSendEvent =
   | { type: "held"; send: Omit<UnresolvedSend, "id"> }
   /** With `only`, only a hold that matches every field given goes. */
   | { type: "cleared"; only?: { address?: string; submission?: string } }
+
+/** Another send's hold refused this one, or its own hold could not be saved. */
+export const isHoldRefusal = (e: unknown): e is WalletError =>
+  e instanceof WalletError && (e.code === "deposit.sendHeld" || e.code === "deposit.holdUnsaved")
 
 /** One hold per account. */
 const HOLD = "send"
@@ -50,7 +55,7 @@ export function unresolvedSendTransition(
 export interface UnresolvedSends {
   readonly ready: Promise<void>
   readonly view: ReadonlyStore<RecordSet<UnresolvedSend>>
-  /** Resolves once the event's change is saved; a refused hold rejects with `deposit.sendHeld`. */
+  /** Resolves once saved; a refused hold rejects `deposit.sendHeld`, an unsaved one `holdUnsaved`. */
   apply(e: UnresolvedSendEvent): Promise<void>
 }
 
@@ -83,30 +88,7 @@ export function holdArrival(
   return deposits.find((r) => same(r.sipaAddress, send.address) && !isUnfundedSipaDeposit(r))
 }
 
-/**
- * The legacy marker an older build saved under the page's root, as this store keeps it; undefined
- * for one that does not read as a hold.
- */
-function carried(raw: string): UnresolvedSend | undefined {
-  let parsed: Partial<UnresolvedSend> | null
-  try {
-    parsed = decodeRecord(raw) as Partial<UnresolvedSend> | null
-  } catch {
-    return undefined // the decode boundary: an unreadable marker reads as no hold
-  }
-  if (!parsed || typeof parsed.address !== "string" || typeof parsed.at !== "number")
-    return undefined
-  const send: UnresolvedSend = { id: HOLD, address: parsed.address, at: parsed.at }
-  if (typeof parsed.submission === "string") send.submission = parsed.submission
-  return send
-}
-
-/**
- * The account's hold, in its namespace. Version 1 carries the marker older builds saved under the
- * page's root for this network and account, and removes it in the same write: the chain cannot say
- * that a desktop approval may still send. A marker that does not read as a hold is dropped, so the
- * open never fails on it.
- */
+/** The account's hold, in its namespace. */
 export function createUnresolvedSends({
   page,
   namespace,
@@ -118,32 +100,29 @@ export function createUnresolvedSends({
   /** The legacy marker's key, read at the first open; undefined when no address is known. */
   legacyKey?: () => string | undefined
 }): UnresolvedSends {
+  const prefix = `${namespace}acct/unresolved-send`
   const store = persistentStore<UnresolvedSend>(page, {
-    prefix: `${namespace}acct/unresolved-send`,
+    prefix,
     version: 1,
     id: (r) => r.id,
     load: "all",
-    async migrate(from, w: Write) {
-      if (from !== undefined)
-        throw new WalletError("invariant", `unresolvedSends: unknown version ${from}`)
-      const key = legacyKey?.()
-      if (!key) return
-      const raw = await w.get(key)
-      if (raw === undefined) return
-      const send = carried(raw)
-      if (send) w.put(`${namespace}acct/unresolved-send/${HOLD}`, encodeRecord(send))
-      w.remove(key)
-    },
+    migrate: (from, w) => migrateUnresolvedSends(from, w, { prefix, hold: HOLD, legacyKey }),
   })
   return {
     ready: store.ready,
     view: store.view,
     apply: async (e) => {
-      await store.ready
-      await page.write(async (w) => {
-        const next = unresolvedSendTransition(await store.get(HOLD, w), e)
-        if (next === null) await store.remove(HOLD, w)
-        else if (next) await store.put(next, w)
+      const saving = store.ready.then(() =>
+        page.write(async (w) => {
+          const next = unresolvedSendTransition(await store.get(HOLD, w), e)
+          if (next === null) await store.remove(HOLD, w)
+          else if (next) await store.put(next, w)
+        }),
+      )
+      if (e.type !== "held") return saving
+      return saving.catch((err: unknown) => {
+        if (isHoldRefusal(err)) throw err
+        throw new WalletError("deposit.holdUnsaved", undefined, { cause: err })
       })
     },
   }

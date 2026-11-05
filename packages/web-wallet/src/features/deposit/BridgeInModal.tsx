@@ -25,6 +25,7 @@ import {
   type BridgeInRecord,
 } from "@obsidion/front-core"
 import type { ConfigBridge } from "@obsidion/config-client"
+import { useConfig } from "wagmi"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { CornerButton } from "../../ui/flow/CornerButton"
 import { Modal } from "../../ui/Modal"
@@ -34,7 +35,7 @@ import { amountError, floorTo, shortL1Addr, usdFigure } from "../../ui/format"
 import { coinFigure, displayDecimals } from "../../ui/coinDecimals"
 import { showReportableError } from "../../errors/errorModal"
 import { useSession } from "../../session/session"
-import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet"
+import { CoinIcon, OriginTokenIcon } from "./DepositAddressSheet/DepositAddressSheet"
 import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../ui/flow/AmountStep/AmountStep.copy"
 import { DepositReview } from "./DepositReview/DepositReview"
@@ -52,7 +53,7 @@ import {
 } from "./bridgeChains"
 import { getL1Clients, isWalletRejection, type useL1Wallet } from "../../session/l1Wallet"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
-import type { CarriedAmount } from "./DepositFromWalletModal"
+import type { CarriedAmount } from "./DepositFromWalletModal/DepositFromWalletModal"
 import { tokenName } from "../withdraw/withdrawAssets"
 import { fmt } from "../../lib/fmt"
 import copy from "./sendFromWallet.copy"
@@ -230,6 +231,7 @@ export function BridgeInModal({
   onChangeWallet?: () => void
   onClose: () => void
 }) {
+  const wagmi = useConfig()
   const landing = bridgeLanding(coins)
   const routes = useMemo(() => bridgeRoutes(bridge, landing), [bridge, landing])
   // Dev `/deposit?mock=` or `/pay/<tag>?mock=` starts at the mocked step, with the origin balance
@@ -500,7 +502,7 @@ export function BridgeInModal({
       }
       let fresh = await quoteSend()
       if (worse(fresh)) return reprice(fresh)
-      const { walletClient, chain } = await getL1Clients(route.chain.chainId, account)
+      const { walletClient, chain } = await getL1Clients(wagmi, route.chain.chainId, account)
       const reader = createPublicClient({ chain: originChain, transport: http() })
       let call = fresh.txs.at(-1)
       if (!call) return

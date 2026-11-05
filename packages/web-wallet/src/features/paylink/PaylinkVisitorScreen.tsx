@@ -31,6 +31,7 @@ import {
   stashClaimLink,
   stashTicketSignup,
 } from "./claimStash"
+import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer, type GoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
@@ -88,8 +89,9 @@ export function PaylinkVisitorScreen({
 }) {
   const navigate = useNavigate()
   const { state: routeState } = useLocation()
-  const obsidionWallet = useResource(useSession().wallet)
-  const device = useStore(useSession().device)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
+  const device = useStore(session.device)
   // A claim is offered only once the window is known to be open; the chain refuses one before.
   const chainNow = usePolledChainSeconds(obsidionWallet?.node)
   const claimWait = claimWaitSeconds(link.claimableFrom, chainNow)
@@ -122,17 +124,21 @@ export function PaylinkVisitorScreen({
   const offer = offered && ticketKnownSpent(device, link.fragment) ? null : offered
 
   useEffect(() => {
-    stashClaimLink(link.fragment)
+    stashClaimLink(tabStash, link.fragment)
   }, [link.fragment])
   useEffect(() => reportLanding("paylink"), [])
 
   // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
   // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
   // the marker is that signup's continuation and outlives this page.
+  // The signup hands off to the account's session while this page stays mounted: the leave reads
+  // the session the page holds then.
+  const held = useRef(session)
+  held.current = session
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
-      if (!ticketSignupCommitted(link.fragment)) clearTicketSignup()
+      if (!ticketSignupCommitted(held.current, link.fragment)) clearTicketSignup(tabStash)
     }
   }, [ticketSignup, link.fragment])
 
@@ -184,7 +190,7 @@ export function PaylinkVisitorScreen({
   const eligibility = linkTicketEligibility(
     offer,
     amount,
-    canCashOut && !ticketSignupResumable(link.fragment),
+    canCashOut && !ticketSignupResumable(session, link.fragment),
   )
   // Whether the network offered to pay this visitor's registration; unset until that is known.
   const ticketOffered =
@@ -227,7 +233,7 @@ export function PaylinkVisitorScreen({
     if (ticket && paid && amount === undefined) return false
     fireEvent("paylink_visitor_chose", { choice: "account", ticket: !paid && ticketOffered })
     if (ticket) {
-      stashTicketSignup({
+      stashTicketSignup(tabStash, {
         fragment: link.fragment,
         ...(paid || !offer
           ? { paid: true as const, schedule: NAME_SCHEDULE }
@@ -241,7 +247,7 @@ export function PaylinkVisitorScreen({
         ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
         ...(link.txHash ? { txHash: link.txHash } : {}),
       })
-    } else clearTicketSignup()
+    } else clearTicketSignup(tabStash)
     if (ticket && paid) reportTicketStart()
     if (ticket) markTicketChannel()
     setTicketSignup(ticket)
@@ -254,13 +260,13 @@ export function PaylinkVisitorScreen({
   // it, as after the reload that follows the passkey's creation; the choice was already made, so
   // this tab's marker keeps its mode, ticket or paid. So does a link a signup elsewhere sent here
   // to pick a name: its free tag when the ticket is eligible, else the name's own price.
-  const resumable = ticketSignupResumable(link.fragment)
+  const resumable = ticketSignupResumable(session, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return
-    if (resumable && peekTicketSignup()?.fragment === link.fragment) {
+    if (resumable && peekTicketSignup(tabStash)?.fragment === link.fragment) {
       resumed.current = true
       markTicketChannel()
       setTicketSignup(true)
@@ -418,7 +424,7 @@ export function PaylinkVisitorScreen({
               )
             }
             planSwap={(recipient, receiveAsset, quote, amount) =>
-              planCashOutSwap(deps, link.fragment, amount, recipient, receiveAsset, quote)
+              planCashOutSwap(deps.session, link.fragment, amount, recipient, receiveAsset, quote)
             }
             onClaimInstead={thresholdNote ? undefined : () => startSignup()}
           />

@@ -10,7 +10,8 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Hex } from "viem"
 import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { BackupAddCost, WithdrawalRecord } from "@obsidion/front-core"
+import { costCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { seedBootConfig } from "../../support/seedBootConfig"
 
 const { WithdrawalDetailModal, withdrawalHeroAmount } = await import(
@@ -233,6 +234,41 @@ describe("WithdrawalDetailModal amount breakdown", () => {
     await show(record({ ...bridgePatch, bridgeOut }))
     expect(rows()).toEqual(expect.arrayContaining([["Recipient received", "99.4 USDC"]]))
     expect(labels()).not.toContain("Minimum received")
+  })
+
+  it("prices a backup passkey add at its cost once the leftover is back, and shows each part", async () => {
+    const cost: BackupAddCost = {
+      withdrawalFeeDisplay: "0.2",
+      accountChangeFeeDisplay: "0.5",
+      returnedDisplay: "0.6",
+      costDisplay: "0.7",
+    }
+    const funding = record({
+      intent: "backup",
+      amount: "1.3",
+      rawAmount: parseUnits("1.3", 18).toString(),
+    })
+    await act(async () => {
+      root.render(
+        <WithdrawalDetailModal
+          record={funding}
+          amount={withdrawalHeroAmount(funding, cost)}
+          cost={cost}
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        [costCopy.sent, "$1.30"],
+        [costCopy.withdrawalFee, "-$0.20"],
+        [costCopy.accountChangeFee, "-$0.50"],
+        [costCopy.returned, "$0.60"],
+      ]),
+    )
+    expect(labels().at(-1)).toBe(costCopy.returned)
+    expect(withdrawalHeroAmount(funding, cost)).toBe("-$0.70")
+    expect(withdrawalHeroAmount(funding)).toBe("-$1.30")
   })
 
   it("leads swap, migration, and direct withdrawal heroes with dollars", () => {

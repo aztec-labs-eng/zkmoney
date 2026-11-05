@@ -25,7 +25,6 @@ import {
   savingsMoveExitOffer,
   savingsMoveOfWithdrawal,
   tagPriceOf,
-  useContactsDirectory,
   useSavingsPosition,
   useSavingsSource,
   useStore,
@@ -52,6 +51,7 @@ import {
   useResource,
   WalletError,
 } from "@obsidion/front-core"
+import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
@@ -83,6 +83,7 @@ import { WithdrawalExitModal } from "../../../features/withdraw/WithdrawalExitMo
 import { wallClock } from "../../../lib/clock"
 import { writeClipboard } from "../../hooks"
 import { usdFigure } from "../../format"
+import { PasskeysModal } from "../../PasskeysModal"
 import { DepositDetailModal, TagPurchaseModal } from "../../screens/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../screens/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../../screens/TxDetailModal/TxDetailModal"
@@ -124,8 +125,9 @@ export type DetailTarget =
   | { kind: "withdrawal"; id: string }
   | { kind: "upgradeBatch"; id: string }
   | { kind: "upgradeRun"; id: string }
-  /** `address:token` picks that token's row, an address alone the address's own. */
+  /** `address:index` picks that payment's row, an address alone the address's own. */
   | { kind: "deposit"; address: string }
+  /** The payment that bought the tag, keyed as a deposit is. */
   | { kind: "tag"; address: string }
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
@@ -161,6 +163,8 @@ type Exit =
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
+  /** Where a stopped backup attempt's funding is recovered; closing it reopens the funding's sheet. */
+  | { passkeys: DetailTarget }
   | null
 
 export interface ActivityHost {
@@ -234,9 +238,11 @@ export function ActivityDetailHost({
   const navigate = useNavigate()
   const guard = useActionGuard()
   const pauseForMove = useBalanceMovingPause()
-  const tokenService = useResource(useSession().token)
-  const obsidionWallet = useResource(useSession().wallet)
-  const { contacts } = useContactsDirectory()
+  const session = useSession()
+  const tokenService = useResource(session.token)
+  const obsidionWallet = useResource(session.wallet)
+  const obsidionAccount = useResource(session.account)
+  const { contacts } = useContactDirectory()
   const paylinkDeps = usePaylinkDeps()
   const { checkAgain } = useWithdrawals()
   const savingsSource = useSavingsSource()
@@ -276,8 +282,8 @@ export function ActivityDetailHost({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    chainNode: paylinkDeps?.wallet.node,
-    account: paylinkDeps?.account.getAddress().toString(),
+    chainNode: paylinkDeps && obsidionWallet?.node,
+    account: paylinkDeps && obsidionAccount?.getAddress().toString(),
     rows,
     txHash: openTxHash ?? shownHash,
   })
@@ -286,7 +292,7 @@ export function ActivityDetailHost({
   const back = backRun ? () => setSheet({ detail: { kind: "upgradeRun", id: backRun } }) : undefined
   const exit = sheet && "exit" in sheet ? sheet.exit : undefined
   const close = useCallback(() => setSheet(null), [])
-  const sweep = useSession().paylinkSweep
+  const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
       // A sent link's sheet asks the chain whether it was claimed since the last sweep.
@@ -328,7 +334,9 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(id).catch((err) => console.warn("[activity] decline failed:", err))
+    void declineRequestById(session, id).catch((err) =>
+      console.warn("[activity] decline failed:", err),
+    )
   const savingsEta = (move: SavingsMoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
 
@@ -467,6 +475,10 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "passkeys" in sheet) {
+      const from = sheet.passkeys
+      return <PasskeysModal onClose={() => open(from)} />
+    }
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
@@ -505,10 +517,26 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
+        // Only the feed item carries these: they read records the bridge list hides.
+        const item = feed.items.flatMap((i) =>
+          i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
+        )[0]
+        const recovery = item?.recovery
+        const cost = item?.cost
+        const intent = item?.intent
         return (
           <WithdrawalDetailModal
             record={record}
-            amount={withdrawalHeroAmount(record)}
+            intent={intent}
+            amount={withdrawalHeroAmount(record, cost)}
+            cost={cost}
+            added={item?.added}
+            recovery={recovery}
+            onOpenPasskeys={
+              recovery && recovery.state !== "recovered"
+                ? () => setSheet({ passkeys: detail })
+                : undefined
+            }
             notice={detailNoticeFor(notice, record)}
             onClose={close}
             onCheckAgain={

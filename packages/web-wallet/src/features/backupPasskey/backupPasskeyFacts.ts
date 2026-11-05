@@ -7,7 +7,6 @@ import {
   operationIndex,
   unreadDeposits,
   useAfter,
-  useCachedRecords,
   useStore,
   withNotes,
   withOperation,
@@ -35,11 +34,10 @@ import type { Address } from "viem"
 import { getConfig } from "../../config/env"
 import { getFeeTokenBridgeTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { wallClock } from "../../lib/clock"
-import { useSession } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { getSavingsMoveStore } from "../savings/savingsMoveStore"
 import { useSavingsMovesReplayed } from "../savings/savingsTasks"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
@@ -97,10 +95,11 @@ export function chainFacts(
 
 /** The chain reads, and Main Account's token, which the paylinks the add takes back pay in. */
 export async function readChainReads(
+  session: Pick<Session, "auth">,
   wallet: ObsidionWallet,
   contractService: ContractService,
 ): Promise<ChainReads & { token: string }> {
-  const keys = await unlockedSessionKeys(wallet)
+  const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new Error("wallet locked")
   const config = getConfig()
   const client = l1PublicClient(config)
@@ -196,7 +195,8 @@ const READ_AFTER: After = { firstBalance: true, movesReplayed: true }
  * The entry's facts for the signed-in account: the chain's read once the device has synced, and
  * again on `refresh`; the rest kept current. `checking` while they are read, `unreadable` when a
  * read failed, the Savings moves replay included, since a move it missed would land after the
- * switch, unclaimed; `refresh` also starts a paylink rescan and reads the Savings moves again.
+ * switch, unclaimed; `refresh` also starts a paylink rescan. Saved Savings moves that do not read stay
+ * unreadable until the page reloads.
  */
 export function useBackupEntryFacts(
   wallet: ObsidionWallet | undefined,
@@ -209,17 +209,18 @@ export function useBackupEntryFacts(
   const [run, setRun] = useState(0)
   const withdrawals = useWithdrawals()
   const holdings = useOldVersionHoldings()
+  const { auth } = useSession()
   const identity = useStore(useSession().identity, (s) => s.value?.address)
   const upgrade = useUpgradeLock(identity).state
   const links = useBackupLinks(identity, typeof chain === "string" ? undefined : chain.token)
   const synced = useAfter(useSession().milestones, READ_AFTER)
-  const savingsMoves = useCachedRecords(useMemo(getSavingsMoveStore, []))
+  const savingsMoves = useStore(useSession().savingsMoves.view)
   const replayed = useSavingsMovesReplayed(identity)
   useEffect(() => {
     if (!active || !wallet || !contractService || !synced) return
     let stale = false
     setChain("checking")
-    readChainReads(wallet, contractService).then(
+    readChainReads({ auth }, wallet, contractService).then(
       (facts) => {
         if (!stale) setChain(facts)
       },
@@ -231,19 +232,17 @@ export function useBackupEntryFacts(
     return () => {
       stale = true
     }
-  }, [active, wallet, contractService, synced, run])
-  const retryMoves = savingsMoves.retry
+  }, [active, auth, wallet, contractService, synced, run])
   const sweep = useSession().paylinkSweep
   const refresh = useCallback(() => {
     setRun((n) => n + 1)
     sweep.recheck()
-    retryMoves()
-  }, [sweep, retryMoves])
+  }, [sweep])
   if (typeof chain === "string") return { facts: chain, refresh }
   if (links === "unreadable" || replayed === false || savingsMoves.failed)
     return { facts: "unreadable", refresh }
   const loaded =
-    withdrawals.hydrated && !holdings.pending && savingsMoves.hydrated && replayed !== undefined
+    withdrawals.hydrated && !holdings.pending && savingsMoves.loaded && replayed !== undefined
   if (!synced || !loaded || links === undefined) return { facts: "checking", refresh }
   return {
     facts: {

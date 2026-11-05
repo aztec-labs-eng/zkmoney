@@ -1,3 +1,6 @@
+import { http } from "viem"
+import { foundry } from "viem/chains"
+import { createConfig } from "wagmi"
 import { memoryStore, openDatabase, resource, type Database } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import {
@@ -11,6 +14,7 @@ import { sessionLock, type SessionLock } from "../../src/platform/storage/active
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
+import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 
 type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
@@ -51,18 +55,30 @@ export const committed = () => testCore().device.get()
 export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
   new WebAlphaAuthService({ ...testCore(), rpId: "localhost", ...options })
 
+/** No connectors: a suite connects no L1 wallet. */
+export const testWagmi = createConfig({
+  chains: [foundry],
+  connectors: [],
+  multiInjectedProviderDiscovery: false,
+  transports: { [foundry.id]: http() },
+  storage: null,
+})
+
 /** A visible page over the test's wallet database, with `auth` in place of its own service. */
 export function testPage(auth?: unknown): Page {
+  const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   return {
     ...testCore(),
-    auth: (auth as WebAlphaAuthService) ?? testAuth(),
+    auth: pageAuth,
     visible: memoryStore(true).readonly,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth),
     claims: createClaims(),
+    rollup: rollupMigrationStores(),
     // A suite's page reaches no fleet signer and builds no contract service.
     teeSignerSource: { label: "test", load: async () => undefined },
+    wagmi: testWagmi,
     contractService: () =>
       resource(
         "contractService",

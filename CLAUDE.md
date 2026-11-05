@@ -139,7 +139,7 @@ cd packages/front-core && pnpm test:anvil      # L1 recovery tests against a loc
 cd packages/backend/account-service && pnpm test:pg   # Store + route tests on a throwaway Docker Postgres
 pnpm build:backend                              # Aggregate build/typecheck across all backend services
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
-cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x874,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
+cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
 ```
 
@@ -255,13 +255,16 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
-read by the views as bigint through `useAssetContext().balances`; `transfers`, every transfer the
+the account's last balance reads, written by the sync coordinator and fenced by anchor in
+`balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
 chain shows that this device did not start; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
 owes, which change only
 through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
-route and notices, which change only through `registrationTransition`), and the pure
+route and notices, which change only through `registrationTransition`; `contacts`, an account's
+book, whose merge and validation rules are pure functions over its records; `savingsMoves`, the
+account's Savings moves, whose writes resolve once committed and whose reads fail closed), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -276,7 +279,9 @@ moves the code it converts into it:
 - `app/` composes the page: `sessionDeps.ts` gives a session the page's deps, and `sessionTasks.ts`
   builds its feature tasks, services and views.
 - `session/` holds `openSession` and the shared state over it (the account identity, the L1
-  wallet). It imports no feature.
+  wallet). It imports no feature. A flow takes the session it runs in from whoever starts it: a
+  view's `useSession()`, or the session `sessionTasks.ts` builds a task in. Nothing outside React
+  reads the current session.
 - `platform/` holds the browser runtime adapters (storage, WebAuthn auth, PXE store, XMTP). It
   imports only `platform/`.
 - `features/<x>/` holds one domain each, and a feature imports only the features ranked below it.
@@ -387,8 +392,8 @@ never the reverse.
 
 **Belongs in `web-wallet`:**
 
-- `WebStorageAdapter` — `IStorageAdapter` impl over `localStorage`. The adapter interface is in front-core;
-  the browser implementation isn't.
+- `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
+  every store over it are in front-core; the browser backend isn't.
 - `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
@@ -397,8 +402,10 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core.
+2. **A store belongs where the data lives, not where the consumer lives.** Every store is a
+   `persistentStore` in front-core's `engine/`, built by the session that owns it; a platform
+   implements only `DatabaseBackend`. `IStorageAdapter`, `WebStorageAdapter` and `RecordStorage`
+   remain only for the rollup migration (ZKM-1625).
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date

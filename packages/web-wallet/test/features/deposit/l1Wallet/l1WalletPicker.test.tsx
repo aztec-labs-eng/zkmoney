@@ -26,9 +26,11 @@ vi.mock("@rainbow-me/rainbowkit", () => ({
     openAccountModal: rk.connected ? rk.openAccountModal : undefined,
   }),
 }))
+const config = vi.hoisted(() => ({ state: {}, setState: vi.fn() }))
 vi.mock("wagmi", () => ({
   useAccount: () => ({ isConnecting: false, isReconnecting: false }),
   useSwitchChain: () => ({ switchChainAsync: vi.fn(), isPending: false }),
+  useConfig: () => config,
 }))
 vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("wagmi/actions", () => ({
@@ -36,8 +38,6 @@ vi.mock("wagmi/actions", () => ({
   switchChain: vi.fn(),
   disconnect: vi.fn(),
 }))
-const config = vi.hoisted(() => ({ state: {}, setState: vi.fn() }))
-vi.mock("../../../../src/session/wagmi", () => ({ wagmiConfig: () => config }))
 
 const { useL1Wallet } = await import("../../../../src/session/l1Wallet")
 

@@ -9,6 +9,7 @@
  * `import.meta.env.DEV` is a build-time literal at every call site — production drops this module.
  */
 import { useSyncExternalStore } from "react"
+import type { Config } from "wagmi"
 import { Link } from "react-router-dom"
 import { parseUnits, type Address, type Hex } from "viem"
 import type {
@@ -22,7 +23,10 @@ import { getConfig } from "../config/env"
 import { showReportableError } from "../errors/errorModal"
 import { isDemoMode } from "./demoFlag"
 import type { DepositFlowStep, DepositIntent } from "../features/deposit/DepositFlow/DepositFlow"
-import type { CarriedAmount, SentDeposit } from "../features/deposit/DepositFromWalletModal"
+import type {
+  CarriedAmount,
+  SentDeposit,
+} from "../features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 import { profileBridge, tokenAddress } from "../features/deposit/bridgeChains"
 import type { useL1Wallet } from "../session/l1Wallet"
 import {
@@ -510,7 +514,11 @@ export function mockSentRecord(
 ): SipaDeposit | undefined {
   const phase = mock?.seed?.sent
   if (!phase) return undefined
-  if (sentRecord?.sipaAddress === sent.address && sentRecord.tokenAddress === sent.tokenAddress)
+  if (
+    sentRecord &&
+    sentRecord.sipaAddress === sent.address &&
+    sentRecord.tokenAddress === sent.tokenAddress
+  )
     return sentRecord
   // A record's amounts are in the token it settles in.
   const decimals = settlementDecimals(tokens, sent.tokenAddress) ?? sent.tokenDecimals
@@ -556,8 +564,15 @@ const setConnected = (next: boolean) => {
   listeners.forEach((listener) => listener())
 }
 
-/** A fake connected wallet for the mock, MetaMask · 0x7b3E…d9F0; undefined without a mock. */
-export function useMockL1(mock: { connected: boolean } | undefined, expectedChainId: number) {
+/**
+ * A fake connected wallet for the mock, MetaMask · 0x7b3E…d9F0, over the page's wagmi config;
+ * undefined without a mock.
+ */
+export function useMockL1(
+  mock: { connected: boolean } | undefined,
+  expectedChainId: number,
+  wagmi: Config,
+) {
   const on = useSyncExternalStore(subscribe, () => connected ?? !!mock?.connected)
   if (!mock) return undefined
   const connect = async () => setConnected(true)
@@ -575,6 +590,7 @@ export function useMockL1(mock: { connected: boolean } | undefined, expectedChai
     switchNetwork: async () => true,
     selectAccount: () => {},
     switchAccount: async () => {},
+    wagmi,
   }
   return wallet
 }

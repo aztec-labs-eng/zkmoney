@@ -41,8 +41,8 @@ export function RegistrationRefundAction({
   /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
-  const own = useSession()
-  const obsidionWallet = useResource(own.wallet)
+  const session = useSession()
+  const obsidionWallet = useResource(session.wallet)
   const { gate, state, cancel } = useCeremonyGate()
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
@@ -64,14 +64,14 @@ export function RegistrationRefundAction({
       if (!obsidionWallet) throw new WalletError("wallet.notReady")
       const keys = await reusePasskeyAccount(
         obsidionWallet,
-        { auth: own.auth, accounts: signedInAccount },
+        { session, accounts: () => signedInAccount(session) },
         record.l2Address,
         undefined,
         gate,
       )
-      if (reloadIfSessionSwitched(own, record.l2Address)) return
+      if (reloadIfSessionSwitched(session, record.l2Address)) return
       if (restart) await onRestart(keys)
-      else setDeposit(await own.registrationRecovery.prepare(record, obsidionWallet.networkId))
+      else setDeposit(await session.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: errorMessage(err) })

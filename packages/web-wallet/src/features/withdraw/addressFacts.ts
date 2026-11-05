@@ -4,12 +4,12 @@
  */
 import { useEffect, useState } from "react"
 import type { Address, PublicClient } from "viem"
-import { ContactStorage, lookupEnsName } from "@obsidion/front-core"
+import { lookupEnsName } from "@obsidion/front-core"
 import type { Contact, WithdrawalRecord } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { ensClient } from "../../lib/ens"
-import { session } from "../../session/session"
+import { useSession, type Session } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
@@ -29,7 +29,7 @@ export interface AddressFacts {
 export interface AddressFactsDeps {
   client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">
   withdrawals: () => Promise<readonly WithdrawalRecord[]>
-  contacts: () => Promise<Contact[]>
+  contacts: () => Promise<readonly Contact[]>
   /** The reverse ENS lookup; without it the name is not read. */
   ens?: (address: Address) => Promise<string | null>
 }
@@ -68,7 +68,7 @@ export const withdrawalsTo = (target: string, withdrawals: readonly WithdrawalRe
 export function localVerdict(
   target: string,
   withdrawals: readonly WithdrawalRecord[],
-  contacts: Contact[],
+  contacts: readonly Contact[],
 ): AddressFacts["local"] {
   const provenance = contacts
     .filter((c) => c.address.toLowerCase() === target && isLiveL1Contact(c))
@@ -131,10 +131,10 @@ export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   return answered ? "fresh" : "unknown"
 }
 
-const liveDeps = (): AddressFactsDeps => ({
+const liveDeps = (open: Pick<Session, "withdrawals" | "contacts">): AddressFactsDeps => ({
   client: l1PublicClient(getConfig()),
-  withdrawals: () => session().withdrawals.all(),
-  contacts: () => ContactStorage.get().getEntries(),
+  withdrawals: () => open.withdrawals.all(),
+  contacts: async () => (open.contacts ? open.contacts.all() : []),
   ens: (address) => lookupEnsName(ensClient, address),
 })
 
@@ -148,6 +148,7 @@ export function useAddressFacts(
   waitMs: number,
   attempt = 0,
 ): AddressFactsRead {
+  const session = useSession()
   const [result, setResult] = useState<{ key: string; read: AddressFactsRead }>()
   const key = `${address}:${attempt}`
   // Any change of key, clearing the field included, drops the last answer, so the same address
@@ -162,7 +163,7 @@ export function useAddressFacts(
     if (!address) return
     let active = true
     const timer = setTimeout(() => {
-      readAddressFacts(address, liveDeps())
+      readAddressFacts(address, liveDeps(session))
         .then((facts): AddressFactsRead => ({ kind: "read", facts }))
         .catch((): AddressFactsRead => ({ kind: "timeout" }))
         .then((read) => {
@@ -178,7 +179,7 @@ export function useAddressFacts(
       clearTimeout(timer)
       clearTimeout(cap)
     }
-  }, [address, key, waitMs])
+  }, [address, key, waitMs, session])
 
   if (!address) return { kind: "idle" }
   return result?.key === key ? result.read : { kind: "checking" }

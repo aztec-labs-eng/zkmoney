@@ -22,13 +22,6 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => state.navigate,
   useLocation: () => state.location,
 }))
-vi.mock("@obsidion/front-core", async (original) => ({
-  ...(await original<typeof import("@obsidion/front-core")>()),
-  useContactsDirectory: () => ({
-    contacts: [{ id: "ada", tag: "ada", name: "Ada", addressKind: "aztec-l2" }],
-    refresh: vi.fn(),
-  }),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   ContactRow: ({ tag, onClick }: { tag: string; onClick: () => void }) => (
     <button onClick={onClick}>{tag}</button>
@@ -58,6 +51,9 @@ vi.mock("../../../src/features/contacts/useInlineContactSearch", () => ({
 }))
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 import { TagSearchBar } from "../../../src/features/contacts/TagSearchBar"
+import { closeSession } from "../../../src/session/session"
+import { testContacts } from "../../support/contacts"
+import { openTestSession } from "../../support/session"
 
 describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
   let host: HTMLDivElement
@@ -74,8 +70,12 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
       input().dispatchEvent(new Event("input", { bubbles: true }))
     })
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
+    const contacts = testContacts()
+    await contacts.addEntry({ name: "Ada", tag: "ada", address: `0x${"ad".repeat(32)}` })
+    await contacts.all()
+    openTestSession({ contacts })
     state.phone = phone
     state.addOffer = false
     state.notUpgraded = false
@@ -96,6 +96,7 @@ describe.each([false, true])("TagSearchBar phone=%s", (phone) => {
   afterEach(() => {
     act(() => root.unmount())
     host.remove()
+    closeSession()
   })
 
   describe("search result focus", () => {

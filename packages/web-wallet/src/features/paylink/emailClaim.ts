@@ -15,7 +15,7 @@ import {
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
-import { signInWithGoogleIdToken } from "./googleAuth"
+import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"
 
 /** The proof shape the paylink claim submits. */

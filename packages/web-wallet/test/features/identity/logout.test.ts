@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { walletStorage } from "../../../src/platform/storage/walletStorage"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { openTestSession } from "../../support/session"
-import { closeSession, openedSession, session } from "../../../src/session/session"
+import { closeSession, openedSession } from "../../../src/session/session"
 
 import { type ErrorModalPayload, subscribeErrorModal } from "../../../src/errors/errorModal"
 import { logout } from "../../../src/features/identity/logout"
@@ -57,7 +57,7 @@ describe("logout", () => {
     const reads: unknown[] = []
     const stop = openedSession.subscribe(() => {
       try {
-        reads.push(session())
+        reads.push(openedSession.get())
       } catch (e) {
         reads.push(e)
       }
@@ -66,7 +66,7 @@ describe("logout", () => {
     stop()
     expect(assign).toHaveBeenCalledWith("/claim")
     expect(reads.every((read) => read === open)).toBe(true)
-    expect(session()).toBe(open)
+    expect(openedSession.get()).toBe(open)
     closeSession()
   })
 

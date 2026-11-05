@@ -1,7 +1,6 @@
-# Facts the site publish script reads (.github/scripts/marketing-web-publish.sh). Only tiers that
-# serve the site have them.
+# Facts the site publish script reads (.github/scripts/marketing-web-publish.sh).
 locals {
-  ssm_facts = !local.serve_site ? {} : {
+  ssm_facts = {
     "apex/bucket"          = module.apex_tier.site_bucket
     "apex/distribution-id" = module.apex_tier.distribution_id
   }

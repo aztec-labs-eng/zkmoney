@@ -28,13 +28,14 @@ import { runOperation } from "../operations/operations"
 import { currentTxAmountCap } from "../token/oxideToken"
 import {
   burnContext,
-  ownSwapRecoverer,
   runSponsoredBurn,
+  sessionSwapRecoverer,
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
 import { withdrawalExecutor } from "./withdrawalFee"
+import { accountKitOf, type Chain } from "../../session/session"
 
 /** A chain a withdrawal can land on, and the tokens Across delivers there. */
 export interface BridgeOutChain {
@@ -169,7 +170,7 @@ export interface BridgeOutChoice {
  * sdk options that broadcast the escrow's run. `recoverer` takes back what Across refunds.
  */
 export async function planBridgeLeg(
-  deps: Pick<WithdrawDeps, "wallet" | "contractService">,
+  deps: Pick<Chain, "wallet" | "contractService">,
   tuple: OxideEnvTuple,
   args: BridgeOutChoice & {
     from: AztecAddress
@@ -248,22 +249,24 @@ export function submitBridgeOut(
 ): Promise<WithdrawalRecord> {
   const summary = `${usdBalance(args.amountDisplay)} to ${args.chain.name}`
   return runOperation(
+    deps.session.operations,
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")
-      const { decimals } = await deps.tokenService.fetchTokenInformation()
+      const kit = { ...deps, ...(await accountKitOf(deps.session)) }
+      const { decimals } = await kit.tokenService.fetchTokenInformation()
       const amount = parseUnits(args.amountDisplay, decimals)
       assertWithinWithdrawalLimit(amount, await currentTxAmountCap())
-      const ctx = await burnContext(deps, args.recipient)
-      const leg = await planBridgeLeg(deps, ctx.tuple, {
+      const ctx = await burnContext(kit, args.recipient)
+      const leg = await planBridgeLeg(kit, ctx.tuple, {
         ...args,
-        from: deps.account.getAddress(),
+        from: kit.account.getAddress(),
         amount,
-        recoverer: await ownSwapRecoverer(ctx.tuple),
+        recoverer: await sessionSwapRecoverer(deps.session, ctx.tuple),
       })
       const { record } = await runSponsoredBurn(
         op,
-        deps,
+        kit,
         ctx,
         {
           recipient: args.recipient,

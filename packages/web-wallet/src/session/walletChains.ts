@@ -4,7 +4,7 @@
 import { defineChain, http, type Chain } from "viem"
 import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
 import { foundry, mainnet, sepolia } from "viem/chains"
-import { getConfig, l1ChainFor } from "../config/env"
+import { getConfig, l1ChainFor, type WebWalletConfig } from "../config/env"
 
 const L1_CHAIN_IDS = new Set<number>([mainnet.id, sepolia.id, foundry.id])
 
@@ -40,19 +40,20 @@ export function bridgeChainFor(chain: ConfigBridgeChain): Chain {
   })
 }
 
-/** The one bridge the profile offers, when this build speaks its provider. */
-export function profileBridge(): ConfigBridge | undefined {
-  const bridge = getConfig().bridge
+/** The one bridge `config` offers, when this build speaks its provider. */
+export function profileBridge(
+  config: Pick<WebWalletConfig, "bridge"> = getConfig(),
+): ConfigBridge | undefined {
+  const { bridge } = config
   return bridge?.provider === "across" ? bridge : undefined
 }
 
 /** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
-export function walletChains(): {
+export function walletChains(config: Pick<WebWalletConfig, "l1ChainId" | "bridge">): {
   chains: [Chain, ...Chain[]]
   transports: Record<number, ReturnType<typeof http>>
 } {
-  const config = getConfig()
-  const bridge = (profileBridge()?.chains ?? []).map((chain) => ({
+  const bridge = (profileBridge(config)?.chains ?? []).map((chain) => ({
     chain: bridgeChainFor(chain),
     rpc: chain.rpcUrl,
   }))

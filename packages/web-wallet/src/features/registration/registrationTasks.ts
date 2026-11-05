@@ -40,6 +40,7 @@ import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
 import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
+import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending, type RailPending } from "./sponsoredRailReadiness"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
@@ -294,6 +295,7 @@ export function sponsoredRail(
     contractService: Resource<ContractService>
   },
   railPending: Store<RailPending>,
+  session: ClaimSponsorDeps["session"],
   rail?: { read: typeof sponsoredRailPending; imported: typeof waitForRegistrationMessage },
 ): Task {
   return task("sponsoredRail", {
@@ -301,7 +303,12 @@ export function sponsoredRail(
     every: RAIL_RECHECK_MS,
     async run({ wallet, account, contractService, signal }) {
       if (railPending.get() === false) return
-      const read = (rail?.read ?? sponsoredRailPending)({ wallet, account, contractService })
+      const read = (rail?.read ?? sponsoredRailPending)({
+        session,
+        wallet,
+        account,
+        contractService,
+      })
       const waiting = await within(read, "sponsoredRail", { signal })
       railPending.set(waiting)
       if (!waiting || waiting.pending !== "import") return

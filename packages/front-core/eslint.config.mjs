@@ -5,6 +5,7 @@ export default migrated({
   copyFreeTests: true,
   engine: [
     "src/engine/**/*.ts",
+    "src/storageMigrations/**/*.ts",
     "src/core/paymentRequest/requestLinkMint.ts",
     "src/types/networkStamp.ts",
     "src/core/services/transactions/TransferEventScanner.ts",
@@ -17,6 +18,8 @@ export default migrated({
     "src/oxide/sipaScan.ts",
     "src/oxide/sipaRows.ts",
     "src/oxide/registrationRefunds.ts",
+    "src/oxide/oxideRegistration.ts",
+    "src/oxide/oxideRegistrationDeps.ts",
   ],
   react: [
     "src/hooks/useStore.ts",

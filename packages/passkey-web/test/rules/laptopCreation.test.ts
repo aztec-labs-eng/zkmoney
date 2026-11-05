@@ -453,10 +453,13 @@ describe("laptopCreationFor", () => {
       )
     })
 
-    it("ships with 1Password withdrawn from Firefox on Windows and Linux", () => {
-      for (const userAgent of [WINDOWS_FIREFOX_UA, LINUX_FIREFOX_UA]) {
-        expect(laptopCreationFor(parseUserAgent({ userAgent }))).toEqual(tipsChrome)
-      }
+    it("ships with 1Password withdrawn from Firefox on Windows and admitted on Linux", () => {
+      expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(
+        tipsChrome,
+      )
+      expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_FIREFOX_UA }))).toEqual(
+        firefoxOn("linux"),
+      )
     })
 
     it("offers 1Password through the Mac's window alone on Firefox's Mac row", () => {

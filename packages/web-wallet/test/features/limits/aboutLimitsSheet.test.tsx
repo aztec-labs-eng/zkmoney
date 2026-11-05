@@ -157,6 +157,7 @@ describe("LimitsInfoButton", () => {
 })
 
 describe("PendingLimitsLink", () => {
+  beforeEach(() => void openTestSession())
   const SIPA = "0x5150000000000000000000000000000000005150"
   const ORIGINAL: PortalCapacityKey = {
     chainId: 1,

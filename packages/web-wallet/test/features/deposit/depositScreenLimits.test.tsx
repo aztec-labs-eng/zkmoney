@@ -146,7 +146,7 @@ describe("DepositScreen limits in the address sheet", () => {
   const openSheet = (symbol = "TEST") => openDepositSheet(symbol)
   const openDrawer = () =>
     act(async () =>
-      document.querySelector<HTMLButtonElement>(".ww-deposit-sheet__limits-head")!.click(),
+      document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
   /** Opens the limit's details from the drawer and returns them. */
   const openLimit = async () => {

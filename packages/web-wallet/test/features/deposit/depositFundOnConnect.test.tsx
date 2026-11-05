@@ -46,7 +46,7 @@ vi.mock("../../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => null,
 }))
 // Which surface shows is the question; the sheet's own behaviour has its own suite.
-vi.mock("../../../src/features/deposit/DepositFromWalletModal", () => ({
+vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal", () => ({
   DepositFromWalletModal: ({ onClose }: { onClose: () => void }) => (
     <div data-testid="fund-sheet">
       <button type="button" onClick={onClose}>

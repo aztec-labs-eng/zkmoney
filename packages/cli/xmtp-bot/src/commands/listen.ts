@@ -54,7 +54,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     try {
       const [balance, contacts, pending] = await Promise.all([
         wallet.getBalance(),
-        pipeline.contacts.getEntries().then((e) => e.length),
+        pipeline.contacts.all().then((e) => e.length),
         pipeline.requests.view.get().filter((r) => r.status === "pending").length,
       ])
       log.raw({

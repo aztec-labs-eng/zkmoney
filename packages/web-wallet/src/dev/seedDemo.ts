@@ -12,9 +12,7 @@ import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AUTH_TYPE, EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import {
-  BalanceStorage,
-  ContactStorage,
-  TokenStorage,
+  WalletError,
   fundingOf,
   readIdentity,
   recordOf,
@@ -29,12 +27,17 @@ import { primeOxideDeployment, primeOxideTuple } from "../config/oxideTuple"
 import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { WebStorageAdapter, WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { deviceStorage } from "../platform/storage/rollupStorage"
+import { writeDeviceKeys } from "../platform/storage/deviceKeys"
+import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, pageSessionDeps, type Page } from "../app/sessionDeps"
-import { activeNamespace, followSavedSession, session, signedInAccount } from "../session/session"
+import {
+  activeNamespace,
+  commitSecret,
+  followSavedSession,
+  signedInAccount,
+} from "../session/session"
+import type { Session } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -79,8 +82,6 @@ async function resetWalletStorage(): Promise<void> {
   // session are written directly.
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
-  // A hidden-balance pref left behind would blank the seeded figure.
-  deviceStorage.removeItem("webwallet.hide-balances")
 }
 
 /**
@@ -89,18 +90,21 @@ async function resetWalletStorage(): Promise<void> {
  * `getSecretKey()` (and the stealth-key derivation the recovery flow runs on it) answers normally.
  * The breadcrumb + identity record are what the wallet route gate reads.
  */
-async function seedIdentity(page: Page, rpId: string): Promise<void> {
-  await page.auth.commitSecret({
+async function seedIdentity(page: Page, rpId: string): Promise<Session> {
+  const unlocked = {
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
     authProvider: new EcdsaK256AlphaAuthProvider(Buffer.from(DEMO_SIGNING_KEY_HEX, "hex")),
-  })
+  }
+  const session = { auth: page.auth, device: page.device, page: pageSessionDeps(page) }
+  const committed = await commitSecret(session, unlocked, () => true)
+  if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
   await new WebPasskeyIdentityMap(page.database, rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount().save({
+  await signedInAccount(committed.session).save({
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signKeyConfig: {
       type: AUTH_TYPE.WEB_AUTHN,
@@ -108,28 +112,27 @@ async function seedIdentity(page: Page, rpId: string): Promise<void> {
     },
   })
   await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  return committed.session
 }
 
 /** Token row + scoped balance record — the pair the balances store reads the home figure from. */
-async function seedBalance(networkType: string, balance: bigint): Promise<void> {
+async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
   // The fixture has no sync: a balance written once the session's balances start is its read.
-  void session().balances
-  const adapter = new WebStorageAdapter()
-  await TokenStorage.get(adapter).addToken({
+  void session.balances
+  const { balanceStore, tokenRows } = session
+  if (!balanceStore || !tokenRows)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  await tokenRows.put({
     address: DEMO_L2_TOKEN,
     name: WALLET_TOKEN_SYMBOL,
     symbol: WALLET_TOKEN_SYMBOL,
     decimals: 18,
   })
-  await BalanceStorage.get(adapter).updateBalance(
-    `${networkType}:${DEMO_COMPLETE_ADDRESS}`,
-    DEMO_L2_TOKEN,
-    balance,
-  )
+  await balanceStore.write(`${networkType}:${DEMO_COMPLETE_ADDRESS}`, DEMO_L2_TOKEN, balance)
 }
 
-async function seedDeposits(records: SipaDeposit[]): Promise<void> {
-  const store = session().sipaDeposits
+async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
+  const store = session.sipaDeposits
   for (const record of records) {
     await store.adopt({ ...record, networkId: DEMO_NETWORK_ID })
     // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
@@ -138,15 +141,15 @@ async function seedDeposits(records: SipaDeposit[]): Promise<void> {
   }
 }
 
-async function seedWithdrawals(records: WithdrawalRecord[]): Promise<void> {
-  const store = session().withdrawals
+async function seedWithdrawals(session: Session, records: WithdrawalRecord[]): Promise<void> {
+  const store = session.withdrawals
   for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
 }
 
-async function seedBridgeIns(now: number): Promise<void> {
+async function seedBridgeIns(session: Session, now: number): Promise<void> {
   const chains = (profileBridge()?.chains ?? []).map((c) => c.chainId)
   if (!chains.length) return
-  const { bridgeIns } = session()
+  const { bridgeIns } = session
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.create(record)
 }
 
@@ -154,8 +157,8 @@ async function seedBridgeIns(now: number): Promise<void> {
  * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
  * link's row files its link and keeps its funding transfer.
  */
-async function seedTransactions(rows: Transaction[]): Promise<void> {
-  const { transfers, paylinks, operations } = session()
+async function seedTransactions(session: Session, rows: Transaction[]): Promise<void> {
+  const { transfers, paylinks, operations } = session
   for (const tx of rows) {
     const row = { ...tx, networkId: DEMO_NETWORK_ID }
     const link = row as PaylinkTransaction
@@ -179,17 +182,14 @@ async function seedTransactions(rows: Transaction[]): Promise<void> {
 }
 
 async function seedContactsAndRequests(
+  session: Session,
   now: number,
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const adapter = new WebStorageAdapter()
-  // Constructed with the same lock App.tsx passes, so its later `get()` adopts this instance
-  // rather than one that silently lost the cross-tab mutex.
-  const contacts = ContactStorage.get(adapter, contactsWriteLock)
-  await contacts.initialize()
+  const { contacts, requests } = session
+  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
-  const { requests } = session()
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
@@ -257,6 +257,8 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
 
   await resetWalletStorage()
   await page.device.load()
+  // A hidden-balance pref the load carried in would blank the seeded figure.
+  await writeDeviceKeys(page.database, { hideBalances: "false" })
   primeOxideTuple(config, DEMO_OXIDE_TUPLE)
   primeOxideDeployment(config, DEMO_OXIDE_DEPLOYMENT)
   await followSavedSession(page.device, pageSessionDeps(page))
@@ -268,23 +270,24 @@ export async function seedDemo(scenario: DemoScenario): Promise<Page | null> {
   }
   installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
 
-  await seedIdentity(page, config.rpId)
-  await seedBalance(config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
+  const session = await seedIdentity(page, config.rpId)
+  await seedBalance(session, config.network, scenario === "empty" ? 0n : DEMO_BALANCE_RAW)
 
   if (scenario === "recovery") {
-    await seedDeposits(recoveryDeposits(now))
-    await seedTransactions(demoTransactions(now).slice(0, 2))
+    await seedDeposits(session, recoveryDeposits(now))
+    await seedTransactions(session, demoTransactions(now).slice(0, 2))
   }
   if (["activity", "contacts", "contact-search", "share-retry", "share-long"].includes(scenario)) {
     await seedContactsAndRequests(
+      session,
       now,
       config.network,
       scenario === "contacts" || scenario === "contact-search",
     )
-    await seedTransactions(demoTransactions(now))
-    await seedWithdrawals(demoWithdrawals(now))
-    await seedDeposits(activityDeposits(now))
-    await seedBridgeIns(now)
+    await seedTransactions(session, demoTransactions(now))
+    await seedWithdrawals(session, demoWithdrawals(now))
+    await seedDeposits(session, activityDeposits(now))
+    await seedBridgeIns(session, now)
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,

@@ -4,10 +4,14 @@ import {
   openDatabase,
   type AccountState,
 } from "@obsidion/front-core"
-import { session as current, type Session } from "../../src/session/session"
+import type { Session } from "../../src/session/session"
+import { openTestSession } from "./session"
 
 /** Gives the session an account record over a database of its own, holding `state` when given. */
-export async function giveAccountRecord(state?: AccountState, session: Session = current()) {
+export async function giveAccountRecord(
+  state?: AccountState,
+  session: Session = openTestSession(),
+) {
   const record = createAccountRecord({ db: openDatabase(memoryBackend()) })
   if (state) await record.save(state)
   Object.defineProperty(session, "accountRecord", { configurable: true, value: record })

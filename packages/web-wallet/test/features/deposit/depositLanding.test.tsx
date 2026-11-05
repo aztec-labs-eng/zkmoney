@@ -15,14 +15,12 @@ const ORIGIN_TX = `0x${"0b".repeat(32)}` as Hex
 const DEPOSITOR = `0x${"a1".repeat(20)}` as Hex
 
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-const contacts = vi.hoisted(() => ({ entries: [] as object[] }))
 vi.mock("../../../src/features/deposit/capacityStore", async () =>
   (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
 )
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useContractServiceContext: () => ({ contractService: {} }),
-  ContactStorage: { get: () => ({ getEntries: async () => contacts.entries }) },
 }))
 vi.mock("../../../src/features/deposit/sipaGateway", () => ({
   getSipaDepositGateway: () => ({
@@ -88,6 +86,7 @@ const noClaim = () => async () => {}
 const { seedBootConfig } = await import("../../support/seedBootConfig")
 const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { testContacts } = await import("../../support/contacts")
 
 const pending: BridgeInRecord = {
   originTxHash: ORIGIN_TX,
@@ -120,15 +119,17 @@ describe("DepositScreen landing", () => {
         </MemoryRouter>,
       )
     })
+  /** The session's contact book; a test adds its saved wallets before it renders. */
+  let book: ReturnType<typeof testContacts>
   const settle = async () => {
     for (let i = 0; i < 5; i++) await act(async () => {})
   }
 
   beforeEach(async () => {
     localStorage.clear()
-    contacts.entries = []
+    book = testContacts()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    const session = openTestSession({ wallet: {} })
+    const session = openTestSession({ wallet: {}, contacts: book })
     await session.registrations.ready
     await session.bridgeIns.create(pending)
     container = document.createElement("div")
@@ -152,14 +153,14 @@ describe("DepositScreen landing", () => {
   })
 
   it("stays on the landing and the saved wallets when there are some", async () => {
-    contacts.entries = [
+    await book.addEntries([
       {
         name: "Rabby",
         address: DEPOSITOR,
         addressKind: "ethereum-l1",
         l1Wallet: { provider: "rabby", provenance: "deposit-funder", lastUsedAt: 1 },
       },
-    ]
+    ] as never)
     await render()
     await settle()
     expect(byTestId("deposit-new-address")).not.toBeNull()
@@ -169,14 +170,14 @@ describe("DepositScreen landing", () => {
   })
 
   it("opens the first step when asked to start a new deposit", async () => {
-    contacts.entries = [
+    await book.addEntries([
       {
         name: "Rabby",
         address: DEPOSITOR,
         addressKind: "ethereum-l1",
         l1Wallet: { provider: "rabby", provenance: "deposit-funder", lastUsedAt: 1 },
       },
-    ]
+    ] as never)
     await render({ startDeposit: true })
     await settle()
     expect(picker()).not.toBeNull()

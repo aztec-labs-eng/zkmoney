@@ -74,13 +74,6 @@ export class WebStorageAdapter implements IStorageAdapter {
       { strict: true },
     )
   }
-
-  /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */
-  async clear(): Promise<void> {
-    const id = adapterAccount()
-    if (!id) return
-    await walletStorage.commitRemoveUnder(`${WEB_STORAGE_PREFIX}${id}.`)
-  }
 }
 
 /** Whether this browser holds any account-scoped key for `storageId` on this rollup. */

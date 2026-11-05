@@ -16,7 +16,6 @@ import {
   closeSession,
   openSession,
   openedSession,
-  session,
   switchSession,
   type Namespace,
   type Session,
@@ -90,7 +89,7 @@ describe("switchSession", () => {
   it("returns the open session for the same account", () => {
     const first = switchSession(a, deps)
     expect(switchSession(a, deps)).toBe(first)
-    expect(session()).toBe(first)
+    expect(openedSession.get()).toBe(first)
   })
 
   it("never opens another account's session on this page, and says so", () => {
@@ -110,7 +109,7 @@ describe("switchSession", () => {
     await vi.waitFor(() => expect(before.transfers.view.get().loaded).toBe(true))
     const after = switchSession(a, deps)
     expect(after === before).toBe(false)
-    expect(session()).toBe(after)
+    expect(openedSession.get()).toBe(after)
     await commitRow(pageDb(), "", "0xab1e")
     expect(before.transfers.view.get().records).toEqual([])
   })
@@ -148,7 +147,7 @@ describe("switchSession", () => {
     closeSession()
     await commitRow(db, "a.", "0xa2")
     expect(open.transfers.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
-    expect(session).toThrow()
+    expect(openedSession.get()).toBeNull()
   })
 
   it("carries an account's registrations with the page's side keys, and refuses a visitor's", async () => {

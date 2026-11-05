@@ -1,16 +1,14 @@
 import * as actual from "../../../src/features/contacts/contactPay"
-import { ContactStorage } from "@obsidion/front-core"
 import { parseUnits } from "viem"
-import { session } from "../../../src/session/session"
 import { fixtureState, inOperation, operation } from "./control"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "../../../src/features/contacts/contactPay"
 let sequence = 0
-export const requestFromContact: typeof actual.requestFromContact = async (deps, args) => {
-  if (!fixtureState()) return actual.requestFromContact(deps, args)
+export const requestFromContact: typeof actual.requestFromContact = async (session, args) => {
+  if (!fixtureState()) return actual.requestFromContact(session, args)
   await operation("request")
-  await session().requests.add({
+  await session.requests.add({
     id: field((++sequence + 16).toString(16)), contactTag: args.tag, direction: "outgoing", status: "pending",
     kind: "contact", amount: Number(args.amountDisplay), amountAtomic: parseUnits(args.amountDisplay, 18).toString(),
     asset: "DAI", createdAt: Date.now(), note: args.note, tokenAddress: TOKEN_INFO.address, tokenDecimals: 18, networkId: ROLLUP,
@@ -19,10 +17,10 @@ export const requestFromContact: typeof actual.requestFromContact = async (deps,
 export const runContactPay: typeof actual.runContactPay = async (args, onStage) => {
   if (!fixtureState()) return actual.runContactPay(args, onStage)
   if (args.mode !== "send") {
-    await requestFromContact(args.deps, { tag: args.tag, requesterTag: args.senderTag, amountDisplay: args.amountDisplay, note: args.note })
+    await requestFromContact(args.session, { tag: args.tag, requesterTag: args.senderTag, amountDisplay: args.amountDisplay, note: args.note })
     return {}
   }
-  const entry = (await ContactStorage.get().getEntries()).find((entry) => entry.tag === args.tag)
+  const entry = ((await args.session.contacts?.all()) ?? []).find((entry) => entry.tag === args.tag)
   onStage("resolving")
   const send = async (op: OperationHandle) => {
     await operation("send", onStage, true, {
@@ -36,5 +34,5 @@ export const runContactPay: typeof actual.runContactPay = async (args, onStage) 
     })
     return { txHash: TX_HASH }
   }
-  return inOperation("send", `$${args.amountDisplay} to @${args.tag}`, send, (r) => r.txHash)
+  return inOperation(args.session, "send", `$${args.amountDisplay} to @${args.tag}`, send, (r) => r.txHash)
 }
