@@ -1201,7 +1201,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(tuple)
+    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1549,7 +1549,7 @@ async function claimLinkToL1Flow(
       proverTip,
     ))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = withdrawalOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)

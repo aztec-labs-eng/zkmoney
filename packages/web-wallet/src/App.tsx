@@ -8,6 +8,7 @@ import {
   useResource,
   useStore,
   type ReadonlyStore,
+  type ResourceState,
 } from "@obsidion/front-core"
 import {
   BrowserRouter,
@@ -314,16 +315,19 @@ function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNod
   )
 }
 
+const failure = (state: ResourceState<unknown>) =>
+  state.status === "failed" ? state.error : undefined
+
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   const { contractService, manifestGate, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page.config))
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
-  const service = useStore(contractService)
-  const gate = useStore(manifestGate)
+  const serviceFailure = useStore(contractService, failure)
+  const gateFailure = useStore(manifestGate, failure)
   // The error boundary renders a failed service, or a mainnet manifest the client refused.
-  if (service.status === "failed") throw service.error
-  if (gate.status === "failed") throw gate.error
+  if (serviceFailure) throw serviceFailure
+  if (gateFailure) throw gateFailure
   return (
     // No reconnect on load: a session reads no wallet until the user connects.
     <WagmiProvider config={boot.page.wagmi} reconnectOnMount={false}>

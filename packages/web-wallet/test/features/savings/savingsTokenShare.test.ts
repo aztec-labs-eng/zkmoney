@@ -57,9 +57,10 @@ describe("the Savings token service", () => {
   it("is created once per wallet and account, and again after a failed create", async () => {
     const wallet = {} as ObsidionWallet
     const service = { id: "susds" }
-    h.create.mockRejectedValueOnce(new Error("node down")).mockResolvedValue(service)
+    const down = new Error("node down")
+    h.create.mockRejectedValueOnce(down).mockResolvedValue(service)
 
-    await expect(rescanToken(wallet, account("0xa"))).rejects.toThrow("node down")
+    await expect(rescanToken(wallet, account("0xa"))).rejects.toBe(down)
     const first = await rescanToken(wallet, account("0xa"))
     const second = await rescanToken(wallet, account("0xa"))
     expect(first?.tokenService).toBe(service)

@@ -61,7 +61,7 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { currentTxAmountCap, portalDomainOfToken } from "../token/oxideToken"
@@ -84,19 +84,14 @@ export type WithdrawStage = "building" | "proving" | "submitting"
 export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
   Partial<Pick<SwapSimulation, "gasOut">>
 
-// eslint-disable-next-line local/page-singleton -- ZKM-1778
-function l1Client(config: WebWalletConfig = getConfig()) {
+function l1Client(config: WebWalletConfig) {
   return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
 }
 
 /** The live deployment's withdrawal coordinates and executor, stamped on every new record. */
 export async function currentDeployment(
-  source?: OxideEnvTuple,
+  tuple: OxideEnvTuple,
 ): Promise<WithdrawalDeployment | undefined> {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const config = getConfig()
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = source ?? (await getOxideTuple(config))
   const wiring = resolveWithdrawalWiring(tuple)
   return wiring
     ? { portal: wiring.portal, l2Token: wiring.l2Token, executor: wiring.plainWithdrawalExecutor }
@@ -510,9 +505,12 @@ export async function planSwapLeg(
 }
 
 /** How a burn from `tuple` settles: the deployment, and the swap leg the burn pays. */
-export function withdrawalOptions(tuple: OxideEnvTuple, swap?: SwapLeg): WithdrawalOptions {
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const l1 = l1PublicClient(getConfig())
+export function withdrawalOptions(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  swap?: SwapLeg,
+): WithdrawalOptions {
+  const l1 = l1PublicClient(config)
   return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
 }
 
@@ -598,10 +596,9 @@ export async function burnContext(deps: WithdrawKit, recipient: Address) {
   const token = await deps.tokenService.fetchTokenInformation()
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
 
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const tuple = await getOxideTuple(getConfig())
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  const unit = await tokenMetadata(getConfig(), bridgeUnderlying(tuple) as Address)
+  const { config, chain } = deps.session.page
+  const tuple = await chain.oxideTuple()
+  const unit = await tokenMetadata(config, bridgeUnderlying(tuple) as Address)
   return {
     tokenSymbol: unit.symbol,
     tokenDecimals: token.decimals,
@@ -629,13 +626,17 @@ export interface SponsoredBurnInput {
 }
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
-async function sponsoredExit(tuple: OxideEnvTuple, input: SponsoredBurnInput) {
+async function sponsoredExit(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+  input: SponsoredBurnInput,
+) {
   const { recipient, amount, swap } = input
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
-    withdrawal: { ...withdrawalOptions(tuple, swap), ...input.options },
+    withdrawal: { ...withdrawalOptions(config, tuple, swap), ...input.options },
     proverTip: input.proverTip,
   }
 }
@@ -653,7 +654,7 @@ export async function runSponsoredBurn(
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, swap, swapCommit } = input
   const [exit, withdrawalFee] = await Promise.all([
-    sponsoredExit(tuple, input),
+    sponsoredExit(deps.session.page.config, tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple),
   ])
 
@@ -716,15 +717,14 @@ export function noteSponsoredMine(
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
 export async function sessionSwapRecoverer(
-  session: Pick<Session, "auth">,
+  session: Pick<Session, "auth" | "page">,
   tuple: OxideEnvTuple,
   secret?: Fr,
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    l1PublicClient(getConfig()),
+    l1PublicClient(session.page.config),
     requireTupleField(tuple, "accountFactory") as Address,
     deriveBootstrapKey(msk).address,
   )

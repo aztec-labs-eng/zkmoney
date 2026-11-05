@@ -202,7 +202,7 @@ async function cashOutLinkFlow(
     planned ??
     (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
-  const withdrawal = withdrawalOptions(tuple, swap)
+  const withdrawal = withdrawalOptions(deps.session.page.config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to Ethereum`)

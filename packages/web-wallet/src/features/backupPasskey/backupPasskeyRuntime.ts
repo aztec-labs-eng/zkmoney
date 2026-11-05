@@ -661,7 +661,7 @@ export async function buildBackupFlowDeps(input: {
                 {
                   userAccount: keys.account,
                   useRawAmount: true,
-                  withdrawal: withdrawalOptions(envTuple),
+                  withdrawal: withdrawalOptions(config, envTuple),
                   proverTip: 0n,
                   operationId: op.operationId,
                   onTxHash,

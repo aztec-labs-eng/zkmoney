@@ -26,7 +26,6 @@ vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => FEE,
   activeWithdrawalExecutor: async () => ({ fee: FEE }),
   withdrawalExecutor: async () => ({ fee: FEE }),
-  withdrawalExecutorAt: async () => ({ fee: FEE }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@obsidion/sdk")>()

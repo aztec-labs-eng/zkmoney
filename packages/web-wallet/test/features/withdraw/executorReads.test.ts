@@ -11,10 +11,11 @@ describe("withdrawalReads", () => {
   it("reads an executor's subsidy once, and again after a failed read", async () => {
     const EXECUTOR = `0x${"44".repeat(20)}` as Address
     const SUBSIDY = `0x${"55".repeat(20)}` as Address
+    const down = new Error("rpc down")
     const readContract = vi.fn()
-    readContract.mockRejectedValueOnce(new Error("rpc down")).mockResolvedValue(SUBSIDY)
+    readContract.mockRejectedValueOnce(down).mockResolvedValue(SUBSIDY)
     const { executorSubsidyAt } = readsOver(readContract)
-    await expect(executorSubsidyAt(EXECUTOR)).rejects.toThrow("rpc down")
+    await expect(executorSubsidyAt(EXECUTOR)).rejects.toBe(down)
     expect(await executorSubsidyAt(EXECUTOR)).toBe(SUBSIDY)
     expect(await executorSubsidyAt(EXECUTOR.toLowerCase() as Address)).toBe(SUBSIDY)
     expect(readContract).toHaveBeenCalledTimes(2)

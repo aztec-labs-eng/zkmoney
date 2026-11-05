@@ -17,7 +17,6 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
   activeWithdrawalFee: async () => 10n ** 17n,
   activeWithdrawalExecutor: async () => ({ fee: 10n ** 17n }),
   withdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-  withdrawalExecutorAt: async () => ({ fee: 10n ** 17n }),
 }))
 vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,

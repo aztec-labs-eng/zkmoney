@@ -430,7 +430,7 @@ export function createSavingsSource(
       priced,
     )
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
-    const options = withdrawalOptions(source)
+    const options = withdrawalOptions(config, source)
     const token = await sourceToken.fetchTokenInformation()
     // The escrow's deposit lands after the burn, so its search starts here. A move rebuilt from the
     // burn searches from the burn's time instead.

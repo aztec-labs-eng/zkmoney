@@ -387,6 +387,7 @@ export interface Session
 /** Builds a session from its deps; `switchSession` makes one current. */
 export function openSession(deps: SessionDeps): Session {
   const { namespace, wallet, contractService } = deps
+  const gate = manifestGate(contractService)
   const core = openCore(
     deps,
     (task) => runtime.wake(task),
@@ -450,7 +451,7 @@ export function openSession(deps: SessionDeps): Session {
     milestones,
     wallet,
     contractService,
-    manifestGate: manifestGate(contractService),
+    manifestGate: gate,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
     tasks,
     withdrawalTracker: tracker,
@@ -538,6 +539,7 @@ export function openSession(deps: SessionDeps): Session {
       token?.close()
       account?.close()
       teeSigner.close()
+      gate.close()
       core.ended.abort()
     },
   }
