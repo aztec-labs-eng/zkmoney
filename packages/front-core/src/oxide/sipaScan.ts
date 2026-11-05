@@ -575,8 +575,16 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
 
     live()
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
-    // A stray's origin needs its event, so a pass without events leaves it to discovery.
+    // A stray's origin needs its event, so a pass without events leaves it to discovery and keeps
+    // its block to read again, however far the cursor moves.
     if (deps.discover) await adoptStrays(deps, run, planned, strays)
+    else {
+      const byCommitment = planByCommitment(planned)
+      for (const deposit of strays) {
+        const plan = byCommitment.get(deposit.recipientCommitment.toLowerCase())
+        if (plan) rereadFrom(run, plan.addresses[0]!, deposit.blockNumber)
+      }
+    }
     // A funded resolver address is recorded now; the next pass reads its history.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
@@ -806,6 +814,16 @@ function lookbackStart(head: bigint): bigint {
   return head > SIPA_DEFAULT_LOOKBACK_BLOCKS ? head - SIPA_DEFAULT_LOOKBACK_BLOCKS : 0n
 }
 
+/** The plans by the commitment their addresses were derived with. */
+function planByCommitment(planned: readonly PlannedEvent[]): Map<string, PlannedEvent> {
+  return new Map(
+    planned.map((plan) => [
+      (plan.owner?.recipientHash || plan.recipientCommitment.toString()).toLowerCase(),
+      plan,
+    ]),
+  )
+}
+
 /**
  * Tracks the SIPA behind a deposit to one of this wallet's commitments that no tracked SIPA sent,
  * such as a registration address this device never derived: the deposit's own `Sweep` log names it
@@ -819,12 +837,7 @@ async function adoptStrays(
   strays: readonly PortalDeposit[],
 ): Promise<void> {
   if (strays.length === 0) return
-  const byCommitment = new Map(
-    planned.map((plan) => [
-      (plan.owner?.recipientHash || plan.recipientCommitment.toString()).toLowerCase(),
-      plan,
-    ]),
-  )
+  const byCommitment = planByCommitment(planned)
   await Promise.all(
     strays.map(async (deposit) => {
       const plan = byCommitment.get(deposit.recipientCommitment.toLowerCase())
