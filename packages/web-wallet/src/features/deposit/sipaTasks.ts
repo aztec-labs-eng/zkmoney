@@ -71,6 +71,11 @@ const WATCH_MS = 4_000
 const ACTIVE_MS = 12_000
 /** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
+/**
+ * The longest a scan pass spreads its per-address reads, so a deposit screen's first check never
+ * waits long behind an idle pass. Each of the pass's three spread phases gets a third.
+ */
+const PASS_SPREAD_MS = 12_000
 /** How long one read of the resolver deployments serves the window. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
@@ -192,13 +197,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     keys: SipaKeys,
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
-    /** The pass's interval, which its per-address reads are spread over. */
+    /** The pass's interval, which bounds how long its per-address reads are spread over. */
     everyMs = WATCH_MS,
   ) => {
     const publicClient = l1PublicClient(inputs.config, SHARED)
     return {
       publicClient,
-      ...sipaReadsApart(inputs.config, everyMs),
+      ...sipaReadsApart(inputs.config, Math.min(everyMs, PASS_SPREAD_MS) / 3),
       wallet,
       node: wallet.node,
       masterNullifierHidingKey: keys.nullifierHidingKey,

@@ -23,6 +23,19 @@ export function spreadOver(windowMs: number, random: () => number = Math.random)
 
 const MIN_GAP_MS = 200
 
+let nextStart = 0
+
+/**
+ * Waits for this caller's start: at least `MIN_GAP_MS` after the previous caller's start, plus up to
+ * 800 ms more at random.
+ */
+export function staggerStart(signal?: AbortSignal): Promise<void> {
+  const now = Date.now()
+  const start = Math.max(now, nextStart) + Math.random() * 800
+  nextStart = start + MIN_GAP_MS
+  return delay(start - now, signal)
+}
+
 function shuffled<T>(items: readonly T[], random: () => number): T[] {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i--) {
