@@ -7,6 +7,8 @@ import {
   useDepositTokensRead,
 } from "../../../src/features/sipa/loadDepositFacts"
 import { singleToken } from "../../support/depositTokens"
+import { openTestSession } from "../../support/session"
+import { closeSession } from "../../../src/session/session"
 
 const TOKENS = singleToken("0x00000000000000000000000000000000000000c6", "USDC", 6)
 const h = { reads: 0, fail: true }
@@ -21,6 +23,9 @@ function Probe() {
   read = useDepositTokensRead("deposit", load)
   return null
 }
+
+beforeEach(() => void openTestSession())
+afterEach(closeSession)
 
 let container: HTMLDivElement
 let root: Root

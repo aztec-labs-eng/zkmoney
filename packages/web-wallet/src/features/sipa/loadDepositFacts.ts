@@ -11,6 +11,7 @@ import {
 import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import { getConfig, type WebWalletConfig } from "../../config/env"
+import { useSession } from "../../session/session"
 import { isDemoMode } from "../../dev/demoFlag"
 import { getDeploymentTable, getOxideDeployment, l1PublicClient } from "../../config/oxideTuple"
 import daiIcon from "../../assets/deposit/dai.svg"
@@ -84,8 +85,7 @@ function swapChainId(config: WebWalletConfig): bigint {
  * the named ones, and an asset with no row adds nothing.
  */
 export async function loadDepositTokens(
-  // eslint-disable-next-line local/page-singleton -- ZKM-1778
-  config: WebWalletConfig = getConfig(),
+  config: WebWalletConfig,
   intent: SipaIntentName = "deposit",
 ): Promise<DepositTokens> {
   const [{ pinned }, table] = await Promise.all([
@@ -147,10 +147,10 @@ export interface DepositTokensRead {
 /** {@link loadDepositTokens} for a component, with its loading and failure states. */
 export function useDepositTokensRead(
   intent: SipaIntentName = "deposit",
-  load: (intent: SipaIntentName) => Promise<DepositTokens> = (i) =>
-    // eslint-disable-next-line local/page-singleton -- ZKM-1778
-    loadDepositTokens(getConfig(), i),
+  load?: (intent: SipaIntentName) => Promise<DepositTokens>,
 ): DepositTokensRead {
+  const { config } = useSession().page
+  const loader = load ?? ((i: SipaIntentName) => loadDepositTokens(config, i))
   // Each result names its intent: one read for another intent is never this one's.
   const [read, setRead] = useState<{ intent: SipaIntentName; tokens: DepositTokens }>()
   const [failedFor, setFailedFor] = useState<SipaIntentName>()
@@ -160,7 +160,7 @@ export function useDepositTokensRead(
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const next = () =>
-      load(intent).then(
+      loader(intent).then(
         (tokens) => {
           if (!live) return
           setRead({ intent, tokens })
