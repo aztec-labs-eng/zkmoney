@@ -6,9 +6,9 @@ import { multiStepFeature, positionFeatures } from "@obsidion/core/oxide"
 import type { OxideBridge, PositionFeature } from "@obsidion/core/oxide"
 import {
   assertWrapsNative,
-  buildUnwrapWithdrawal,
+  buildSend,
   nextOperationId,
-  quoteUnwrapTip,
+  quoteSend,
   readVaultRouteDeployment,
 } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
@@ -92,28 +92,35 @@ export async function withdrawAsEth(
   const { executor: feature } = multiStepFeature(opened.deployment)
   if (!feature) throw new Error("the deployment has no multi_step feature")
   const chainId = BigInt(await session.l1.getChainId())
-  await assertWrapsNative(session.l1, feature, position.position.underlying as Address)
   const deployment = await readVaultRouteDeployment(session.l1, {
     chainId,
     executor: feature,
     position,
   })
   const eth = { feed: await ethUsdFeed(session, opened.main) }
-  const relayerTip = await quoteUnwrapTip(session.l1, deployment, feature, {
+  const target = { position, native: true }
+  const { relayerTip } = await quoteSend(session.l1, deployment, feature, {
+    source: position,
+    target,
     amount,
     recipient: to,
     eth,
   })
   const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
   const salts = account.salts(nonce)
-  const move = buildUnwrapWithdrawal(deployment, feature, to, {
-    from: account.address,
-    amount,
-    proverTip: 0n,
-    relayerTip,
-    recovery: { salt: salts.recovery, account: account.recoveryAccount },
-    nonce,
-  })
+  const move = buildSend(
+    deployment,
+    feature,
+    { target, recipient: to, minOut: 0n },
+    {
+      from: account.address,
+      amount,
+      proverTip: 0n,
+      relayerTip,
+      recovery: { salt: salts.recovery, account: account.recoveryAccount },
+      nonce,
+    },
+  )
   log(`withdraw ${shown(amount)} to ${to} on L1`)
   log(`  relayer tip   ${shown(relayerTip)}`)
   log(`  route         ${move.calls.map((c) => c.call).join(" -> ")} -> ${to}`)

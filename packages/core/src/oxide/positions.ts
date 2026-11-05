@@ -52,6 +52,8 @@ export interface PositionFeature {
   priceFeed?: string
   /** A swap's pool hops to the asset, `<fee>(:<token>:<fee>)*`, read by its conversion. */
   path?: string
+  /** Direct pools to other tokens, `<token>:<fee>(,<token>:<fee>)*`, which a send swaps through. */
+  pairs?: string
 }
 
 export type PositionFeatureProblem =
@@ -84,6 +86,7 @@ export interface MultiStepFeatures {
 
 const KIND_OF_ID = /^fea-([a-z0-9]+)-./
 const SWAP_PATH = /^\d+(:0x[0-9a-fA-F]{40}:\d+)*$/
+const PAIRS = /^0x[0-9a-fA-F]{40}:\d+(,0x[0-9a-fA-F]{40}:\d+)*$/
 
 type Problem = Omit<RejectedPositionFeature, "id">
 
@@ -168,12 +171,15 @@ function readPosition(
   if (kind === "vault" && !hasExecutor) {
     return { problem: "missing-executor", detail: MULTI_STEP_PROJECT }
   }
-  const { priceFeed, path } = feature.variables
+  const { priceFeed, path, pairs } = feature.variables
   if (priceFeed !== undefined && !isWellFormedNonZeroL1Address(priceFeed)) {
     return { problem: "unusable-address", detail: "priceFeed" }
   }
   if (path !== undefined && !(typeof path === "string" && SWAP_PATH.test(path))) {
     return { problem: "unusable-variable", detail: `path ${String(path)}` }
+  }
+  if (pairs !== undefined && !(typeof pairs === "string" && PAIRS.test(pairs))) {
+    return { problem: "unusable-variable", detail: `pairs ${String(pairs)}` }
   }
   return {
     id: feature.id,
@@ -183,6 +189,7 @@ function readPosition(
     position,
     ...(priceFeed === undefined ? {} : { priceFeed }),
     ...(path === undefined ? {} : { path }),
+    ...(pairs === undefined ? {} : { pairs }),
   }
 }
 

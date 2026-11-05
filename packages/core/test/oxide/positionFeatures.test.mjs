@@ -131,28 +131,32 @@ test("a malformed position is rejected with its reason beside a good one", () =>
 
 test("a position reads its price feed, and is rejected for an unusable one", () => {
   const feed = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
-  const weth = (priceFeed, path = "500") =>
+  const weth = (priceFeed, path = "500", pairs) =>
     vaultFeature({
       bridges: { main: "brg-dai-v6", position: "brg-weth-v6" },
-      variables: { conversion: "UniswapV3", priceFeed, path },
+      variables: { conversion: "UniswapV3", priceFeed, path, ...(pairs ? { pairs } : {}) },
     })
   const { positions, rejected } = read({
     "fea-token-eth-v6": weth(feed),
     "fea-token-bad-v6": weth("0x00"),
     "fea-token-hops-v6": weth(feed, `3000:${WETH}:500`),
     "fea-token-nopath-v6": weth(feed, "500:"),
+    "fea-token-pairs-v6": weth(feed, "500", `${WETH}:500,${feed}:3000`),
+    "fea-token-nopairs-v6": weth(feed, "500", `${WETH}:500,`),
   })
 
   assert.deepEqual(
-    positions.map((p) => [p.id, p.priceFeed, p.path]),
+    positions.map((p) => [p.id, p.priceFeed, p.path, p.pairs]),
     [
-      ["fea-token-eth-v6", feed, "500"],
-      ["fea-token-hops-v6", feed, `3000:${WETH}:500`],
+      ["fea-token-eth-v6", feed, "500", undefined],
+      ["fea-token-hops-v6", feed, `3000:${WETH}:500`, undefined],
+      ["fea-token-pairs-v6", feed, "500", `${WETH}:500,${feed}:3000`],
     ],
   )
   assert.deepEqual(rejected, [
     { id: "fea-token-bad-v6", problem: "unusable-address", detail: "priceFeed" },
     { id: "fea-token-nopath-v6", problem: "unusable-variable", detail: "path 500:" },
+    { id: "fea-token-nopairs-v6", problem: "unusable-variable", detail: `pairs ${WETH}:500,` },
   ])
 })
 

@@ -1,6 +1,7 @@
 import type { PositionFeature } from "@obsidion/core/oxide"
 import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
-import { encodePacked, erc20Abi, getAddress, parseAbi, type Address } from "viem"
+import { encodePacked, erc20Abi, getAddress, parseAbi } from "viem"
+import type { Address, PublicClient } from "viem"
 import { readTokenPrice } from "../../tip/tipQuote.js"
 import { requireAdapter, type ConversionAdapter } from "../vaultConversion.js"
 import { bufferedMinOut } from "../vaultMoveQuote.js"
@@ -13,15 +14,15 @@ const quoterAbi = parseAbi([
   "function quoteExactInput(bytes path, uint256 amountIn) view returns (uint256 amountOut, uint160[] sqrtPriceX96AfterList, uint32[] initializedTicksCrossedList, uint256 gasEstimate)",
 ])
 
-interface Hop {
+export interface Hop {
   fee: number
   tokenOut: Address
 }
 
 /** A path has a hop at least, as the step builder requires. */
-type Hops = readonly [...Hop[], Hop]
+export type Hops = readonly [...Hop[], Hop]
 
-interface Path {
+export interface Path {
   tokenIn: Address
   hops: Hops
 }
@@ -37,11 +38,37 @@ export function swapHops(path: string, token: Address): Hops {
     })) as [...Hop[], Hop]
 }
 
-const reversed = (path: Path): Path => {
+export const reversed = (path: Path): Path => {
   const tokens = [path.tokenIn, ...path.hops.map((hop) => hop.tokenOut)].reverse()
   const fees = path.hops.map((hop) => hop.fee).reverse()
   const hops = fees.map((fee, i) => ({ fee, tokenOut: tokens[i + 1]! })) as [...Hop[], Hop]
   return { tokenIn: tokens[0]!, hops }
+}
+
+/** What `amount` of `path`'s first token buys along it now. */
+export async function quoteExactInput(
+  client: Pick<PublicClient, "readContract">,
+  { tokenIn, hops }: Path,
+  amount: bigint,
+): Promise<bigint> {
+  const packed = encodePacked(
+    ["address", ...hops.flatMap(() => ["uint24", "address"] as const)],
+    [tokenIn, ...hops.flatMap((hop) => [hop.fee, hop.tokenOut] as const)],
+  )
+  const [out] = await client.readContract({
+    address: UNISWAP_V3_QUOTER,
+    abi: quoterAbi,
+    functionName: "quoteExactInput",
+    args: [packed, amount],
+  })
+  return out
+}
+
+/** `atFeed` less {@link FEED_SLIPPAGE_BPS}; throws when the pool's `quoted` is under it. */
+export function feedBound(quoted: bigint, atFeed: bigint): bigint {
+  const minOut = bufferedMinOut(atFeed, FEED_SLIPPAGE_BPS)
+  if (quoted < minOut) throw new FeedBoundError(quoted, minOut)
+  return minOut
 }
 
 /** The position's feed and path, which the conversion needs. */
@@ -77,37 +104,20 @@ export const uniswapV3Conversion: ConversionAdapter = {
       out: { ...back, hops: [...back.hops, { fee: EXIT_POOL_FEE, tokenOut: psm.stable }] as const },
     }
     const unit = 10n ** BigInt(decimals)
-    const swap = async ({ tokenIn, hops }: Path, amount: bigint) => {
-      const packed = encodePacked(
-        ["address", ...hops.flatMap(() => ["uint24", "address"] as const)],
-        [tokenIn, ...hops.flatMap((hop) => [hop.fee, hop.tokenOut] as const)],
-      )
-      const [out] = await client.readContract({
-        address: UNISWAP_V3_QUOTER,
-        abi: quoterAbi,
-        functionName: "quoteExactInput",
-        args: [packed, amount],
-      })
-      return out
-    }
+    const swap = (path: Path, amount: bigint) => quoteExactInput(client, path, amount)
     const usdPerToken = async () =>
       (await readTokenPrice(client, { kind: "feed", feed, decimals })).usdPerToken
-    const bounded = (quoted: bigint, atFeed: bigint) => {
-      const minOut = bufferedMinOut(atFeed, FEED_SLIPPAGE_BPS)
-      if (quoted < minOut) throw new FeedBoundError(quoted, minOut)
-      return minOut
-    }
     const quotes = {
       async in(amount: bigint) {
         const [usdc, price] = await Promise.all([psmLeg.quote("in", amount), usdPerToken()])
         const out = await swap(paths.in, usdc.out)
-        const minOut = bounded(out, (usdc.out * psm.scale * unit) / price)
+        const minOut = feedBound(out, (usdc.out * psm.scale * unit) / price)
         const value = (out * price) / unit
         return { out, fee: amount > value ? amount - value : 0n, minOut }
       },
       async out(amount: bigint) {
         const [out, price] = await Promise.all([swap(paths.out, amount), usdPerToken()])
-        const minOut = bounded(out, (amount * price) / unit)
+        const minOut = feedBound(out, (amount * price) / unit)
         const worth = (out * unit) / price
         return { out, fee: amount > worth ? amount - worth : 0n, minOut }
       },
