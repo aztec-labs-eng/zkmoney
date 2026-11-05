@@ -682,6 +682,11 @@ export function l1Transport(config: WebWalletConfig, group?: IsolationGroup): Ht
 
 const groupTransports = new Map<string, HttpTransport>()
 
+/** The `fetch` for one L1 request made outside viem: on a group of its own in the Desktop build. */
+export function l1Fetch(): typeof fetch {
+  return groupsIsolated() ? groupFetch("l1") : fetch
+}
+
 /** The TEE registry reads' transport: unbatched under a 10 s bound outside the Desktop build. */
 export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
   return groupsIsolated() ? l1Transport(config) : http(config.l1RpcUrl, { timeout: 10_000 })
