@@ -399,7 +399,7 @@ export function OldVersionWithdrawScreen() {
   const notes = [
     ...(missing
       ? [
-          "The refund couldn't find some of your payment links. Contact support before you clear this browser's data.",
+          "The refund couldn't find some of your payment links. Don't clear this browser's data. It still holds them.",
         ]
       : []),
     ...(funds?.savingsFailed ? ["Couldn't check Savings. Try again later."] : []),

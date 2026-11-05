@@ -57,7 +57,8 @@ export default {
     "This wallet is still looking up this deposit's details. Try again once it has them.",
   "recovery.strandedEmpty": "This deposit address no longer holds any {symbol}.",
   "recovery.noEth": "This deposit address holds no ETH. It may already have been recovered.",
-  "recovery.ethUnsupported": "This deposit address cannot recover ETH. Contact support to move it.",
+  "recovery.ethUnsupported":
+    "This deposit address can't recover ETH. The ETH stays at the address.",
   "recovery.wrongChain": "Switch to the deposit's original chain before recovery",
   "recovery.destinationMissing":
     "Enter the Ethereum address that should receive the recovered funds.",
