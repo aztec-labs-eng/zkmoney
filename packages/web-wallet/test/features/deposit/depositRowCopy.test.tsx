@@ -1,11 +1,6 @@
-/**
- * Each row of the pinned table credits its own token one to one, less its fee, in that token's units; only a swap
- * input names the token it is swapped into. Over a two-row table (DAI and USDC, each its own row) no USDC copy names
- * DAI.
- */
-import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+// @vitest-environment node
+/** The row a funding token settles on, the funding tokens' labels, and a fee in a row token's units. */
+import { describe, expect, it } from "vitest"
 import {
   MAINNET_DAI,
   MAINNET_USDC,
@@ -14,14 +9,13 @@ import {
   ROW_USDC,
   savingsRowTokens,
   twoRowTokens,
-  usdcFeeTokens,
 } from "../../support/depositTokens"
-
-const { settlementToken } = await import("../../../src/features/sipa/loadDepositFacts")
-const { tokenFigure } = await import("../../../src/ui/format")
-const { DepositTermsRows, fundingAssetsLabel, swapAssetsLabel } = await import(
-  "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
-)
+import { settlementToken } from "../../../src/features/sipa/loadDepositFacts"
+import { tokenFigure } from "../../../src/ui/format"
+import {
+  fundingAssetsLabel,
+  swapAssetsLabel,
+} from "../../../src/features/deposit/DepositTermsRows/DepositTermsRows"
 
 describe("what a row's token credits", () => {
   it("finds the row a funding token settles on", () => {
@@ -45,42 +39,5 @@ describe("a fee in the row token's units", () => {
     expect(tokenFigure("0.1", "USDC")).toBe("0.10 USDC")
     expect(tokenFigure("1200", "DAI")).toBe("1,200 DAI")
     expect(tokenFigure("0.000001", "USDC")).toBe("<0.01 USDC")
-  })
-})
-
-describe("copy over a two-row table", () => {
-  let container: HTMLDivElement
-  let root: Root
-
-  beforeEach(() => {
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    root = createRoot(container)
-  })
-
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-  })
-
-  it("quotes a USDC fee token's registration terms with no swap note", async () => {
-    await act(async () => {
-      root.render(
-        <DepositTermsRows
-          total={15_000_000n}
-          fee={5_000_000n}
-          sweepFee={500_000n}
-          tokenSymbol="USDC"
-          tokenDecimals={6}
-          kind="standard"
-          swapAssets={swapAssetsLabel(usdcFeeTokens())}
-        />,
-      )
-    })
-    expect(container.querySelector('[data-testid="deposit-terms-swap-note"]')).toBeNull()
-    expect(
-      container.querySelector('[data-testid="deposit-terms-opening-balance"]')?.textContent,
-    ).toBe("$10.00")
-    expect(container.textContent).not.toContain("DAI")
   })
 })

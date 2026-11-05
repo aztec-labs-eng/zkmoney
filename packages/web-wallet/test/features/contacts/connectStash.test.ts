@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ERR_INVALID,
   ERR_TAG_MISMATCH,
@@ -12,10 +12,12 @@ import {
   confirmConnect,
   hasConnectStash,
   previewConnect,
+  stashInboundConnect,
   stashToPayload,
   takeConnectStash,
   type ConnectStash,
 } from "../../../src/features/contacts/connectReceive"
+import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 
 /* ----------------------------- fixtures / fakes ---------------------------- */
@@ -89,6 +91,27 @@ describe("connect stash (AE6)", () => {
   it("rebuilds a scan payload the shared parser re-validates", () => {
     const stash: ConnectStash = { hash: "#pkt" }
     expect(stashToPayload(stash)).toBe("https://zk.money/connect#pkt")
+  })
+})
+
+describe("stashInboundConnect", () => {
+  afterEach(() => {
+    sessionStorage.clear()
+    history.replaceState(null, "", "/")
+  })
+
+  it("stashes the tab's /connect fragment and drops it from the URL, keeping the query", () => {
+    history.replaceState(null, "", `/connect?ref=qr#${packet()}`)
+    stashInboundConnect()
+    expect(location.pathname + location.search + location.hash).toBe("/connect?ref=qr")
+    expect(takeConnectStash(tabStash)).toEqual({ hash: `#${packet()}` })
+  })
+
+  it("leaves any other URL and the stash alone", () => {
+    history.replaceState(null, "", "/contacts#section")
+    stashInboundConnect()
+    expect(location.hash).toBe("#section")
+    expect(hasConnectStash(tabStash)).toBe(false)
   })
 })
 

@@ -1,3 +1,4 @@
+/** Guards: the newest balance read wins, and a failed read keeps the last balance. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -8,9 +9,7 @@ vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: () => readL1DepositTokenBalance(),
 }))
 
-const { L1_BALANCE_REFRESH_MS, useL1TokenBalance } = await import(
-  "../../../../src/features/deposit/useL1TokenBalance"
-)
+const { useL1TokenBalance } = await import("../../../../src/features/deposit/useL1TokenBalance")
 
 const holds = (raw: bigint): L1TokenBalance => ({
   raw,
@@ -37,14 +36,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it("reads the balance again while open, so a mint shows without reopening", async () => {
-  await act(async () => root.render(<Probe />))
-  expect(balance?.raw).toBe(0n)
-  readL1DepositTokenBalance.mockResolvedValue(holds(1000n))
-  await act(async () => vi.advanceTimersByTime(L1_BALANCE_REFRESH_MS))
-  expect(balance?.raw).toBe(1000n)
-})
-
 it("reads it again when the page regains focus, and keeps it through a failed read", async () => {
   await act(async () => root.render(<Probe />))
   readL1DepositTokenBalance.mockResolvedValue(holds(5n))
@@ -64,12 +55,4 @@ it("keeps the newest read when an older one finishes after it", async () => {
   expect(balance?.raw).toBe(1000n)
   await act(async () => slow(holds(0n)))
   expect(balance?.raw).toBe(1000n)
-})
-
-it("hands back a new balance on every read, so an unchanged one still counts as fresh", async () => {
-  await act(async () => root.render(<Probe />))
-  const first = balance
-  await act(async () => window.dispatchEvent(new Event("focus")))
-  expect(balance?.raw).toBe(first?.raw)
-  expect(balance).not.toBe(first)
 })

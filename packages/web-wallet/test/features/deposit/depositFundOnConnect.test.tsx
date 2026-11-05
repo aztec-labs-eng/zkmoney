@@ -1,8 +1,4 @@
-/**
- * A funding click made while disconnected is held until the wallet picker answers. The picker only
- * reports through the account it produces, so the hold has to end with the picker: a dismissed or
- * failed attempt must not turn a wallet that connects later, on its own, into an open funding sheet.
- */
+/** Guard: a funding click held across the wallet picker opens one sheet, only for that click. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
