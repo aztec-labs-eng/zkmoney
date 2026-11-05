@@ -1,4 +1,4 @@
-import { pollAfter } from "@obsidion/core/cadence"
+import { pollAfter, pollMark } from "@obsidion/core/cadence"
 import { logger } from "../utils/logger"
 import type { Database } from "./database"
 import { bestEffort, WalletError } from "./errors"
@@ -166,14 +166,15 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
   /**
    * The next run after `ms`. A cadence is a poll on outside state: it waits as every poll does
    * (`@obsidion/core/cadence`), so the environment may shorten it or run it on a change. A backoff is not a poll
-   * and keeps its own timer.
+   * and keeps its own timer. A cadence given the {@link pollMark} its run began at also runs at once on a wake that
+   * came during the run, which no wait was there to hear.
    */
-  const schedule = (slot: Slot, ms: number | undefined, cadence = false) => {
+  const schedule = (slot: Slot, ms: number | undefined, cadence = false, since?: number) => {
     slot.cancel?.()
     slot.cancel = undefined
     if (ms === undefined) return
     if (cadence) {
-      slot.cancel = pollAfter(ms, () => go(slot, false))
+      slot.cancel = pollAfter(ms, () => go(slot, false), since)
       return
     }
     const timer = setTimeout(() => go(slot, false), ms)
@@ -223,6 +224,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (!values) return
     slot.values = values
     schedule(slot, undefined)
+    const began = pollMark()
     const run = (slot.run = new AbortController())
     const waiters = slot.waiters.splice(0)
     const release = () => {
@@ -253,7 +255,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     slot.rerun = false
     if (!holds(slot)) return
     if (again) return go(slot)
-    schedule(slot, delay, cadence)
+    schedule(slot, delay, cadence, began)
   }
 
   const go = (slot: Slot, woken = true) => {

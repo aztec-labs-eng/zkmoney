@@ -13,6 +13,7 @@ import {
   type Task,
   type TaskSpec,
 } from "../../src/engine/runtime"
+import { configurePolling, wakePolls } from "@obsidion/core/cadence"
 import { memoryStore } from "../../src/engine/store"
 import { flush, later } from "./taskTable"
 
@@ -180,6 +181,25 @@ describe("task runtime", () => {
     expect(run).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(3)
+  })
+
+  it("runs again at once on a signalled wake that came while its cadence run was in flight", async () => {
+    configurePolling({ signalled: true })
+    try {
+      const runs: ReturnType<typeof gate>[] = []
+      const run = () => (runs.push(gate()), runs[runs.length - 1].opened)
+      start([t({ every: 5_000, run })])
+      await flush()
+      wakePolls()
+      runs[0].open()
+      await flush()
+      expect(runs).toHaveLength(2)
+      runs[1].open()
+      await flush()
+      expect(runs).toHaveLength(2)
+    } finally {
+      configurePolling({})
+    }
   })
 
   it("backs off a failed run, however short the delay the clean ones return", async () => {

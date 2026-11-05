@@ -2,7 +2,13 @@
 // signalled poll waits for each run, so a test world that signals a change sees what the poll did with it.
 import assert from "node:assert/strict"
 import { afterEach, test } from "node:test"
-import { configurePolling, pollEvery, wakePolls } from "../../dist/cadence/index.js"
+import {
+  configurePolling,
+  pollAfter,
+  pollEvery,
+  pollMark,
+  wakePolls,
+} from "../../dist/cadence/index.js"
 
 const tick = (ms) => new Promise((done) => setTimeout(done, ms))
 afterEach(() => configurePolling({}))
@@ -36,4 +42,15 @@ test("a signalled poll runs again only once its run settles", async () => {
   await tick(10)
   assert.equal(started, 2)
   stop()
+})
+
+test("a signalled pollAfter runs at once on a wake that came after its mark, before it began to wait", async () => {
+  configurePolling({ signalled: true })
+  const mark = pollMark()
+  wakePolls()
+  let ran = 0
+  pollAfter(20, () => ran++, mark)
+  pollAfter(20, () => ran++, pollMark())
+  await tick(10)
+  assert.equal(ran, 1)
 })

@@ -81,10 +81,19 @@ export function pollWait(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** Runs `fn` once after {@link pollMs}(`ms`), or at once on {@link wakePolls}. Returns the cancel. */
-export function pollAfter(ms: number, fn: () => void): () => void {
+/** How many wakes have come: a {@link pollAfter} given it as `since` runs at once if one came after. */
+export function pollMark(): number {
+  return wakes
+}
+
+/**
+ * Runs `fn` once after {@link pollMs}(`ms`), or at once on {@link wakePolls}, or at once if a wake came after the
+ * {@link pollMark} `since` (one that came while the caller was busy). Returns the cancel.
+ */
+export function pollAfter(ms: number, fn: () => void, since?: number): () => void {
   const cancelled = new AbortController()
-  void pollWait(ms, cancelled.signal).then(() => {
+  const missed = since !== undefined && since !== wakes
+  void (missed ? Promise.resolve() : pollWait(ms, cancelled.signal)).then(() => {
     if (!cancelled.signal.aborted) fn()
   })
   return () => cancelled.abort()

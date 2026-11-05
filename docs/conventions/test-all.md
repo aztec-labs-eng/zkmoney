@@ -154,7 +154,8 @@ The PXE and kv-store patches these rely on change nothing unless a test sets the
 
 Every wait on outside state goes through `@obsidion/core/cadence`. In an E2E world each page's
 polls wait for the world's signal, sent whenever its chains move, instead of a live network's
-interval; on a live network every poll keeps its interval.
+interval; on a live network every poll keeps its interval. With no timer behind them, a signal that
+comes while a poll or a task is running is kept, and starts its next run as soon as this one ends.
 
 ## One test on its own
 
