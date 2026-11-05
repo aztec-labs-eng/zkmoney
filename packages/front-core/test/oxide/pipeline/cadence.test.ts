@@ -49,6 +49,19 @@ describe("the overdue republish", () => {
     expect((await w.get(sipa.address))?.broadcast?.state).toBe("landed")
   })
 
+  it("owes nothing in a pass over another account's history, and leaves the ask for one that can", async () => {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 2 * HOUR })
+    w.pay(sipa.address, ONE)
+
+    expect(await w.scan({ republishes: false })).toMatchObject({ republished: 0 })
+    const held = await w.get(sipa.address)
+    expect(held?.broadcast).toBeUndefined()
+    expect(held?.republishAskedAt).toBeUndefined()
+    expect(await w.scan()).toMatchObject({ republished: 1 })
+  })
+
   it("asks once a day for an address with nothing to rebuild, owing nothing", async () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)

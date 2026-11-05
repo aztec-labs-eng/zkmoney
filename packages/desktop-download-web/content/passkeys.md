@@ -21,15 +21,18 @@ zk.money works with a passkey saved in:
 - iCloud Keychain (Apple Passwords)
 - Google Password Manager
 - 1Password
+- Windows Hello, in Chrome on Windows 11 where **This computer** names it
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
   account name on the sign-in screen: it does not appear under **Show passkeys**)
 
-It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
-zk.money has not tested that they give the same secret key on every device, and a secret key that
-changes would lock you out of your wallet.
+It refuses other passkey managers, such as Bitwarden, Proton Pass or LastPass, and Windows Hello in
+other browsers. zk.money has not tested that they give the same secret key on every device, and a
+secret key that changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
-security key holds the only copy: lose the key and you lose the wallet.
+security key or Windows Hello holds the only copy: lose the key, or reset or replace the computer,
+and you lose the wallet unless you have added a backup passkey. Add one in
+**Settings > Passkeys > Add a backup passkey**.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -43,11 +46,14 @@ places this browser can use. Pick one, then choose **Continue**:
   1Password.
 - **This computer** (**This Mac** on a Mac), a password manager on the computer itself where
   zk.money knows it reads the passkey right: Google Password Manager in Chrome (on Windows, a Mac or
-  Linux, signed in to your Google account), or Apple Passwords on a Mac on macOS 15 or later, in
-  Chrome, Edge, Brave, Safari 26.4 or later or Firefox 153 or later. On a Mac where the sheet shows
-  no **1Password** option, it also names 1Password: the Mac asks where to save the passkey, and the
-  1Password app can take it there. If a password manager's extension pops up, dismiss it and use
-  the browser's own prompt.
+  Linux, signed in to your Google account), Windows Hello in Chrome on Windows 11 where the option
+  names it, or Apple Passwords on a Mac on macOS 15 or later, in Chrome, Edge, Brave, Safari 26.4 or
+  later or Firefox 153 or later. Windows Hello keeps your passkey on that computer only: open
+  **About Windows Hello** under the option first. On Windows 10, Windows Hello gives zk.money no
+  key, so pick Google Password Manager when Chrome asks where to save the passkey. On a Mac where
+  the sheet shows no **1Password** option, it also names 1Password: the Mac asks where to save the
+  passkey, and the 1Password app can take it there. If a password manager's extension pops up,
+  dismiss it and use the browser's own prompt.
 - **Your phone**: the browser shows a QR code. Scan it with your phone to save the passkey there.
 - **Security key**: a YubiKey 5, Trezor or Ledger you plug in or tap. Open **About security keys**
   under it first: the key keeps the only copy of your passkey.
@@ -129,7 +135,9 @@ the wallet. Use a password manager that syncs, or a security key.
 ### <span id="no-key"></span>"Try a different passkey manager"
 
 Your passkey manager did not give zk.money your secret key. Use another one from
-[Which passkeys work](#which-passkeys-work).
+[Which passkeys work](#which-passkeys-work). If Windows Hello made the passkey, it needs Windows 11
+with the February 2026 update or later: install updates in **Settings > Windows Update**, restart,
+and try again.
 
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 

@@ -63,6 +63,8 @@ import {
   bridgeItemTime,
   depositExitOffer,
   depositRowPayment,
+  isMoveFromPrevious,
+  isWaitingAtPrevious,
   isSavingsMoveSettled,
   migrationAmounts,
   neverCreditsL2,
@@ -139,7 +141,10 @@ export interface FeedContext {
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** A rotated wallet's previous account; deposits to it show on its own Home line. */
+  /**
+   * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
+   * waiting there, which the Passkeys panel's check finds.
+   */
   previousAccount?: string
 }
 
@@ -409,6 +414,7 @@ function txItems(
   directory: TxContactDirectory,
   funded: ReadonlySet<string>,
   nowSec: number,
+  previousAccount: string | undefined,
 ): FeedItem[] {
   // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
@@ -420,6 +426,7 @@ function txItems(
     .filter(isVisible)
     .filter((tx) => !isLinkFunding(tx, funded))
     .filter((tx) => tx.action !== "receive" || !tx.txHash || !paidByLink.has(lower(tx.txHash)))
+    .filter((tx) => !isMoveFromPrevious(tx, previousAccount))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
       // A created link's row with no link record: one an older build never finished.
@@ -664,6 +671,7 @@ function depositItems(
     registration: registrationFor(ctx.registrations, record.sipaAddress),
     now: sources.now,
   })
+  if (isWaitingAtPrevious(record, ctx.previousAccount, offer)) return []
   const subline = sipaReasonShown(processing, record, sources.now)
     ? { reason: processing.reason.kind }
     : offer?.waiting
@@ -865,7 +873,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const items: FeedItem[] = [
     ...requestItems(sources.requests, rows, deposits, directory, ctx, now, paidBy),
     ...linkItems(links, ops, statusByHash, { now }, ctx),
-    ...txItems(rows, sources.requests, directory, funded, clockSec),
+    ...txItems(rows, sources.requests, directory, funded, clockSec, ctx.previousAccount),
     ...upgradeRuns.map(
       (run): FeedItem => ({
         kind: "upgrade",

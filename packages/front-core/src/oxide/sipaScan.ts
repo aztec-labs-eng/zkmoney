@@ -221,6 +221,11 @@ export interface SipaScanDeps {
    * look-back. Without it those scans take the look-back, which misses an older deposit.
    */
   historyStartBlock?: (head: bigint) => Promise<bigint>
+  /**
+   * False for a pass over another account's history: it owes no broadcast again, so a claimed SIPA
+   * paid again stays claimed for a pass that can owe it.
+   */
+  republishes?: boolean
   /** Ends the pass at its next step, before it commits. */
   signal?: AbortSignal
 }
@@ -1595,6 +1600,7 @@ async function scanOne(due: DueScan): Promise<void> {
       result.recoverable += 1
     } else if (paidAgain) {
       // The record keeps its claim until it can owe the broadcast again: the two commit together.
+      if (deps.republishes === false) return
       const sinceBlock = await republishFrom(run)
       if (sinceBlock === undefined) return
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned, ...reopened })
@@ -1841,7 +1847,7 @@ async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
  */
 async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
   const record = deps.store.get(sipa)
-  if (!record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
+  if (deps.republishes === false || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
   const sinceBlock = await republishFrom(run)
   if (sinceBlock === undefined) return
