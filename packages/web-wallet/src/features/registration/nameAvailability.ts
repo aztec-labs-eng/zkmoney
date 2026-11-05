@@ -1,5 +1,4 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import { useEffect, useState } from "react"
 import {
   AccountServiceClient,
   composeWireNameHash,
@@ -13,9 +12,9 @@ import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import type { SignupStash } from "./signupStash"
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
-export type RouteNameGrant = { handle: string; token: string }
 
 /** The probe cannot identify a reservation holder. */
 export function nameIsUnavailable(
@@ -140,65 +139,55 @@ export function nameCheck(key: ReadonlyStore<NameKey | undefined>) {
     },
   }
 }
-type StoredNameCheck = NameCheck & { handle: string | null; grantToken?: string }
+
+/** A tag step's field: what is typed, its folded tag, the route grant for it, and its check. */
+export type TagField = NameCheck & { typed: string; handle: string | null; grantToken?: string }
 
 /**
- * Debounced probe of the tag being typed. `checking` covers the debounce and the request together,
- * so the caller shows one uninterrupted spinner rather than blinking between the two; `status`
- * stays "unknown" until an answer lands. The cleanup drops both the pending debounce and a reply
- * that arrives after the tag moved on.
+ * The tag field over what is typed. A stashed grant rides along for the route's own tag, and the
+ * tag is probed while `probing` holds of `state`.
  */
-export function useNameAvailability(
-  handle: string,
-  enabled: boolean,
-  grantToken?: string,
-): NameCheck {
-  const [check, setCheck] = useState<StoredNameCheck>({
-    handle: null,
-    status: "unknown",
-    checking: false,
-    grantValid: false,
-    grantBound: false,
+export function tagField<S>(
+  typed: ReadonlyStore<string>,
+  { signup, routeHandle }: { signup: Pick<SignupStash, "state">; routeHandle?: string },
+  state: ReadonlyStore<S>,
+  probing: (state: S) => boolean,
+) {
+  const entry = derived([typed, signup.state], (text, { grant }) => {
+    const handle = normalizeTag(text)
+    const routed = handle !== null && handle === routeHandle && grant?.handle === handle
+    return { typed: text, handle, grantToken: routed ? grant.token : undefined }
   })
-  useEffect(() => {
-    if (!enabled || normalizeTag(handle) === null) {
-      setCheck({
-        handle: null,
-        status: "unknown",
-        checking: false,
-        grantValid: false,
-        grantBound: false,
-      })
-      return
-    }
-    setCheck({
-      handle,
-      grantToken,
-      status: "unknown",
-      checking: true,
-      grantValid: false,
-      grantBound: false,
-    })
-    let live = true
-    const timer = setTimeout(() => {
-      void probeNameAvailability(handle, grantToken).then((result) => {
-        if (live) setCheck({ handle, grantToken, ...result, checking: false })
-      })
-    }, DEBOUNCE_MS)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [handle, enabled, grantToken])
-  if (!enabled || normalizeTag(handle) === null)
-    return { status: "unknown", checking: false, grantValid: false, grantBound: false }
-  // A seeded tag and a just-edited tag must wait even before the effect schedules their probe.
-  if (check.handle !== handle || check.grantToken !== grantToken)
-    return { status: "unknown", checking: true, grantValid: false, grantBound: false }
-  return {
-    status: check.status,
-    checking: check.checking,
-    grantValid: check.grantValid,
-    grantBound: check.grantBound,
-  }
+  const names = nameCheck(
+    derived([entry, state], ({ handle, grantToken }, s) =>
+      handle !== null && probing(s) ? { handle, grantToken } : undefined,
+    ),
+  )
+  const field = derived([entry, names.check], (e, check): TagField => ({ ...e, ...check }))
+  return { field, start: names.start }
+}
+
+export interface TagRule {
+  resuming: boolean
+  boundGrantOwner: boolean
+  /** The step's payment cannot cover the account yet. */
+  held?: boolean
+}
+
+/**
+ * What a tag step offers on its field. The probe knows a tag is held, never by whom: a resume may
+ * continue through its own hold, and only a live route grant through the blocklist.
+ */
+export function tagSubmit(
+  { handle, grantToken, status, checking, grantValid, grantBound }: TagField,
+  { resuming, boundGrantOwner, held = false }: TagRule,
+) {
+  const recoverBoundGrant = Boolean(grantToken && grantBound && !boundGrantOwner)
+  const allowBlocked = Boolean(grantToken && (grantValid || (grantBound && boundGrantOwner)))
+  const grantUnverified = Boolean(grantToken && status === "unknown" && !checking)
+  const taken = nameIsUnavailable(status, { resuming, allowBlocked })
+  const valid = handle !== null
+  const submittable =
+    valid && (!taken || recoverBoundGrant) && !checking && !grantUnverified && !held
+  return { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable }
 }

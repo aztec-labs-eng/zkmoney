@@ -94,7 +94,7 @@ import {
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { runUserFlow } from "../../provingGate"
 import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
-import { drawTag, routeGrantIsCurrent } from "../../registration/nameAvailability"
+import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
@@ -344,6 +344,21 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
   })
   const dispatch = (event: SignupEvent) => state.set(signupTransition(state.get(), event))
   const s = () => state.get()
+
+  /** The tag step's field, or the invitation's, which shows without a draw or a fresh start. */
+  const typed = memoryStore(
+    normalizeTag(fromPaylink ? s().handle : routeHandle ?? openRecord?.tag ?? "") ?? "",
+  )
+  const tagInput = tagField(typed, { signup, routeHandle }, state, ({ step }) =>
+    step === "invite" ? !draftTag && !freshStart : step === "tag",
+  )
+  /** A return to the tag step shows the tag the signup holds, as the step's first showing does. */
+  let shownStep = s().step
+  const reseedTag = () => {
+    const { step, handle } = s()
+    if (step === "tag" && shownStep !== "tag") typed.set(handle)
+    shownStep = step
+  }
 
   /** Each command's abort: a newer run of it, the user's cancel, or the screen leaving ends it. */
   let invite = new AbortController()
@@ -1530,6 +1545,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
 
   return {
     state: state.readonly,
+    tagField: tagInput.field,
+    typeTag: (raw: string) => typed.set(raw.replace(/^@/, "").toLowerCase()),
     fromPaylink,
     freshStart,
     returning: freshStart && hasOpeningBreadcrumb(session.device.get().passkeyMap, config.rpId),
@@ -1558,6 +1575,8 @@ export function openSignupFlow(deps: SignupDeps, live: () => SignupInputs) {
       const stopState = state.subscribe(react)
       watching = undefined
       react()
+      tagInput.start(signal)
+      signal.addEventListener("abort", state.subscribe(reseedTag))
       // One start per tab; a ticket signup's is the link page's to report.
       if (!fromPaylink && firstInTab("onboarding_started")) {
         io.landing("signup")

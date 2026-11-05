@@ -218,7 +218,7 @@ export function OnboardingScreen({
   const next = useNextRoute()
   const config = getConfig()
   const rendered = useSession()
-  const { signup, pastUser, device } = rendered
+  const { pastUser, device } = rendered
   const obsidionWallet = useResource(rendered.wallet)
   const { gate, state: gateState, cancel: cancelGate, dismiss: dismissGate } = useCeremonyGate()
   // The paylink's hooks below fill in the ticket signup's hold and speed.
@@ -243,11 +243,7 @@ export function OnboardingScreen({
   const s = useStore(flow.state)
   const { step, handle } = s
   const busy = s.busy > 0
-  // A route grant keeps the link here; the flow's check drops one that is spent.
-  useStore(signup.state)
-  const routeGrantToken = routeHandle ? signup.grantToken(routeHandle) : undefined
-  const routeGrant =
-    routeHandle && routeGrantToken ? { handle: routeHandle, token: routeGrantToken } : undefined
+  const tagField = useStore(flow.tagField)
   const boundGrant = (tag: string) =>
     flow.enterGo(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
@@ -911,11 +907,11 @@ export function OnboardingScreen({
             senderTag: ticketStash?.senderTag,
             paid: ticketStash?.paid,
           }}
-          initialHandle={handle || undefined}
+          tagField={tagField}
+          onType={flow.typeTag}
           busy={s.inviteBusy}
           notice={inviteNotice}
           resuming={resuming || flow.leftoverTag !== undefined}
-          grant={routeGrant}
           boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}
           split={ticketRows}
@@ -1188,12 +1184,11 @@ export function OnboardingScreen({
         />
       ) : (
         <InvitationStep
-          initialHandle={routeHandle ?? flow.openRecord?.tag ?? undefined}
+          tagField={tagField}
+          onType={flow.typeTag}
           busy={s.inviteBusy}
           header={inviteHeader}
           notice={step === "invite" ? inviteNotice : undefined}
-          checkAvailability={step === "invite"}
-          grant={routeGrant}
           resuming={resuming}
           boundGrantOwner={flow.boundGrantOwner()}
           onBoundGrant={boundGrant}
