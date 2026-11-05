@@ -223,15 +223,14 @@ const WINDOWS_HELLO_NO_PRF =
   "February 2026 update or later. "
 
 /** "This device": the same branch answers a laptop's extension and an Android phone's app. */
+// Proposed copy, pending review.
 const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
 
-/**
- * An assertion names no provider, so an iPhone that returned no key gets this as advice: Proton
- * Pass's iPhone app is the one admitted manager that never returns key material.
- */
+/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
+// Proposed copy, pending review.
 const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in on ` +
-  "the computer or Android phone that made it."
+  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
+  "on the computer or Android phone that made it."
 
 function noPrfLead(manager: LocalManager | undefined): string {
   if (manager === "windows_hello") return WINDOWS_HELLO_NO_PRF
@@ -244,9 +243,7 @@ export class NoPrfError extends PasskeyPolicyError {
   /** The laptop manager a creation's answer named; a sign-in names none. */
   readonly manager?: LocalManager
 
-  constructor(
-    options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {},
-  ) {
+  constructor(options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {}) {
     super(
       noPrfLead(options.manager) +
         (options.localManagers
@@ -294,6 +291,7 @@ function unsupportedProviderMessage(
     return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
   }
   if (options.providerName === PROTON_PASS && options.userAgent?.osFamily === "ios") {
+    // Proposed copy, pending review.
     return (
       `${PROTON_PASS}'s iPhone app can't protect a wallet: it doesn't return the key a wallet ` +
       `needs. Try again with iCloud Keychain or 1Password. If ${PROTON_PASS} kept a zk.money ` +
@@ -302,6 +300,7 @@ function unsupportedProviderMessage(
   }
   // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
   if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
+    // Proposed copy, pending review.
     return (
       `${PROTON_PASS} answered, but only the sheet's ${PROTON_PASS} option can save a wallet ` +
       `passkey there. ${tryAgainLocally(options.localManagers)}`

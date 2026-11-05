@@ -32,9 +32,8 @@ import {
  * admitted on every row through its browser extension, measured with key material in Chrome on a
  * Mac; only a request that opted into the wrapper the page-start lock kept aside reaches the
  * extension, so the sheet offers it where that wrapper is kept. Firefox prints the wrapper as a
- * named native, nothing is kept, and its rows ship Proton withdrawn. Proton's iPhone app returns no
- * key material, so a Proton account is reminded to add a backup. The sheet decides where it opens;
- * the row only says what is admitted.
+ * named native, nothing is kept, and its rows ship Proton withdrawn. The sheet decides where it
+ * opens; the row only says what is admitted.
  */
 
 export type LocalManager = "apple" | "gpm" | "windows_hello" | "1password" | "proton"

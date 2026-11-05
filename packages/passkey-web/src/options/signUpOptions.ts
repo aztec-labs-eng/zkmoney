@@ -23,7 +23,7 @@ export type SignUpOption = {
   keyWarning?: KeyWarning
   /** On This computer where the row admits Windows Hello, which keeps the only copy too. */
   helloWarning?: HelloWarning
-  /** On Proton Pass, whose synced copy on an iPhone opens no wallet. */
+  /** On Proton Pass. */
   protonWarning?: ProtonWarning
   /** The managers behind this option; an early pick is re-checked against it. */
   supported: readonly string[]
@@ -244,10 +244,10 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
       (offersOnePassword
         ? "1password"
         : offersProton
-          ? "proton"
-          : own.length > 0
-            ? "computer"
-            : anotherDevice)
+        ? "proton"
+        : own.length > 0
+        ? "computer"
+        : anotherDevice)
 
   // The re-open line follows the option the sheet opens on, not the one asked for, and offers the
   // phone only where the sheet has one to offer.

@@ -130,7 +130,9 @@ const firefox = (version: string) =>
   parseUserAgent({
     userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${version}) Gecko/20100101 Firefox/${version}`,
   })
-/** The other-Chromium row of Windows or Linux: the extensions alone, Chrome tipped while it has GPM. */
+/**
+ * The other-Chromium row of Windows or Linux: the extensions alone, Chrome tipped while it has GPM.
+ */
 const extensionsOn = (
   os: "windows" | "linux",
   withdrawn: LocalManager[] = [],
@@ -143,7 +145,10 @@ const extensionsOn = (
   withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
-/** Firefox's row of Windows or Linux with nothing withdrawn: the extensions alone, Chrome tipped while it has GPM. */
+/**
+ * Firefox's row of Windows or Linux with nothing withdrawn: the extensions alone, Chrome tipped
+ * while it has GPM.
+ */
 const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
   local: true,
   os,

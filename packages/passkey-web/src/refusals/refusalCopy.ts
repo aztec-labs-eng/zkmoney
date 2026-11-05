@@ -362,10 +362,10 @@ export const SIGN_UP_SHEET_COPY = {
     label: "1Password",
     description: "Saved by the 1Password extension in this browser",
   },
+  // Proposed: the Proton Pass option and its warning.
   proton: {
     label: "Proton Pass",
     description: "Saved by the Proton Pass extension in this browser",
-    /** Its iPhone app returns no key, so the synced passkey opens the wallet off an iPhone only. */
     warning: {
       label: "About Proton Pass",
       note:

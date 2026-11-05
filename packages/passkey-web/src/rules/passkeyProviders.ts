@@ -167,6 +167,7 @@ export const LOCAL_MANAGER_NAMES: Readonly<Record<LocalManager, string>> = {
   "gpm": "Google Password Manager (sign in to Chrome first)",
   "windows_hello": WINDOWS_HELLO,
   "1password": "1Password",
+  // Proposed copy, pending review.
   "proton": `${PROTON_PASS} (its browser extension, where the sheet offers it)`,
 }
 
@@ -214,8 +215,8 @@ export function localProviderVerdict(
  * that names it: the whole row is handed down for every local pick, and the extension answers that
  * pick alone. On a phone, the device's own Proton Pass on every known OS but iOS, whose app returns
  * no key material. Never over QR, and never on a build that withdraws it. The backup table admits
- * an unknown OS; a first passkey does not, since nothing downstream can catch a wrong binding before
- * the account exists.
+ * an unknown OS; a first passkey does not, since nothing downstream can catch a wrong binding
+ * before the account exists.
  */
 export function protonPassAdmitted(input: {
   posture: DevicePosture
@@ -233,9 +234,9 @@ export function protonPassAdmitted(input: {
 }
 
 /**
- * Whether a passkey under this id keeps the wallet within one device's reach although it syncs:
- * Proton Pass's iPhone app returns no key material, so Home reminds such an account to add a backup
- * as it reminds a security key's.
+ * Whether a passkey under this id keeps the wallet within one device's reach although it syncs
+ * (the iOS case in `protonPassAdmitted`), so Home reminds such an account to add a backup as it
+ * reminds a security key's.
  */
 export const semiDeviceBound = (aaguid: string | undefined): boolean =>
   aaguid?.toLowerCase() === PROTON_PASS_AAGUID

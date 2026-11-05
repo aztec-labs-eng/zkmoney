@@ -110,8 +110,8 @@ export type PasskeyCreationOptions = {
    */
   extensionAllowed?: true
   /**
-   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no row,
-   * so the driver refuses them here.
+   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no
+   * row, so the driver refuses them here.
    */
   withdrawnManagers?: readonly LocalManager[]
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
@@ -243,7 +243,9 @@ export async function runPasskeyCreation(
     // phone's route, and Proton Pass where its own rule says.
     const manager = localManagerFor(created.aaguid)
     const windowsHello =
-      !securityKey && localManagers?.includes("windows_hello") === true && manager === "windows_hello"
+      !securityKey &&
+      localManagers?.includes("windows_hello") === true &&
+      manager === "windows_hello"
     const proton =
       !securityKey &&
       manager === "proton" &&

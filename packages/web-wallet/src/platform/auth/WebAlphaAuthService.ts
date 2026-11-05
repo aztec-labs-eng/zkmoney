@@ -411,9 +411,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
   /**
    * The UI hints for a creation route: a phone opens the sheet on the QR flow, a security key names
    * itself so a manager's extension stands aside. This device takes `creationHintsFor`'s default,
-   * which names a key too, except where 1Password or Proton Pass was picked: their extensions answer
-   * only a request steered to this device alone. `creationHintsFor` adds the security-key hint where
-   * it must. A configuration that sends no hints (the browser tests) keeps sending none.
+   * which names a key too, except where 1Password or Proton Pass was picked: their extensions
+   * answer only a request steered to this device alone. `creationHintsFor` adds the security-key
+   * hint where it must. A configuration that sends no hints (the browser tests) keeps sending none.
    */
   private laptopHintsForRoute(
     route?: SignInRoute,
