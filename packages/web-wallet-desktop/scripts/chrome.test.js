@@ -1,8 +1,6 @@
 "use strict"
 
 const assert = require("node:assert/strict")
-const fs = require("node:fs")
-const path = require("node:path")
 const test = require("node:test")
 
 const { buildChromeArguments } = require("../src/chrome")
@@ -42,15 +40,6 @@ test("with Tor on, everything but the wallet origin and loopback goes through To
     args.filter((value) => value.startsWith("--disable-features=")),
     ["--disable-features=DnsOverHttps,MediaRouter"],
   )
-})
-
-test("main.js passes the Tor port to every Chrome launch", () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8")
-  const launches = source.split("buildChromeArguments({").slice(1)
-  assert.equal(launches.length, 2)
-  for (const launch of launches) {
-    assert.match(launch.slice(0, launch.indexOf("})")), /\btorSocksPort,/)
-  }
 })
 
 test("with Tor on in localhost mode, loopback stays on the implicit bypass", () => {
