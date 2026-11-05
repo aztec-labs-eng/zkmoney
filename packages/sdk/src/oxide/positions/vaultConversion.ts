@@ -6,7 +6,7 @@ import { getAddress, type Address, type PublicClient } from "viem"
 import { UnsupportedVaultPositionError } from "./vaultDeployment.js"
 import type { VaultMoveDirection } from "./vaultRoute.js"
 
-export type ConversionClient = Pick<PublicClient, "readContract">
+export type ConversionClient = Pick<PublicClient, "readContract" | "getBlock">
 
 /** What a conversion of an amount returns now, and the least its steps are built to accept. */
 export interface ConversionQuote {
@@ -40,6 +40,7 @@ export interface ConversionAdapter {
     client: ConversionClient,
     feature: MultiStepFeature,
     chainId: bigint,
+    position: PositionFeature,
   ): Promise<BoundConversion>
 }
 
@@ -70,7 +71,7 @@ export async function bindVaultConversion(
       `conversion ${position.conversion} has no route`,
     )
   }
-  return adapter.bind(client, args.feature, args.chainId).catch((error: unknown) => {
+  return adapter.bind(client, args.feature, args.chainId, position).catch((error: unknown) => {
     throw new UnsupportedVaultPositionError(
       position.id,
       error instanceof Error ? error.message : String(error),

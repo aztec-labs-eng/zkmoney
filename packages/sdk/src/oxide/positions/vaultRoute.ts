@@ -88,9 +88,16 @@ export function vaultMoveRoute(
   const { direction, minOut, conversionMinOut, recipientCommitment } = args
   const vault = { asset: deployment.vault.asset, share: deployment.vault.address }
   const { source, destination } = vaultMoveEnds(deployment, direction)
+  const isVault = deployment.kind === "vault"
   const steps = {
-    in: () => [...conversion.steps("in", conversionMinOut), erc4626.deposit({ vault, minOut })],
-    out: () => [erc4626.redeem({ vault, minOut }), ...conversion.steps("out", conversionMinOut)],
+    in: () => [
+      ...conversion.steps("in", conversionMinOut),
+      ...(isVault ? [erc4626.deposit({ vault, minOut })] : []),
+    ],
+    out: () => [
+      ...(isVault ? [erc4626.redeem({ vault, minOut })] : []),
+      ...conversion.steps("out", conversionMinOut),
+    ],
   }[direction]()
   const end = portalDeposit.deposit({
     portal: { address: destination.portal, asset: destination.token },
@@ -137,7 +144,15 @@ export function buildVaultMove(
   conversion: BoundConversion,
   args: VaultMoveArgs,
 ): VaultMove {
-  const { route, calls } = vaultMoveRoute(deployment, conversion, args)
+  return buildRouteWithdrawal(deployment, vaultMoveRoute(deployment, conversion, args), args)
+}
+
+/** The withdrawal that pays the executor to run `route`, under a move's tips and recovery. */
+export function buildRouteWithdrawal(
+  deployment: Pick<VaultRouteDeployment, "executor">,
+  { route, calls }: VaultMoveRoute,
+  args: Omit<VaultMoveArgs, keyof VaultMoveRouteArgs>,
+): VaultMove {
   const { operation } = buildMultiStepWithdrawal({
     from: args.from,
     executor: EthAddress.fromString(deployment.executor),

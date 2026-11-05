@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { PositionFeature } from "@obsidion/core/oxide"
 import { VAULT_CONVERSIONS } from "../../../src/oxide/positions/conversions/index.js"
-import { bindVaultConversion } from "../../../src/oxide/positions/vaultConversion.js"
+import {
+  bindVaultConversion,
+  vaultConversions,
+} from "../../../src/oxide/positions/vaultConversion.js"
 import { UnsupportedVaultPositionError } from "../../../src/oxide/positions/vaultDeployment.js"
 import { DAI, FEATURE, SKY_CONVERTER_ADAPTER, USDS, converterChain } from "./vaultFixtures.js"
 
@@ -39,8 +42,14 @@ describe("bindVaultConversion", () => {
       erc4626: FEATURE.adapters.erc4626,
       portalDeposit: FEATURE.adapters.portalDeposit,
     }
+    const none = bindVaultConversion(vaultConversions(), converterChain(), {
+      chainId: 1n,
+      feature: FEATURE,
+      position: position("None"),
+    })
     for (const [refused, reason] of [
-      [bind("UniswapV3"), "conversion UniswapV3 has no route"],
+      [none, "conversion None has no route"],
+      [bind("UniswapV3"), "names no priceFeed"],
       [bind("DaiUsds", { ...FEATURE, adapters }), "has no skyConverter adapter"],
     ] as const) {
       await expect(refused).rejects.toThrow(UnsupportedVaultPositionError)

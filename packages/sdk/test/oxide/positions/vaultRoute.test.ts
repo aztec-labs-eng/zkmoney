@@ -46,7 +46,12 @@ import {
   PSM,
   TOO_LONG,
   USDC_VAULT,
+  WETH_TOKEN,
+  ETH_POSITION,
+  FEATURE,
+  uniswapChain,
 } from "./vaultFixtures.js"
+import { uniswapV3Conversion } from "../../../src/oxide/positions/conversions/uniswapV3.js"
 
 const COMMITMENT = `0x00${"ab".repeat(31)}` as Hex
 const MIN_OUT = 99n * 10n ** 18n
@@ -149,6 +154,14 @@ describe("buildVaultMove", () => {
       expect(built.calls).toEqual(calls.map(([target, call]) => ({ target, call })))
     },
   )
+
+  it("routes a token position through its conversion alone", async () => {
+    const swaps = await uniswapV3Conversion.bind(uniswapChain(), FEATURE, 1n, ETH_POSITION)
+    const shape = (direction: VaultMoveDirection) =>
+      move(WETH_TOKEN, swaps, direction).calls.map((step) => step.call)
+    expect(shape("in")).toEqual(["psmBuyGem", "uniswapV3ExactIn", "portalDeposit"])
+    expect(shape("out")).toEqual(["uniswapV3ExactIn", "portalDeposit"])
+  })
 
   it("fails as the builders do on a vault that does not take the lane's token", () => {
     expect(() => move(USDS_VAULT, NONE, "in")).toThrow(`takes ${USDS}, but the lane holds ${DAI}`)

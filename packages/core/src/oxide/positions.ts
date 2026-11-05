@@ -48,6 +48,10 @@ export interface PositionFeature {
   main: OxideBridge
   /** Its `underlying` is the vault for kind `vault`, the token for kind `token`. */
   position: OxideBridge
+  /** A Chainlink-shaped USD feed for the position's asset, which bounds a swap's `minOut`. */
+  priceFeed?: string
+  /** A swap's pool hops to the asset, `<fee>(:<token>:<fee>)*`, read by its conversion. */
+  path?: string
 }
 
 export type PositionFeatureProblem =
@@ -58,6 +62,7 @@ export type PositionFeatureProblem =
   | "unknown-conversion"
   | "duplicate-feature"
   | "missing-executor"
+  | "unusable-variable"
 
 /** A feature left out, and why. `detail` names the role, contract or value at fault. */
 export interface RejectedPositionFeature {
@@ -78,6 +83,7 @@ export interface MultiStepFeatures {
 }
 
 const KIND_OF_ID = /^fea-([a-z0-9]+)-./
+const SWAP_PATH = /^\d+(:0x[0-9a-fA-F]{40}:\d+)*$/
 
 type Problem = Omit<RejectedPositionFeature, "id">
 
@@ -162,7 +168,22 @@ function readPosition(
   if (kind === "vault" && !hasExecutor) {
     return { problem: "missing-executor", detail: MULTI_STEP_PROJECT }
   }
-  return { id: feature.id, kind, conversion, main, position }
+  const { priceFeed, path } = feature.variables
+  if (priceFeed !== undefined && !isWellFormedNonZeroL1Address(priceFeed)) {
+    return { problem: "unusable-address", detail: "priceFeed" }
+  }
+  if (path !== undefined && !(typeof path === "string" && SWAP_PATH.test(path))) {
+    return { problem: "unusable-variable", detail: `path ${String(path)}` }
+  }
+  return {
+    id: feature.id,
+    kind,
+    conversion,
+    main,
+    position,
+    ...(priceFeed === undefined ? {} : { priceFeed }),
+    ...(path === undefined ? {} : { path }),
+  }
 }
 
 /**

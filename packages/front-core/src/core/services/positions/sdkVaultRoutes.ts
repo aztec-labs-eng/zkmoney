@@ -1,11 +1,11 @@
 import {
   bindVaultConversion,
   buildVaultMove,
-  erc4626Reader,
   findVaultMoveDeposit,
   quoteVaultMove,
   readVaultLimits,
   readVaultRouteDeployment,
+  shareReader,
 } from "@obsidion/sdk"
 import type { EthUsdSource } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
@@ -42,8 +42,7 @@ export function sdkVaultRoutes(l1: PositionsL1, eth: EthUsdSource): VaultRoutes 
     build: (route, args) => buildVaultMove(route.deployment, route.conversion, args),
     findDeposit: (route, args) => findVaultMoveDeposit(l1, route.deployment, args),
     limits: (route) => readVaultLimits(l1, route.deployment),
-    assetsOf: (route, shares) =>
-      erc4626Reader(l1, route.deployment.vault.address).convertToAssets(shares),
+    assetsOf: (route, shares) => shareReader(l1, route.deployment).convertToAssets(shares),
     token: async (address) => {
       const read = <F extends "symbol" | "decimals">(functionName: F) =>
         l1.readContract({ address, abi: erc20Abi, functionName })

@@ -4,7 +4,6 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge, PositionFeature } from "@obsidion/core/oxide"
 import type { Address, Hex, PublicClient } from "viem"
 import {
-  UnsupportedVaultPositionError,
   assertRouteOnFeature,
   readVaultRouteDeployment,
 } from "../../../src/oxide/positions/vaultDeployment.js"
@@ -50,10 +49,9 @@ describe("readVaultRouteDeployment", () => {
     expect(await read(fakeChain(), position())).toEqual(USDS_VAULT)
   })
 
-  it("refuses a token position", async () => {
-    const refused = read(fakeChain(), position({ kind: "token" }))
-    await expect(refused).rejects.toThrow(UnsupportedVaultPositionError)
-    await expect(refused).rejects.toThrow("not a vault")
+  it("reads a token position as its own asset, with no read", async () => {
+    const token = await read(fakeChain(), position({ kind: "token" }))
+    expect(token).toEqual({ ...USDS_VAULT, kind: "token", vault: { address: VAULT, asset: VAULT } })
   })
 })
 

@@ -12,7 +12,7 @@ export const LITE_PSM: Address = "0xf6e72Db5454dd049d0788e411b06CfAF16853042"
 /** Uniswap's QuoterV2 on mainnet. */
 export const UNISWAP_V3_QUOTER: Address = "0x61fFE014bA17989E743c5F6cB21bF9697530B21e"
 /** The USDC–DAI pool's fee, 0.01%. */
-const EXIT_POOL_FEE = 100
+export const EXIT_POOL_FEE = 100
 /** The swap back runs after the proof lands, hours after its quote. */
 export const EXIT_BUFFER_BPS = 50n
 
@@ -29,7 +29,7 @@ const quoterAbi = parseAbi([
   "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) view returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
 ])
 
-interface Psm {
+export interface Psm {
   address: Address
   stable: Address
   gem: Address
@@ -76,6 +76,18 @@ const bindAdapters = (chainId: bigint, makerPsm: Address, uniswapV3: Address) =>
     configs: { makerPsm: { address: makerPsm }, uniswapV3: { address: uniswapV3 } },
   })
 
+/** The LitePSM's tokens. */
+export async function readLitePsm(client: ConversionClient): Promise<Psm> {
+  const read = <F extends "dai" | "gem" | "to18ConversionFactor">(functionName: F) =>
+    client.readContract({ address: LITE_PSM, abi: psmAbi, functionName })
+  const [stable, gem, scale] = await Promise.all([
+    read("dai"),
+    read("gem"),
+    read("to18ConversionFactor"),
+  ])
+  return { address: LITE_PSM, stable, gem, scale }
+}
+
 /**
  * A vault of the PSM's gem, from Main's DAI. In: the PSM sells USDC for DAI at its `tout`. Out: the
  * gem goes back through `exit`.
@@ -88,14 +100,8 @@ export const psmConversion: ConversionAdapter = {
       requireAdapter(feature, "makerPsm"),
       requireAdapter(feature, "uniswapV3"),
     )
-    const read = <F extends "dai" | "gem" | "to18ConversionFactor">(functionName: F) =>
-      client.readContract({ address: LITE_PSM, abi: psmAbi, functionName })
-    const [stable, gem, scale] = await Promise.all([
-      read("dai"),
-      read("gem"),
-      read("to18ConversionFactor"),
-    ])
-    const psm: Psm = { address: LITE_PSM, stable, gem, scale }
+    const psm = await readLitePsm(client)
+    const { scale } = psm
     const exit = uniswapExit(client, steps.uniswapV3, psm)
     const legs = {
       in: (minOut: bigint) => [steps.makerPsm.buyGem({ psm, minOut })],

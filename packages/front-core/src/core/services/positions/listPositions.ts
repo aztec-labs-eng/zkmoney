@@ -5,8 +5,8 @@ import { WalletError } from "../../../engine/errors"
 import type { Position, PositionCatalog } from "../../../engine/positions"
 import type { PositionAvailability, PositionSummary } from "./types"
 
+/** A vault or token position, which moves through the executor's routes. */
 export type VaultPosition = Exclude<Position, { kind: "sky" }> & {
-  kind: "vault"
   executor: MultiStepFeature
 }
 
@@ -17,7 +17,7 @@ export interface ListedPosition {
 }
 
 const isVault = (position: Position): position is VaultPosition =>
-  position.kind === "vault" && position.executor !== undefined
+  position.kind !== "sky" && position.executor !== undefined
 
 function listed(position: Position, conversions: VaultConversions): ListedPosition {
   const { featureId, display } = position

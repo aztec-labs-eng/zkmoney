@@ -1,5 +1,5 @@
-import type { MultiStepFeature } from "@obsidion/core/oxide"
-import { getAddress, type Address, type PublicClient } from "viem"
+import type { MultiStepFeature, PositionFeature } from "@obsidion/core/oxide"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { daiUsdsConversion } from "../../../src/oxide/positions/conversions/daiUsds.js"
 import { noConversion } from "../../../src/oxide/positions/conversions/none.js"
 import {
@@ -17,6 +17,8 @@ export const USDS = address(0x05d5)
 /** Six decimals. */
 export const USDC = address(0x05dc)
 export const VAULT = address(0x7a01)
+export const WETH = address(0xe7e)
+export const ETH_USD_FEED = address(0xfeed)
 export const EXECUTOR = address(0xe1)
 export const ERC4626_ADAPTER = address(0xad1)
 export const PORTAL_DEPOSIT_ADAPTER = address(0xad2)
@@ -103,6 +105,7 @@ export const TOO_LONG: BoundConversion = {
 
 const base = {
   chainId: 1n,
+  kind: "vault" as const,
   executor: EXECUTOR,
   erc4626Adapter: ERC4626_ADAPTER,
   portalDepositAdapter: PORTAL_DEPOSIT_ADAPTER,
@@ -115,6 +118,54 @@ export const DAI_VAULT: VaultRouteDeployment = { ...base, vault: { address: VAUL
 
 /** A vault of USDS, with {@link DAI_USDS}. */
 export const USDS_VAULT: VaultRouteDeployment = { ...base, vault: { address: VAULT, asset: USDS } }
+
+/** A WETH token position: no vault step. */
+export const WETH_TOKEN: VaultRouteDeployment = {
+  ...base,
+  kind: "token",
+  vault: { address: WETH, asset: WETH },
+}
+
+/** The WETH position's feature, priced by {@link ETH_USD_FEED}. */
+export const ETH_POSITION = {
+  id: "fea-token-eth",
+  kind: "token",
+  conversion: "UniswapV3",
+  main: { underlying: DAI, portal: MAIN_PORTAL },
+  position: { underlying: WETH, portal: POSITION_PORTAL },
+  priceFeed: ETH_USD_FEED,
+  path: "500",
+} as unknown as PositionFeature
+
+/** ETH at $3,000 on an 8-decimal feed. */
+export const ETH_USD = 3_000n * 10n ** 8n
+
+/**
+ * {@link psmChain} with an ETH/USD feed at `ethUsd`, and a quoter whose USDC–WETH swaps pay
+ * `poolRateBps` of the feed's price.
+ */
+export function uniswapChain({ ethUsd = ETH_USD, poolRateBps = 9_990n, decimals = 18 } = {}) {
+  const unit = 10n ** BigInt(decimals)
+  const usdPerEth = ethUsd * 10n ** 10n
+  const isFeed = (address: Address) => address.toLowerCase() === ETH_USD_FEED.toLowerCase()
+  const chain = psmChain({}, (read) => {
+    if (isFeed(read.address) && read.functionName === "decimals") return 8
+    if (read.address === WETH && read.functionName === "decimals") return decimals
+    if (isFeed(read.address) && read.functionName === "latestRoundData") {
+      return [1n, ethUsd, 0n, 1_000n, 1n]
+    }
+    if (read.address === UNISWAP_V3_QUOTER && read.functionName === "quoteExactInput") {
+      const [path, amountIn] = read.args as [Hex, bigint]
+      const fromUsdc = path.slice(0, 42).toLowerCase() === USDC.toLowerCase()
+      const atFeed = fromUsdc
+        ? (amountIn * USDC_SCALE * unit) / usdPerEth
+        : (amountIn * usdPerEth) / unit
+      return [(atFeed * poolRateBps) / 10_000n, [], [], 0n]
+    }
+    throw new Error(`unexpected read ${read.functionName} on ${read.address}`)
+  })
+  return Object.assign(chain, { getBlock: async () => ({ timestamp: 1_000n }) })
+}
 
 /** A vault of USDC, with {@link PSM}. */
 export const USDC_VAULT: VaultRouteDeployment = { ...base, vault: { address: VAULT, asset: USDC } }

@@ -6,6 +6,7 @@
 import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   encodeMultiStepPayload,
+  type CompiledRoute,
   type MultiStepPayload,
 } from "@oxide/l1-contracts/multi_step/index.js"
 import { checkedMultiStepRemainder } from "@oxide/oxide-client/executors/multi_step_withdrawal.js"
@@ -17,9 +18,11 @@ import {
   BaseError,
   bytesToHex,
   encodeFunctionData,
+  erc20Abi,
   keccak256,
   numberToHex,
   slice,
+  type Address,
   type PublicClient,
 } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
@@ -32,9 +35,8 @@ import {
   type EthUsdSource,
   type TipTokenPrice,
 } from "../tip/tipQuote.js"
-import { erc4626Reader } from "./erc4626Reader.js"
 import type { BoundConversion, ConversionQuote } from "./vaultConversion.js"
-import type { VaultRouteDeployment } from "./vaultDeployment.js"
+import { shareReader, type VaultRouteDeployment } from "./vaultDeployment.js"
 import {
   VAULT_MOVE_FEE,
   assertVaultMoveFits,
@@ -141,10 +143,7 @@ export async function quoteVaultMove(
   const executed = amount - proverTip
   if (executed <= 0n) throw new VaultTipExceedsAmountError(amount, proverTip)
   assertVaultMoveFits(deployment, conversion, direction)
-  // The relayer prices a share tip at the vault's rate.
-  const token = (
-    { in: PAR_TIP_TOKEN, out: { kind: "vaultShare", vault: deployment.vault.address } } as const
-  )[direction] satisfies TipTokenPrice
+  const token = direction === "in" ? PAR_TIP_TOKEN : await shareTipPrice(client, deployment)
   const [block, feeValues, prices, routeGas] = await Promise.all([
     client.getBlock({ blockTag: "latest" }),
     estimateL1OperationFeeValues(client),
@@ -203,6 +202,26 @@ export async function quoteVaultMove(
   }
 }
 
+/**
+ * How a move out prices its tip in the position's token: a vault share at the vault's rate, as the
+ * relayer does, and a token at its feed. The relayer values a token at one USD, so it takes a
+ * feed-priced tip only while it relays at a loss.
+ */
+export async function shareTipPrice(
+  client: Pick<PublicClient, "readContract">,
+  deployment: VaultRouteDeployment,
+): Promise<TipTokenPrice> {
+  const { vault, priceFeed } = deployment
+  if (deployment.kind === "vault") return { kind: "vaultShare", vault: vault.address }
+  if (!priceFeed) return PAR_TIP_TOKEN
+  const decimals = await client.readContract({
+    address: vault.address,
+    abi: erc20Abi,
+    functionName: "decimals",
+  })
+  return { kind: "feed", feed: priceFeed, decimals }
+}
+
 /** `expectedOut` less `bufferBps`, rounded down. */
 export function bufferedMinOut(expectedOut: bigint, bufferBps: bigint): bigint {
   if (bufferBps < 0n || bufferBps >= BPS) throw new RangeError(`buffer ${bufferBps} bps`)
@@ -222,7 +241,7 @@ export async function readVaultLimits(
   client: Pick<PublicClient, "readContract">,
   deployment: VaultRouteDeployment,
 ): Promise<VaultLimits> {
-  const vault = erc4626Reader(client, deployment.vault.address)
+  const vault = shareReader(client, deployment)
   const [maxDeposit, maxRedeem] = await Promise.all([
     vault.maxDeposit(deployment.portalDepositAdapter),
     vault.maxRedeem(deployment.position.portal),
@@ -253,7 +272,7 @@ async function readVaultTerms(
   routed: bigint,
   bufferBps: bigint,
 ): Promise<VaultTerms> {
-  const vault = erc4626Reader(client, deployment.vault.address)
+  const vault = shareReader(client, deployment)
   const terms = {
     async in() {
       const converted = await conversion.quote("in", routed)
@@ -296,6 +315,17 @@ async function simulateRouteGas(
     conversionMinOut: 1n,
     recipientCommitment: SIMULATION_COMMITMENT,
   })
+  return simulateExecutorRoute(client, deployment, source, route, executed)
+}
+
+/** The gas `route` takes on the executor, called by `source.portal` with `executed` of its token. */
+export async function simulateExecutorRoute(
+  client: Pick<PublicClient, "simulateBlocks" | "readContract">,
+  deployment: Pick<VaultRouteDeployment, "executor">,
+  source: { portal: Address; token: Address },
+  route: CompiledRoute,
+  executed: bigint,
+): Promise<bigint> {
   const payload: MultiStepPayload = {
     relayerTip: SIMULATION_TIP,
     recoveryCommitment: SIMULATION_COMMITMENT,
