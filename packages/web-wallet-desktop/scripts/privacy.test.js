@@ -1,0 +1,147 @@
+"use strict"
+// Privacy properties of the /svc proxy, end to end: wallet-shaped JSON-RPC through the launcher's
+// server, a fake Tor, and an upstream. The wallet side (a client made without a group gets one of
+// its own; the hosted build sends one plain batch) is web-wallet's l1Transport.test.ts.
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { L1_SERVICE } = require("../src/proxy")
+const { createTorStatus } = require("../src/torProxy")
+const { post, startLauncher, startSocks, startUpstream } = require("./fake-tor")
+
+const PASSWORD = "launch-secret"
+const A = "0x00000000000000000000000000000000000000a1"
+const B = "0x00000000000000000000000000000000000000b2"
+const C = "0x00000000000000000000000000000000000000c3"
+const D = "0x00000000000000000000000000000000000000d4"
+
+async function torOn(options = {}) {
+  const upstream = await startUpstream()
+  const socks = await startSocks()
+  const port = await startLauncher({
+    services: { l1: { ...L1_SERVICE, defaultUpstream: `${upstream.url}/baked` } },
+    socksPort: socks.port,
+    password: PASSWORD,
+    ...options,
+  })
+  return { upstream, socks, port }
+}
+
+// viem's batches: ids from one page-wide counter.
+let pageId = 0
+const batch = (...addresses) =>
+  addresses.map((address) => ({
+    jsonrpc: "2.0",
+    id: ++pageId,
+    method: "eth_getBalance",
+    params: [address, "latest"],
+  }))
+
+const send = (port, group, messages, upstream = "default") =>
+  post(port, `/svc/l1/${group}`, {
+    upstream,
+    body: JSON.stringify(messages),
+    headers: { "Cookie": "session=1", "User-Agent": "wallet", "Referer": "https://localhost/" },
+  })
+
+test("with Tor on, each group reaches the upstream through SOCKS alone, on its own circuit and ids", async () => {
+  const { upstream, socks, port } = await torOn()
+  const sent = {
+    [`deposit:${A}`]: [batch(A, A), batch(A)],
+    "withdrawal:wd_b": [batch(B)],
+    "once:0123456789abcdef": [batch(C)],
+    "once:fedcba9876543210": [batch(D)],
+  }
+  const calls = Object.entries(sent).flatMap(([group, batches]) =>
+    batches.map(async (messages) => ({ messages, answer: await send(port, group, messages) })),
+  )
+  const results = await Promise.all(calls)
+
+  // The page gets its own ids back, with each answer and none of the upstream's headers.
+  for (const { messages, answer } of results) {
+    assert.equal(answer.status, 200)
+    assert.equal(answer.headers["set-cookie"], undefined)
+    assert.equal(answer.headers["cache-control"], "no-store")
+    assert.deepEqual(
+      JSON.parse(answer.body).map((m) => [m.id, m.result]),
+      messages.map((m) => [m.id, m.params[0]]),
+    )
+  }
+
+  // Nothing reaches the upstream except through SOCKS, to the upstream itself.
+  const viaSocks = new Map(socks.connections.map((c) => [c.relayPort, c]))
+  for (const request of upstream.seen.requests) assert.ok(viaSocks.has(request.port))
+  for (const c of socks.connections) {
+    assert.deepEqual([c.host, c.port, c.password], ["127.0.0.1", upstream.port, PASSWORD])
+  }
+
+  // Each SOCKS username and connection carries one group's addresses, and numbers its ids alone.
+  const byUsername = new Map()
+  const byConnection = new Map()
+  for (const request of upstream.seen.requests) {
+    const { username } = viaSocks.get(request.port)
+    const addresses = request.json.map((m) => m.params[0])
+    for (const [map, key] of [
+      [byUsername, username],
+      [byConnection, request.port],
+    ]) {
+      if (!map.has(key)) map.set(key, { addresses: new Set(), ids: [] })
+      addresses.forEach((a) => map.get(key).addresses.add(a))
+    }
+    byUsername.get(username).ids.push(...request.json.map((m) => m.id))
+    assert.equal(request.path, "/baked")
+    for (const header of ["cookie", "user-agent", "referer", "x-obsidion-l1-upstream"]) {
+      assert.equal(request.headers[header], undefined, header)
+    }
+  }
+  assert.deepEqual(
+    [...byUsername.keys()].sort(),
+    Object.keys(sent)
+      .map((group) => `l1/${group}`)
+      .sort(),
+  )
+  for (const { addresses } of [...byUsername.values(), ...byConnection.values()]) {
+    assert.equal(addresses.size, 1)
+  }
+  for (const { ids } of byUsername.values()) {
+    assert.deepEqual(
+      ids.sort((x, y) => x - y),
+      ids.map((_, i) => i + 1),
+    )
+  }
+})
+
+test("while the Tor proxy is unreachable, answers 503 and nothing reaches SOCKS or the upstream", async () => {
+  let reachable = false
+  const status = createTorStatus({ enabled: true, reachable: () => reachable })
+  const { upstream, socks, port } = await torOn({ torUp: status.up })
+  const statusOf = async () => (await send(port, "shared", batch(A))).status
+
+  assert.equal(await statusOf(), 503)
+  reachable = true
+  assert.equal(await statusOf(), 200)
+  reachable = false
+  assert.equal(await statusOf(), 503)
+  assert.equal(upstream.seen.requests.length, 1)
+  assert.equal(socks.connections.length, 1)
+  reachable = true
+  assert.equal(await statusOf(), 200)
+})
+
+test("refuses redirects and cross-site callers, and holds the size caps and the deadline", async () => {
+  const { upstream, port } = await torOn({ bodyLimit: 512, deadlineMs: 1000 })
+  const at = (path) => `${upstream.url}${path}`
+
+  const redirected = await send(port, "shared", batch(A), at("/redirect"))
+  assert.equal(redirected.status, 502)
+  assert.equal(redirected.headers.location, undefined)
+  assert.equal((await send(port, "shared", batch(A), at("/big"))).status, 502)
+  assert.equal((await send(port, "shared", batch(A), at("/hang"))).status, 504)
+  const requests = upstream.seen.requests.length
+  assert.equal((await send(port, "shared", batch(...Array(20).fill(A)))).status, 413)
+  const crossSite = await post(port, "/svc/l1/shared", {
+    upstream: "default",
+    headers: { "Sec-Fetch-Site": "cross-site" },
+  })
+  assert.equal(crossSite.status, 403)
+  assert.equal(upstream.seen.requests.length, requests)
+})

@@ -27,14 +27,14 @@ const {
   listenOnLoopback,
 } = require("./server")
 const { probeConfigProfile } = require("./probe")
-const { createIsolatingProxy } = require("./proxy")
+const { L1_SERVICE, createServiceProxy } = require("./proxy")
 const { loadOrCreateCertificate } = require("./tls")
 const { checkProxy, createTorStatus, watchProxy } = require("./torProxy")
 const { createWalletSession } = require("./walletSession")
 
 let localServer = null
 let l1SubmitServer = null
-let l1Proxy = null
+let serviceProxy = null
 let walletSession = null
 let torProxy = null
 let quitting = false
@@ -84,7 +84,7 @@ async function stopEverything() {
     await new Promise((resolve) => l1SubmitServer.close(resolve))
   }
 
-  l1Proxy?.destroy()
+  serviceProxy?.destroy()
 }
 
 function readJsonResource(filePath) {
@@ -234,11 +234,11 @@ async function start() {
   })
   const l1SubmitPort = await listenOnLoopback(l1SubmitServer)
 
-  // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
-  l1Proxy = createIsolatingProxy({
+  serviceProxy = createServiceProxy({
+    // The wallet's `default` L1 upstream: the RPC URL the bundle was built with.
+    services: { l1: { ...L1_SERVICE, defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null } },
     socksPort: torSocksPort,
     password: crypto.randomBytes(16).toString("hex"),
-    defaultUpstream: buildMeta?.bakedL1RpcUrl ?? null,
     torUp: torStatus.up,
   })
 
@@ -259,7 +259,7 @@ async function start() {
       capabilities: ["recheck", "l1-proxy", ...(config.tor.enabled ? ["tor"] : [])],
       tor: { state: torStatus.state() },
     }),
-    l1Proxy,
+    serviceProxy,
     l1Submit: {
       create: (body) => l1Bridge.create(body),
       get: (id) => l1Bridge.get(id),

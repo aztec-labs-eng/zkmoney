@@ -13,7 +13,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { validateHostname } = require("../src/config")
-const { parseL1Upstream } = require("../src/proxy")
+const { parseUpstream } = require("../src/proxy")
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"))
@@ -93,7 +93,7 @@ function assertPackagingInputs(root) {
 
   if (metadata) {
     // The /svc/l1 proxy's `default` upstream.
-    if (!parseL1Upstream(metadata.bakedL1RpcUrl)) {
+    if (!parseUpstream(metadata.bakedL1RpcUrl)) {
       problems.push(
         "build-meta.json has no usable bakedL1RpcUrl — it predates the current " +
           "scripts/write-build-meta.mjs; rebuild the bundle",
