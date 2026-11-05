@@ -54,6 +54,14 @@ jobs:
                   'packages/core/src/types/sourceGeneration.ts',
                 ],
               },
+              {
+                file: 'node-cve-check.yml',
+                prefixes: [
+                  '.github/workflows/node-cve-check.yml',
+                  '.nvmrc',
+                  'packages/web-wallet-desktop/package.json',
+                ],
+              },
             ];
             const ALL = [...ALWAYS, ...PATH_FILTERED.map((w) => w.file)];
 
