@@ -4,8 +4,9 @@ import type { HoldingFeature, HoldingKind, MultiStepFeature } from "@obsidion/co
 import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
 import { getAddress, isAddressEqual } from "viem"
 import type { Address, PublicClient } from "viem"
+import type { HoldingAdapters } from "./adapters.js"
 import { bindConversion } from "./conversion.js"
-import type { BoundConversion, ConversionAdapters } from "./conversion.js"
+import type { BoundConversion } from "./conversion.js"
 import { spotTerms, termsAdapterOf } from "./terms.js"
 import type { BoundTerms, TermsAdapters } from "./terms.js"
 
@@ -83,7 +84,7 @@ export function holdingDeployment(
 /** `holding`'s route: its terms and conversion through `adapters`, on the executor's adapters. */
 export async function readHoldingRoute(
   client: Pick<PublicClient, "readContract" | "getBlock">,
-  adapters: { conversions: ConversionAdapters; terms: TermsAdapters },
+  adapters: HoldingAdapters,
   args: { chainId: bigint; executor: MultiStepFeature; holding: HoldingFeature },
 ): Promise<HoldingRoute> {
   const feature = args.executor
