@@ -16,7 +16,6 @@ import { formatUnits, type Address } from "viem"
 import {
   decodePaylinkInline,
   exitPaylinkWithVoucher,
-  nextOperationId,
   paylinkVoucherUses,
   type PaylinkL1Proof,
 } from "@obsidion/sdk"
@@ -41,7 +40,7 @@ import { RAIL_VOUCHER } from "../registration/rails"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
-import { linkIdentity } from "./linkIdentity"
+import { l1ClaimOperationId, linkIdentity } from "./linkIdentity"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -107,13 +106,11 @@ export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint 
   return net > 0n ? net : 0n
 }
 
-/** Bearer burns in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
-const inFlight = new Map<string, Promise<WithdrawalRecord>>()
-
 /**
  * Burn the link's escrow to `recipient`, swap route included (a non-DAI output burns to the planned
  * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
  * L2 and armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
+ * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
  */
 export function cashOutLink(
   deps: PaylinkExitDeps & { screener: AddressScreener },
@@ -127,20 +124,16 @@ export function cashOutLink(
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
   swap?: SwapLeg,
 ): Promise<WithdrawalRecord> {
-  const live = inFlight.get(fragment)
-  if (live) return live
-  const run = runOperation(
+  return runOperation(
     deps.session.operations,
     {
-      operationId: nextOperationId("paylink-claim"),
+      operationId: l1ClaimOperationId(fragment),
       flow: "paylink-claim-l1",
       summary: "Cash-out to Ethereum",
     },
     (op) =>
       cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, zkProof, swap),
-  ).finally(() => inFlight.delete(fragment))
-  inFlight.set(fragment, run)
-  return run
+  )
 }
 
 /**

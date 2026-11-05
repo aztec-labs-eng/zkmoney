@@ -8,3 +8,6 @@ import { decodePaylinkInline } from "@obsidion/sdk"
 export function linkIdentity(fragment: string): string {
   return paylinkIdentity(decodePaylinkInline(fragment))
 }
+
+/** A link's burn to L1 runs under this one id, so a second burn meets the first's record. */
+export const l1ClaimOperationId = (fragment: string) => `paylink-claim-l1:${linkIdentity(fragment)}`

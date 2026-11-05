@@ -121,6 +121,7 @@ import {
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
+import { l1ClaimOperationId } from "./linkIdentity"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy, readyValue } from "@obsidion/front-core"
@@ -1412,16 +1413,13 @@ async function seedRegistrationBurn(
   }
 }
 
-/** L1 claims in flight, by fragment: a second confirm while one proves joins it instead of re-burning. */
-const inFlightL1Claims = new Map<string, Promise<WithdrawalRecord>>()
-
 /**
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
  * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
  * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed.
+ * marked claimed. Like a cash-out, it runs under the link's one burn operation.
  */
 export function claimLinkToL1(
   deps: SponsoredPaylinkDeps,
@@ -1439,12 +1437,10 @@ export function claimLinkToL1(
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
 ): Promise<WithdrawalRecord> {
-  const live = inFlightL1Claims.get(fragment)
-  if (live) return live
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  const run = runOperation(
+  return runOperation(
     deps.session.operations,
-    { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim-l1", summary },
+    { operationId: l1ClaimOperationId(fragment), flow: "paylink-claim-l1", summary },
     (op) =>
       claimLinkToL1Flow(
         op,
@@ -1460,9 +1456,7 @@ export function claimLinkToL1(
         swap,
         proverTip,
       ),
-  ).finally(() => inFlightL1Claims.delete(fragment))
-  inFlightL1Claims.set(fragment, run)
-  return run
+  )
 }
 
 /** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
