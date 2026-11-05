@@ -90,9 +90,22 @@ export function sdkMoveRoutes(l1: MovesL1, eth: EthUsdSource): MoveRoutes {
   }
 }
 
-const asFeature = (holding: ReadyHolding): HoldingFeature => ({ ...holding, id: holding.featureId })
+function asFeature(holding: ReadyHolding): HoldingFeature {
+  if (holding.kind === "spot") return asSpot(holding)
+  const { featureId, conversion, base, held, terms } = holding
+  return { id: featureId, kind: "yield", conversion, base, held, terms }
+}
 
 function asSpot(holding: ReadyHolding): SpotFeature {
   if (holding.kind !== "spot") throw new WalletError("holding.noRoute", holding.featureId)
-  return { ...holding, id: holding.featureId }
+  const { featureId, conversion, base, held, feed, pair } = holding
+  return {
+    id: featureId,
+    kind: "spot",
+    conversion,
+    base,
+    held,
+    pair,
+    ...(feed === undefined ? {} : { feed }),
+  }
 }

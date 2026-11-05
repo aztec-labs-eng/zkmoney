@@ -187,17 +187,19 @@ export function selectYieldValues(
   figures: HoldingFigures,
 ): YieldValues {
   const holdings = valuesOf(registry, balances, scope, figures)
-  const hydrated = !!registry && holdings.every((h) => h.usd !== undefined)
+  const priced = holdings.flatMap(({ usd, figure }) =>
+    usd === undefined ? [] : [{ usd, apy: figure?.apy }],
+  )
+  const hydrated = !!registry && priced.length === holdings.length
   if (!hydrated) return { holdings, hydrated }
-  const total = holdings.reduce((sum, h) => sum + h.usd!, 0n)
-  const held = holdings.filter((h) => h.usd! > 0n)
-  const rated = held.every((h) => h.figure?.apy !== undefined)
+  const total = priced.reduce((sum, h) => sum + h.usd, 0n)
+  const held = priced.filter((h) => h.usd > 0n)
+  const rated = held.flatMap(({ usd, apy }) => (apy === undefined ? [] : [{ usd, apy }]))
   const apy =
     held.length === 0
       ? holdings[0]?.figure?.apy
-      : rated && total > 0n
-      ? held.reduce((sum, h) => sum + h.figure!.apy! * Number((h.usd! * 10_000n) / total), 0) /
-        10_000
+      : rated.length === held.length && total > 0n
+      ? rated.reduce((sum, h) => sum + h.apy * Number((h.usd * 10_000n) / total), 0) / 10_000
       : undefined
   return { holdings, hydrated, total, ...(apy === undefined ? {} : { apy }) }
 }

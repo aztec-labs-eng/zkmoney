@@ -33,13 +33,14 @@ const ONE = 10n ** BigInt(USD_DECIMALS)
 /** The held holdings as one figure: their total, at the rate of their mix. */
 export function totalPosition(holdings: YieldValues): SavingsPosition | null {
   if (!holdings.hydrated || holdings.total === undefined) return null
-  const read = holdings.holdings.filter((p) => p.figure)
-  const lead = read.find((p) => (p.usd ?? 0n) > 0n) ?? read[0]
-  const figure = lead?.figure
+  const read = holdings.holdings.flatMap(({ usd = 0n, figure }) =>
+    figure ? [{ usd, figure }] : [],
+  )
+  const figure = (read.find((p) => p.usd > 0n) ?? read[0])?.figure
   const sharePrice = figure
     ? (assetsUsd(figure.sharePrice, figure) * ONE) / 10n ** BigInt(figure.shareDecimals)
     : ONE
-  const readAt = Math.min(...read.map((p) => p.figure!.readAt))
+  const readAt = Math.min(...read.map((p) => p.figure.readAt))
   const sharesReadAt = Math.max(0, ...holdings.holdings.map((p) => p.sharesReadAt ?? 0))
   return {
     shares: (holdings.total * ONE) / sharePrice,

@@ -1,20 +1,8 @@
 import { adapters } from "@oxide/l1-contracts/multi_step/index.js"
-import {
-  BaseError,
-  ContractFunctionRevertedError,
-  erc4626Abi,
-  getAddress,
-  maxUint256,
-  type Address,
-  type ContractFunctionArgs,
-  type ContractFunctionName,
-  type PublicClient,
-} from "viem"
+import { BaseError, ContractFunctionRevertedError, erc4626Abi, getAddress, maxUint256 } from "viem"
+import type { Address, PublicClient } from "viem"
 import { requireAdapter } from "../conversion.js"
 import type { BoundTerms, TermsAdapter, TermsClient } from "../terms.js"
-
-type Erc4626ReadFn = ContractFunctionName<typeof erc4626Abi, "view">
-type Erc4626Args<F extends Erc4626ReadFn> = ContractFunctionArgs<typeof erc4626Abi, "view", F>
 
 /** A revert with no data: what a contract without the function gives. */
 function isMissingFunction(error: unknown): boolean {
@@ -29,25 +17,23 @@ function isMissingFunction(error: unknown): boolean {
 
 /** The reads a move needs from an ERC-4626 vault; the one place holdings code names its ABI. */
 export function erc4626Reader(client: Pick<PublicClient, "readContract">, vault: Address) {
-  const read = <F extends Erc4626ReadFn>(functionName: F, args: Erc4626Args<F>) =>
-    client.readContract({
-      address: vault,
-      abi: erc4626Abi,
-      functionName,
-      args,
-    } as never) as Promise<F extends "asset" ? Address : bigint>
+  const at = { address: vault, abi: erc4626Abi } as const
   // Sky's sUSDS, and the sandbox's stand-in for it, have no `maxDeposit` or `maxRedeem`: no limit.
-  const limit = (functionName: "maxDeposit" | "maxRedeem", holder: Address) =>
-    read(functionName, [holder]).catch((error: unknown) => {
+  const limit = (read: Promise<bigint>) =>
+    read.catch((error: unknown) => {
       if (isMissingFunction(error)) return maxUint256
       throw error
     })
   return {
-    asset: () => read("asset", []),
-    maxDeposit: (receiver: Address) => limit("maxDeposit", receiver),
-    maxRedeem: (owner: Address) => limit("maxRedeem", owner),
-    convertToShares: (assets: bigint) => read("convertToShares", [assets]),
-    convertToAssets: (shares: bigint) => read("convertToAssets", [shares]),
+    asset: () => client.readContract({ ...at, functionName: "asset" }),
+    maxDeposit: (receiver: Address) =>
+      limit(client.readContract({ ...at, functionName: "maxDeposit", args: [receiver] })),
+    maxRedeem: (owner: Address) =>
+      limit(client.readContract({ ...at, functionName: "maxRedeem", args: [owner] })),
+    convertToShares: (assets: bigint) =>
+      client.readContract({ ...at, functionName: "convertToShares", args: [assets] }),
+    convertToAssets: (shares: bigint) =>
+      client.readContract({ ...at, functionName: "convertToAssets", args: [shares] }),
   }
 }
 
