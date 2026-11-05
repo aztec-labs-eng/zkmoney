@@ -1,4 +1,4 @@
-// Guard: a scan hands off once, and a late Close does nothing.
+// Guard: one handoff, no late Close, and an identity, route or scan change drops a pending scan.
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -65,4 +65,27 @@ describe("Scan and Share origin ownership", () => {
     expect(options.onDestination).toHaveBeenCalledWith({ to: "/contacts" })
     expect(document.activeElement).toBe(fallback)
   })
+  it.each(["scanAvailable", "identityKey", "routeKey"] as const)(
+    "invalidates capture and pending resolution after %s changes",
+    async (key) => {
+      let complete!: (value: ScanResult) => void
+      options.resolve = vi.fn(
+        () =>
+          new Promise<ScanResult>((resolve) => {
+            complete = resolve
+          }),
+      )
+      render()
+      run(() => flow.open("scan", opener))
+      const old = id()
+      const pending = flow.resolve(old, "@bob")
+      options = { ...options, [key]: key === "scanAvailable" ? false : "changed" }
+      render()
+      expect(flow.session).toBeNull()
+      complete({ kind: "destination", destination: { to: "/contacts" } })
+      expect((await pending).kind).toBe("error")
+      run(() => flow.destination(old, { to: "/contacts" }))
+      expect(options.onDestination).not.toHaveBeenCalled()
+    },
+  )
 })
