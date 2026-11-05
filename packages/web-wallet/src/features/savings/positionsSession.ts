@@ -22,7 +22,12 @@ import type {
 } from "@obsidion/front-core/positions"
 import { resource } from "@obsidion/front-core"
 import type { Resource, Store, Withdrawals } from "@obsidion/front-core"
-import { VAULT_CONVERSIONS, nextOperationId, readExecutorSubsidy } from "@obsidion/sdk"
+import {
+  VAULT_CONVERSIONS,
+  nextOperationId,
+  readExecutorSubsidy,
+  recoverVaultMoveBurns,
+} from "@obsidion/sdk"
 import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -33,7 +38,7 @@ import { runOperation } from "../operations/operations"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { l2TokenService } from "../token/l2TokenService"
-import { teeSignerOfToken } from "../token/oxideToken"
+import { portalDomain, teeSignerOfToken } from "../token/oxideToken"
 import { noteSponsoredMine, ownSwapRecoverer, withdrawalOptions } from "../withdraw/withdrawGateway"
 import { moveSummary } from "./savingsGateway"
 
@@ -131,6 +136,12 @@ function browserAccount(
         sharedSecretSalt: deposit.secret,
       })
       await refreshBalance()
+    },
+    async moveBurns(bridge) {
+      // Reading the token's events syncs it, which needs its immutables in this PXE.
+      await (await tokenOf(bridge.l2Token)).getTokenContract()
+      const portal = await portalDomain(bridge.portal as Address)
+      return recoverVaultMoveBurns({ wallet, portal, owner: account.getAddress() })
     },
   }
 }

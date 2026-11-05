@@ -264,7 +264,7 @@ export function sessionTasks(
         reader: l2TokenService,
         scan,
       }),
-      ...positionsServiceTasks(positions),
+      ...positionsServiceTasks(positions, milestones),
       savingsMovesReplay({ wallet, account, token, savings }, milestones, {
         rescan,
         savingsToken: savingsRescanToken,

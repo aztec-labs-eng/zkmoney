@@ -4,6 +4,7 @@ import { positionCatalog } from "../../../engine/positions"
 import type { PositionListing } from "../../../engine/positions"
 import type { Resource } from "../../../engine/resource"
 import { BOOT_WAIT_MS } from "../../../engine/milestones"
+import type { Milestones } from "../../../engine/milestones"
 import { task } from "../../../engine/runtime"
 import type { Task } from "../../../engine/runtime"
 import { memoryStore } from "../../../engine/store"
@@ -20,14 +21,14 @@ import {
 import type { PositionsDeps } from "./positionMoveFlows"
 import {
   POSITIONS_SETTLE_EVERY_MS,
+  positionsPasses,
+  positionsReplayTask,
   positionsTasks,
-  settlePositionMoves,
 } from "./settlePositionMoves"
+import type { PositionsPasses, PositionsTaskNeeds } from "./settlePositionMoves"
 import type { Positions } from "./types"
 
-export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed"> {
-  /** The settle task runs while it is ready. */
-  wallet: Resource<unknown>
+export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed">, PositionsTaskNeeds {
   /** The profile's `positions`. */
   listings: readonly PositionListing[]
   deployment: OxideDeployment
@@ -38,13 +39,11 @@ export interface OpenPositionsDeps extends Omit<PositionsDeps, "listed"> {
   figures?: Store<PositionFigures>
 }
 
-export interface PositionsService extends Positions {
+export interface PositionsService extends Positions, PositionsPasses {
   /** The tasks a session's runtime starts. */
   readonly tasks: Task[]
   /** Each ready position's share price and rate, by feature id; the figures task writes it. */
   readonly figures: ReadonlyStore<PositionFigures>
-  /** One settle pass over every open move. */
-  settle(signal?: AbortSignal): Promise<void>
   /** Reads every ready position's figure; one that fails keeps its last. */
   readFigures(signal?: AbortSignal): Promise<void>
 }
@@ -68,7 +67,7 @@ async function recoverPositionMove(
 
 /** The account's positions, as the profile lists them, then the unlisted ones as exit-only. */
 export function openPositions(open: OpenPositionsDeps): PositionsService {
-  const { listings, deployment, pinned, wallet, yields, figures: kept, ...rest } = open
+  const { listings, deployment, pinned, wallet, milestones, yields, figures: kept, ...rest } = open
   const catalog = positionCatalog(deployment, pinned, listings)
   const shown = new Set(catalog.listed.map((p) => p.featureId))
   const unlisted = catalog.all
@@ -97,45 +96,49 @@ export function openPositions(open: OpenPositionsDeps): PositionsService {
     const failed = read.find((r) => r.status === "rejected")
     if (failed) throw failed.reason
   }
-  const settle = (signal?: AbortSignal) => settlePositionMoves(deps, signal)
+  const passes = positionsPasses(deps)
   const service: Omit<PositionsService, "tasks"> = {
     list: () => listed.map((l) => l.summary),
     async balance(featureId) {
       const position = readyPosition(listed, featureId)
       const read = await routes.read(position, conversions)
-      const [shares, main] = await Promise.all([
+      const [amount, main] = await Promise.all([
         account.balance(position.position),
         account.balance(position.main),
       ])
       return {
         featureId,
-        vault: read.deployment.vault.address,
+        kind: position.kind,
+        token: read.deployment.vault.address,
         asset: read.deployment.vault.asset,
-        shares,
-        assets: await routes.assetsOf(read, shares),
+        amount,
+        value: await routes.assetsOf(read, amount),
         main,
       }
     },
     quote: async (featureId, direction, amount, options) =>
       routes.quote(await route(featureId), direction, amount, options),
-    async add(featureId, assets) {
+    async add(featureId, amount) {
       if (readyPosition(listed, featureId).exitOnly) {
         throw new WalletError("position.exitOnly", featureId)
       }
-      return runPositionMove(deps, await buildPositionMove(deps, featureId, "in", assets))
+      return runPositionMove(deps, await buildPositionMove(deps, featureId, "in", amount))
     },
-    withdraw: async (featureId, shares) =>
-      runPositionMove(deps, await buildPositionMove(deps, featureId, "out", shares)),
+    withdraw: async (featureId, amount) =>
+      runPositionMove(deps, await buildPositionMove(deps, featureId, "out", amount)),
     recover: (featureId, id) => recoverPositionMove(deps, featureId, id),
     quoteSend: (featureId, amount, to) => quotePositionSend(deps, featureId, amount, to),
     send: (featureId, amount, to) => runPositionSend(deps, featureId, amount, to),
     moves: deps.moves.list,
     withdrawals: deps.withdrawals.list,
     figures: figures.readonly,
-    settle,
+    ...passes,
     readFigures,
   }
-  return { ...service, tasks: [...positionsTasks(deps, wallet), figuresTask(wallet, readFigures)] }
+  return {
+    ...service,
+    tasks: [...positionsTasks(passes, { wallet, milestones }), figuresTask(wallet, readFigures)],
+  }
 }
 
 const figuresTask = (needs: Resource<unknown>, read: (signal: AbortSignal) => Promise<void>) =>
@@ -147,14 +150,16 @@ const figuresTask = (needs: Resource<unknown>, read: (signal: AbortSignal) => Pr
   })
 
 /**
- * The settle and figures tasks over a session's service, which a resource builds once the
+ * The replay, settle and figures tasks over a session's service, which a resource builds once the
  * account is up; null where the deployment has no position. They wait for the first balance, so
  * the service is not built while the session is still signing in.
  */
 export function positionsServiceTasks(
-  service: Resource<Pick<PositionsService, "settle" | "readFigures"> | null>,
+  service: Resource<Pick<PositionsService, "settle" | "replay" | "readFigures"> | null>,
+  milestones?: Pick<Milestones, "mark">,
 ): Task[] {
   return [
+    positionsReplayTask({ service }, ({ service, signal }) => service?.replay(signal), milestones),
     task("positionsSettle", {
       needs: { service },
       after: { firstBalance: BOOT_WAIT_MS },

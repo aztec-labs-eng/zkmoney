@@ -222,9 +222,9 @@ async function printBalances(opened: Opened, tags: readonly string[]): Promise<v
       positionUnits(opened, name),
     ])
     if (units.kind === "token") {
-      log(`  ${name}: ${amountIn(b.shares, units.share)}${await usdOf(opened, units, b.assets)}`)
+      log(`  ${name}: ${amountIn(b.amount, units.share)}${await usdOf(opened, units, b.value)}`)
     } else {
-      log(`  ${name}: ${amountIn(b.shares, units.share)} = ${amountIn(b.assets, units.asset)}`)
+      log(`  ${name}: ${amountIn(b.amount, units.share)} = ${amountIn(b.value, units.asset)}`)
     }
   }
 }
@@ -320,18 +320,21 @@ async function printMove(opened: Opened, move: PositionMoveRecord): Promise<void
   log(`move ${move.direction} ${tag ?? move.featureId}`)
   log(`  id            ${move.id}`)
   log(`  amount        ${amountIn(move.amount, burned)}`)
-  log(`  relayer tip   ${amountIn(quote.relayerTip, burned)}`)
-  log(`  routed        ${amountIn(quote.routed, burned)}`)
-  const converted = into ? asset : main
-  log(
-    `  conversion    ${amountIn(quote.conversionOut, converted)}, ` +
-      `at least ${amountIn(quote.conversionMinOut, converted)}`,
-  )
-  if (units?.kind !== "token") {
-    const stepOut = into ? share : asset
-    log(`  vault step    ${amountIn(quote.expectedOut, stepOut)}`)
-    log(`  min out       ${amountIn(quote.minOut, stepOut)}`)
+  if (quote) {
+    log(`  relayer tip   ${amountIn(quote.relayerTip, burned)}`)
+    log(`  routed        ${amountIn(quote.routed, burned)}`)
+    const converted = into ? asset : main
+    log(
+      `  conversion    ${amountIn(quote.conversionOut, converted)}, ` +
+        `at least ${amountIn(quote.conversionMinOut, converted)}`,
+    )
+    if (units?.kind !== "token") {
+      const stepOut = into ? share : asset
+      log(`  vault step    ${amountIn(quote.expectedOut, stepOut)}`)
+      log(`  min out       ${amountIn(quote.minOut, stepOut)}`)
+    }
   }
+  if (move.replayedFrom) log(`  replayed from ${move.replayedFrom}`)
   log(`  route         ${move.route.steps.join(" -> ")}`)
   log(`  payload       ${move.route.payloadBytes} bytes`)
   if (withdrawal?.l2TxHash) {
@@ -371,7 +374,7 @@ async function startMove(direction: "in" | "out"): Promise<void> {
     const amount =
       direction === "out"
         ? amountArg === "all"
-          ? held.shares
+          ? held.amount
           : parseUnits(amountArg, units.share.decimals)
         : parseUnits(amountArg, (await mainToken(opened)).decimals)
     const toL1 = values["to-l1"]
@@ -468,7 +471,7 @@ async function send(): Promise<void> {
       opened.positions.balance(featureId),
       positionUnits(opened, name),
     ])
-    const amount = amountArg === "all" ? held.shares : parseUnits(amountArg, units.share.decimals)
+    const amount = amountArg === "all" ? held.amount : parseUnits(amountArg, units.share.decimals)
     await sendFrom(opened, name, amount, to)
   })
 }
