@@ -22,7 +22,7 @@ import {
 } from "@obsidion/sdk"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import { l1MulticallClient } from "../../config/oxideTuple"
+import { l1ApartClient, l1MulticallClient } from "../../config/oxideTuple"
 import { proverBackend } from "../../platform/noirProver"
 import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -91,8 +91,7 @@ export async function createWebMetadataMigration(params: {
   extraDeposits?: FrozenDepositDescriptor[]
 }) {
   const { config, chain: pageChain } = params.own.page
-  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
-  const client = l1MulticallClient(config)
+  const client = l1ApartClient(config)
   const keys = await collectOnboardingKeys(params, params.account)
   const { own } = params
   const storageId = own.namespace.id

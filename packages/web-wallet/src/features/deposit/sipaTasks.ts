@@ -192,11 +192,13 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     keys: SipaKeys,
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
+    /** The pass's interval, which its per-address reads are spread over. */
+    everyMs = WATCH_MS,
   ) => {
     const publicClient = l1PublicClient(inputs.config, SHARED)
     return {
       publicClient,
-      ...sipaReadsApart(inputs.config, WATCH_MS),
+      ...sipaReadsApart(inputs.config, everyMs),
       wallet,
       node: wallet.node,
       masterNullifierHidingKey: keys.nullifierHidingKey,
@@ -346,7 +348,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         oneAtATime("sipaCheck", signal, async () => {
           const inputs = await railInputs(deps.page, store, wallet.networkId)
           return scanPass({
-            ...scanDeps(wallet, keys, keys.recipient, inputs),
+            ...scanDeps(wallet, keys, keys.recipient, inputs, pace),
             discover: false,
             signal,
           })
@@ -361,6 +363,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
+  let scanEvery = ACTIVE_MS
   const scan: Task = task("sipaScan", {
     needs: { wallet: deps.wallet, keys: deps.keys },
     // The PXE reads the events once the first balance is in.
@@ -381,7 +384,14 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ? (await bestEffort("scan.incomplete", resolverCandidates(keys, signal))) ?? []
             : []
           return scanPass({
-            ...scanDeps(wallet, keys, keys.recipient, inputs),
+            ...scanDeps(
+              wallet,
+              keys,
+              keys.recipient,
+              inputs,
+              // A watched screen's checks wait for this pass.
+              watchers.get() > 0 ? WATCH_MS : scanEvery,
+            ),
             discover: true,
             resolverCandidates: candidates,
             selfCandidates: (deployment, records, salts) =>
@@ -404,7 +414,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       } finally {
         end?.()
       }
-      return { nextMs: result.active === 0 ? IDLE_MS : ACTIVE_MS }
+      scanEvery = result.active === 0 ? IDLE_MS : ACTIVE_MS
+      return { nextMs: scanEvery }
     },
   })
 

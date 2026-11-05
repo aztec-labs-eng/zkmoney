@@ -233,6 +233,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => (h.active.current as CountingClient).client,
   l1MulticallClient: () => (h.active.current as CountingClient).client,
+  l1ApartClient: () => (h.active.current as CountingClient).client,
+  sipaReadsApart: () => ({}),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/features/paylink/chainTime", () => ({

@@ -45,6 +45,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({ getBlockNumber: async () => 9n }),
+  l1ApartClient: () => ({ getBlockNumber: async () => 9n }),
 }))
 vi.mock("../../../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../../../src/platform/auth/sessionErrors", () => ({ SessionChangedError: class {} }))

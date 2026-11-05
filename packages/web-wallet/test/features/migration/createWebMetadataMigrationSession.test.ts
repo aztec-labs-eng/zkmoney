@@ -32,6 +32,7 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1MulticallClient: () => ({}),
+  l1ApartClient: () => ({}),
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),

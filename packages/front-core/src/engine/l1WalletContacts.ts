@@ -93,27 +93,38 @@ const unnamedL1 = (entry: Contact): boolean =>
 /**
  * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
  * ENS primary name, now and after every change of the book. A label the user typed is never
- * replaced. `spread` starts the lookups. Returns the unsubscribe.
+ * replaced. `spread` starts the lookups. Returns the stop, which also drops lookups not started.
  */
 export function nameL1ContactsByEns(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
   names: EnsNames,
   spread: Spread = allAtOnce,
 ): () => void {
+  const stopped = new AbortController()
   const run = () => {
     const { records, loaded } = contacts.view.get()
     if (!loaded) return
     void bestEffort(
       "unknown",
-      spread(records.filter(unnamedL1), async ({ address, l1Wallet }) => {
-        const name = await names(address as Address)
-        if (!name) return
-        await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
+      spread(
+        records.filter(unnamedL1),
+        async ({ address, l1Wallet }) => {
+          const name = await names(address as Address)
+          if (!name) return
+          await contacts.nameUnlabeledL1Contact({ address, provider: l1Wallet!.provider }, name)
+        },
+        stopped.signal,
+      ).catch((error: unknown) => {
+        if (!stopped.signal.aborted) throw error
       }),
     )
   }
   run()
-  return contacts.view.subscribe(run)
+  const unsubscribe = contacts.view.subscribe(run)
+  return () => {
+    unsubscribe()
+    stopped.abort()
+  }
 }
 
 export interface UpdateSavedL1WalletContactParams {
