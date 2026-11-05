@@ -468,6 +468,11 @@ export async function readStrandedToken(
     record !== null ||
     (await rederiveRegistrationDeposit(session, config, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
+  // A locked account cannot search: its addresses read as unchecked, not as no deposit.
+  const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
+  const searched =
+    record !== null || (!!ownSlots && (await ownSlots.recordShown(sipa).then(ok, failed)))
+  if (!record) record = await stored()
   if (!record && previousVersion) {
     await findPreviousVersionDeposit(session, sipa).catch((error: unknown) => {
       console.warn("[sipaRecovery] previous version lookup failed:", error)
@@ -477,7 +482,7 @@ export async function readStrandedToken(
   }
   if (!record) {
     throw new WalletError(
-      !(healed && rederived)
+      !(healed && rederived && searched)
         ? "recovery.addressesUnchecked"
         : previousVersion
         ? "recovery.noDepositAnyVersion"

@@ -13,6 +13,8 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   chainEpochDay,
   deriveSelfSipaSecret,
+  epochDay,
+  readDepositSIPAImplementation,
   fetchSipaEvents,
   selfSipaNonce,
   SipaSelfResolver,
@@ -22,10 +24,12 @@ import {
   broadcastJob,
   broadcastJobs,
   deriveSelfSipaKey,
+  findOwnSlot,
   loadRecords,
   readyValue,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
+  selfDeployment,
   selfSipaResolverKeys,
   task,
   WalletError,
@@ -44,7 +48,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { RegistrationPendingError } from "../registration/registrationRail"
 import type { RailPending } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { pinnedToken, type SipaDiscovery, type SipaKeys } from "./sipaRail"
+import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 import type { DepositAddress } from "../sipa/depositTarget"
 
 /** Progress stages for a wallet-driven deposit. */
@@ -243,21 +247,24 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * broadcasts the same address. From the next day nothing derives it: the scan's self window finds
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
-  const nextNonce = async (
-    wallet: ObsidionWallet,
-    tuple: OxideEnvTuple,
-    keys: SipaKeys,
-    day: number,
-  ) => {
+  const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
     await readyValue(deps.discovery)
     const events = await fetchSipaEvents(
       wallet,
       AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
       keys.recipient,
     )
-    const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
+    return new Set(events.map((event) => event.sharedSecretSalt.toString()))
+  }
+  const nextNonce = async (
+    wallet: ObsidionWallet,
+    tuple: OxideEnvTuple,
+    keys: SipaKeys,
+    day: number,
+  ) => {
+    const salts = await eventSalts(wallet, tuple, keys)
     const used = slotFloor(salts, deriveSelfSipaKey(keys.msk), day)
-    console.debug(`[sipaAddresses] slot floor ${used} from ${events.length} events`)
+    console.debug(`[sipaAddresses] slot floor ${used} from ${salts.size} events`)
     const records = await loadRecords(store.view)
     return selfSipaNonce(nextSipaSlot(records, keys.recipient.toString(), day, used))
   }
@@ -265,20 +272,21 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   /**
    * Derives the account's next address and saves it with its slot and its owed broadcast, in one
    * write: from then on it is never handed out again, and its broadcast lands whatever the page does.
-   * Refused while `SELF_SLOTS.lookahead` slots are unpublished.
+   * A new slot is refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
    */
   const deriveSlot = (
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
     keys: SipaKeys,
     owed: { kind: "deposit"; shownAt: number } | { kind: "pool"; deployment: string },
+    shown?: { day: number; nonce: number },
   ): Promise<Address> => {
     const run = deriving.then(async () => {
       const records = await loadRecords(store.view)
-      if (unpublishedSlots(records, keys.recipient.toString(), Date.now()) >= SELF_SLOTS.lookahead)
-        throw new AddressesPublishingError()
-      const day = await chainEpochDay(wallet)
-      const nonce = await nextNonce(wallet, tuple, keys, day)
+      const unpublished = unpublishedSlots(records, keys.recipient.toString(), Date.now())
+      if (!shown && unpublished >= SELF_SLOTS.lookahead) throw new AddressesPublishingError()
+      const day = shown?.day ?? (await chainEpochDay(wallet))
+      const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
       const { address, fields } = await deriveSipa(wallet, tuple, keys, day, nonce)
       const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
       const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
@@ -420,6 +428,36 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
         shownAt: Date.now(),
       })
       return { address, name, publish: publish(address, opts?.onStage), source: "derived" }
+    },
+    /**
+     * Records `sipa` with its slot and owed broadcast when it is one of this account's own addresses,
+     * searched offline from the deployment's first day: Settings recovery's search. False when not.
+     */
+    async recordShown(sipa: Address): Promise<boolean> {
+      const [wallet, keys] = await Promise.all([readyValue(deps.wallet), readyValue(deps.keys)])
+      const config = getConfig()
+      const tuple = await getOxideTuple(config)
+      const factory = requireTupleField(tuple, "sipaFactory") as Address
+      const implementation = await readDepositSIPAImplementation(l1PublicClient(config), factory)
+      const deployment = selfDeployment(tuple, implementation, keys.recoveryAccount, [])
+      if (!deployment) return false
+      const [records, salts] = await Promise.all([
+        loadRecords(store.view),
+        eventSalts(wallet, tuple, keys),
+      ])
+      const firstDay = epochDay(Math.floor(Date.parse(tuple.deployedAt) / 1000))
+      const found = await findOwnSlot(
+        windowKeys(keys),
+        deployment,
+        sipa,
+        records,
+        salts,
+        firstDay,
+        await chainEpochDay(wallet),
+      )
+      if (!found) return false
+      await deriveSlot(wallet, tuple, keys, { kind: "deposit", shownAt: Date.now() }, found)
+      return true
     },
     /**
      * A pooled address published within `maxAgeMs`, handed out as `depositAddress` hands out a

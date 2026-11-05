@@ -18,6 +18,7 @@ import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
 import { deriveSelfSipaKey, selfSipaResolverKeys } from "../../../src/oxide/oxideAccountKeys"
 import {
   createResolverWindow,
+  findOwnSlot,
   RESOLVER_LOOKBACK_DAYS,
   SELF_SLOTS,
   selfDeployment,
@@ -165,5 +166,43 @@ describe("SELF_SLOTS", () => {
 
     expect(ours!.messageSecret).toBe(theirs!.messageSecret)
     expect(candidates.map((c) => c.sipaAddress)).toContain(ours!.sipaAddress)
+  })
+})
+
+describe("the pasted-address search", () => {
+  const today = epochDay(Math.floor(Date.now() / 1000))
+  const deployment = selfDeployment(TUPLE, DEPOSIT_IMPL, RECOVERY_ACCOUNT, [DAI_ROW.token])!
+
+  it("finds an address shown 60 days ago past that day's recorded and published slots, offline", async () => {
+    const w = await pipelineWorld()
+    // Slots 0 and 1 have records here; 2 and 3 only events, which this device's PXE holds.
+    for (const slot of [0, 1]) await w.saved(await ownSlot(w, today - 60, slot))
+    const published = await Promise.all([2, 3].map((slot) => ownSlot(w, today - 60, slot)))
+    const salts = new Set(published.map((p) => p.salt.toString()))
+    const pasted = await ownSlot(w, today - 60, 6)
+    const records = await w.records()
+    const search = (fromDay: number, known: ReadonlySet<string> = salts) =>
+      findOwnSlot(keysOf(w), deployment, pasted.address, records, known, fromDay, today)
+
+    expect(await search(today - 90)).toMatchObject({
+      day: today - 60,
+      nonce: selfSipaNonce(6),
+      messageSecret: pasted.salt.toString(),
+    })
+    expect(w.l1.count({})).toBe(0)
+    expect(await search(today - 90, new Set())).toBeUndefined()
+    expect(await search(today - 59)).toBeUndefined()
+  })
+
+  it("finds a slot past the resolver's 60 a day, on a busy day", async () => {
+    const w = await pipelineWorld()
+    const day = today - 30
+    const published = await Promise.all(
+      Array.from({ length: 60 }, (_, slot) => ownSlot(w, day, slot)),
+    )
+    const pasted = await ownSlot(w, day, 61)
+    const salts = new Set(published.map((p) => p.salt.toString()))
+    const found = await findOwnSlot(keysOf(w), deployment, pasted.address, [], salts, day, day)
+    expect(found).toMatchObject({ day, nonce: selfSipaNonce(61) })
   })
 })
