@@ -49,11 +49,12 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { DEPOSIT_SCAN } from "../../config/isolation"
-import { l1GroupClient, requireTupleField } from "../../config/oxideTuple"
+import { depositGroup, groupsIsolated } from "../../config/isolation"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 import { fireEvent } from "../../lib/analytics"
+import { spreadOver } from "../../lib/jitter"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
 import {
@@ -193,9 +194,16 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
   ) => {
-    const publicClient = l1GroupClient(inputs.config, DEPOSIT_SCAN)
+    const publicClient = l1PublicClient(inputs.config)
     return {
       publicClient,
+      // The Desktop build reads each deposit address in its group, spread over the watch cadence.
+      ...(groupsIsolated()
+        ? {
+            clientFor: (sipa: Address) => l1PublicClient(inputs.config, depositGroup(sipa)),
+            spread: spreadOver(WATCH_MS),
+          }
+        : {}),
       wallet,
       node: wallet.node,
       masterNullifierHidingKey: keys.nullifierHidingKey,

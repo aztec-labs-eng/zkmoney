@@ -26,11 +26,10 @@ import {
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, teeRegistryTransport, type WebWalletConfig } from "../config/env"
-import { accountGroup, groupsIsolated, withdrawalGroup } from "../config/isolation"
+import { groupsIsolated, SHARED, withdrawalGroup } from "../config/isolation"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
-  l1GroupClient,
   l1PublicClient,
   loadManifestBridges,
   loadManifestDeployments,
@@ -80,6 +79,7 @@ export function createPageChain(
 ): PageChain {
   const { network } = config
   const client = () => l1PublicClient(config)
+  const shared = () => l1PublicClient(config, SHARED)
   const scans = deploymentScans()
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
@@ -101,7 +101,7 @@ export function createPageChain(
   const table = resource(
     "deploymentTable",
     { ...ON_DEMAND, keep: DEPLOYMENT_TABLE_TTL_MS },
-    async () => readDeploymentTable(client(), (await readyValue(deployment)).deployment),
+    async () => readDeploymentTable(shared(), (await readyValue(deployment)).deployment),
   )
   const otherManifestSources = resource("otherManifestSources", ON_DEMAND, () => {
     const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
@@ -185,7 +185,7 @@ export function createPageChain(
         const others = (await readyValue(reads.manifestBridges))
           .filter(({ portal }) => !pinnedPortals.has(lower(portal)))
           .map(bridgeOfTuple)
-        return readDeploymentTable(client(), {
+        return readDeploymentTable(shared(), {
           ...current,
           forwardingTable,
           bridges: [...current.bridges, ...others],
@@ -275,7 +275,7 @@ export function createPageChain(
       trackerRails(
         client(),
         await readyValue(tuple),
-        groupsIsolated() ? (id) => l1GroupClient(config, withdrawalGroup(id)) : undefined,
+        groupsIsolated() ? (id) => l1PublicClient(config, withdrawalGroup(id)) : undefined,
       ),
     ),
     ...withdrawalReads(client),
@@ -319,7 +319,7 @@ export function createPageChain(
     ensClient: () => {
       const chain = l1ChainFor(config.l1ChainId)
       if (!chain.contracts?.ensUniversalResolver) return null
-      return createPublicClient({ chain, transport: l1Transport(config, accountGroup()) })
+      return createPublicClient({ chain, transport: l1Transport(config) })
     },
     ensName: ensNames(() => reads.ensClient()),
     scans,

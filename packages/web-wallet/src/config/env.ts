@@ -29,8 +29,9 @@ import {
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http, TimeoutError, type HttpTransport } from "viem"
-import { groupsIsolated, SHARED, type IsolationGroup } from "./isolation"
+import { http, type HttpTransport } from "viem"
+import { groupFetch } from "../platform/groupFetch"
+import { groupsIsolated, type IsolationGroup } from "./isolation"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -607,37 +608,33 @@ export async function resolveBootConfig(
 /**
  * The L1 transport for requests of `group` — one seam for endpoint policy. Same-tick requests
  * coalesce into one JSON-RPC batch, so parallel reads cost one round trip. The Desktop build keeps
- * one transport per group, whose batches hold that group alone; other builds share one batch.
+ * one transport per group, whose batches hold that group alone, and a fresh one when no group is
+ * given; other builds share one batch.
  */
-export function l1Transport(config: WebWalletConfig, group: IsolationGroup): HttpTransport {
+export function l1Transport(config: WebWalletConfig, group?: IsolationGroup): HttpTransport {
   if (!groupsIsolated()) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  if (!group) return groupTransport(config.l1RpcUrl)
   const key = `${config.l1RpcUrl}|${group}`
   let transport = groupTransports.get(key)
-  if (!transport) {
-    transport = groupTransport(config.l1RpcUrl, L1_TIMEOUT_MS)
-    groupTransports.set(key, transport)
-  }
+  if (!transport) groupTransports.set(key, (transport = groupTransport(config.l1RpcUrl)))
   return transport
 }
-
-const L1_TIMEOUT_MS = 15_000
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const groupTransports = new Map<string, HttpTransport>()
 
 /** The TEE registry reads' transport: unbatched under a 10 s bound outside the Desktop build. */
 export function teeRegistryTransport(config: WebWalletConfig): HttpTransport {
-  return groupsIsolated() ? l1Transport(config, SHARED) : http(config.l1RpcUrl, { timeout: 10_000 })
+  return groupsIsolated() ? l1Transport(config) : http(config.l1RpcUrl, { timeout: 10_000 })
 }
 
 /**
  * viem batches every transport of one URL and abort signal together, so each group's requests carry
- * a signal of their own that never aborts; a caller's signal makes its request unbatched. A request
- * signal replaces viem's timeout, so `fetchFn` enforces it.
+ * a signal of their own that never aborts; a caller's signal makes its request unbatched.
  */
-function groupTransport(url: string, timeoutMs: number): HttpTransport {
+function groupTransport(url: string): HttpTransport {
   const own = new AbortController().signal
-  const base = http(url, { timeout: timeoutMs, batch: true, fetchFn: timedFetch(timeoutMs) })
+  const base = http(url, { batch: true, fetchFn: groupFetch("l1") })
   return (params) => {
     const transport = base(params)
     return {
@@ -647,25 +644,6 @@ function groupTransport(url: string, timeoutMs: number): HttpTransport {
           ...options,
           signal: options?.signal ? AbortSignal.any([own, options.signal]) : own,
         }),
-    }
-  }
-}
-
-/** `fetch` that fails with viem's `TimeoutError` once `ms` pass. */
-function timedFetch(ms: number): typeof fetch {
-  return async (input, init) => {
-    const timeout = new AbortController()
-    const timer = setTimeout(() => timeout.abort(), ms)
-    const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal
-    try {
-      return await fetch(input, { ...init, signal })
-    } catch (err) {
-      if (!timeout.signal.aborted || init?.signal?.aborted) throw err
-      const url = input instanceof Request ? input.url : String(input)
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
-      throw new TimeoutError({ body, url })
-    } finally {
-      clearTimeout(timer)
     }
   }
 }

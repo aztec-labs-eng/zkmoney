@@ -27,7 +27,7 @@ vi.mock("@obsidion/front-core", async () => ({
   SWAP_STUCK_THRESHOLD_MS: 5 * 60 * 1000,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1GroupClient: () => ({
+  l1PublicClient: () => ({
     getBlockNumber: async () => 25_000n,
     getContractEvents: async ({ args }: { args: { nullifier: string[] } }) =>
       [...m.ran]

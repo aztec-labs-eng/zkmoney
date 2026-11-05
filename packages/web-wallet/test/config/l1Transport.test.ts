@@ -9,6 +9,7 @@ import { depositGroup, type IsolationGroup } from "../../src/config/isolation"
 const RPC = "http://l1.test/rpc"
 const A = "0x00000000000000000000000000000000000000a1" as Address
 const B = "0x00000000000000000000000000000000000000b2" as Address
+const C = "0x00000000000000000000000000000000000000c3" as Address
 
 interface RpcBody {
   id: number
@@ -41,17 +42,16 @@ afterEach(() => {
 
 const config = { l1RpcUrl: RPC } as WebWalletConfig
 
-const client = (group: IsolationGroup) =>
+const client = (group?: IsolationGroup) =>
   createPublicClient({ chain: foundry, transport: l1Transport(config, group) })
 
-/** Two reads about A in its group and one about B in its own, all in one tick. */
+/** Two reads about A in its group, and one each about B and C in clients made without a group. */
 async function sameTick() {
-  const a = client(depositGroup(A))
-  const b = client(depositGroup(B))
   await Promise.all([
-    a.getBalance({ address: A }),
-    a.getTransactionCount({ address: A }),
-    b.getBalance({ address: B }),
+    client(depositGroup(A)).getBalance({ address: A }),
+    client(depositGroup(A)).getTransactionCount({ address: A }),
+    client().getBalance({ address: B }),
+    client().getBalance({ address: C }),
   ])
 }
 
@@ -59,13 +59,13 @@ const named = (body: RpcBody[]) =>
   new Set(body.map((r) => String((r.params[0] as string).toLowerCase())))
 
 describe("l1Transport", () => {
-  it("in the Desktop build, sends each group in a batch of its own", async () => {
+  it("in the Desktop build, sends each group, and each client made without one, in its own batch", async () => {
     vi.stubEnv("VITE_DESKTOP_BUILD", "true")
     await sameTick()
 
-    expect(posts).toHaveLength(2)
+    expect(posts).toHaveLength(3)
     expect(posts.every((p) => p.url === RPC)).toBe(true)
-    expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B]])
+    expect(posts.map((p) => [...named(p.body)]).sort()).toEqual([[A], [B], [C]])
     expect(posts.find((p) => named(p.body).has(A))!.body).toHaveLength(2)
   })
 
@@ -117,6 +117,7 @@ describe("l1Transport", () => {
     expect(posts[0]!.body.map((r) => r.method)).toEqual([
       "eth_getBalance",
       "eth_getTransactionCount",
+      "eth_getBalance",
       "eth_getBalance",
     ])
   })
