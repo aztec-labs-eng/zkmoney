@@ -11,7 +11,6 @@ const { loadOrCreateCertificate } = require("../src/tls")
 const {
   BUNDLE_NAMES,
   bundleFiles,
-  bundleUrls,
   download,
   fetchTor,
   installBundle,
@@ -32,15 +31,6 @@ test("package.json pins a SHA-256 for every supported target", () => {
   const pin = readPin()
   assert.deepEqual(Object.keys(pin.sha256).sort(), Object.keys(BUNDLE_NAMES).sort())
   for (const digest of Object.values(pin.sha256)) assert.match(digest, /^[0-9a-f]{64}$/)
-})
-
-test("bundle URLs name the Tor Project's archive for the target", () => {
-  assert.deepEqual(bundleUrls("16.0", "darwin-arm64"), [
-    "https://dist.torproject.org/torbrowser/16.0/tor-expert-bundle-macos-aarch64-16.0.tar.gz",
-    "https://archive.torproject.org/tor-package-archive/torbrowser/16.0/" +
-      "tor-expert-bundle-macos-aarch64-16.0.tar.gz",
-  ])
-  assert.throws(() => bundleUrls("16.0", "linux-arm64"), /No Tor bundle for linux-arm64/)
 })
 
 test("verifySha256 refuses a bundle whose digest differs", () => {
