@@ -185,6 +185,34 @@ describe("earlier SIPA sets", () => {
     })
   })
 
+  it("keeps a skipped stray's block on a claimed address paid again whose republish waits", async () => {
+    const w = await pipelineWorld()
+    const { factory } = earlierSet(w)
+    const sipa = await w.announced(1, { resweepable: true })
+    w.pay(sipa.address, ONE, DAI, w.l1.head - 510n)
+    w.sweep(sipa, 7n, { block: w.l1.head - 500n })
+    await w.pass(pass)
+    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
+    const clone = await w.derive(salt(1), {
+      sipaFactory: OLD_FACTORY,
+      forwardingTable: OLD_TABLE,
+      implementation: UNLISTED_IMPL,
+    })
+    factory.intentOf.set(clone.address.toLowerCase(), 1)
+    w.l1.head += 1000n
+    w.pay(sipa.address, ONE)
+    w.pay(clone.address, ONE, DAI, w.l1.head - 600n)
+    w.sweep(clone, 8n, { block: w.l1.head - 500n })
+
+    w.l2.headError = new Error("node down")
+    await w.scan({ ...scan, discover: false })
+    w.l2.headError = undefined
+    w.l1.head += 1000n
+    await w.scan(scan)
+
+    expect(await w.get(clone.address)).toMatchObject({ messageSecret: salt(1).toString() })
+  })
+
   it("files an earlier-set stray beside a funded event with its origin", async () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
