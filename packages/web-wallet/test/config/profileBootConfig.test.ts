@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
  * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
- * contract snapshot, and the config it seeds is what every synchronous `getConfig()` consumer
- * reads.
+ * contract snapshot.
  */
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -12,7 +11,7 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../../src/config/endpointOverrides"
-import { getConfig, resolveBootConfig, type RuntimeEndpoints } from "../../src/config/env"
+import { resolveBootConfig, type RuntimeEndpoints } from "../../src/config/env"
 import { analyticsUrl } from "../../src/lib/analytics"
 import { F32, PORTAL, sandboxProfile, testnetProfile } from "../fixtures/sandboxProfile"
 
@@ -104,7 +103,6 @@ describe("profile mode", () => {
     expect(result.config.accountServiceUrl).toBe("http://profile-account.test")
     expect(result.config.xmtpEnv).toBe("local")
     expect(result.config.sourceRollupIssues).toEqual([])
-    expect(getConfig()).toBe(result.config)
 
     expect(result.contractServiceOptions.source).toBe("profile")
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({

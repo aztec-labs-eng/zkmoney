@@ -98,10 +98,7 @@ vi.stubGlobal("fetch", async (url: string) => {
   }
 })
 
-/**
- * The sandbox profile whose version supplies the binder's oxide pointer — `getConfig()` serves
- * only what `resolveBootConfig` seeded.
- */
+/** The sandbox profile whose version supplies the binder's oxide pointer. */
 function bootProfile() {
   return {
     profileId: "sandbox",

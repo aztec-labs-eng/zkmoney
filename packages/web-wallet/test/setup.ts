@@ -2,13 +2,12 @@
 // previously re-declared per test file.
 import { beforeEach, vi } from "vitest"
 import { sandboxProfile } from "./fixtures/sandboxProfile"
-import { sandboxConfig } from "./support/seedBootConfig"
+import { sandboxConfig, TEST_CONFIG } from "./support/seedBootConfig"
 import { testWalletDbs } from "./support/fakeWalletDb"
 
 // The config a test page holds when its suite passes none (`support/page.ts`). Resolving it loads
-// the config's module graph; the reset drops that graph, so a suite's mocks reach every module.
-;(globalThis as { [key: symbol]: unknown })[Symbol.for("zk.money/test-config")] =
-  await sandboxConfig()
+// the config's module graph; the reset drops that graph, so a suite's mocks reach those modules.
+;(globalThis as { [key: symbol]: unknown })[TEST_CONFIG] = await sandboxConfig()
 vi.resetModules()
 const { activateTab } = await import("../src/platform/storage/activeTab")
 const { __setWalletDbBackendForTests, closeWalletStore, openWalletStore } = await import(

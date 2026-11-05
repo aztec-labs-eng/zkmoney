@@ -28,6 +28,7 @@ import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
+import { TEST_CONFIG } from "./seedBootConfig"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
@@ -36,7 +37,6 @@ type Core = { database: Database; device: Device; sessionLock: SessionLock }
 
 /** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
-const TEST_CONFIG = Symbol.for("zk.money/test-config")
 
 /** A suite that never opens the wallet store loads no device keys. */
 const unopened = () => undefined

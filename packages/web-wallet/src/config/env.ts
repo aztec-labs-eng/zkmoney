@@ -334,24 +334,6 @@ export function loadConfig(
   }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let cached: WebWalletConfig | undefined
-
-/**
- * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
- * pointer. Reading it earlier is a boot-order bug and throws — no complete config exists yet.
- */
-export function getConfig(): WebWalletConfig {
-  if (!cached) {
-    throw new WalletError(
-      "invariant",
-      "getConfig() before resolveBootConfig() — the wallet boots from a config profile, and no " +
-        "config exists until it has resolved.",
-    )
-  }
-  return cached
-}
-
 /** Test injections; every default reads the build's own `import.meta.env`. */
 export interface ResolveBootConfigInput {
   env?: Record<string, string | undefined>
@@ -503,8 +485,7 @@ function accountServiceFrom(boot: WalletProfileBoot): string {
 
 /**
  * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile, or a host override replaces
- * it; a build with neither does not boot. Seeds `getConfig()` before returning — consumers read it
- * synchronously.
+ * it; a build with neither does not boot.
  */
 export async function resolveBootConfig(
   input: ResolveBootConfigInput = {},
@@ -600,15 +581,14 @@ export async function resolveBootConfig(
     fetchImpl: input.fetchImpl,
   })
   const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
-  return seed({
+  return {
     config: merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
       resolveClassArtifact,
       listClassIds: artifacts.classIds,
-      // The same pointer `getConfig()` now serves, so ContractService and every other oxide
-      // consumer read one value.
+      // The config's own pointer, so ContractService and every other oxide consumer read one value.
       oxideEnvProfile: merged.oxideProfile,
     },
     liveProfilePortal: async () =>
@@ -620,12 +600,7 @@ export async function resolveBootConfig(
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
     ...(customProfileUrl ? { customProfileUrl } : {}),
-  })
-}
-
-function seed(boot: WebBootConfig): WebBootConfig {
-  cached = boot.config
-  return boot
+  }
 }
 
 /**
