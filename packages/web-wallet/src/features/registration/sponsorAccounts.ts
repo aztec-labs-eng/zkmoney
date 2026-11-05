@@ -5,7 +5,7 @@
  * subscribed, on a device that opened it with the backup passkey too; a wallet that never rotated
  * pays with its own note and sees no change.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "@obsidion/front-core"
@@ -93,7 +93,7 @@ async function payerAccount(
 ): Promise<ObsidionAccount> {
   const account = await singleKeyAccount(deps, record, entry.passkey)
   if (!sameAddress(entry.address, account.getAddress())) {
-    throw new Error("the fee payer's key does not derive the account it names")
+    throw new WalletError("invariant", "the fee payer's key does not derive the account it names")
   }
   return account
 }
@@ -106,7 +106,7 @@ function oneAtATime<T>(wallet: ObsidionWallet, address: string, run: () => Promi
   registrations.set(wallet, byAddress)
   const key = address.toLowerCase()
   const next = (byAddress.get(key) ?? Promise.resolve()).then(run, run)
-  const settled = next.catch(() => {})
+  const settled = bestEffort("unknown", next)
   byAddress.set(key, settled)
   void settled.then(() => byAddress.get(key) === settled && byAddress.delete(key))
   return next
@@ -134,7 +134,8 @@ export async function singleKeyAccount(
       if (held) return held
     }
     const signs = await signsFor(keys.authProvider, record, passkey)
-    if (mode === "sign" && !signs) throw new Error("this session's passkey cannot sign for it")
+    if (mode === "sign" && !signs)
+      throw new WalletError("invariant", "this session's passkey cannot sign for it")
     const provider = providerOver(deps.session, record, passkey, signs)
     if ((await deps.session.sessionKeys())?.authProvider !== keys.authProvider) {
       throw new SessionChangedError()

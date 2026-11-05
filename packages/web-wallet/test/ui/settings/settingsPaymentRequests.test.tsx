@@ -44,7 +44,6 @@ vi.mock("../../../src/features/registration/openRegistration", async (importOrig
 }))
 vi.mock("../../../src/features/deposit/ChooseNameSheet/ChooseNameSheet", () => ({ ChooseNameSheet: () => null }))
 vi.mock("../../../src/lib/analytics", () => ({ appVersion: "0.0.0" }))
-vi.mock("../../../src/ui/prefs", () => ({ useHideBalances: () => [false, vi.fn()] }))
 vi.mock("../../../src/ui/FeedbackModals", () => ({
   BugReportModal: () => null,
   FeedbackModal: () => null,
@@ -62,7 +61,7 @@ vi.mock("../../../src/ui/EndpointsModal", () => ({
   customEndpointsLabel: () => undefined,
 }))
 vi.mock("../../../src/ui/ResetScreen", () => ({ RESET_PATH: "/reset" }))
-vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal", () => ({
+vi.mock("../../../src/features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal", () => ({
   StrandedRecoveryModal: () => null,
 }))
 const inbox = vi.hoisted(() => ({
@@ -74,13 +73,12 @@ vi.mock("../../../src/features/requests/useNonContactRequests", () => ({
   useNonContactRequests: () => inbox,
 }))
 
-import { sent, signedRecord } from "../../support/backupAdd"
+import { sent, signedRecord, testRotations } from "../../support/backupAdd"
+import historyCopy from "../../../src/features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 const { SettingsScreen } = await import("../../../src/ui/screens/SettingsScreen")
 const { openTestSession } = await import("../../support/session")
+const { seedDeviceKeys } = await import("../../support/page")
 beforeEach(() => openTestSession().registrations.ready)
-const { getBackupRotationStore, resetBackupRotationStoreForTests } = await import(
-  "../../../src/features/backupPasskey/backupRotationStore"
-)
 
 const ROW = "Allow requests from people not in your contacts"
 
@@ -141,12 +139,26 @@ describe("SettingsScreen Payment requests row", () => {
 describe("SettingsScreen Passkeys row with the backup flag off", () => {
   const passkeys = () => container.querySelector('[data-row="Passkeys"]')!
 
-  beforeEach(() => resetBackupRotationStoreForTests())
-
   it("marks a saved rotation Pending", async () => {
-    await getBackupRotationStore().put(signedRecord({ phase: "funded", ...sent(1) }))
+    const rotations = testRotations()
+    openTestSession({ backupRotations: rotations })
+    await rotations.put(signedRecord({ phase: "funded", ...sent(1) }))
     await mount()
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(passkeys().textContent).toBe("Pending")
+  })
+})
+
+describe("SettingsScreen Account history row with the backup flag off", () => {
+  const history = () => container.querySelector(`[data-row="${historyCopy.title}"]`)
+
+  it("hides an account's empty history, and shows an earlier address's", async () => {
+    await seedDeviceKeys({ storageId: "a1" })
+    const account = openTestSession()
+    await mount()
+    expect(history()).toBeNull()
+
+    await act(() => account.savedPreviousAccount.save(`0x${"0a".repeat(32)}`))
+    expect(history()?.textContent).toBe(historyCopy.row.one)
   })
 })

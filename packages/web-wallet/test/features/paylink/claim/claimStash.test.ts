@@ -9,6 +9,7 @@ import {
   stashClaimLink,
   stashTicketSignup,
 } from "../../../../src/features/paylink/claimStash"
+import { fakeTabStash } from "../../../support/tabStash"
 
 const ticket = {
   fragment: "frag-a",
@@ -17,26 +18,27 @@ const ticket = {
 }
 
 describe("claim stash — the ticket-funded signup marker", () => {
-  beforeEach(() => sessionStorage.clear())
+  let stash = fakeTabStash()
+  beforeEach(() => (stash = fakeTabStash()))
 
   it("a marker for another link is stale, never a ticket for the new one", () => {
-    stashTicketSignup(ticket)
-    stashClaimLink("frag-b")
-    expect(peekTicketSignup()).toBeNull()
-    expect(sessionStorage.getItem(TICKET_STASH_KEY)).not.toBeNull()
+    stashTicketSignup(stash, ticket)
+    stashClaimLink(stash, "frag-b")
+    expect(peekTicketSignup(stash)).toBeNull()
+    expect(stash.get(TICKET_STASH_KEY)).not.toBeNull()
   })
 
   it("settling the claim clears both; dropping the intent alone keeps the link for Home", () => {
-    stashTicketSignup(ticket)
-    clearClaimStash("other")
-    expect(peekTicketSignup()).toEqual(ticket)
-    clearClaimStash("frag-a")
-    expect(sessionStorage.getItem(CLAIM_STASH_KEY)).toBeNull()
-    expect(sessionStorage.getItem(TICKET_STASH_KEY)).toBeNull()
+    stashTicketSignup(stash, ticket)
+    clearClaimStash(stash, "other")
+    expect(peekTicketSignup(stash)).toEqual(ticket)
+    clearClaimStash(stash, "frag-a")
+    expect(stash.get(CLAIM_STASH_KEY)).toBeNull()
+    expect(stash.get(TICKET_STASH_KEY)).toBeNull()
 
-    stashTicketSignup(ticket)
-    clearTicketSignup()
-    expect(peekClaimStash()).toBe("frag-a")
-    expect(peekTicketSignup()).toBeNull()
+    stashTicketSignup(stash, ticket)
+    clearTicketSignup(stash)
+    expect(peekClaimStash(stash)).toBe("frag-a")
+    expect(peekTicketSignup(stash)).toBeNull()
   })
 })

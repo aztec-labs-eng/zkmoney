@@ -1,6 +1,5 @@
 import {
   accountRecordStale,
-  BalanceStorage,
   createMetadataMigrationSession,
   pubkeyToR1KeyArg,
   readSavingsPrice,
@@ -34,7 +33,7 @@ import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
-import type { SessionDeps } from "../../session/session"
+import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "../token/oxideToken"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"
@@ -77,8 +76,8 @@ export async function createWebMetadataMigration(params: {
   /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys" | "signMetadataChallenge">
-  /** The session the run is for. */
-  own: Pick<SessionDeps, "device" | "namespace">
+  /** The session the run is for; the run records old-version holdings in its balance store. */
+  own: Pick<Session, "device" | "namespace" | "balanceStore">
   /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
@@ -99,8 +98,9 @@ export async function createWebMetadataMigration(params: {
   const keys = await collectOnboardingKeys(params.account)
   const { own } = params
   const storageId = own.namespace.id
+  const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !stillCommitted(own)) throw new SessionChangedError()
+  if (!storageId || !balances || !stillCommitted(own)) throw new SessionChangedError()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!stillCommitted(own) || own.device.get().credentialId !== credentialId) {
@@ -210,12 +210,11 @@ export async function createWebMetadataMigration(params: {
               ).sharePrice,
             )
       checkSession()
-      await BalanceStorage.get(webStorage).updateBalance(
+      await balances.write(
         oldVersionScope(params.historic.portal, params.account.getAddress().toString()),
         params.historic.l2Token,
         value,
         anchor,
-        { strict: true },
       )
     },
     storage: {

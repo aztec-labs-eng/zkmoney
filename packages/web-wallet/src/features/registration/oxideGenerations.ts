@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import {
   readClaimFpcIdentityCatalog,
@@ -26,7 +27,7 @@ export async function loadOxideGenerations(
     getOxideTuple(config),
     wallet.getNodeIdentity(),
     readClaimFpcIdentityCatalog(wallet, contractService),
-    getRetiredRollupSources(config).catch(() => undefined),
+    bestEffort("unknown", getRetiredRollupSources(config)),
   ])
   const rollupVersion = String(identity.rollupVersion)
   const retiredSources = retired ?? []

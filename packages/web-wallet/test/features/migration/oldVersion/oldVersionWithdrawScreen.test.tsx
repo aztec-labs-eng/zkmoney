@@ -134,6 +134,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  // After the unmount: a mounted screen reads the session as it renders.
+  closeSession()
 })
 
 const { openTestSession } = await import("../../../support/session")
@@ -142,7 +144,6 @@ beforeEach(async () => {
   openTestSession()
   await setIdentity({ handle: "brave-otter-42" })
 })
-afterEach(closeSession)
 
 describe("withdrawing an old version's funds", () => {
   it("withdraws privately by default, to the address the user checked last", async () => {

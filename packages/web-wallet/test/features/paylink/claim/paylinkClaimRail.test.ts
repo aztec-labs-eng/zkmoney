@@ -24,7 +24,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   paylinkVoucherUses,
 }))
 
-const { claimRail, VoucherReadError } = await import("../../../../src/features/paylink/sponsoredPaylink")
+const { claimRail, VoucherReadError } = await import(
+  "../../../../src/features/paylink/sponsoredPaylink"
+)
 
 const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
 const params = {} as never

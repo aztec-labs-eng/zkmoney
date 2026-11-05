@@ -8,6 +8,7 @@ import {
   runListedOperation,
   type OperationInput,
 } from "../operations/operations"
+import type { MigrationSendGate } from "@obsidion/sdk"
 import { runUserFlow } from "../provingGate"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 
@@ -16,12 +17,11 @@ import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
  * turn on the prover, and no user flow waits for it. Do not call it from inside a user flow or from
  * inside another background operation, because it would wait for itself.
  */
-export function backgroundSend<T>(step: (operationId?: string) => Promise<T>): Promise<T> {
-  return runBackgroundOperation(
+export const backgroundSend: MigrationSendGate = (step) =>
+  runBackgroundOperation(
     { operationId: `migration_${crypto.randomUUID()}`, flow: "migration", summary: "Upgrade" },
-    (op) => step(op.operationId),
+    (op) => step(op.operationId, op.sent),
   )
-}
 
 /**
  * Runs a queue as one listed operation: the bell shows it and it keeps the tab until it ends. Only

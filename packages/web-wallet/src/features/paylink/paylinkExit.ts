@@ -33,11 +33,11 @@ import {
   withdrawalRecipients,
   paylinkIdentity,
   type AddressScreener,
+  type OwedClaims,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { getConfig } from "../../config/env"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
@@ -69,6 +69,8 @@ export interface PaylinkExitDeps {
   teeSigner: RegisteredTeeSigner
   /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
+  /** The session's owed claim events. */
+  owedClaims: OwedClaims
 }
 
 /** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
@@ -230,7 +232,7 @@ async function cashOutLinkFlow(
   op.describe(`$${net} to Ethereum`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
-    await owePaylinkClaim(webStorage, paylinkId, {
+    await owePaylinkClaim(deps.owedClaims, paylinkId, {
       rollupAddress: deps.rollupAddress,
       secret: params.secret,
       flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
@@ -288,7 +290,7 @@ async function cashOutLinkFlow(
     "unknown",
     session()
       .withdrawals.all()
-      .then((burns) => reportPaylinkClaims(burns, webStorage)),
+      .then((burns) => reportPaylinkClaims(burns, deps.owedClaims)),
   )
   return record
 }

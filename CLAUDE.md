@@ -255,12 +255,16 @@ call of its own. It is becoming framework-free: `src/engine/` holds the primitiv
 `derived`, `batch`, the catch-up flag, the ticking `clock`, the async `Database` over a platform's
 `DatabaseBackend` with `persistentStore` and its indexed queries on it, error codes, and the task
 runtime `startRuntime`, whose backoff the `Database` keeps), the domain stores built on them (`balances`,
-read by the views as bigint through `useAssetContext().balances`; `activity`; `requests`, which
+the account's last balance reads, written by the sync coordinator and fenced by anchor in
+`balanceTransition`, read by the views as bigint through `useSession().balances`; `transfers`, every transfer the
+chain shows that this device did not start; `requests`, which
 stores only what the user did, its payment read from the chain by `resolveRequests`, and changes
 only through `requestTransition`; `sipaDeposits`, the account's SIPA deposits with the broadcasts it
 owes, which change only
 through `sipaDepositTransition`; `registrations`, one record per registration SIPA with its terms,
-route and notices, which change only through `registrationTransition`), and the pure
+route and notices, which change only through `registrationTransition`; `contacts`, an account's
+book, whose merge and validation rules are pure functions over its records; `savingsMoves`, the
+account's Savings moves, whose writes resolve once committed and whose reads fail closed), and the pure
 selectors over them (`selectFeed` and `selectHome`/`selectActivity`/`selectRequests`,
 `selectContactChat`, `arrivingFunds`), which run without React and take wall and chain time as
 inputs. Background work is a runtime task with `needs`, `after`, a cadence and persisted backoff,
@@ -372,9 +376,9 @@ never the reverse.
 - `withdrawalTracker` — the session task that drives a withdrawal record through its phases by
   watching chain (node RPC plus an injected sdk finalization reader), writing transition events to
   the session's withdrawal store. Node RPC, not contract interaction — it stays in front-core.
-- `selectFeed` — merges the activity rows, requests, SIPA deposits, withdrawals, upgrades and Savings
-  moves into one keyed list of typed items, every exclusion applied in one place. A pure selector
-  over records, node-tested.
+- `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
+  and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
+  pure selector over records, node-tested.
 
 **Belongs in `sdk`:**
 
@@ -386,8 +390,8 @@ never the reverse.
 
 **Belongs in `web-wallet`:**
 
-- `WebStorageAdapter` — `IStorageAdapter` impl over `localStorage`. The adapter interface is in front-core;
-  the browser implementation isn't.
+- `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
+  every store over it are in front-core; the browser backend isn't.
 - `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
@@ -396,8 +400,10 @@ never the reverse.
    hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
    method calls justify sdk placement.
 
-2. **A storage class belongs where the data lives, not where the consumer lives.** All current
-   storage classes live in front-core.
+2. **A store belongs where the data lives, not where the consumer lives.** Every store is a
+   `persistentStore` in front-core's `engine/`, built by the session that owns it; a platform
+   implements only `DatabaseBackend`. `IStorageAdapter`, `WebStorageAdapter` and `RecordStorage`
+   remain only for the rollup migration (ZKM-1625).
 
 3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
    don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date

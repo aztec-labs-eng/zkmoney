@@ -4,7 +4,6 @@
  * pinned to the address still in the field. Nothing here blocks; the screener does that.
  */
 import { act, createElement } from "react"
-import { testPage, testCore } from "../../../support/page"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
@@ -18,21 +17,13 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../../src/config/env", () => ({ getConfig: () => ({}) }))
 vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => h.client }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  ContactStorage: { get: () => ({ getEntries: h.getEntries }) },
-}))
 
 const { checkFreshAddress, useFreshAddressVerdict } = await import(
   "../../../../src/features/withdraw/freshAddressCheck"
 )
-const { activeNamespace, closeSession, switchSession, session } = await import(
-  "../../../../src/session/session"
-)
-const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
-beforeEach(
-  () => void switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage())),
-)
+const { closeSession, session } = await import("../../../../src/session/session")
+const { openTestSession } = await import("../../../support/session")
+beforeEach(() => void openTestSession({ contacts: { all: h.getEntries } }))
 afterEach(closeSession)
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)

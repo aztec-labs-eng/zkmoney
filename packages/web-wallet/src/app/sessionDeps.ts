@@ -1,15 +1,13 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
-  BalanceStorage,
   contractServiceResource,
   createOxideTeeSignerSource,
   BroadcastDeferred,
-  ContactStorage,
-  TokenStorage,
   openDatabase,
   resolveAssetConstants,
   syncCatchUp,
   type Database,
+  type PersistentStore,
   memoryStore,
   type ReadonlyStore,
   type Store,
@@ -20,24 +18,34 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   TokenService,
   type ContractService,
+  type Token,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { getConfig, getContractServiceOptions, type WebBootConfig } from "../config/env"
+import type { Config } from "wagmi"
+import {
+  getConfig,
+  getContractServiceOptions,
+  type WebBootConfig,
+  type WebWalletConfig,
+} from "../config/env"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { fleetUrl } from "../config/oxideTuple"
 import { connectFleetSigner } from "../features/token/oxideToken"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
+import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
-import { followOperationScope, getOperationStore } from "../features/operations/operations"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
+import { createClaims, type Claims } from "../features/paylink/claims"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
+import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import {
   backgroundProveReserved,
   onBackgroundProvesEnded,
@@ -46,6 +54,10 @@ import {
   userFlowActive,
 } from "../features/provingGate"
 import { withdrawalRails } from "../features/withdraw/withdrawGateway"
+import {
+  rollupMigrationStores,
+  type RollupMigrationStores,
+} from "../features/migration/rollupMigrationStores"
 import { activeTabSince } from "../platform/activeTabSince"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
@@ -56,13 +68,12 @@ import {
   type PageSessionDeps,
 } from "../session/session"
 import { sessionTasks } from "./sessionTasks"
-import { contactsWriteLock } from "../platform/storage/contactsLock"
-import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device } from "../platform/storage/deviceKeys"
 import { tabStash } from "../platform/storage/tabStash"
-import { opfsBackend } from "../platform/storage/walletStorage"
+import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage"
 import { pageWallet } from "../platform/wallet"
+import { wagmiConfig } from "../session/wagmi"
 
 const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
@@ -72,24 +83,23 @@ const documentVisible: ReadonlyStore<boolean> = {
   },
 }
 
-async function createToken(wallet: ObsidionWallet, account: ObsidionAccount) {
+async function createToken(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  rows: PersistentStore<Token>,
+) {
   const token = await TokenService.create(wallet, account)
-  await seedTokenRow(token)
+  await seedTokenRow(token, rows)
   return token
 }
 
 /** The wallet token's row, so the next cold boot names Main's cached balance before the token builds. */
-async function seedTokenRow(token: TokenService) {
+async function seedTokenRow(token: TokenService, rows: PersistentStore<Token>) {
   const address = token.tokenAddressOrNull?.toString()
   const entry = resolveAssetConstants(getConfig().network)[WALLET_TOKEN_SYMBOL]
-  const rows = TokenStorage.get(webStorage)
-  if (!address || !entry || (await rows.getTokens()).some((t) => t.address === address)) return
-  await rows.addToken({
-    address,
-    name: entry.name,
-    symbol: entry.symbol,
-    decimals: entry.decimals,
-  })
+  if (!address || !entry) return
+  const row = { address, name: entry.name, symbol: entry.symbol, decimals: entry.decimals }
+  await rows.apply(address, (stored) => (stored ? undefined : row))
 }
 
 /**
@@ -97,9 +107,9 @@ async function seedTokenRow(token: TokenService) {
  * local proving is single-flight, so an attempt never starts under another proof.
  */
 const pageBroadcasts: BroadcastDeps = {
-  executors: (wallet) => ({
-    rotation: rotationExecutor(wallet, getConfig()),
-    slot: slotExecutor(wallet),
+  executors: (wallet, rotations) => ({
+    rotation: rotationExecutor(wallet, getConfig(), rotations),
+    slot: slotExecutor(wallet, rotations),
   }),
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
@@ -143,25 +153,34 @@ export interface Page {
   /** This tab's signup before its passkey. */
   signup: SignupStash
   pastUser: PastUser
+  claims: Claims
   teeSignerSource: TeeSignerSource
+  wagmi: Config
   contractService(wallet: Resource<ObsidionWallet>): Resource<ContractService>
   /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  /** Every session of the page reads these. */
+  rollup: RollupMigrationStores
 }
 
 /** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
-  config: Parameters<typeof createAuthService>[0],
+  config: WebWalletConfig,
   dev: Pick<Page, "onboardingMock" | "demoDepositAddress"> = {},
 ): Page {
   const database = openDatabase(opfsBackend)
+  bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
-  followOperationScope(core.device)
-  const auth = createAuthService(config, core, () => followSavedSession(core.device, sessions))
+  bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
+  const auth = createAuthService(
+    { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
+    core,
+    () => followSavedSession(core.device, sessions),
+  )
   // The Main token's co-signer, built on first demand; it shares every token's fleet signers.
   let oxideSource: TeeSignerSource | undefined
   const oxideSigner = (): TeeSignerSource => {
@@ -175,13 +194,16 @@ export function openPage(
   }
   // Keyed by wallet: the page's wallet starts as a stand-in until the active tab boots one.
   const contractServices = new WeakMap<Resource<ObsidionWallet>, Resource<ContractService>>()
+  const wagmi = wagmiConfig(config)
   const page: Page = {
     ...core,
     auth,
     visible: documentVisible,
     leaving: memoryStore(false),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash),
+    pastUser: createPastUser(tabStash, wagmi),
+    claims: createClaims(),
+    rollup: rollupMigrationStores(),
     teeSignerSource: {
       get label() {
         return oxideSigner().label
@@ -190,6 +212,7 @@ export function openPage(
       subscribe: (onChange) => oxideSigner().subscribe?.(onChange) ?? (() => {}),
       refresh: () => oxideSigner().refresh?.(),
     },
+    wagmi,
     contractService(wallet) {
       let service = contractServices.get(wallet)
       if (!service) {
@@ -239,7 +262,6 @@ export const pageSessionDeps =
       },
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      operations: getOperationStore(),
       get activeSince() {
         return activeTabSince()
       },
@@ -249,17 +271,16 @@ export const pageSessionDeps =
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
       features: (core) => sessionTasks(core, page),
       page: pageSessionDeps(page),
+      rollup: page.rollup,
       ...(namespace.id
         ? {
             sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
-              balances: BalanceStorage.get(webStorage),
-              tokens: TokenStorage.get(webStorage),
-              contacts: ContactStorage.get(webStorage, contactsWriteLock),
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken,
               handoff,
+              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

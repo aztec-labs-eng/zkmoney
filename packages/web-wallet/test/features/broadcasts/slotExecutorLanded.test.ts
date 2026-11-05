@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { OperationStore, broadcastJob, type SipaDepositFields } from "@obsidion/front-core"
+import { broadcastJob, type SipaDepositFields } from "@obsidion/front-core"
 import { getConfig } from "../../../src/config/env"
 import { primeOxideTuple } from "../../../src/config/oxideTuple"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
@@ -62,7 +62,6 @@ const recordFor = (recipient?: string) =>
 beforeEach(async () => {
   await seedBootConfig()
   primeOxideTuple(getConfig(), TUPLE)
-  OperationStore.reset()
   openTestSession({
     sipaKeys: { recipient: AztecAddress.fromStringUnsafe(SESSION) },
     sipaDiscovery: {},
@@ -86,7 +85,7 @@ describe("a deposit address's broadcast", () => {
     expect(job).toMatchObject({ state: "queued", republishSince: 40 })
     const { wallet, getPrivateEvents } = walletWithEventsOf(PREVIOUS)
 
-    expect(await slotExecutor(wallet).landed({ ...job, source: { type: "slot" } })).toBe(true)
+    expect(await slotExecutor(wallet, null).landed({ ...job, source: { type: "slot" } })).toBe(true)
     const [, filter] = getPrivateEvents.mock.calls[0]!
     expect(filter).toMatchObject({ contractAddress: AztecAddress.fromStringUnsafe(TUPLE.l2Token) })
     expect(String(filter.scopes[0])).toBe(PREVIOUS)
@@ -97,7 +96,7 @@ describe("a deposit address's broadcast", () => {
     await seedSipaDeposit({ sipaAddress: sipa(4), phase: "sweeping", ...recordFor() })
     const { wallet, getPrivateEvents } = walletWithEventsOf(SESSION)
 
-    expect(await slotExecutor(wallet).landed({ address: sipa(4) } as never)).toBe(true)
+    expect(await slotExecutor(wallet, null).landed({ address: sipa(4) } as never)).toBe(true)
     expect(String(getPrivateEvents.mock.calls[0]![1].scopes[0])).toBe(SESSION)
   })
 })

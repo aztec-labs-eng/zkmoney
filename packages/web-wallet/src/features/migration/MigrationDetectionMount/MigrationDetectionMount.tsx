@@ -21,7 +21,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
-  BalanceStorage,
   bestEffort,
   checkSpentViaPaylinkService,
   type After,
@@ -211,7 +210,8 @@ export function MigrationDetectionMount() {
   const obsidionWallet = useResource(useSession().wallet)
   const obsidionAccount = useResource(useSession().account)
   const tokenService = useResource(useSession().token)
-  const { auth, balances, sipaDeposits, registrations, device, namespace, identity } = useSession()
+  const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
+    useSession()
   const named = useStore(identity, (s) => !!s.value?.handle)
   const { contractService } = useContractServiceContext()
   const { notifications, milestones } = useSession()
@@ -514,7 +514,7 @@ export function MigrationDetectionMount() {
             account: obsidionAccount,
             deposits: sipaDeposits,
             auth,
-            own: { device, namespace },
+            own: { device, namespace, balanceStore },
             handle: identity.get().value?.handle,
             contractService,
             toTokenService: await destinationTokenService(
@@ -673,7 +673,8 @@ export function MigrationDetectionMount() {
       !obsidionAccount ||
       !current ||
       !tokenService ||
-      !contractService
+      !contractService ||
+      !balanceStore
     ) {
       setChecked(undefined)
       return
@@ -718,13 +719,11 @@ export function MigrationDetectionMount() {
             unread = true
             continue
           }
-          await BalanceStorage.get(webStorage)
-            .updateBalance(
+          await balanceStore
+            .write(
               oldVersionScope(tuple.portal, obsidionAccount.getAddress().toString()),
               tuple.l2Token,
               0n,
-              undefined,
-              { strict: true },
             )
             .catch((error) => {
               unread = true
@@ -740,7 +739,7 @@ export function MigrationDetectionMount() {
               account: obsidionAccount,
               deposits: sipaDeposits,
               auth,
-              own: { device, namespace },
+              own: { device, namespace, balanceStore },
               handle: identity.get().value?.handle,
               contractService,
               toTokenService: await destinationTokenService(
@@ -795,6 +794,7 @@ export function MigrationDetectionMount() {
     current,
     tokenService,
     contractService,
+    balanceStore,
     milestones,
   ])
   const quoted = checked?.residuals === residuals ? checked : undefined
@@ -853,7 +853,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace },
+                  own: { device, namespace, balanceStore },
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: await destinationTokenService(
@@ -875,7 +875,7 @@ export function MigrationDetectionMount() {
                   account: obsidionAccount,
                   deposits: sipaDeposits,
                   auth,
-                  own: { device, namespace },
+                  own: { device, namespace, balanceStore },
                   handle: identity.get().value?.handle,
                   contractService,
                   toTokenService: tokenService,
@@ -996,7 +996,7 @@ export function MigrationDetectionMount() {
           account: ask.obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace },
+          own: { device, namespace, balanceStore },
           handle: identity.get().value?.handle,
           contractService: ask.contractService,
           toTokenService: ask.tokenService,
@@ -1025,7 +1025,7 @@ export function MigrationDetectionMount() {
       cancelled = true
       reading.abort()
     }
-  }, [auth, device, namespace, registrationAsk, sipaDeposits, identity])
+  }, [auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
   // Only a named account that would otherwise read as finishing needs this browser's records. A
   // nameless one has no registration to finish.
   const askRegisteredHere =
@@ -1456,7 +1456,7 @@ export function MigrationDetectionMount() {
         account: obsidionAccount!,
         deposits: sipaDeposits,
         auth,
-        own: { device, namespace },
+        own: { device, namespace, balanceStore },
         handle: identity.get().value?.handle,
         contractService: contractService!,
         toTokenService: await destinationTokenService(
@@ -1633,7 +1633,7 @@ export function MigrationDetectionMount() {
           account: obsidionAccount,
           deposits: sipaDeposits,
           auth,
-          own: { device, namespace },
+          own: { device, namespace, balanceStore },
           handle: identity.get().value?.handle,
           contractService,
           toTokenService: await destinationTokenService(

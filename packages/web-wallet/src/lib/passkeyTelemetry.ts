@@ -1,16 +1,22 @@
 import {
   type PasskeyClassification,
+  type PasskeyEnvironment,
   type PasskeyFlow,
   createPasskeyTelemetry,
-  lastPasskeyEnvironment,
   providerSlugFor,
 } from "@obsidion/passkey-web"
 import { WalletError } from "@obsidion/core/errors"
-import { PASSKEY_ENVIRONMENT_KEY } from "../platform/auth/passkeyEnvironmentKey"
 import { fireEvent } from "./analytics"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }
 const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "session_lost" }
+
+/** The page's last passkey environment, from its device keys once the page binds them. */
+let lastEnvironment = (): PasskeyEnvironment | null => null
+
+export function bindPasskeyEnvironment(read: () => PasskeyEnvironment | null): void {
+  lastEnvironment = read
+}
 
 const walletTracker = () =>
   createPasskeyTelemetry({
@@ -31,8 +37,7 @@ const walletTracker = () =>
         classification: PASSKEY_MISMATCH,
       },
     ],
-    fallbackProvider: () =>
-      providerSlugFor(lastPasskeyEnvironment(PASSKEY_ENVIRONMENT_KEY)?.aaguid),
+    fallbackProvider: () => providerSlugFor(lastEnvironment()?.aaguid),
   })
 
 /**

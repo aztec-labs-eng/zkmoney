@@ -52,7 +52,7 @@ const rows = (container: HTMLElement) => [
 /** A transfer the chain scan read, saved. */
 const scan = (txHash: string, action: "send" | "receive" = "receive") =>
   act(async () => {
-    await session().activity.record(
+    await session().transfers.record(
       scannedRow({
         networkId: "0xnet",
         action,
