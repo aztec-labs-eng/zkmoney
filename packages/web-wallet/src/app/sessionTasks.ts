@@ -227,7 +227,7 @@ function views(session: Core) {
  */
 const broadcastGate = (
   proving: ProvingGate,
-): Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe"> => ({
+): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
   // Checked in the same synchronous block that registers the proof, so a user flow raised during
   // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
@@ -554,8 +554,9 @@ export function sessionTasks(session: Core) {
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
+  const gate = broadcastGate(page.proving)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
-    ...broadcastGate(page.proving),
+    ...gate,
     executors: (wallet) => ({
       rotation: rotationExecutor(wallet, getConfig(), session),
       slot: slotExecutor(wallet, { ...session, sipaKeys, sipaDiscovery }),
@@ -622,10 +623,7 @@ export function sessionTasks(session: Core) {
     /** Called once the session's runtime runs these tasks. */
     started() {
       stops.push(
-        // The prover went idle.
-        page.proving.state.subscribe(() => {
-          if (!provingBusy(page.proving.state.get())) void wake(broadcasts.task)
-        }),
+        page.proving.state.subscribe(() => gate.busy() || void wake(broadcasts.task)),
         followProving(session.operations),
         watchWithdrawReports({
           withdrawals,

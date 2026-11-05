@@ -191,7 +191,6 @@ export type PageSessionDeps = (namespace: Namespace, handoff?: ObsidionAccount) 
 
 /** The page's one way to change sessions; `app/sessionDeps.ts` builds it over the page's deps. */
 export interface PageSessions {
-  /** {@link switchSession} over the page's session deps. */
   switchTo(namespace: Namespace, handoff?: ObsidionAccount): Session
 }
 
