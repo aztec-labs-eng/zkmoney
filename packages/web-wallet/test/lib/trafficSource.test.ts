@@ -54,6 +54,20 @@ describe("a visit handed out of an app's browser", () => {
       "https://zk.money/?utm_source=email",
     )
   })
+
+  it("carries a website landing's site channel, which a redirect to /claim drops", () => {
+    vi.stubGlobal("navigator", { userAgent: X_IPHONE })
+    window.history.replaceState(null, "", "/?via=site")
+    Object.defineProperty(document, "referrer", { value: "https://zk.money/", configurable: true })
+    captureLandingSource(0)
+    expect(landingAttribution()).toEqual({ channel: "site", source: "x-post" })
+    expect(withLandingSource("https://wallet.zk.money/claim")).toBe(
+      "https://wallet.zk.money/claim?utm_source=x-post&via=site",
+    )
+    expect(withLandingSource("https://wallet.zk.money/claim?via=site")).toBe(
+      "https://wallet.zk.money/claim?via=site&utm_source=x-post",
+    )
+  })
 })
 
 it("reads a link from zk.money's website as the site channel, keeping the visit's source", () => {

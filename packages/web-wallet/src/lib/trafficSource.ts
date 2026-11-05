@@ -140,20 +140,25 @@ export function landingAttribution(): Attribution {
 }
 
 /**
- * `url` with the landing's source as its utm_source, unless it has one. An app's browser keeps
- * its storage and referrer to itself, so the phone's browser sees only what the link carries.
+ * `url` with the landing's source as its utm_source and a website landing's `via=site`, each
+ * unless it has one. An app's browser keeps its storage and referrer to itself, so the phone's
+ * browser sees only what the link carries.
  */
 export function withLandingSource(url: string): string {
-  if (landing.source === "direct") return url
+  const site = landing.channel === "site"
+  if (landing.source === "direct" && !site) return url
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
     return url
   }
-  if (parsed.searchParams.has("utm_source")) return url
-  parsed.searchParams.set("utm_source", landing.source)
-  return parsed.toString()
+  const params = parsed.searchParams
+  if (landing.source !== "direct" && !params.has("utm_source"))
+    params.set("utm_source", landing.source)
+  if (site && !params.has("via")) params.set("via", "site")
+  const href = parsed.toString()
+  return href === new URL(url).toString() ? url : href
 }
 
 /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
