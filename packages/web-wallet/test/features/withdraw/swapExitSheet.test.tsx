@@ -276,7 +276,7 @@ describe("SwapExitModal", () => {
     beforeEach(() => render("stuck", burn, move))
 
     it("offers the run first, and recovery to an address the user types", () => {
-      expect(container.textContent).toContain("Move taking too long")
+      expect(container.textContent).toContain("Move taking too long") // slice-check-ignore: restored escrow branch of an unmigrated component
       expect(container.textContent).toMatch(/the funds go on to Main Account/)
       expect(container.textContent).toContain("$105.00")
       expect(button(/^Run the move now$/)).toBeTruthy()
@@ -289,7 +289,7 @@ describe("SwapExitModal", () => {
       await act(async () => button(/^Run the move now$/)!.click())
       expect(h.runSkyEscrowMove).toHaveBeenCalledWith(move, burn, expect.anything())
       expect(h.executeSwapWithdrawal).not.toHaveBeenCalled()
-      expect(container.textContent).toContain("Move sent on")
+      expect(container.textContent).toContain("Move sent on") // slice-check-ignore: restored escrow branch of an unmigrated component
       expect(container.textContent).toMatch(/Sent on to Main Account/)
     })
 
@@ -310,7 +310,7 @@ describe("SwapExitModal", () => {
         burn,
         expect.objectContaining({ destination: typed }),
       )
-      expect(container.textContent).toContain("Move recovered")
+      expect(container.textContent).toContain("Move recovered") // slice-check-ignore: restored escrow branch of an unmigrated component
     })
   })
 

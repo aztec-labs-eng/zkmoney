@@ -233,7 +233,7 @@ describe("settleSavingsMoves", () => {
       blockNumber: "36",
       at: (1_000_000 - 64 * 12) * 1000,
     })
-    expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found")
+    expect(store.get("w1")?.lastCheck?.message).toBe("claim refused: No L1 to L2 message found") // slice-check-ignore: a recorded diagnostic, not rendered copy
     // The next pass claims without searching again.
     await settleSavingsMoves(store, deps, [], refused)
     expect(publicClient.getContractEvents).toHaveBeenCalledTimes(1)
@@ -340,7 +340,7 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, deps)
     expect(store.get("w2")?.vault).toBeUndefined()
     expect(store.get("w2")?.deposit?.txHash).toBe(RUN_TX)
-    expect(store.get("w2")?.lastCheck?.message).toBe("vault figures unreadable: receipt pruned")
+    expect(store.get("w2")?.lastCheck?.message).toBe("vault figures unreadable: receipt pruned") // slice-check-ignore: a recorded diagnostic, not rendered copy
   })
 
   it("reads a move out's figures from its burn's L1 release, the Withdraw for its shares, once the tracker names it", async () => {
@@ -394,7 +394,7 @@ describe("settleSavingsMoves", () => {
     expect(filled.deposit?.txHash).toBe(RUN_TX)
     expect(filled.deposit?.blockNumber).toBe("36")
     expect(filled.vault).toBeUndefined()
-    expect(filled.vaultUnknown).toBe(`no vault Deposit for its shares in ${RUN_TX}`)
+    expect(filled.vaultUnknown).toBe(`no vault Deposit for its shares in ${RUN_TX}`) // slice-check-ignore: a recorded diagnostic, not rendered copy
     expect(unknown).toHaveBeenCalledTimes(1)
     expect(unknown).toHaveBeenCalledWith(
       expect.objectContaining({ withdrawalLocalId: "w2" }),
@@ -456,7 +456,7 @@ describe("settleSavingsMoves", () => {
       }),
     )
     await settleSavingsMoves(store, deps, [burn({ phase: "done" })])
-    expect(store.get("w1")?.vaultUnknown).toBe("no release paying its escrow up to block 61")
+    expect(store.get("w1")?.vaultUnknown).toBe("no release paying its escrow up to block 61") // slice-check-ignore: a recorded diagnostic, not rendered copy
     expect(store.get("w1")?.vaultLookup).toBe(2)
     expect(unknown).toHaveBeenCalledTimes(1)
     publicClient.getContractEvents.mockClear()
@@ -481,7 +481,7 @@ describe("settleSavingsMoves", () => {
     )
     await settleSavingsMoves(store, deps, [burn({ phase: "done", finalizeTxHash: RELEASE_TX })])
     expect(store.get("w1")?.vault).toEqual({ txHash: RELEASE_TX, assets: "107", shares: "100" })
-    expect(store.get("w1")?.vaultUnknown).toBe("no vault event on the escrow run")
+    expect(store.get("w1")?.vaultUnknown).toBe("no vault event on the escrow run") // slice-check-ignore: a recorded diagnostic, not rendered copy
     expect(store.get("w1")?.vaultLookup).toBe(2)
   })
 
@@ -601,7 +601,7 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, deps)
     expect(claims.savings).toHaveBeenCalledTimes(1)
     expect(store.get("ok")?.deposit?.claimed).toBe(true)
-    expect(store.get("broken")?.lastCheck?.message).toBe("search failed: logs unavailable")
+    expect(store.get("broken")?.lastCheck?.message).toBe("search failed: logs unavailable") // slice-check-ignore: a recorded diagnostic, not rendered copy
   })
 
   it("takes the vault event of its own escrow when several escrows ran in one transaction", async () => {
@@ -686,7 +686,7 @@ describe("settleSavingsMoves", () => {
     await settleSavingsMoves(store, { ...deps, destinationFor } as never)
     expect(store.get("ok")?.deposit?.claimed).toBe(true)
     expect(claims.savings).toHaveBeenCalledTimes(1)
-    expect(store.get("stalled")?.lastCheck?.message).toBe("search failed: timed out after 20000ms")
+    expect(store.get("stalled")?.lastCheck?.message).toBe("search failed: timed out after 20000ms") // slice-check-ignore: a recorded diagnostic, not rendered copy
     // The next pass tries it again.
     destinationFor.mockClear()
     await settleSavingsMoves(store, { ...deps, destinationFor } as never)

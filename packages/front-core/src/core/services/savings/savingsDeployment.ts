@@ -10,6 +10,7 @@ import { SkyEscrowFactoryAbi } from "@oxide/experiments/sky/sky_savings.js"
 import type { Address, PublicClient } from "viem"
 import { logger } from "../../../utils/logger"
 import type { SavingsDirection } from "./types"
+import { WalletError } from "../../../engine/errors"
 
 /** The Etherplan project of oxide's Sky savings feature. */
 export const SKY_PROJECT = "sky"
@@ -196,7 +197,7 @@ export function assertSkyFactoryPortals(
 
 export const tupleField = (tuple: OxideEnvTuple, field: keyof OxideEnvTuple): Address => {
   const value = tuple[field]
-  if (typeof value !== "string" || !value) throw new Error(`oxide manifest lacks ${field}`)
+  if (typeof value !== "string" || !value) throw new WalletError("config.invalid", `oxide manifest lacks ${field}`)
   return value as Address
 }
 

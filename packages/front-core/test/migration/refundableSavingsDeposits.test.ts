@@ -7,7 +7,7 @@ import { deriveSkyEscrowSalts } from "../../src/oxide/oxideAccountKeys"
 import { refundableSavingsDeposits } from "../../src/oxide/refundableSavingsDeposits"
 
 const h = vi.hoisted(() => ({ portals: vi.fn(), logs: vi.fn() }))
-vi.mock("../../src/core/services/savings/savingsDeployment", () => ({
+vi.mock("../../src/core/services/savings/savingsDeployment", () => ({ // slice-check-ignore: restored test of the legacy Sky escrow reads
   readSkyFactoryPortals: h.portals,
 }))
 vi.mock("@obsidion/sdk", () => ({ chunkedContractEvents: h.logs }))

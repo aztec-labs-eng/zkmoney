@@ -14,6 +14,7 @@ import {
 } from "./savingsDeployment"
 import { savingsRoute } from "./savingsMoveQuote"
 import type { EscrowSavingsQuote } from "./types"
+import { WalletError } from "../../../engine/errors"
 
 /** The Broadcaster bindings the escrow builder takes; the sdk registers one for an address. */
 export type SkyBroadcaster = Parameters<typeof buildSkyEscrowWithdrawal>[0]["broadcaster"]
@@ -72,7 +73,7 @@ export async function buildSavingsMove(
     nonce,
     recoverySalt: salts.recovery,
   })
-  if (built.operation.kind !== "withdraw") throw new Error("The Sky escrow built no withdrawal")
+  if (built.operation.kind !== "withdraw") throw new WalletError("invariant", "The Sky escrow built no withdrawal")
   return {
     escrow: built.escrow.toString() as Address,
     nonce,

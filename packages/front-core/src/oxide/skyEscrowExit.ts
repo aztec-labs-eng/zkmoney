@@ -19,6 +19,7 @@ import {
   type EscrowRecoverySigning,
   type SwapEscrowExitDeps,
 } from "./swapEscrowRecovery"
+import { WalletError } from "../engine/errors"
 
 const RAN = "This move's escrow has already run. Savings will update shortly."
 
@@ -75,7 +76,7 @@ export interface SkyEscrowExitDeps {
 async function send(deps: SkyEscrowExitDeps, call: { to: Address; data: Hex }, what: string) {
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash)))
-    throw new Error(`${what} transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `${what} transaction ${hash} reverted`)
   return hash
 }
 
