@@ -6,7 +6,17 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { DAI, L2_TOKEN, pipelineWorld, salt, TUPLE, type PipelineWorld } from "./world"
+import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/sipaDeposits"
+import {
+  DAI,
+  L2_TOKEN,
+  pipelineWorld,
+  PORTAL,
+  RECIPIENT,
+  salt,
+  TUPLE,
+  type PipelineWorld,
+} from "./world"
 
 const ONE = 10n ** 18n
 const OLD_FACTORY = "0x00000000000000000000000000000000000001f1" as Address
@@ -142,7 +152,7 @@ describe("earlier SIPA sets", () => {
     })
   })
 
-  it("leaves an earlier set's stray to discovery, which files it with its origin", async () => {
+  it("files an earlier set's stray with its origin in a pass without events, then reads only the head", async () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
     const sipa = await earlierAddress(w, 1)
@@ -150,42 +160,38 @@ describe("earlier SIPA sets", () => {
     await w.pass()
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
+    w.l1.head += 1n
 
     await w.scan({ ...scan, discover: false })
-    expect(await w.get(sipa.address)).toBeUndefined()
-
-    await w.pass(pass)
     expect(await w.get(sipa.address)).toMatchObject({
-      phase: "claimed",
-      fee: OLD_FEE.toString(),
       origin: { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, implementation: OLD_IMPL },
     })
-  })
 
-  it("keeps a stray a pass without events saw for discovery, however far the cursor moves", async () => {
-    const w = await pipelineWorld()
-    const { factory } = earlierSet(w)
-    const clone = await earlierAddress(w, 1, UNLISTED_IMPL)
-    factory.intentOf.set(clone.address.toLowerCase(), 1)
     await w.pass(pass)
-    w.l1.head += 1000n
-    w.pay(clone.address, ONE, DAI, w.l1.head - 600n)
-    w.sweep(clone, 7n, { block: w.l1.head - 500n })
-
-    for (let i = 0; i < 2; i++) {
-      await w.scan({ ...scan, discover: false })
-      expect(await w.get(clone.address)).toBeUndefined()
-      w.l1.head += 1000n
-    }
-    await w.scan(scan)
-
-    expect(await w.get(clone.address)).toMatchObject({
-      messageSecret: salt(1).toString(),
-      replayed: true,
-    })
+    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", fee: OLD_FEE.toString() })
+    w.l1.calls.length = 0
+    await w.scan({ ...scan, discover: false })
+    expect(w.l1.count({ method: "eth_getLogs" })).toBe(0)
   })
 
-  it("keeps a skipped stray's block on a claimed address paid again whose republish waits", async () => {
+  it("ignores a deposit to its commitment that no factory's clone made, and keeps reading only the head", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    const sipa = await w.announced(1)
+    await w.pass(pass)
+    const forger = "0x00000000000000000000000000000000000000d5" as Address
+    w.pay(forger, ONE)
+    w.sweep({ address: forger, commitment: sipa.commitment }, 9n)
+    w.l1.head += 1n
+
+    await w.scan({ ...scan, discover: false })
+    expect(await w.get(forger)).toBeUndefined()
+    w.l1.calls.length = 0
+    await w.scan({ ...scan, discover: false })
+    expect(w.l1.count({ method: "eth_getLogs" })).toBe(0)
+  })
+
+  it("keeps an unread stray's block on a claimed address paid again whose republish waits", async () => {
     const w = await pipelineWorld()
     const { factory } = earlierSet(w)
     const sipa = await w.announced(1, { resweepable: true })
@@ -205,7 +211,9 @@ describe("earlier SIPA sets", () => {
     w.sweep(clone, 8n, { block: w.l1.head - 500n })
 
     w.l2.headError = new Error("node down")
+    w.l1.failing = (c) => c.method === "eth_getTransactionReceipt"
     await w.scan({ ...scan, discover: false })
+    w.l1.failing = () => false
     w.l2.headError = undefined
     w.l1.head += 1000n
     await w.scan(scan)
@@ -250,6 +258,33 @@ describe("earlier SIPA sets", () => {
       phase: "claimed",
       origin: { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE },
     })
+  })
+
+  it("leaves a record whose plan failed under a new set its whole history to re-read, and records the set", async () => {
+    const w = await pipelineWorld()
+    earlierSet(w)
+    await w.db.write(async (tx) =>
+      tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(w.l1.head - 1n)),
+    )
+    const observedFrom = (w.l1.head - 1_000n).toString()
+    await w.saved(await w.announced(2), { phase: "broadcast", observedFrom })
+    const failing = await w.derive(salt(1))
+    await w.saved(failing, { phase: "broadcast", intent: "registration", observedFrom })
+    const registration = w.l1.implementations.get(2)!
+    w.l1.implementations.delete(2)
+
+    await w.scan(scan)
+    const backfill = w.l1.calls.find((c) => c.range)!.range![0]
+    expect(await w.get(failing.address)).toMatchObject({ rescanFrom: backfill.toString() })
+    expect(await w.db.get(sipaSetsKey(RECIPIENT.toString()))).toBeDefined()
+
+    w.l1.implementations.set(2, registration)
+    const cursor = (await w.cursor())!
+    w.l1.head += 1n
+    w.l1.calls.length = 0
+    await w.scan(scan)
+    const starts = new Set(w.l1.calls.filter((c) => c.range).map((c) => c.range![0]))
+    expect(starts).toEqual(new Set([backfill, cursor - 128n]))
   })
 
   it("adopts a stray that only the earlier set's factory vouches for", async () => {
