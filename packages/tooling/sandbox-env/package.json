@@ -23,13 +23,14 @@
     "transfer:anvil": "tsx scripts/transferAnvil.ts"
   },
   "dependencies": {
+    "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
-    "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-labs/ethereum": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
+    "@hpke/core": "^1.9.0",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
@@ -39,6 +40,7 @@
     "@oxide/noir-contracts.js": "workspace:*",
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
+    "@oxide/oxide-lib-tee": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
     "dotenv": "^16.4.7",
     "tsx": "^4.7.0",

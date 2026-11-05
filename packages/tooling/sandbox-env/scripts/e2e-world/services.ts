@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import dotenv from "dotenv"
 import { routeOrigin } from "../../../../sdk/test/lightnode/fetchRoutes.js"
+import { startMockEnclave, type MockEnclave } from "./enclave.js"
 import { PLACEHOLDERS } from "./placeholders.js"
 
 const SANDBOX_ENV = join(import.meta.dirname, "../..")
@@ -54,35 +55,26 @@ const frame = (payload: Buffer) => {
 }
 const cors = { "access-control-allow-origin": "*" }
 
-let enclave: Promise<{ dispatch(payload: Buffer): Promise<string> }> | undefined
+let enclave: Promise<MockEnclave> | undefined
 
 /**
  * The mock TEE, once per process: every world's enclave has the same seeded keys and no chain state, so one runtime
  * serves them all. Routed as tee-proxy serves it (POST /rpc framed requests, GET /health).
  */
 export async function routeMockEnclave(envFile: string): Promise<() => void> {
-  enclave ??= withEnv(
-    { ...readEnv(envFile), OXIDE_TEE_KEY_SEED: ENCLAVE_KEY_SEED, OXIDE_TEE_WORKERS: "2" },
-    async () => {
-      const pcr0 = Buffer.from(process.env.OXIDE_LOCAL_DEV_PCR0_HEX!.replace(/^0x/, ""), "hex")
-      // As mock-oxide-tee/index.ts: fill bb's CRS cache once before the workers each read it.
-      const { BackendType, Barretenberg } = await import("@aztec-foundation/bb.js")
-      await (
-        await Barretenberg.new({ backend: BackendType.Wasm, threads: 1, srsSize: 2 ** 19 })
-      ).destroy()
-      // The vendored enclave's start takes `{ listen: false }` and hands back its dispatcher; its typings predate that.
-      const { startEnclave } = (await import("@oxide/tee-enclave/start.js")) as unknown as {
-        startEnclave(
-          attestation: { attest(userData: Buffer): Promise<Buffer> },
-          opts: { listen: false },
-        ): Promise<{ dispatch(payload: Buffer): Promise<string> }>
-      }
-      return startEnclave(
-        { attest: async (userData: Buffer) => Buffer.concat([pcr0, userData]) },
-        { listen: false },
-      )
-    },
-  )
+  enclave ??= withEnv(readEnv(envFile), async () => {
+    const pcr0 = Buffer.from(process.env.OXIDE_LOCAL_DEV_PCR0_HEX!.replace(/^0x/, ""), "hex")
+    // As mock-oxide-tee/index.ts: fill bb's CRS cache once before the workers each read it.
+    const { BackendType, Barretenberg } = await import("@aztec-foundation/bb.js")
+    await (
+      await Barretenberg.new({ backend: BackendType.Wasm, threads: 1, srsSize: 2 ** 19 })
+    ).destroy()
+    return startMockEnclave({
+      seed: ENCLAVE_KEY_SEED,
+      attest: async (userData) => Buffer.concat([pcr0, userData]),
+      workers: 2,
+    })
+  })
   const { dispatch } = await enclave
   return routeOrigin(PLACEHOLDERS.enclave, async (request) => {
     const path = new URL(request.url).pathname
