@@ -15,6 +15,7 @@ import {
   movesServiceTasks,
   resource,
   reorg,
+  savingsLookup,
   sipaBroadcasts,
   transferScan,
   watchNotifications,
@@ -27,7 +28,7 @@ import type {
   Resource,
   SipaProcessingState,
 } from "@obsidion/front-core"
-import type { HoldingFigures } from "@obsidion/front-core/holdings"
+import type { HoldingFigure, HoldingFigures, LegacyHolding } from "@obsidion/front-core/holdings"
 import type { MoveStore } from "@obsidion/front-core/moves"
 import {
   createWalletSyncSource,
@@ -80,6 +81,13 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailPending } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import { escrowRescanToken, openEscrow } from "../features/savings/escrow/escrowGateway"
+import {
+  escrowHolding,
+  escrowReplay,
+  escrowResource,
+  escrowTasks,
+} from "../features/savings/escrow/escrowTasks"
 import { moveStoreOf, movesResource } from "../features/savings/movesSession"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -158,6 +166,7 @@ export function sessionTasks(
   const stops: Array<() => void> = []
   const moveStore = moveStoreOf(db)
   const holdingFigures = memoryStore<HoldingFigures>(page.demoHoldingFigures ?? {})
+  const escrowFigure = memoryStore<HoldingFigure | undefined>(undefined)
   let built: ReturnType<typeof views> | undefined
   const open = () => {
     if (built) return built
@@ -239,6 +248,19 @@ export function sessionTasks(
       l1Symbol: (token) => tokenMetadata(getConfig(), token).then((m) => m.symbol),
       wake: () => void wake(core.withdrawalTracker),
     })
+    const escrow = escrowResource(
+      [wallet, account, token, contractService],
+      (wallet, account, tokenService, contractService) =>
+        openEscrow({
+          wallet,
+          account,
+          contractService,
+          tokenService,
+          withdrawals,
+          secretKey: () => deps.auth.getSecretKey(),
+          refreshBalance: () => scan.refreshBalance(),
+        }),
+    )
     const tasks = [
       scan.task,
       withdrawalRescan({ wallet, account, token }, rescan),
@@ -250,6 +272,12 @@ export function sessionTasks(
         scan,
       }),
       ...movesServiceTasks(moves, milestones),
+      savingsLookup({ wallet, account, scan, lookup: escrowRescanToken }),
+      escrowReplay({ wallet, account, token, escrow }, milestones, {
+        rescan,
+        escrowToken: escrowRescanToken,
+      }),
+      ...escrowTasks(escrow, withdrawals, escrowFigure),
       oldVersionWithdrawalTask({
         wallet,
         records: oldVersionWithdrawalRecords(),
@@ -258,9 +286,12 @@ export function sessionTasks(
       }),
       ...historicImports(wallet, signIn, deps),
     ]
-    return { scan, moves, tasks }
+    return { scan, moves, escrow, tasks }
   }
   const work = signIn && account && token ? accountWork(signIn, account, token) : null
+  const legacyHoldings: ReadonlyStore<readonly LegacyHolding[]> = work
+    ? escrowHolding(work.escrow, escrowFigure.readonly)
+    : memoryStore<readonly LegacyHolding[]>([]).readonly
   const fundingStamps = createFundingStamps(sipaDeposits)
   const sipaKeys = account
     ? sipaKeysResource(wallet, account, () => deps.auth.getSecretKey())
@@ -490,11 +521,16 @@ export function sessionTasks(
       moveStore,
       /** Each holding's price and rate; the figures task writes it. */
       holdingFigures: holdingFigures.readonly,
+      /** The Sky escrow position; null for a visitor, its value null where the deployment has none. */
+      escrow: work?.escrow ?? null,
+      /** Positions outside the registry the wallet still values and moves out of. */
+      legacyHoldings,
     },
     close() {
       for (const stop of stops) stop()
       work?.scan.dispose()
       work?.moves.close()
+      work?.escrow.close()
       sipaKeys?.close()
       registrationReads.close()
       pricing.sweepFee.close()

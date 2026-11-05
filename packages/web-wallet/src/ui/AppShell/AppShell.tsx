@@ -189,7 +189,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useResource(useSession().account) || isDemoMode()
-  const savings = useStore(session.holdings.yield, savingsShown)
+  const savings = useStore(session.yieldValues, savingsShown)
   const invest = useStore(session.holdings.spot, investShown)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =

@@ -371,6 +371,7 @@ export function openSession(deps: SessionDeps) {
           balancesOf().records,
           balanceScopeOf(),
           features.services.holdingFigures,
+          features.services.legacyHoldings,
         ],
         selectYieldValues,
       ))

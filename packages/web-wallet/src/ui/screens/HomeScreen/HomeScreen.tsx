@@ -33,7 +33,7 @@ import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFun
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { HoldingLines } from "../../../features/savings/HoldingLines/HoldingLines"
-import { useSavingsView } from "../../../features/savings/savingsView"
+import { savingsList, useSavingsView } from "../../../features/savings/savingsView"
 import {
   ESTIMATE_TITLE,
   splitTicking,
@@ -290,7 +290,7 @@ function Home() {
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed } = useActivityHost()
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
-  const savingsList = feed.moves
+  const savingsMoves = savingsList(feed)
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({ items: feed.items, network: networkId })
   // Funds on their way count where they land, flat: they neither tick nor earn until they arrive.
@@ -360,14 +360,20 @@ function Home() {
     phoneIcon: "tray-withdraw",
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
+  // Only exit-only holdings, such as Sky Savings (older): nothing takes funds in.
+  const canAdd = savings.holdings.holdings.some((p) => !p.exitOnly)
   const actions: HomeAction[] = onSavings
     ? [
-        {
-          title: copy.actions.addToSavings,
-          icon: "earn",
-          phoneIcon: "earn",
-          run: () => openMove("in"),
-        },
+        ...(canAdd
+          ? [
+              {
+                title: copy.actions.addToSavings,
+                icon: "earn" as const,
+                phoneIcon: "earn" as const,
+                run: () => openMove("in"),
+              },
+            ]
+          : []),
         {
           title: copy.actions.moveToMain,
           icon: "payments-arrows-horizontal",
@@ -478,7 +484,7 @@ function Home() {
       <PreviousAccountLine />
       <HomeActions actions={actions} phone={phone} />
       {onSavings ? (
-        savingsList.hydrated && savingsList.items.length === 0 ? (
+        canAdd && savingsMoves.hydrated && savingsMoves.items.length === 0 ? (
           <div className={styles.homeCta}>
             <SavingsArt />
             <PrimaryGradientButton
@@ -488,8 +494,8 @@ function Home() {
           </div>
         ) : (
           <HomeTransactions
-            items={savingsList.items}
-            hydrated={savingsList.hydrated}
+            items={savingsMoves.items}
+            hydrated={savingsMoves.hydrated}
             row={(item) => <SavingsActivityRow item={item} />}
             onViewAll={() => navigate("/activity?account=savings")}
           />
@@ -543,10 +549,12 @@ function Home() {
         ) : onSavings ? (
           <div className={styles.savingsMain}>
             {card}
-            <SavingsCards
-              onCalculator={() => setSheet("calculator")}
-              vaults={savings.holdings.holdings.filter((p) => !p.exitOnly)}
-            />
+            {canAdd && (
+              <SavingsCards
+                onCalculator={() => setSheet("calculator")}
+                vaults={savings.holdings.holdings.filter((p) => !p.exitOnly)}
+              />
+            )}
           </div>
         ) : (
           card

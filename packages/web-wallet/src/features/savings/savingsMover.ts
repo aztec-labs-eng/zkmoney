@@ -71,6 +71,7 @@ export function useSavingsMover(
   const yieldValues = useStore(session.yieldValues)
   const spotValues = useStore(session.spotValues)
   const service = useResource(session.movesService)
+  const escrow = useResource(session.escrow)
   // Until the service is built every listed holding shows; its quote waits for the service.
   const unready = new Set(
     service?.list().flatMap((p) => (p.availability === "ready" ? [] : [p.featureId])) ?? [],
@@ -84,11 +85,18 @@ export function useSavingsMover(
   const entry = registry?.holdings.find((p) => p.featureId === selected)
   const portal = entry?.held.portal
   const riskText = entry?.display?.riskText
-  const deployment = useMemo(() => async () => portal ? { portal } : undefined, [portal])
+  // The Sky escrow position moves out through its own source, never through the engine.
+  const onEscrow = !!escrow && selected === escrow.featureId
+  const capPortal = onEscrow ? escrow.savings.portal : portal
+  const deployment = useMemo(
+    () => async () => capPortal ? { portal: capPortal } : undefined,
+    [capPortal],
+  )
   const holding = listed.find((p) => p.featureId === selected)
   const figure = holding?.figure
   const engineQuote = useCallback(
     async (direction: SavingsDirection, amount: bigint, tipsOnTop = false): Promise<MoveQuote> => {
+      if (onEscrow && direction === "out") return escrow.quoteOut(amount)
       if (!service || !selected || !figure) throw new WalletError("wallet.notReady")
       try {
         const quote = await service.quote(selected, direction, amount, { tipsOnTop })
@@ -98,7 +106,7 @@ export function useSavingsMover(
         throw err
       }
     },
-    [service, selected, figure],
+    [service, selected, figure, onEscrow, escrow],
   )
   const quoteOnTop = useCallback((amount: bigint) => engineQuote("in", amount, true), [engineQuote])
   const quoteToL1 = useCallback(
@@ -136,6 +144,7 @@ export function useSavingsMover(
     quote: engineQuote,
     quoteOnTop,
     async move(direction, amount, onStage) {
+      if (onEscrow && direction === "out") return void (await escrow.moveOut(amount, onStage))
       if (!service || !selected) throw new WalletError("wallet.notReady")
       // The route is built and the burn signed inside one call: nothing is left to cancel.
       onStage("proving")

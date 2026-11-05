@@ -41,11 +41,15 @@ describe("rescanWithdrawals", () => {
     expect(again).toEqual([...first, record("0xsavings-2")])
   })
 
-  it("scans a token again after its pass failed", async () => {
-    const { scan, calls } = scanner({ main: ["fail"] })
+  it.each([
+    ["failed", { main: ["fail" as const] }, MAIN],
+    ["ran without every executor", {}, { ...MAIN, partial: true }],
+  ])("scans a token again after its pass %s", async (_, outcomes, first) => {
+    const { scan, calls } = scanner(outcomes)
     const rescan = rescanWithdrawals(DEPS, scan)
 
-    await Promise.allSettled([rescan(WALLET, ACCOUNT, [MAIN])])
+    // The first pass may fail or resolve; either way it leaves no pass behind.
+    await Promise.allSettled([rescan(WALLET, ACCOUNT, [first])])
     await rescan(WALLET, ACCOUNT, [MAIN])
     await rescan(WALLET, ACCOUNT, [MAIN])
 

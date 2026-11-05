@@ -31,6 +31,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type TokenService,
+  type WithdrawalExecutorKind,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
@@ -44,6 +45,7 @@ import {
   withdrawalRecipients,
   task,
   within,
+  WalletError,
   withdrawalFailure,
   type Resource,
   type Task,
@@ -136,8 +138,12 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
+  /** The kind of each executor the token's burns name; plain when absent. */
+  executorKind?: (executor: Address) => WithdrawalExecutorKind
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
+  /** `executorKind` may not know every executor: the pass runs, then fails, so a later call scans again. */
+  partial?: boolean
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
@@ -174,7 +180,14 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
         const forget = () => {
           if (passes.get(key) === made) passes.delete(key)
         }
-        const made = scan(deps, wallet, account, token, forget)
+        const made = scan(deps, wallet, account, token, forget).then((records) => {
+          if (token.partial)
+            throw new WalletError(
+              "scan.incomplete",
+              `rescan ${token.label ?? key} ran without every executor`,
+            )
+          return records
+        })
         passes.set(key, made)
         made.catch(forget)
         pass = made
@@ -211,7 +224,7 @@ async function rescanToken(
   deps: RescanDeps,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-  { tokenService, tuple, label }: RescanToken,
+  { tokenService, tuple, label, executorKind = () => "plain" }: RescanToken,
   forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const token = await tokenService.fetchTokenInformation()
@@ -229,7 +242,7 @@ async function rescanToken(
       accountAddress: account.getAddress().toString(),
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        withdrawalExecutorAt(address).catch((err) => {
+        withdrawalExecutorAt(address, executorKind(address)).catch((err) => {
           forget()
           throw err
         }),

@@ -27,6 +27,7 @@ import {
   type Transaction,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { getEscrowMoveStore } from "../../features/savings/escrow/escrowMoveStore"
 import { getOldVersionWithdrawalStore } from "../../features/withdraw/oldVersionWithdrawals"
 import { wallClock } from "../../lib/clock"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -52,6 +53,9 @@ function upgradesStore(): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
 
 // A record source mirrors its list for the page's life, so each is built once per page.
 let oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>> | undefined
+let escrowMoves: ReadonlyStore<NonNullable<FeedSources["escrowMoves"]>> | undefined
+
+const escrowMoveRecords = () => (escrowMoves ??= legacyRecords(getEscrowMoveStore()))
 
 export const oldVersionWithdrawalRecords = () =>
   (oldVersionWithdrawals ??= legacyRecords(getOldVersionWithdrawalStore()))
@@ -107,6 +111,7 @@ export function feedBase(
       withdrawals.list,
       upgradesStore(),
       moves,
+      escrowMoveRecords(),
       oldVersionWithdrawalRecords(),
       processing,
       refunds,
@@ -120,6 +125,7 @@ export function feedBase(
       withdrawals,
       upgrades,
       moves,
+      escrowMoves,
       oldVersionWithdrawals,
       processing,
       refunding,
@@ -132,6 +138,7 @@ export function feedBase(
       withdrawals,
       upgrades: upgrades.value,
       moves,
+      escrowMoves,
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       processing,
       refunding,

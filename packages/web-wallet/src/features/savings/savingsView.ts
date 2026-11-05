@@ -1,7 +1,7 @@
 /** What the Savings surfaces show, from the yield holdings' stores. */
 import { useMemo } from "react"
 import { SHARE, useStore } from "@obsidion/front-core"
-import type { SavingsPosition } from "@obsidion/front-core"
+import type { EscrowMoveItem, Feed, MoveItem, SavingsPosition } from "@obsidion/front-core"
 import { USD_DECIMALS, assetsUsd, sharesUsd } from "@obsidion/front-core/holdings"
 import type {
   HoldingValue,
@@ -12,9 +12,19 @@ import type {
 import { useSession } from "../../session/session"
 import { useDepositTokens, type DepositTokens } from "../sipa/loadDepositFacts"
 
-/** Whether the registry shows a yield holding: what shows the Savings surfaces. */
-export const savingsShown = (registry: HoldingsRegistry<YieldHolding> | undefined): boolean =>
-  !!registry?.holdings.length
+/** Whether a yield holding shows: what shows the Savings surfaces. */
+export const savingsShown = (values: YieldValues): boolean => values.holdings.length > 0
+
+/** A move on the Savings account's list: a vault move, or a Sky escrow move. */
+export type SavingsListItem = MoveItem | EscrowMoveItem
+
+/** The Savings account's moves, newest first. */
+export const savingsList = (
+  feed: Pick<Feed, "moves" | "escrow">,
+): { items: SavingsListItem[]; hydrated: boolean } => ({
+  items: [...feed.moves.items, ...feed.escrow.items].sort((a, b) => b.ts - a.ts),
+  hydrated: feed.moves.hydrated && feed.escrow.hydrated,
+})
 
 export interface SavingsView {
   /** The Savings surfaces show. */
@@ -53,14 +63,14 @@ export function totalPosition(holdings: YieldValues): SavingsPosition | null {
 
 export function useSavingsView(): SavingsView {
   const session = useSession()
-  const available = useStore(session.holdings.yield, savingsShown)
   const holdings = useStore(session.yieldValues)
   const held = holdings.holdings.filter((p) => (p.usd ?? 0n) > 0n)
   return {
-    available,
+    available: savingsShown(holdings),
     hydrated: holdings.hydrated,
     position: totalPosition(holdings),
-    lines: held.length > 1 ? held : [],
+    // An exit-only holding is named even alone: it takes no more funds.
+    lines: held.length > 1 || held.some((p) => p.exitOnly) ? held : [],
     holdings,
   }
 }

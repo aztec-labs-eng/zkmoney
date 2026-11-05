@@ -33,6 +33,7 @@ import {
   type OldVersionRefund,
   type OldVersionWithdrawal,
   type SipaProcessingState,
+  type SavingsMoveRecord,
   type SipaDeposit,
   type SwapExitReason,
   type UpgradePricing,
@@ -64,6 +65,9 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { MoveDetail } from "../../../features/savings/MoveDetailSheet/MoveDetailSheet"
+import { EscrowMoveDetail } from "../../../features/savings/escrow/EscrowMoveDetailSheet/EscrowMoveDetailSheet"
+import { savingsFinalizeDeployment } from "../../../features/savings/escrow/escrowGateway"
+import { markEscrowRecovered } from "../../../features/savings/escrow/escrowMoveStore"
 import { useSavingsArrival } from "../../../features/savings/savingsView"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { SwapExitModal } from "../../../features/withdraw/SwapExitModal"
@@ -116,6 +120,8 @@ export type DetailTarget =
   | { kind: "deposit"; address: string }
   | { kind: "tag"; address: string }
   | { kind: "move"; id: string }
+  /** A Sky escrow move, by its burn's localId. */
+  | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
   | { kind: "cancelRequest"; id: string }
@@ -128,8 +134,10 @@ export type DetailTarget =
  */
 type Exit =
   | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
-  | { kind: "withdrawal"; record: WithdrawalRecord }
+  /** `savings`: an escrow move's burn, finalized on the Savings bridge and its co-signer. */
+  | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
+  | { kind: "skyEscrow"; move: SavingsMoveRecord; burn: WithdrawalRecord }
   | { kind: "oldVersion"; record: OldVersionWithdrawal; refund: OldVersionRefund }
   | {
       kind: "linkRecovery"
@@ -538,6 +546,21 @@ export function ActivityDetailHost({
       }
       case "move":
         return <MoveDetail id={detail.id} onClose={close} />
+      case "savings":
+        return (
+          <EscrowMoveDetail
+            id={detail.id}
+            onExit={(exit) =>
+              setSheet({
+                exit:
+                  exit.kind === "finalize"
+                    ? { kind: "withdrawal", record: exit.burn, savings: true }
+                    : { kind: "skyEscrow", move: exit.move, burn: exit.burn },
+              })
+            }
+            onClose={close}
+          />
+        )
       case "requestLink": {
         const request = requestById(detail.id)
         return request ? (
@@ -613,7 +636,23 @@ export function ActivityDetailHost({
           />
         )
       case "withdrawal":
-        return <WithdrawalExitModal record={sheet.record} onClose={close} />
+        return (
+          <WithdrawalExitModal
+            record={sheet.record}
+            deployment={sheet.savings ? () => savingsFinalizeDeployment(sheet.record) : undefined}
+            onClose={close}
+          />
+        )
+      case "skyEscrow":
+        return (
+          <SwapExitModal
+            record={withdrawalRecord(sheet.burn.localId) ?? sheet.burn}
+            move={sheet.move}
+            onMoveRecovered={(to, hash) => markEscrowRecovered(sheet.move, to, hash)}
+            reason="stuck"
+            onClose={close}
+          />
+        )
       case "oldVersion":
         return (
           <OldVersionRefundExitModal record={sheet.record} refund={sheet.refund} onClose={close} />

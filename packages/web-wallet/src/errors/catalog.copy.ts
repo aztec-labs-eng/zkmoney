@@ -11,6 +11,12 @@ export default {
     "no passkey credential id for the current account — cannot install the r1 key on registration",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
+  "savings.escrowUnavailable": "Moves out of Sky Savings (older) aren't available on this network.",
+  "savings.signerUnreachable": "The Savings co-signer isn't reachable. Try again in a moment.",
+  "savings.balanceShort": "That's more than Sky Savings (older) holds.",
+  "savings.overCap": "That's more than one move can take. Move a smaller amount.",
+  "savings.quoteChanged":
+    "Fees went up since your review, so nothing was sent. Review the move again.",
   "wallet.missing": "wallet not found",
   "onboarding.signupUnsaved":
     "This signup's account was not saved. Reopen the payment link to continue.",

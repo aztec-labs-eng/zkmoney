@@ -24,6 +24,7 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../activity/ActivityDetailHost/ActivityDetailHost"
+import { savingsList } from "../../../features/savings/savingsView"
 import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
 import { mergedRows } from "../../activity/feedSources"
@@ -90,11 +91,11 @@ function Activity({ pages }: { pages: ActivityPages }) {
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const savingsList = feed.moves
-  const hydrated = savings ? savingsList.hydrated : feed.hydrated
-  const total = savings ? savingsList.items.length : items.length
+  const savingsMoves = savingsList(feed)
+  const hydrated = savings ? savingsMoves.hydrated : feed.hydrated
+  const total = savings ? savingsMoves.items.length : items.length
   const list: [string, ReactNode[]][] = savings
-    ? groupByDay(selectActivity(savingsList.items, filter)).map(([label, items]) => [
+    ? groupByDay(selectActivity(savingsMoves.items, filter)).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
