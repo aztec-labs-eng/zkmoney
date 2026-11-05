@@ -43,9 +43,10 @@ async function vitestFiles(dir, args = []) {
 
 /**
  * A package's test as its own scripts/run_test.sh runs it: a test file (the script picks its config and timeout, and
- * scripts/run_vitest.sh the flags every file runs with), or a package.json script.
+ * scripts/run_vitest.sh the flags every file runs with), or a package.json script. Each runs under
+ * scripts/stand-ins-only.sh, which refuses it anvil, a local network and docker.
  */
-const runTest = (dir, arg) => `${dir}/scripts/run_test.sh ${arg}`
+const runTest = (dir, arg) => `scripts/stand-ins-only.sh ${dir}/scripts/run_test.sh ${arg}`
 
 const slow = [] // E2E tests and chain suites: minutes each
 const medium = [] // typechecks, suites, checks
@@ -103,11 +104,11 @@ medium.push(runTest("packages/web-wallet", "test:reports"))
 // The web wallet's QR scanner card, under its own vitest config.
 medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
 // The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
-medium.push(runTest("packages/web-wallet", "test:passkey-rp-browser"), runTest("packages/web-wallet", "test:wallet-modal"))
+for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.push(runTest("packages/web-wallet", check))
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
-medium.push("scripts/run_test.sh graph-check", "scripts/run_test.sh tf-check")
+for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(runTest(".", check))
 }
 
 if (want("e2e")) {
@@ -122,7 +123,8 @@ for (const m of listed.matchAll(/^\s+\[wallet\] â€º (\S+?\.spec\.ts):(\d+):\d+ â
 }
 
 if (kind === "v5")
-  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s ${runTest("packages/front-core", "v5-migration")}`)
+  // Its own container's local network: the one command not limited to stand-ins (scripts/stand-ins-only.sh).
+  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s packages/front-core/scripts/run_test.sh v5-migration`)
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
 // Two tests at one line run under one command.

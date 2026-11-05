@@ -33,7 +33,8 @@ What every change to the build or the tests holds to. A change that breaks one s
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
-  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`.
+  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every other test command runs
+  under `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -59,8 +60,9 @@ What every change to the build or the tests holds to. A change that breaks one s
   more under `ci-full`. Any test over a minute is questioned: CI3 lists those over 3 minutes
   (`SLOW_TEST_SECONDS`), but a minute is the line to look into.
 
-Where the suite falls short today: the Postgres suites (`account-service`'s `test:pg`, the web wallet's
-`test:reports`) each start a throwaway Postgres container, and the metadata settlement suite opens
+Where the suite falls short today: the Postgres suites (`account-service`'s and `zkmoney-api`'s `test:pg`,
+the web wallet's `test:reports`) each start a throwaway Postgres container, the guard's one exception
+(`TEST_REAL_POSTGRES=1`), and the metadata settlement suite opens
 loopback ports (`LIGHT_NODE_HTTP`) for its relayer's child process. Besides the E2E world's snapshot,
 the light node restores a checked-in L1 fixture, and light suites that share a setup snapshot it once
 per run.
