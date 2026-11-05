@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
+source "$root/scripts/stand-ins-only.sh"
 case "$1" in
   # The Postgres suite starts its database in docker: the one suite family scripts/stand-ins-only.sh allows it.
   test:pg) TEST_REAL_POSTGRES=1 exec pnpm run "$@" ;;

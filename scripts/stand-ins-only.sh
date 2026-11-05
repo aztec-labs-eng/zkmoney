@@ -1,11 +1,16 @@
-#!/usr/bin/env bash
-# Runs one test command with no real infrastructure to start: `anvil`, `aztec` (a local network) and `docker` on its
-# PATH are stubs that fail and say why. Tests run on in-process stand-ins (the light node, the L1 sim, the E2E world);
-# a real network belongs to an isolated ci-full command (ISOLATE=1), which runs without this wrapper. See
-# docs/conventions/test-all.md#goals. scripts/test-cmds.sh wraps every other test command in it.
+# Sourced by every test runner (scripts/run_test.sh and a package's own): puts stubs for `anvil`, `aztec` (a local
+# network) and `docker` first on the PATH, which fail and say why. Tests run on in-process stand-ins (the light node,
+# the L1 sim, the E2E world); see docs/conventions/test-all.md#goals.
 #
-# The one exception: the Postgres suites, which set TEST_REAL_POSTGRES=1, may run docker for their database.
-set -euo pipefail
-PATH="$(cd "$(dirname "$0")" && pwd)/stand-ins-only:$PATH"
-export PATH
-exec "$@"
+# The exceptions: the Postgres suites set TEST_REAL_POSTGRES=1, which lets them run docker for their database; and
+# the one isolated ci-full command that starts a real network (ISOLATE=1) takes the stubs off with drop_stand_ins.
+stand_ins_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stand-ins-only
+case ":$PATH:" in
+  *":$stand_ins_dir:"*) ;;
+  *) export PATH="$stand_ins_dir:$PATH" ;;
+esac
+
+drop_stand_ins() {
+  PATH=$(tr ':' '\n' <<< "$PATH" | grep -vxF "$stand_ins_dir" | paste -sd:)
+  export PATH
+}

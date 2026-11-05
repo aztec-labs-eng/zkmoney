@@ -47,7 +47,7 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 
 ```shell
 scripts/test-all.sh                                          # build, then every test at once
-packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts   # one test, on its own light node
+scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts   # one test, on its own light node
 ```
 
 No test needs a sandbox: each runs in its own process against an in-process light node, L1 sim or

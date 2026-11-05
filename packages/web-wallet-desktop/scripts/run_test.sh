@@ -4,4 +4,5 @@
 #   scripts/run_test.sh check | test
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source "$(git rev-parse --show-toplevel)/scripts/stand-ins-only.sh"
 exec npm run "$@"

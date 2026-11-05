@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
+source "$root/scripts/stand-ins-only.sh"
 # The Postgres suites' throwaway database: a container and a port of this run's own.
 db_env() {
   # The one suite family allowed docker under scripts/stand-ins-only.sh, for its Postgres.

@@ -11,6 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
+source "$root/scripts/stand-ins-only.sh"
 case "$1" in
   *.l1.test.ts)
     TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} exec "$root/scripts/run_vitest.sh" -c vitest.l1.config.ts "$@"
@@ -23,6 +24,8 @@ case "$1" in
     TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-120000} exec "$root/scripts/run_vitest.sh" -c vitest.e2e.light.config.ts "$@"
     ;;
   v5-migration)
+    # Its own container's real local network: the one test the stand-ins do not hold to.
+    drop_stand_ins
     export PATH=$HOME/.aztec/current/bin:$PATH
     [ -d /opt/ms-playwright ] && export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
     log=$(mktemp)

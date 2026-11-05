@@ -33,8 +33,8 @@ What every change to the build or the tests holds to. A change that breaks one s
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
-  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every other test command runs
-  under `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
+  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
+  `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -106,12 +106,14 @@ this machine: `./bootstrap.sh && ./bootstrap.sh test` (`./bootstrap.sh` is `make
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root: a package's `scripts/run_test.sh` with a test file or a package script,
-such as `packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts` or
-`packages/core/scripts/run_test.sh typecheck`. Each package's script picks the config a file runs
-under and passes any further arguments on, and the listing fails for a package with tests but no
-such script. `scripts/run_vitest.sh` holds the flags every vitest file runs with, and the root
-`scripts/run_test.sh` the repository's own checks. `test-all.sh` runs them with GNU parallel, slowest kinds first, and writes each command's output and exit code under
+from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
+such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
+`scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
+(`graph-check`, `tf-check`, `stand-ins-only`). A file runs under the package's vitest and a script
+through pnpm, unless the package has a `scripts/run_test.sh` of its own: the few with needs of
+their own (a config per kind of file, a database) do, and pass on what they do not handle.
+`scripts/run_vitest.sh` holds the flags every vitest file runs with. `test-all.sh` runs the commands
+with GNU parallel, slowest kinds first, and writes each command's output and exit code under
 `.test-all/<run>/`.
 
 | Line | Environment |
@@ -162,7 +164,7 @@ comes while a poll or a task is running is kept, and starts its next run as soon
 After `./bootstrap.sh` (or the one `make` target a test needs):
 
 ```sh
-packages/sdk/scripts/run_test.sh test/token/token.sandbox.test.ts
-packages/front-core/scripts/run_test.sh test/oxide/sipaRecovery.l1.test.ts
-packages/web-wallet/scripts/run_test.sh e2e/payments/send.spec.ts:64 --headed
+scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts
+scripts/run_test.sh packages/front-core test/oxide/sipaRecovery.l1.test.ts
+scripts/run_test.sh packages/web-wallet e2e/payments/send.spec.ts:64 --headed
 ```

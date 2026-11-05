@@ -19,7 +19,7 @@ cd "$ROOT"
 
 node --input-type=module - "$@" <<'EOF'
 import { execFileSync, execFile } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { promisify } from "node:util"
 const run = promisify(execFile)
 const args = process.argv.slice(2)
@@ -42,11 +42,10 @@ async function vitestFiles(dir, args = []) {
 }
 
 /**
- * A package's test as its own scripts/run_test.sh runs it: a test file (the script picks its config and timeout, and
- * scripts/run_vitest.sh the flags every file runs with), or a package.json script. Each runs under
- * scripts/stand-ins-only.sh, which refuses it anvil, a local network and docker.
+ * A package's test as scripts/run_test.sh runs it: a test file (under the package's own runner where it has one, which
+ * picks the config and timeout; scripts/run_vitest.sh holds the flags every file runs with), or a package.json script.
  */
-const runTest = (dir, arg) => `scripts/stand-ins-only.sh ${dir}/scripts/run_test.sh ${arg}`
+const runTest = (dir, arg) => `scripts/run_test.sh ${dir} ${arg}`
 
 const slow = [] // E2E tests and chain suites: minutes each
 const medium = [] // typechecks, suites, checks
@@ -60,8 +59,6 @@ await Promise.all(
     .map(async (p) => {
       const dir = rel(p.path)
       const scripts = JSON.parse(readFileSync(`${p.path}/package.json`, "utf8")).scripts ?? {}
-      if ((scripts.typecheck || scripts.test) && !existsSync(`${p.path}/scripts/run_test.sh`))
-        throw new Error(`${dir} has tests but no scripts/run_test.sh to run them (copy packages/paylink-web's)`)
       if (scripts.typecheck) medium.push(runTest(dir, "typecheck"))
       if (!scripts.test) return
       if (/^(CI=true )?vitest run$/.test(scripts.test))
@@ -110,7 +107,7 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
-for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(runTest(".", check))
+for (const check of ["graph-check", "tf-check", "stand-ins-only"]) medium.push(`scripts/run_test.sh ${check}`)
 }
 
 if (want("e2e")) {
@@ -125,8 +122,8 @@ for (const m of listed.matchAll(/^\s+\[wallet\] â€º (\S+?\.spec\.ts):(\d+):\d+ â
 }
 
 if (kind === "v5")
-  // Its own container's local network: the one command not limited to stand-ins (scripts/stand-ins-only.sh).
-  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s packages/front-core/scripts/run_test.sh v5-migration`)
+  // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
+  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
 
 const wanted = (cmd) => filters.length === 0 || filters.some((f) => cmd.includes(f))
 // Two tests at one line run under one command.
