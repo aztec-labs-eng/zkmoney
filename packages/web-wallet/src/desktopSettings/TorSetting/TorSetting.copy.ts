@@ -5,7 +5,8 @@ export default {
   toggle: "Send the wallet's traffic through Tor",
   changes: [
     "Each deposit address, each withdrawal and your Ethereum account reach the Ethereum RPC on a Tor circuit of their own, so the provider cannot link them.",
-    "Everything else, the Aztec node among it, shares one Tor circuit. The node can still link its requests to each other.",
+    "Aztec node requests are split the same way: each transaction, the lookups for each counterparty's payments and each batch of note lookups use a circuit of their own.",
+    "Everything else shares one Tor circuit.",
     "The app waits for Tor at startup, and requests are slower.",
   ],
   outside:
