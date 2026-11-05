@@ -4,7 +4,7 @@ import { SHARE } from "../../../src/core/services/savings/savingsMath"
 import {
   TEST_SAVINGS_APY,
   readSavingsPrice,
-} from "../../../src/core/services/savings/savingsPosition"
+} from "../../../src/core/services/savings/savingsRate"
 
 const VAULT = "0x00000000000000000000000000000000000000cc" as Address
 /** The ray Sky publishes for a 5% rate. */

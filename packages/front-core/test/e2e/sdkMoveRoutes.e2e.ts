@@ -1,17 +1,17 @@
 /**
- * `sdkVaultRoutes` keeps the contract the unit tests' fake keeps, on every vault position the
- * sandbox profile lists as ready. Needs `pnpm sandbox:up`.
+ * `sdkMoveRoutes` keeps the contract the unit tests' fake keeps, on every holding the sandbox
+ * profile lists as ready. Needs `pnpm sandbox:up`.
  */
 import { describe } from "vitest"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
-import { readExecutorSubsidy, VAULT_CONVERSIONS } from "@obsidion/sdk"
+import { HOLDING_ADAPTERS, readExecutorSubsidy } from "@obsidion/sdk"
 import { PlainWithdrawalSubsidyAbi } from "@oxide/l1-contracts"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
-import { listPositions } from "../../src/core/services/positions/listPositions"
-import { sdkVaultRoutes } from "../../src/core/services/positions/sdkVaultRoutes"
-import { positionCatalog, type PositionListing } from "../../src/engine/positions"
-import { vaultRoutesContract } from "../services/positions/vaultRoutesContract"
+import { listHoldings } from "../../src/core/services/holdings/listHoldings"
+import { sdkMoveRoutes } from "../../src/core/services/moves/sdkMoveRoutes"
+import { holdingCatalog, type HoldingListing } from "../../src/engine/holdings"
+import { moveRoutesContract } from "../services/moves/moveRoutesContract"
 
 const CONFIG_SERVICE = process.env.CONFIG_SERVICE_URL ?? "http://localhost:8083"
 const json = async (path: string) => {
@@ -27,11 +27,10 @@ const [manifest, profile] = await Promise.all([
 const version = profile.versions[profile.current]
 const pinned = { portal: version.oxide.portal as string }
 const { deployment } = pinnedOxideDeployment(manifest, pinned)
-const listings = (version.positions ?? []) as PositionListing[]
-const ready = listPositions(
-  positionCatalog(deployment, pinned, listings),
-  VAULT_CONVERSIONS,
-).flatMap((l) => (l.position ? [l.position] : []))
+const listings = (version.holdings ?? []) as HoldingListing[]
+const ready = listHoldings(holdingCatalog(deployment, pinned, listings), HOLDING_ADAPTERS).flatMap(
+  (l) => (l.holding ? [l.holding] : []),
+)
 
 const l1 = createPublicClient({
   chain: foundry,
@@ -43,15 +42,15 @@ const feed = await l1.readContract({
   abi: PlainWithdrawalSubsidyAbi,
   functionName: "PRICE_FEED",
 })
-const routes = sdkVaultRoutes(l1, { feed })
+const routes = sdkMoveRoutes(l1, { feed })
 
-describe.each(ready.map((position) => [position.featureId, position] as const))(
-  "sdkVaultRoutes on %s keeps the VaultRoutes contract",
-  (_, position) => {
-    vaultRoutesContract(async () => ({
+describe.each(ready.map((holding) => [holding.featureId, holding] as const))(
+  "sdkMoveRoutes on %s keeps the MoveRoutes contract",
+  (_, holding) => {
+    moveRoutesContract(async () => ({
       routes,
-      position,
-      conversions: VAULT_CONVERSIONS,
+      holding,
+      adapters: HOLDING_ADAPTERS,
       amount: 100n * 10n ** 18n,
     }))
   },

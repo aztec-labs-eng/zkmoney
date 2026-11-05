@@ -32,7 +32,7 @@ import {
 } from "./sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { Loaded } from "./recordSource"
-import type { PositionMoveRecord } from "./positionMoveTransition"
+import type { MoveRecord } from "./moveTransition"
 import type { RecordSet } from "./persistentStore"
 
 /** Withdrawal phases a live row reports. */
@@ -102,7 +102,7 @@ export interface BridgeSources {
   }
   processing: ReadonlyMap<string, SipaProcessingState>
   /** Vault moves: each burn is its move's, never a withdrawal of its own. */
-  positionMoves?: Loaded<PositionMoveRecord>
+  moves?: Loaded<MoveRecord>
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
@@ -291,7 +291,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       i.kind === "bridge.sipaDeposit" || i.kind === "bridge.withdrawal",
   )
   const withdrawals = all.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
-  const vaultBurns = new Set(sources.positionMoves?.records.map((move) => move.id))
+  const vaultBurns = new Set(sources.moves?.records.map((move) => move.id))
   // Each fresh-address group stands in for its legs. A backup passkey rotation's deposit address
   // and the burn that funds it are followed by the settings panel that drives them.
   const bridge = all

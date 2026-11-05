@@ -10,9 +10,9 @@ import type {
 import type { TransferScanContext } from "../../src/core/services/transactions/TransferEventScanner"
 import { fixed } from "../../src/engine/resource"
 import { startRuntime } from "../../src/engine/runtime"
-import type { PositionCatalog } from "../../src/engine/positions"
+import type { HoldingCatalog } from "../../src/engine/holdings"
 import {
-  positionsLookup,
+  holdingsLookup,
   transferScan,
   SAVINGS_LOOKUP_RETRY_MS,
 } from "../../src/engine/transferScan"
@@ -67,7 +67,7 @@ describe("transferScan task", () => {
         }
       },
     })
-    const catalog = { all: [{ position: { l2Token: "0xshares" } }] } as unknown as PositionCatalog
+    const catalog = { all: [{ held: { l2Token: "0xshares" } }] } as unknown as HoldingCatalog
     const lookup = async () => {
       lookups()
       if (lookupFails-- > 0) throw new Error("no deployment")
@@ -75,7 +75,7 @@ describe("transferScan task", () => {
     }
     h.tasks.push(
       scan.task,
-      positionsLookup({
+      holdingsLookup({
         wallet,
         account: account.resource,
         catalog: fixed("catalog", catalog),
@@ -128,7 +128,7 @@ describe("transferScan task", () => {
     expect(t.events).toEqual(["built", "full", "pass", "pass"])
   })
 
-  it("looks the positions up once per session, after the first balance, once the account is ready", async () => {
+  it("looks the holdings up once per session, after the first balance, once the account is ready", async () => {
     const t = start({ lookupFails: 0 })
     t.token.ready(mainToken())
     await table(
@@ -137,7 +137,7 @@ describe("transferScan task", () => {
     )
   })
 
-  it("retries the positions lookup, then reads their shares beside Main's, which survive a failed read", async () => {
+  it("retries the holdings lookup, then reads their shares beside Main's, which survive a failed read", async () => {
     const t = start({ lookupFails: 1 })
     t.account.ready(ME)
     t.token.ready(mainToken())

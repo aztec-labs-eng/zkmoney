@@ -1,15 +1,16 @@
-// A sandbox-shaped deployment with one vault position, and in-memory fakes of the positions' ports.
+// A sandbox-shaped deployment with one yield holding, and in-memory fakes of the moves' ports.
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type {
   ConversionAdapter,
-  VaultConversions,
-  VaultLimits,
-  VaultMoveBurn,
-  VaultMoveDeposit,
-  VaultMoveQuote,
+  HoldingAdapters,
+  TermsAdapter,
+  TermsLimits,
+  MoveBurn,
+  MoveDeposit,
+  MoveQuote,
 } from "@obsidion/sdk"
 import { maxUint256 } from "viem"
 import type { Address, Hash, Hex } from "viem"
@@ -17,14 +18,15 @@ import { openDatabase } from "../../../src/engine/database"
 import type { Database } from "../../../src/engine/database"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import type { MemoryBackend } from "../../../src/engine/memoryBackend"
-import { createPositionMoves } from "../../../src/engine/positionMoves"
-import { positionCatalog } from "../../../src/engine/positions"
-import type { PositionListing } from "../../../src/engine/positions"
+import { createMoveStore } from "../../../src/engine/moves"
+import { holdingCatalog } from "../../../src/engine/holdings"
+import type { HoldingKind } from "@obsidion/core/oxide"
+import type { HoldingListing } from "../../../src/engine/holdings"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
-import { listPositions } from "../../../src/core/services/positions/listPositions"
-import type { PositionsDeps } from "../../../src/core/services/positions/positionMoveFlows"
-import type { PositionDirection } from "../../../src/engine/positionMoveTransition"
-import type { PositionsAccount, VaultRoutes } from "../../../src/core/services/positions/types"
+import { listHoldings } from "../../../src/core/services/holdings/listHoldings"
+import type { MovesDeps } from "../../../src/core/services/moves/moveFlows"
+import type { MoveDirection } from "../../../src/engine/moveTransition"
+import type { MovesAccount, MoveRoutes } from "../../../src/core/services/moves/types"
 
 export const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 export const VAULT = "0x00000000000000000000000000000000000000b1" as Address
@@ -35,6 +37,8 @@ export const PSM_VAULT = "0x00000000000000000000000000000000000000b2" as Address
 export const PSM_PORTAL = "0x4E6142c98D83c8D14b09668d90583E940A646458"
 export const WETH = "0x00000000000000000000000000000000000000f1" as Address
 export const WETH_PORTAL = "0x5E6142c98D83c8D14b09668d90583E940A646458"
+export const ETH_VAULT = "0x00000000000000000000000000000000000000b3" as Address
+export const ETH_VAULT_PORTAL = "0x6E6142c98D83c8D14b09668d90583E940A646458"
 export const RELEASE_TX = `0x${"de".repeat(32)}` as Hash
 export const BURN_TX = `0x${"bb".repeat(32)}`
 
@@ -95,42 +99,71 @@ const manifest = (bridges: object[] = [], features: object = {}) => ({
 
 export const DEPLOYMENT = pinnedOxideDeployment(manifest(), { portal: DAI_PORTAL }).deployment
 
-/** {@link DEPLOYMENT} with a wrapped native token position, which the profile lists as WETH_LISTING. */
+const WETH_HOLDING = {
+  "fea-token-weth": {
+    project: "position",
+    bridges: { main: "brg-dai", position: "brg-weth" },
+    contracts: {},
+    variables: { conversion: "None" },
+  },
+}
+
+/** {@link DEPLOYMENT} with a wrapped native token holding, which the profile lists as WETH_LISTING. */
 export const WETH_DEPLOYMENT = pinnedOxideDeployment(
-  manifest([bridge("brg-weth", WETH, WETH_PORTAL, "e5")], {
-    "fea-token-weth": {
-      project: "position",
-      bridges: { main: "brg-dai", position: "brg-weth" },
-      contracts: {},
-      variables: { conversion: "None" },
-    },
-  }),
+  manifest([bridge("brg-weth", WETH, WETH_PORTAL, "e5")], WETH_HOLDING),
   { portal: DAI_PORTAL },
 ).deployment
 
-const listing = (featureId: string, vault: string, portal: string): PositionListing => ({
-  featureId,
-  vault,
-  portal,
-  name: featureId,
-  riskText: "test",
-})
+/** {@link WETH_DEPLOYMENT} with a yield holding whose base is the WETH spot holding. */
+export const ETH_YIELD_DEPLOYMENT = pinnedOxideDeployment(
+  manifest(
+    [
+      bridge("brg-weth", WETH, WETH_PORTAL, "e5"),
+      bridge("brg-ethv", ETH_VAULT, ETH_VAULT_PORTAL, "f6"),
+    ],
+    {
+      ...WETH_HOLDING,
+      "fea-vault-eth": {
+        project: "position",
+        bridges: { main: "brg-weth", position: "brg-ethv" },
+        contracts: {},
+        variables: { conversion: "None" },
+      },
+    },
+  ),
+  { portal: DAI_PORTAL },
+).deployment
 
-export const WETH_LISTING = listing("fea-token-weth", WETH, WETH_PORTAL)
+export const listing = (
+  featureId: string,
+  kind: HoldingKind,
+  held: string,
+  portal: string,
+): HoldingListing => ({ featureId, kind, held, portal, name: featureId, riskText: "test" })
 
-/** The profile's positions: one ready, one with no route, one the manifest lacks, one wrong. */
-export const LISTINGS: PositionListing[] = [
-  listing("fea-vault-mock", VAULT, VAULT_PORTAL),
-  listing("fea-vault-psm", PSM_VAULT, PSM_PORTAL),
-  listing("fea-vault-absent", VAULT, VAULT_PORTAL),
-  listing("fea-vault-mock", PSM_VAULT, VAULT_PORTAL),
+export const WETH_LISTING = listing("fea-token-weth", "spot", WETH, WETH_PORTAL)
+export const ETH_YIELD_LISTING = listing("fea-vault-eth", "yield", ETH_VAULT, ETH_VAULT_PORTAL)
+
+/** The profile's holdings: one ready, one with no route, one the manifest lacks, one wrong. */
+export const LISTINGS: HoldingListing[] = [
+  listing("fea-vault-mock", "yield", VAULT, VAULT_PORTAL),
+  listing("fea-vault-psm", "yield", PSM_VAULT, PSM_PORTAL),
+  listing("fea-vault-absent", "yield", VAULT, VAULT_PORTAL),
+  listing("fea-vault-mock", "yield", PSM_VAULT, VAULT_PORTAL),
 ]
 
 const unbound: ConversionAdapter = {
   kind: "None",
   bind: () => Promise.reject(new Error("the fake routes bind no conversion")),
 }
-export const CONVERSIONS: VaultConversions = { None: unbound }
+const unboundTerms: TermsAdapter = {
+  kind: "erc4626",
+  bind: () => Promise.reject(new Error("the fake routes bind no terms")),
+}
+export const ADAPTERS: HoldingAdapters = {
+  conversions: { None: unbound },
+  terms: { erc4626: unboundTerms },
+}
 
 export const QUOTE = {
   direction: "in",
@@ -142,31 +175,31 @@ export const QUOTE = {
   conversionMinOut: 98n,
   relayerTip: 2n,
   proverTip: 0n,
-} as unknown as VaultMoveQuote
+} as unknown as MoveQuote
 
-export const UNBOUNDED: VaultLimits = { maxDeposit: maxUint256, maxRedeem: maxUint256 }
+export const UNBOUNDED: TermsLimits = { maxDeposit: maxUint256, maxRedeem: maxUint256 }
 
 /** The L1 a fake route reads: the vault's limits, and the deposit once a release made it. */
 export function fakeL1() {
   return {
     limits: UNBOUNDED,
-    deposit: undefined as VaultMoveDeposit | undefined,
+    deposit: undefined as MoveDeposit | undefined,
     /** A deposit per direction, in place of `deposit`. */
-    deposits: {} as Partial<Record<PositionDirection, VaultMoveDeposit>>,
+    deposits: {} as Partial<Record<MoveDirection, MoveDeposit>>,
     head: 7n,
   }
 }
 
-export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
-  const route = {
-    deployment: {
-      executor: EXECUTOR,
-      vault: { address: VAULT, asset: DAI },
-      main: { portal: DAI_PORTAL, token: DAI },
-    },
-  } as never
+export function fakeRoutes(l1: ReturnType<typeof fakeL1>): MoveRoutes {
   return {
-    read: async () => route,
+    read: async ({ base, held }) =>
+      ({
+        deployment: {
+          executor: EXECUTOR,
+          held: { portal: held.portal, token: held.underlying, asset: DAI },
+          base: { portal: base.portal, token: base.underlying },
+        },
+      } as never),
     quote: async (_route, direction, amount) => ({
       ...QUOTE,
       direction,
@@ -186,7 +219,7 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
         ],
       } as never),
     wrapsNative: async () => false,
-    quoteSend: async (_route, _position, _send, amount) => ({
+    quoteSend: async (_route, _holding, _send, amount) => ({
       relayerTip: QUOTE.relayerTip,
       routed: amount - QUOTE.relayerTip,
       out: amount - QUOTE.relayerTip,
@@ -215,7 +248,7 @@ export function fakeRoutes(l1: ReturnType<typeof fakeL1>): VaultRoutes {
   }
 }
 
-export const deposited = (amount = 98n): VaultMoveDeposit => ({
+export const deposited = (amount = 98n): MoveDeposit => ({
   amount,
   inboxIndex: 3n,
   messageKey: `0x${"4d".repeat(32)}` as Hex,
@@ -224,13 +257,13 @@ export const deposited = (amount = 98n): VaultMoveDeposit => ({
 })
 
 /** An account whose bridges hold balances and whose claims credit them. */
-export function fakeAccount(): PositionsAccount & {
+export function fakeAccount(): MovesAccount & {
   balances: Map<string, bigint>
   claimed: Set<bigint>
   sent: string[]
   burnFails?: Error
   /** The burns each bridge's recovery events carry, by portal. */
-  burns: Map<string, VaultMoveBurn[]>
+  burns: Map<string, MoveBurn[]>
 } {
   const balances = new Map<string, bigint>([
     [DAI_PORTAL, 500n],
@@ -245,13 +278,10 @@ export function fakeAccount(): PositionsAccount & {
     claimed,
     sent: [] as string[],
     burnFails: undefined as Error | undefined,
-    burns: new Map<string, VaultMoveBurn[]>(),
+    burns: new Map<string, MoveBurn[]>(),
     salts: () => ({ recipient: new Fr(1n), recovery: new Fr(2n) }),
     balance: async (b: OxideBridge) => balances.get(b.portal) ?? 0n,
-    async burn(
-      burn: Parameters<PositionsAccount["burn"]>[0],
-      onTxHash: (h: string) => Promise<void>,
-    ) {
+    async burn(burn: Parameters<MovesAccount["burn"]>[0], onTxHash: (h: string) => Promise<void>) {
       if (account.burnFails) throw account.burnFails
       await onTxHash(BURN_TX)
       account.sent.push(burn.operationId)
@@ -273,26 +303,27 @@ export interface Harness {
   db: Database
   l1: ReturnType<typeof fakeL1>
   account: ReturnType<typeof fakeAccount>
-  deps: PositionsDeps
+  deps: MovesDeps
 }
 
-/** The positions' deps over one database; `backend` reopens it. */
-export function harness(backend: MemoryBackend = memoryBackend(), now = () => 1_000): Harness {
+/** The moves' deps over one database; `backend` reopens it. */
+export function harness(
+  backend: MemoryBackend = memoryBackend(),
+  now = () => 1_000,
+  catalog = holdingCatalog(DEPLOYMENT, { portal: DAI_PORTAL }, LISTINGS),
+): Harness {
   const db = openDatabase(backend)
   const l1 = fakeL1()
   const account = fakeAccount()
   const routes = fakeRoutes(l1)
   let operations = 0
-  const deps: PositionsDeps = {
-    listed: listPositions(
-      positionCatalog(DEPLOYMENT, { portal: DAI_PORTAL }, LISTINGS),
-      CONVERSIONS,
-    ),
-    conversions: CONVERSIONS,
+  const deps: MovesDeps = {
+    listed: listHoldings(catalog, ADAPTERS),
+    adapters: ADAPTERS,
     routes,
     account,
     db,
-    moves: createPositionMoves({ db, now }),
+    moves: createMoveStore({ db, now }),
     withdrawals: createWithdrawals({ db }),
     node: { getTxReceipt: async () => ({ status: "success" } as never) },
     operationId: () => `op-${++operations}`,

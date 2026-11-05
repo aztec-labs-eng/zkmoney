@@ -1,32 +1,26 @@
-import type { VaultLimits, VaultMoveQuote } from "@obsidion/sdk"
+import type { TermsLimits, MoveQuote } from "@obsidion/sdk"
 import type { Hash, Hex } from "viem"
 import type { Failure } from "./errors"
 
-export type PositionDirection = "in" | "out"
+export type MoveDirection = "in" | "out"
 
 /**
  * `burning`: the burn's withdrawal record exists and its burn is not yet mined. `burned`: mined.
  * `released`: the release ran the route. `depositSeen`: the route's portal deposit is on L1.
  * `claimed` and `failed` are terminal.
  */
-export type PositionMovePhase =
-  | "burning"
-  | "burned"
-  | "released"
-  | "depositSeen"
-  | "claimed"
-  | "failed"
+export type MovePhase = "burning" | "burned" | "released" | "depositSeen" | "claimed" | "failed"
 
-/** One vault move: a burn to the deployment's `MultiStepExecutor`, keyed by its withdrawal's id. */
-export interface PositionMoveRecord {
+/** One move: a burn to the deployment's `MultiStepExecutor`, keyed by its withdrawal's id. */
+export interface MoveRecord {
   id: string
-  /** The position's feature. */
+  /** The holding's feature. */
   featureId: string
-  direction: PositionDirection
-  /** What left the source: Main's token moving in, shares moving out. */
+  direction: MoveDirection
+  /** What left the source: the base's token moving in, the holding's moving out. */
   amount: bigint
   /** Absent on a move replayed from chain, which keeps no quote. */
-  quote?: VaultMoveQuote
+  quote?: MoveQuote
   route: { steps: string[]; payloadBytes: number }
   /** With the master secret, derives the deposit's claim secret and the recovery salt. */
   nonce: Hex
@@ -34,11 +28,11 @@ export interface PositionMoveRecord {
   recipientCommitment: Hex
   /** The L1 block the deposit is searched from. */
   scanFrom: bigint
-  phase: PositionMovePhase
+  phase: MovePhase
   startTime: number
   endTime?: number
-  /** The vault's limits, read while the release waits. */
-  observed?: { at: number; vault: VaultLimits }
+  /** The terms' limits, read while the release waits. */
+  observed?: { at: number; terms: TermsLimits }
   l1?: { releaseTx?: Hash; depositTx?: Hash }
   deposit?: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
   failure?: Failure
@@ -47,13 +41,13 @@ export interface PositionMoveRecord {
 }
 
 /** The phases a replay finds a move in: its deposit made, or not yet. */
-export type ReplayedPhase = Extract<PositionMovePhase, "released" | "depositSeen">
+export type ReplayedPhase = Extract<MovePhase, "released" | "depositSeen">
 
-export type PositionMoveEvent =
-  | { type: "built"; record: Omit<PositionMoveRecord, "phase" | "startTime"> }
+export type MoveEvent =
+  | { type: "built"; record: Omit<MoveRecord, "phase" | "startTime"> }
   | {
       type: "replayed"
-      record: Omit<PositionMoveRecord, "phase" | "replayedFrom"> & {
+      record: Omit<MoveRecord, "phase" | "replayedFrom"> & {
         phase: ReplayedPhase
         replayedFrom: string
       }
@@ -66,25 +60,24 @@ export type PositionMoveEvent =
       deposit: { inboxIndex: bigint; amount: bigint; messageKey: Hex }
     }
   | { type: "claimed" }
-  | { type: "observed"; vault: VaultLimits }
+  | { type: "observed"; terms: TermsLimits }
   | { type: "failed"; failure: Failure }
 
-const TERMINAL: ReadonlySet<PositionMovePhase> = new Set(["claimed", "failed"])
-const BEFORE_RELEASE: ReadonlySet<PositionMovePhase> = new Set(["burning", "burned"])
+const TERMINAL: ReadonlySet<MovePhase> = new Set(["claimed", "failed"])
+const BEFORE_RELEASE: ReadonlySet<MovePhase> = new Set(["burning", "burned"])
 
-export const isPositionMoveSettled = (record: Pick<PositionMoveRecord, "phase">) =>
-  TERMINAL.has(record.phase)
+export const isMoveSettled = (record: Pick<MoveRecord, "phase">) => TERMINAL.has(record.phase)
 
 /**
  * The one place a move record changes; `undefined` leaves it as it is. `built` and `replayed`
  * alone create one. Terminal phases take nothing. Only a move not yet released can fail: after the release its funds
  * sit in the destination portal, and only their claim remains.
  */
-export function positionMoveTransition(
-  record: PositionMoveRecord | undefined,
-  event: PositionMoveEvent,
+export function moveTransition(
+  record: MoveRecord | undefined,
+  event: MoveEvent,
   now: number,
-): PositionMoveRecord | undefined {
+): MoveRecord | undefined {
   if (event.type === "built") {
     return record ? undefined : { ...event.record, phase: "burning", startTime: now }
   }
@@ -113,7 +106,7 @@ export function positionMoveTransition(
       return { ...record, phase: "claimed", endTime: now }
     case "observed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
-      return { ...record, observed: { at: now, vault: event.vault } }
+      return { ...record, observed: { at: now, terms: event.terms } }
     case "failed":
       if (!BEFORE_RELEASE.has(record.phase)) return undefined
       return { ...record, phase: "failed", failure: event.failure, endTime: now }

@@ -16,7 +16,7 @@ import { BOOT_WAIT_MS } from "./milestones"
 import type { Resource } from "./resource"
 import { task, within, type Needs, type RunCtx, type Task } from "./runtime"
 import type { ReadonlyStore } from "./store"
-import type { PositionCatalog } from "./positions"
+import type { HoldingCatalog } from "./holdings"
 
 /** How long a failed Savings lookup waits before it tries again. */
 export const SAVINGS_LOOKUP_RETRY_MS = 30_000
@@ -135,26 +135,26 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
 type SavingsToken = { tokenService: BalanceReader & { tokenAddress: { toString(): string } } }
 
 /**
- * Every vault position's token on the deployment, listed or not, read beside Main's from the first
- * balance on: the positions registry sees what is held, and the Savings figures read the shares.
+ * Every holding's token on the deployment, listed or not, read beside Main's from the first balance
+ * on: the holdings registry sees what is held, and the figures read the tokens.
  */
-export function positionsLookup<W, A>(deps: {
+export function holdingsLookup<W, A>(deps: {
   wallet: Resource<W>
   account: Resource<A>
-  catalog: Resource<PositionCatalog>
+  catalog: Resource<HoldingCatalog>
   reader(wallet: W, account: A, l2Token: string): Promise<SavingsToken["tokenService"]>
   scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
 }): Task {
-  return task("positionsLookup", {
+  return task("holdingsLookup", {
     needs: { wallet: deps.wallet, account: deps.account, catalog: deps.catalog },
     after: { firstBalance: BOOT_WAIT_MS },
     every: "once",
     backoff: { baseMs: SAVINGS_LOOKUP_RETRY_MS, maxMs: SAVINGS_LOOKUP_RETRY_MS },
     async run({ wallet, account, catalog, signal }) {
-      const tokens = catalog.all.map((p) => p.position.l2Token)
+      const tokens = catalog.all.map((h) => h.held.l2Token)
       if (!tokens.length) return
       const read = tokens.map((l2Token) => deps.reader(wallet, account, l2Token))
-      for (const reader of await within(Promise.all(read), "positionsLookup", { signal }))
+      for (const reader of await within(Promise.all(read), "holdingsLookup", { signal }))
         deps.scan.alsoRead(reader.tokenAddress.toString(), reader)
       await within(deps.scan.refreshBalance(), "refreshBalance", { signal })
     },

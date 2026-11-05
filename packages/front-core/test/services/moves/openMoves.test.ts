@@ -1,0 +1,170 @@
+import { describe, expect, it, vi } from "vitest"
+import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { startRuntime } from "../../../src/engine/runtime"
+import { openMoves } from "../../../src/core/services/moves/openMoves"
+import type { MovesService } from "../../../src/core/services/moves/openMoves"
+import { settleMoves } from "../../../src/core/services/moves/settleMoves"
+import { waitForMoveState } from "../../../src/core/services/moves/waitForMoveState"
+import { later, periodicSteps, sessions, table } from "../../engine/taskTable"
+import { DAI, DAI_PORTAL, DEPLOYMENT, deposited, harness, LISTINGS, VAULT } from "./fixtures"
+import { ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING, WETH_DEPLOYMENT, WETH_LISTING } from "./fixtures"
+import { WETH_PORTAL } from "./fixtures"
+import type { Harness } from "./fixtures"
+
+function open(
+  h: Harness,
+  wallet = later<unknown>("wallet").resource,
+  listings = LISTINGS,
+  deployment = DEPLOYMENT,
+): MovesService {
+  const { adapters, routes, account, db, moves, withdrawals, node, operationId, wake, now } = h.deps
+  return openMoves({
+    adapters,
+    routes,
+    account,
+    db,
+    moves,
+    withdrawals,
+    node,
+    operationId,
+    wake,
+    now,
+    wallet,
+    listings,
+    deployment,
+    pinned: { portal: DEPLOYMENT.bridges[0]!.portal },
+  })
+}
+
+describe("openMoves", () => {
+  it("lists the profile's holdings, ready where a conversion and terms reach the held token", () => {
+    const listed = open(harness()).list()
+    expect(listed.map((p) => [p.featureId, p.kind, p.name, p.conversion, p.availability])).toEqual([
+      ["fea-vault-mock", "yield", "fea-vault-mock", "None", "ready"],
+      ["fea-vault-psm", "yield", "fea-vault-psm", "Psm", "noRoute"],
+      ["fea-vault-absent", "yield", undefined, undefined, "unlisted"],
+      ["fea-vault-mock", "yield", undefined, undefined, "mismatch"],
+    ])
+  })
+
+  it("reads both bridges and prices the shares through the terms", async () => {
+    expect(await open(harness()).balance("fea-vault-mock")).toEqual({
+      featureId: "fea-vault-mock",
+      kind: "yield",
+      token: VAULT,
+      asset: DAI,
+      amount: 40n,
+      value: 80n,
+      base: 500n,
+    })
+  })
+
+  it("moves a yield holding in from its spot base, not Main", async () => {
+    const h = harness()
+    h.account.balances.set(WETH_PORTAL, 50n)
+    const moves = open(h, undefined, [WETH_LISTING, ETH_YIELD_LISTING], ETH_YIELD_DEPLOYMENT)
+    expect(
+      moves
+        .list()
+        .slice(0, 2)
+        .map((p) => [p.featureId, p.kind, p.availability]),
+    ).toEqual([
+      ["fea-token-weth", "spot", "ready"],
+      ["fea-vault-eth", "yield", "ready"],
+    ])
+    await moves.add("fea-vault-eth", 10n)
+    expect(h.account.balances.get(WETH_PORTAL)).toBe(40n)
+    expect(h.account.balances.get(DAI_PORTAL)).toBe(500n)
+  })
+
+  it("quotes with the tips on top through its routes", async () => {
+    const h = harness()
+    const quote = vi.spyOn(h.deps.routes, "quote")
+    await open(h).quote("fea-vault-mock", "in", 100n, { tipsOnTop: true })
+    expect(quote).toHaveBeenCalledWith(expect.anything(), "in", 100n, { tipsOnTop: true })
+  })
+
+  it("sends a spot holding to an L1 address, tracked by its withdrawal alone", async () => {
+    const h = harness()
+    const order = {
+      amount: 10n,
+      recipient: "0x00000000000000000000000000000000000005a1" as const,
+      native: true,
+    }
+    const service = open(h, undefined, [...LISTINGS, WETH_LISTING], WETH_DEPLOYMENT)
+    await expect(service.send("fea-vault-mock", order)).rejects.toMatchObject({
+      code: "holding.noRoute",
+    })
+    await expect(service.send("fea-token-weth", order)).rejects.toMatchObject({
+      code: "holding.notNative",
+    })
+    vi.spyOn(h.deps.routes, "wrapsNative").mockResolvedValue(true)
+    const record = await service.send("fea-token-weth", order)
+    expect(record).toMatchObject({ recipient: order.recipient, amount: "10", tokenSymbol: "DAI" })
+    expect(h.deps.moves.list.get().records).toEqual([])
+  })
+
+  it("refuses to recover a move it does not hold, and names what recovery needs", async () => {
+    const h = harness()
+    const service = open(h)
+    const { id } = await service.add("fea-vault-mock", 100n)
+    const to = "0x00000000000000000000000000000000000000ab"
+    await expect(service.recover("fea-vault-mock", "nope", to)).rejects.toMatchObject({
+      code: "move.unknown",
+    })
+    await expect(service.recover("fea-vault-mock", id, to)).rejects.toMatchObject({
+      code: "move.recoveryUnavailable",
+    })
+  })
+})
+
+describe("waitForMoveState", () => {
+  it("resolves once the move reads the state, from the stores alone", async () => {
+    const h = harness()
+    const service = open(h)
+    const { id } = await service.add("fea-vault-mock", 100n)
+    const done = waitForMoveState(service, id, "done", { ms: 5_000 })
+
+    await h.deps.withdrawals.apply(id, { type: "patch", fields: { phase: "done" } })
+    h.l1.deposit = deposited()
+    await settleMoves(h.deps)
+    expect(await done).toEqual({ kind: "done" })
+  })
+
+  it("ends on its timeout", async () => {
+    const h = harness()
+    const service = open(h)
+    const { id } = await service.add("fea-vault-mock", 100n)
+    await expect(waitForMoveState(service, id, "done", { ms: 10 })).rejects.toMatchObject({
+      code: "timeout",
+    })
+  })
+})
+
+describe("movesSettle", () => {
+  it("settles every 10 s while visible and the wallet is ready", async () => {
+    vi.useFakeTimers()
+    const h = harness(memoryBackend())
+    const wallet = later<unknown>("wallet")
+    const service = open(h, wallet.resource)
+    const passes = vi.fn()
+    const moves = h.deps.moves
+    const open_ = moves.open
+    moves.open = async () => {
+      passes()
+      return open_()
+    }
+    const s = sessions(startRuntime)
+    // The replay's one pass settles too; this counts the cadence alone.
+    s.tasks.push(...service.tasks.filter((t) => t.name === "movesSettle"))
+    try {
+      await table(
+        periodicSteps(s, () => wallet.ready("w"), 10_000),
+        () => passes.mock.calls.length,
+      )
+    } finally {
+      s.end()
+      vi.useRealTimers()
+    }
+  })
+})

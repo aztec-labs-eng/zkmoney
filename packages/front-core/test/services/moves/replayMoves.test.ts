@@ -1,38 +1,36 @@
 import { describe, expect, it, vi } from "vitest"
-import type { VaultMoveBurn } from "@obsidion/sdk"
+import type { MoveBurn } from "@obsidion/sdk"
 import type { Hex } from "viem"
 import { memoryBackend } from "../../../src/engine/memoryBackend"
 import { startRuntime } from "../../../src/engine/runtime"
 import { memoryStore } from "../../../src/engine/store"
-import {
-  buildPositionMove,
-  runPositionMove,
-} from "../../../src/core/services/positions/positionMoveFlows"
-import {
-  REPLAY_CLOCK_MARGIN_MS,
-  replayPositionMoves,
-} from "../../../src/core/services/positions/replayPositionMoves"
-import {
-  positionsPasses,
-  positionsTasks,
-  settlePositionMoves,
-} from "../../../src/core/services/positions/settlePositionMoves"
+import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
+import { REPLAY_CLOCK_MARGIN_MS, replayMoves } from "../../../src/core/services/moves/replayMoves"
+import { movesPasses, movesTasks, settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { resource } from "../../../src/engine/resource"
+import { holdingCatalog } from "../../../src/engine/holdings"
 import {
   DAI_PORTAL,
   deposited,
+  ETH_VAULT,
+  ETH_VAULT_PORTAL,
+  ETH_YIELD_DEPLOYMENT,
+  ETH_YIELD_LISTING,
   EXECUTOR,
   harness,
   PSM_PORTAL,
   VAULT,
   VAULT_PORTAL,
+  WETH,
+  WETH_LISTING,
+  WETH_PORTAL,
 } from "./fixtures"
 import type { Harness } from "./fixtures"
 
 const COMMITMENT = `0x${"0c".repeat(32)}` as Hex
 const BURNED_AT = REPLAY_CLOCK_MARGIN_MS + 5_000
 
-const burn = (byte: string, over: Partial<VaultMoveBurn> = {}): VaultMoveBurn => ({
+const burn = (byte: string, over: Partial<MoveBurn> = {}): MoveBurn => ({
   txHash: `0x${byte.repeat(32)}`,
   timestampMs: BURNED_AT,
   executor: EXECUTOR,
@@ -43,7 +41,7 @@ const burn = (byte: string, over: Partial<VaultMoveBurn> = {}): VaultMoveBurn =>
     { target: EXECUTOR, call: "portalDeposit" },
   ],
   payloadBytes: 800,
-  vault: VAULT,
+  held: VAULT,
   destination: VAULT_PORTAL,
   recipientCommitment: COMMITMENT,
   ...over,
@@ -56,12 +54,12 @@ function pastMoves(h: Harness) {
   h.l1.deposits = { in: deposited(55n), out: { ...deposited(19n), inboxIndex: 4n } }
 }
 
-describe("replayPositionMoves", () => {
+describe("replayMoves", () => {
   it("rebuilds a fresh device's past moves, and the settle pass claims their deposits", async () => {
     const h = harness()
     pastMoves(h)
 
-    expect(await replayPositionMoves(h.deps)).toBe(2)
+    expect(await replayMoves(h.deps)).toBe(2)
     expect(await h.deps.moves.get(`replayed-0x${"01".repeat(32)}`)).toMatchObject({
       featureId: "fea-vault-mock",
       direction: "in",
@@ -74,7 +72,7 @@ describe("replayPositionMoves", () => {
       deposit: { inboxIndex: 3n, amount: 55n },
     })
 
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     const phases = h.deps.moves.list.get().records.map((r) => [r.direction, r.phase, r.quote])
     expect(phases.sort()).toEqual([
       ["in", "claimed", undefined],
@@ -86,15 +84,12 @@ describe("replayPositionMoves", () => {
 
   it("writes each move once, and leaves the moves this device built", async () => {
     const h = harness()
-    const built = await runPositionMove(
-      h.deps,
-      await buildPositionMove(h.deps, "fea-vault-mock", "in", 100n),
-    )
+    const built = await runMove(h.deps, await planHoldingMove(h.deps, "fea-vault-mock", "in", 100n))
     pastMoves(h)
     h.account.burns.get(DAI_PORTAL)!.push(burn("03", { nonce: built.nonce }))
 
-    expect(await replayPositionMoves(h.deps)).toBe(2)
-    expect(await replayPositionMoves(h.deps)).toBe(0)
+    expect(await replayMoves(h.deps)).toBe(2)
+    expect(await replayMoves(h.deps)).toBe(0)
     expect(h.deps.moves.list.get().records).toHaveLength(3)
   })
 
@@ -103,37 +98,54 @@ describe("replayPositionMoves", () => {
     h.account.burns.set(DAI_PORTAL, [
       burn("04", { destination: PSM_PORTAL }),
       burn("05", { executor: `0x${"e9".repeat(20)}` }),
-      burn("06", { vault: `0x${"b9".repeat(20)}` }),
+      burn("06", { held: `0x${"b9".repeat(20)}` }),
       burn("07", { recipientCommitment: `0x${"0d".repeat(32)}` }),
     ])
 
-    expect(await replayPositionMoves(h.deps)).toBe(0)
+    expect(await replayMoves(h.deps)).toBe(0)
     expect(h.deps.moves.list.get().records).toEqual([])
+  })
+
+  it("reads a spot base's burns as moves into its yield holding and out of it", async () => {
+    const listings = [WETH_LISTING, ETH_YIELD_LISTING]
+    const catalog = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, listings)
+    const h = harness(undefined, undefined, catalog)
+    h.account.burns.set(WETH_PORTAL, [
+      burn("09", { held: ETH_VAULT, destination: ETH_VAULT_PORTAL }),
+      burn("0a", { held: WETH, destination: DAI_PORTAL }),
+    ])
+
+    expect(await replayMoves(h.deps)).toBe(2)
+    const moves = h.deps.moves.list.get().records.map((r) => [r.featureId, r.direction])
+    expect(moves.sort()).toEqual([
+      ["fea-token-weth", "out"],
+      ["fea-vault-eth", "in"],
+    ])
   })
 
   it("keeps a move whose deposit is not made yet released, until a settle pass finds it", async () => {
     const h = harness()
     h.account.burns.set(DAI_PORTAL, [burn("08")])
 
-    await replayPositionMoves(h.deps)
+    await replayMoves(h.deps)
     const id = `replayed-0x${"08".repeat(32)}`
     expect((await h.deps.moves.get(id))?.phase).toBe("released")
 
     h.l1.deposit = deposited(55n)
-    await settlePositionMoves(h.deps)
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
+    await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
   })
 })
 
-describe("positionsReplay", () => {
+describe("movesReplay", () => {
   it("replays once and marks movesReplayed, after a failed read too", async () => {
     const h = harness(memoryBackend())
     pastMoves(h)
     const reads = vi.spyOn(h.account, "moveBurns").mockRejectedValueOnce(new Error("PXE sync"))
     const mark = vi.fn()
     const wallet = resource("wallet", { from: [], backoff: "manual" }, async () => ({}))
-    const [, replay] = positionsTasks(positionsPasses(h.deps), { wallet, milestones: { mark } })
+    const [, replay] = movesTasks(movesPasses(h.deps), { wallet, milestones: { mark } })
     const runtime = startRuntime([replay!], {
       db: h.db,
       milestones: { after: async () => true, reached: () => true },

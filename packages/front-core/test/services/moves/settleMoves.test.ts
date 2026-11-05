@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest"
-import { selectPositionMoveState } from "../../../src/engine/positionMoveState"
-import type { PositionMoveRecord } from "../../../src/engine/positionMoveTransition"
+import { selectMoveState } from "../../../src/engine/moveState"
+import type { MoveRecord } from "../../../src/engine/moveTransition"
 import type { WithdrawalPatch } from "../../../src/engine/withdrawalTransition"
-import {
-  buildPositionMove,
-  runPositionMove,
-} from "../../../src/core/services/positions/positionMoveFlows"
-import { settlePositionMoves } from "../../../src/core/services/positions/settlePositionMoves"
+import { planHoldingMove, runMove } from "../../../src/core/services/moves/moveFlows"
+import { settleMoves } from "../../../src/core/services/moves/settleMoves"
+import { holdingCatalog } from "../../../src/engine/holdings"
 import { DAI_PORTAL, deposited, harness, RELEASE_TX, VAULT_PORTAL } from "./fixtures"
+import { ETH_VAULT_PORTAL, ETH_YIELD_DEPLOYMENT, ETH_YIELD_LISTING } from "./fixtures"
+import { WETH_LISTING, WETH_PORTAL } from "./fixtures"
 import type { Harness } from "./fixtures"
 
-async function move(h: Harness, direction: "in" | "out", amount: bigint) {
-  return runPositionMove(
-    h.deps,
-    await buildPositionMove(h.deps, "fea-vault-mock", direction, amount),
-  )
+async function move(
+  h: Harness,
+  direction: "in" | "out",
+  amount: bigint,
+  holding = "fea-vault-mock",
+) {
+  return runMove(h.deps, await planHoldingMove(h.deps, holding, direction, amount))
 }
 
 /** The tracker's part: the burn's withdrawal at `fields.phase`. */
@@ -24,10 +26,10 @@ const track = (h: Harness, id: string, fields: Omit<WithdrawalPatch, "reorgEpoch
 async function stateOf(h: Harness, id: string, now = 1_000) {
   const move = (await h.deps.moves.get(id))!
   const withdrawal = (await h.deps.withdrawals.get(id))!
-  return { move, state: selectPositionMoveState(move, withdrawal, now) }
+  return { move, state: selectMoveState(move, withdrawal, now) }
 }
 
-describe("runPositionMove", () => {
+describe("runMove", () => {
   it("seeds the move with its burn's withdrawal and resolves once the burn is on L2", async () => {
     const h = harness()
     const record = await move(h, "in", 100n)
@@ -51,40 +53,40 @@ describe("runPositionMove", () => {
   it("fails the burn's withdrawal when the burn throws, and the pass fails the move", async () => {
     const h = harness()
     h.account.burnFails = new Error("proof failed")
-    const plan = await buildPositionMove(h.deps, "fea-vault-mock", "in", 100n)
-    await expect(runPositionMove(h.deps, plan)).rejects.toBe(h.account.burnFails)
+    const plan = await planHoldingMove(h.deps, "fea-vault-mock", "in", 100n)
+    await expect(runMove(h.deps, plan)).rejects.toBe(h.account.burnFails)
 
     const [record] = h.deps.moves.list.get().records
     expect((await stateOf(h, record!.id)).state.kind).toBe("failed")
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     expect((await h.deps.moves.get(record!.id))?.phase).toBe("failed")
   })
 
-  it("names why a position cannot move", async () => {
+  it("names why a holding cannot move", async () => {
     const h = harness()
-    await expect(buildPositionMove(h.deps, "nope", "in", 1n)).rejects.toMatchObject({
-      code: "position.unknown",
+    await expect(planHoldingMove(h.deps, "nope", "in", 1n)).rejects.toMatchObject({
+      code: "holding.unknown",
     })
-    await expect(buildPositionMove(h.deps, "fea-vault-psm", "in", 1n)).rejects.toMatchObject({
-      code: "position.noRoute",
+    await expect(planHoldingMove(h.deps, "fea-vault-psm", "in", 1n)).rejects.toMatchObject({
+      code: "holding.noRoute",
     })
   })
 })
 
-describe("settlePositionMoves", () => {
-  it("stores the vault's limits while the release waits, which reads as delayed", async () => {
+describe("settleMoves", () => {
+  it("stores the terms' limits while the release waits, which reads as delayed", async () => {
     const h = harness()
     const { id } = await move(h, "out", 40n)
     await track(h, id, { phase: "finalizing_l1" })
     h.l1.limits = { ...h.l1.limits, maxRedeem: 0n }
 
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     const { move: record, state } = await stateOf(h, id)
-    expect(record).toMatchObject({ phase: "burned", observed: { vault: { maxRedeem: 0n } } })
+    expect(record).toMatchObject({ phase: "burned", observed: { terms: { maxRedeem: 0n } } })
     expect(state).toEqual({ kind: "delayed", reason: "illiquidVault", dropped: false })
 
     h.l1.limits = { ...h.l1.limits, maxRedeem: 100n }
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     expect((await stateOf(h, id)).state).toEqual({ kind: "pending" })
   })
 
@@ -94,7 +96,7 @@ describe("settlePositionMoves", () => {
     await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
     h.l1.deposit = deposited(98n)
 
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     const { move: record, state } = await stateOf(h, id)
     expect(state).toEqual({ kind: "done" })
     expect(record).toMatchObject({
@@ -106,13 +108,30 @@ describe("settlePositionMoves", () => {
     expect(h.account.balances.get(VAULT_PORTAL)).toBe(0n)
   })
 
+  it("claims a yield holding's move out into its spot base", async () => {
+    const listings = [WETH_LISTING, ETH_YIELD_LISTING]
+    const catalog = holdingCatalog(ETH_YIELD_DEPLOYMENT, { portal: DAI_PORTAL }, listings)
+    const h = harness(undefined, undefined, catalog)
+    h.account.balances.set(ETH_VAULT_PORTAL, 40n)
+    const { id } = await move(h, "out", 40n, "fea-vault-eth")
+    expect(await h.deps.withdrawals.get(id)).toMatchObject({
+      deployment: { portal: ETH_VAULT_PORTAL },
+    })
+    await track(h, id, { phase: "done", l1TxHash: RELEASE_TX })
+    h.l1.deposit = deposited(38n)
+
+    await settleMoves(h.deps)
+    expect(h.account.balances.get(WETH_PORTAL)).toBe(38n)
+    expect(h.account.balances.get(DAI_PORTAL)).toBe(500n)
+  })
+
   it("claims a deposit seen before the tracker marks the release", async () => {
     const h = harness()
     const { id } = await move(h, "in", 100n)
     await track(h, id, { phase: "finalizing_l1" })
     h.l1.deposit = deposited(98n)
 
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     expect((await stateOf(h, id)).move.phase).toBe("claimed")
     expect(h.account.balances.get(VAULT_PORTAL)).toBe(138n)
   })
@@ -127,10 +146,10 @@ describe("settlePositionMoves", () => {
       throw new Error("message not yet in the inbox")
     }
 
-    await expect(settlePositionMoves(h.deps)).rejects.toThrow()
+    await expect(settleMoves(h.deps)).rejects.toThrow()
     expect((await h.deps.moves.get(id))?.phase).toBe("depositSeen")
     h.account.claim = claim
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     expect((await h.deps.moves.get(id))?.phase).toBe("claimed")
   })
 
@@ -141,7 +160,7 @@ describe("settlePositionMoves", () => {
     await h.deps.withdrawals.remove(gone.id)
     await track(h, dropped.id, { phase: "failed", droppedBurn: true })
 
-    await settlePositionMoves(h.deps)
+    await settleMoves(h.deps)
     expect(await h.deps.moves.get(gone.id)).toMatchObject({
       phase: "failed",
       failure: { code: "withdrawal.interrupted" },
@@ -154,10 +173,10 @@ describe("settlePositionMoves", () => {
     const { id } = await move(first, "in", 100n)
 
     const second = harness(first.backend)
-    expect((await second.deps.moves.open()).map((r: PositionMoveRecord) => r.id)).toEqual([id])
+    expect((await second.deps.moves.open()).map((r: MoveRecord) => r.id)).toEqual([id])
     await track(second, id, { phase: "done" })
     second.l1.deposit = deposited()
-    await settlePositionMoves(second.deps)
+    await settleMoves(second.deps)
 
     const third = harness(first.backend)
     expect((await third.deps.moves.get(id))?.phase).toBe("claimed")

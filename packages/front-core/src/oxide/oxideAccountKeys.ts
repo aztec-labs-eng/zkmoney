@@ -143,16 +143,16 @@ export function deriveSkyEscrowSalts(
 }
 
 /**
- * The two salts a vault position move commits to: the secret of the deposit its route makes into the
- * destination portal, and the salt hiding the recovery account. Both come from the master secret and
- * the move's nonce, so its record holds no secret.
+ * The two salts a move commits to: the secret of the deposit its route makes into the destination
+ * portal, and the salt hiding the recovery account. Both come from the master secret and the move's
+ * nonce, so its record holds no secret. The derivation labels are fixed: a replay derives them again.
  */
-export function derivePositionMoveSalts(
+export function deriveMoveSalts(
   masterSecret: FieldLike,
   nonce: Hex,
 ): { recipient: Fr; recovery: Fr } {
   if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
-    throw new WalletError("invariant", "derivePositionMoveSalts: nonce must be 32-byte hex")
+    throw new WalletError("invariant", "deriveMoveSalts: nonce must be 32-byte hex")
   }
   const salt = (purpose: string) =>
     new Fr(

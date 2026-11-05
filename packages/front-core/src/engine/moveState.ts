@@ -1,10 +1,10 @@
 /**
- * Where a position move stands, from its record and its burn's withdrawal record. A move that waits
+ * Where a move stands, from its record and its burn's withdrawal record. A move that waits
  * on an L1 condition is delayed, never failed.
  */
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import type { Failure } from "./errors"
-import type { PositionMoveRecord } from "./positionMoveTransition"
+import type { MoveRecord } from "./moveTransition"
 
 /** The relayer retries a reverting release this long by default, then drops it. */
 export const RELAYER_MAX_PENDING_AGE_MS = 14 * 24 * 60 * 60 * 1000
@@ -14,27 +14,27 @@ export const RELAYER_MAX_PENDING_AGE_MS = 14 * 24 * 60 * 60 * 1000
  * markets have liquidity. `vaultFull`: the vault takes no more deposits. `relayerDropped`: no known
  * condition, and the relayer dropped the release after its max pending age.
  */
-export type PositionMoveDelay = "illiquidVault" | "vaultFull" | "relayerDropped"
+export type MoveDelay = "illiquidVault" | "vaultFull" | "relayerDropped"
 
-export type PositionMoveState =
+export type MoveState =
   | { kind: "proving" }
   | { kind: "submitting" }
   | { kind: "pending" }
   /** `dropped`: the relayer gave up on the release; it runs only when broadcast again. */
-  | { kind: "delayed"; reason: PositionMoveDelay; dropped: boolean }
+  | { kind: "delayed"; reason: MoveDelay; dropped: boolean }
   | { kind: "done" }
   | { kind: "failed"; failure?: Failure }
 
-export type PositionMoveStateKind = PositionMoveState["kind"]
+export type MoveStateKind = MoveState["kind"]
 
-const PENDING: PositionMoveState = { kind: "pending" }
+const PENDING: MoveState = { kind: "pending" }
 
 /** `withdrawal` is the burn's record, once the withdrawals store loaded. */
-export function selectPositionMoveState(
-  move: Pick<PositionMoveRecord, "phase" | "direction" | "quote" | "observed" | "failure">,
+export function selectMoveState(
+  move: Pick<MoveRecord, "phase" | "direction" | "quote" | "observed" | "failure">,
   withdrawal: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "minedAt" | "startTime" | "failure">,
   now: number,
-): PositionMoveState {
+): MoveState {
   if (move.phase === "claimed") return { kind: "done" }
   if (move.phase === "failed") return { kind: "failed", failure: move.failure }
   // Released: the destination deposit's claim follows.
@@ -45,12 +45,12 @@ export function selectPositionMoveState(
   }
   if (withdrawal.phase !== "finalizing_l1") return PENDING
   const dropped = now - (withdrawal.minedAt ?? withdrawal.startTime) >= RELAYER_MAX_PENDING_AGE_MS
-  const vault = move.observed?.vault
+  const terms = move.observed?.terms
   const routed = move.quote?.routed
-  const reason: PositionMoveDelay | undefined =
-    vault && routed !== undefined && move.direction === "out" && vault.maxRedeem < routed
+  const reason: MoveDelay | undefined =
+    terms && routed !== undefined && move.direction === "out" && terms.maxRedeem < routed
       ? "illiquidVault"
-      : vault && routed !== undefined && move.direction === "in" && vault.maxDeposit < routed
+      : terms && routed !== undefined && move.direction === "in" && terms.maxDeposit < routed
       ? "vaultFull"
       : dropped
       ? "relayerDropped"

@@ -1,48 +1,49 @@
-// A fresh device has no record of the account's past moves, so the deposits they made into Main or
-// a position count in no balance until each is claimed again. The burns' recovery events carry each
+// A fresh device has no record of the account's past moves, so the deposits they made into a base or
+// a holding count in no balance until each is claimed again. The burns' recovery events carry each
 // move's nonce, and the nonce derives the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
-import type { VaultMoveBurn } from "@obsidion/sdk"
+import type { MoveBurn } from "@obsidion/sdk"
 import { isAddressEqual } from "viem"
 import type { Address, Hex } from "viem"
-import type { PositionDirection } from "../../../engine/positionMoveTransition"
-import type { VaultPosition } from "./listPositions"
-import type { PositionsDeps } from "./positionMoveFlows"
+import type { MoveDirection } from "../../../engine/moveTransition"
+import type { ReadyHolding } from "../holdings/listHoldings"
+import type { MovesDeps } from "./moveFlows"
 
-export type ReplayDeps = Pick<
-  PositionsDeps,
-  "listed" | "conversions" | "routes" | "account" | "moves"
->
+export type ReplayDeps = Pick<MovesDeps, "listed" | "adapters" | "routes" | "account" | "moves">
 
 /** An L2 block's timestamp may run ahead of L1's clock; the deposit search starts this much before. */
 export const REPLAY_CLOCK_MARGIN_MS = 60 * 60_000
 
 const same = (a: string, b: string) => isAddressEqual(a as Address, b as Address)
 
-/** The bridges whose burns can be moves: Main's moving in, each position's moving out. */
-function moveSources(ready: VaultPosition[]) {
-  const sources: { bridge: OxideBridge; direction: PositionDirection }[] = []
-  const add = (bridge: OxideBridge, direction: PositionDirection) => {
-    if (!sources.some((s) => same(s.bridge.portal, bridge.portal)))
-      sources.push({ bridge, direction })
+/**
+ * The bridges whose burns can be moves: each base's moving in, each holding's moving out. A spot
+ * holding that is a yield holding's base is both.
+ */
+function moveSources(ready: ReadyHolding[]): OxideBridge[] {
+  const sources: OxideBridge[] = []
+  for (const bridge of ready.flatMap((h) => [h.base, h.held])) {
+    if (!sources.some((s) => same(s.portal, bridge.portal))) sources.push(bridge)
   }
-  for (const position of ready) add(position.main, "in")
-  for (const position of ready) add(position.position, "out")
   return sources
 }
 
-/** The listed position a burn on `bridge` moved, by the portal its route deposits into. */
-function positionOf(
-  ready: VaultPosition[],
+/** The listed holding a burn on `bridge` moved, and which way, by the portal it deposits into. */
+function moveOf(
+  ready: ReadyHolding[],
   bridge: OxideBridge,
-  direction: PositionDirection,
-  burn: VaultMoveBurn,
-): VaultPosition | undefined {
-  return ready.find((p) =>
-    direction === "in"
-      ? same(p.main.portal, bridge.portal) && same(p.position.portal, burn.destination)
-      : same(p.position.portal, bridge.portal) && same(p.main.portal, burn.destination),
-  )
+  burn: MoveBurn,
+): { holding: ReadyHolding; direction: MoveDirection } | undefined {
+  for (const holding of ready) {
+    const { base, held } = holding
+    if (same(base.portal, bridge.portal) && same(held.portal, burn.destination)) {
+      return { holding, direction: "in" }
+    }
+    if (same(held.portal, bridge.portal) && same(base.portal, burn.destination)) {
+      return { holding, direction: "out" }
+    }
+  }
+  return undefined
 }
 
 /**
@@ -50,25 +51,23 @@ function positionOf(
  * with its deposit once the route made it. The settle pass claims them. Resolves to the moves
  * written.
  */
-export async function replayPositionMoves(deps: ReplayDeps, signal?: AbortSignal): Promise<number> {
+export async function replayMoves(deps: ReplayDeps, signal?: AbortSignal): Promise<number> {
   const { routes, account, moves } = deps
   await moves.ready
   const known = new Set(moves.list.get().records.map((r) => r.nonce.toLowerCase()))
-  const ready = deps.listed.flatMap((l) => (l.position ? [l.position] : []))
+  const ready = deps.listed.flatMap((l) => (l.holding ? [l.holding] : []))
   let written = 0
-  for (const { bridge, direction } of moveSources(ready)) {
+  for (const bridge of moveSources(ready)) {
     for (const burn of await account.moveBurns(bridge)) {
       if (signal?.aborted) return written
       const nonce = burn.nonce.toLowerCase() as Hex
       if (known.has(nonce)) continue
-      const position = positionOf(ready, bridge, direction, burn)
-      if (!position) continue
-      const route = await routes.read(position, deps.conversions)
+      const found = moveOf(ready, bridge, burn)
+      if (!found) continue
+      const { holding, direction } = found
+      const route = await routes.read(holding, deps.adapters)
       const { deployment } = route
-      if (
-        !same(deployment.executor, burn.executor) ||
-        !same(deployment.vault.address, burn.vault)
-      ) {
+      if (!same(deployment.executor, burn.executor) || !same(deployment.held.token, burn.held)) {
         continue
       }
       const commitment = await routes.commitment(account.salts(nonce).recipient, account.address)
@@ -82,7 +81,7 @@ export async function replayPositionMoves(deps: ReplayDeps, signal?: AbortSignal
       })
       const record = {
         id: `replayed-${burn.txHash}`,
-        featureId: position.featureId,
+        featureId: holding.featureId,
         direction,
         amount: burn.amount,
         route: { steps: burn.calls.map((c) => c.call), payloadBytes: burn.payloadBytes },

@@ -3,7 +3,7 @@ import type { Hex } from "viem"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
-import type { PositionMoveRecord } from "../../src/engine/positionMoveTransition"
+import type { MoveRecord } from "../../src/engine/moveTransition"
 import type { SipaDeposit } from "../../src/engine/sipaDeposits"
 import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import {
@@ -98,7 +98,7 @@ function feedOf(
     upgrades: UpgradeBatchItem[]
     upgradesLoaded: boolean
     oldVersionWithdrawals: OldVersionWithdrawal[]
-    positionMoves: PositionMoveRecord[]
+    moves: MoveRecord[]
     catchingUp: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
@@ -114,7 +114,7 @@ function feedOf(
       loaded: over.upgradesLoaded ?? true,
     },
     moves: { records: [], hydrated: true },
-    positionMoves: { records: over.positionMoves ?? [], hydrated: true },
+    moves: { records: over.moves ?? [], hydrated: true },
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     refunding: new Set(),
@@ -138,12 +138,10 @@ describe("selectFeed", () => {
       direction: "in",
       phase: "burned",
       startTime: NOW - 4 * HOUR,
-    } as PositionMoveRecord
-    const feed = feedOf({ withdrawals: [burn({ phase: "finalizing_l1" })], positionMoves: [move] })
-    expect(feed.items.map((i) => [i.kind, i.direction, i.pending])).toEqual([
-      ["positionMove", "out", true],
-    ])
-    expect(feed.positions.items.map((i) => [i.id, i.direction, i.pending])).toEqual([
+    } as MoveRecord
+    const feed = feedOf({ withdrawals: [burn({ phase: "finalizing_l1" })], moves: [move] })
+    expect(feed.items.map((i) => [i.kind, i.direction, i.pending])).toEqual([["move", "out", true]])
+    expect(feed.moves.items.map((i) => [i.id, i.direction, i.pending])).toEqual([
       ["w1", "in", true],
     ])
   })

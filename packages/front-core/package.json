@@ -8,10 +8,15 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./positions": {
-      "source": "./src/core/services/positions/index.ts",
-      "types": "./dist/core/services/positions/index.d.ts",
-      "default": "./dist/core/services/positions/index.js"
+    "./holdings": {
+      "source": "./src/core/services/holdings/index.ts",
+      "types": "./dist/core/services/holdings/index.d.ts",
+      "default": "./dist/core/services/holdings/index.js"
+    },
+    "./moves": {
+      "source": "./src/core/services/moves/index.ts",
+      "types": "./dist/core/services/moves/index.d.ts",
+      "default": "./dist/core/services/moves/index.js"
     },
     "./dist/*": "./dist/*"
   },
@@ -33,7 +38,7 @@
     "test:e2e:v5-reads": "vitest run -c vitest.e2e.config.ts test/e2e/v5FrozenReads.e2e.ts",
     "test:e2e:sipa-rows": "vitest run -c vitest.e2e.config.ts test/e2e/sipaRowSweeps.e2e.ts",
     "test:e2e:fake-l2": "vitest run -c vitest.e2e.config.ts test/e2e/fakeL2.e2e.ts",
-    "test:e2e:vault-routes": "vitest run -c vitest.e2e.config.ts test/e2e/sdkVaultRoutes.e2e.ts",
+    "test:e2e:move-routes": "vitest run -c vitest.e2e.config.ts test/e2e/sdkMoveRoutes.e2e.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },

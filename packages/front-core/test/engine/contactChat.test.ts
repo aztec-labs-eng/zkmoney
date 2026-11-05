@@ -64,7 +64,7 @@ function feedAt(
       withdrawals: { records: sources.withdrawals ?? [], hydrated: true },
       upgrades: { items: [], recipients: new Set(), loaded: true },
       moves: { records: [], hydrated: true },
-      positionMoves: { records: [], hydrated: true },
+      moves: { records: [], hydrated: true },
       oldVersionWithdrawals: [],
       processing: new Map(),
       refunding: new Set(),
