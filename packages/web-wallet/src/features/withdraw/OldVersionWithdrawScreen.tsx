@@ -459,7 +459,7 @@ export function OldVersionWithdrawScreen() {
       total={funds ? total : undefined}
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
-      zkMoneyMoving={moving}
+      receive={{ "zk-money": zkReceive, "wallet": walletReceive }}
       waiting={
         networkReady
           ? undefined

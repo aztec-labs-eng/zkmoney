@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   extra: [] as unknown[],
   l1: { connect: vi.fn() },
   networkReady: true,
+  refundable: 10n * 10n ** 18n,
 }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientText: (p: { children: React.ReactNode }) => <h2>{p.children}</h2>,
@@ -77,7 +78,7 @@ vi.mock("../../../../src/features/operations/operations", async (importOriginal)
   runOperation: (_ops: unknown, _op: unknown, fn: () => Promise<unknown>) => fn(),
 }))
 vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
-  frozenExitSummary: () => ({ refundable: 10n * 10n ** 18n, links: 0n, waiting: 0n }),
+  frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
 }))
 vi.mock("../../../../src/features/withdraw/zkMoneyExit", () => ({ zkMoneyExit: () => m.zk }))
@@ -164,7 +165,7 @@ describe("withdrawing an old version's funds", () => {
     await render()
     expect(radio("Privately").getAttribute("aria-checked")).toBe("true")
     expect(radio("Privately").textContent).toContain("$0.35")
-    expect(radio("Privately").textContent).toContain("$9.65")
+    expect(radio("Privately").textContent).toContain("9.65 DAI")
     await press("Continue")
 
     await type(`0x${"34".repeat(20)}`)
@@ -176,7 +177,7 @@ describe("withdrawing an old version's funds", () => {
     await tick()
     await press("Continue")
 
-    expect(text()).toContain("$9.65")
+    expect(received().textContent).toBe("9.65 DAI")
     await press("Confirm with passkey")
     expect(m.zk.run).toHaveBeenCalledWith(
       [m.source],
@@ -228,6 +229,9 @@ describe("withdrawing an old version's funds", () => {
     expect(radio("Privately").disabled).toBe(true)
     expect(radio("Publicly").getAttribute("aria-checked")).toBe("true")
     expect(text()).toContain("$11.00")
+    expect(radio("Publicly").textContent).toContain(
+      withdrawChoiceCopy.wallet.lowBody("~$1.65", "10 DAI"),
+    )
   })
 
   it("closes the private route when no refund covers its fee", async () => {
@@ -298,6 +302,7 @@ describe("withdrawing an old version's funds", () => {
         wrongChain: false,
       } as never
       await render()
+      expect(radio(route).textContent).toContain(receive)
       await act(async () => radio(route).click())
       await press("Continue")
       if (route === "Privately") {
@@ -310,6 +315,18 @@ describe("withdrawing an old version's funds", () => {
       m.l1 = { connect: vi.fn() }
     },
   )
+
+  it("names the token in the banner when the gas is more than the balance", async () => {
+    m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
+    m.refundable = 10n ** 18n
+    m.l1 = { connect: vi.fn(), account: ADDRESS, walletName: "Rainbow", wrongChain: false } as never
+    await render()
+    await act(async () => radio("Publicly").click())
+    await press("Continue")
+    expect(text()).toContain(reviewCopy.lowBanner.body("~$1.65", "1 DAI"))
+    m.refundable = 10n * 10n ** 18n
+    m.l1 = { connect: vi.fn() }
+  })
 
   it("offers the own wallet route with its gas estimate, and connects a wallet", async () => {
     m.zk = { fee: vi.fn(async () => TIPS), run: vi.fn() }
