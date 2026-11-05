@@ -39,11 +39,7 @@ function filterHeaders(headers) {
 // With `tor` (createTorRoute), the request goes through Tor and is refused while Tor is down.
 function proxyRequest(request, response, { prefix, target }, tor = null) {
   const targetUrl = new URL(target)
-  if (tor && !tor.up()) {
-    sendText(response, 503, "Tor is not connected")
-    request.resume()
-    return
-  }
+  if (tor && !tor.up()) return refuseTorDown(request, response)
   const headers = filterHeaders(request.headers)
   headers.host = targetUrl.host
 
@@ -145,6 +141,11 @@ function sendText(response, statusCode, text) {
   response.end(text)
 }
 
+function refuseTorDown(request, response) {
+  sendText(response, 503, "Tor is not connected")
+  request.resume()
+}
+
 // Connects to `options`' host and port through SOCKS5. Tor resolves the hostname itself.
 function dialSocks(socks, options) {
   return SocksClient.createConnection({
@@ -233,7 +234,7 @@ function readCapped(stream, limit, done) {
   stream.on("end", () => settle(null, Buffer.concat(chunks)))
 }
 
-// Plain http through Tor, for a non-loopback http target.
+// Plain http through Tor with no username, for a non-loopback http target.
 class SocksHttpAgent extends http.Agent {
   constructor({ socksPort, ...options }) {
     super(options)
@@ -241,15 +242,7 @@ class SocksHttpAgent extends http.Agent {
   }
 
   createConnection(options, callback) {
-    SocksClient.createConnection({
-      proxy: this.socks,
-      command: "connect",
-      destination: { host: options.host, port: Number(options.port) },
-      timeout: DEADLINE_MS,
-    }).then(
-      ({ socket }) => callback(null, socket),
-      (error) => callback(error),
-    )
+    dialSocks(this.socks, options).then((socket) => callback(null, socket), callback)
   }
 }
 
@@ -284,10 +277,7 @@ const TOR_FETCH_BODY_LIMIT = 1024 * 1024
 function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
   const once = (target, headers, signal) =>
     new Promise((resolve, reject) => {
-      if (!tor.up()) {
-        reject(new Error("Tor is not connected"))
-        return
-      }
+      if (!tor.up()) return reject(new Error("Tor is not connected"))
       const request = (target.protocol === "https:" ? https : http).request(
         target,
         { headers, signal, agent: tor.agentFor(target) },
@@ -295,23 +285,13 @@ function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
           const status = response.statusCode || 0
           if (status >= 300 && status < 400 && response.headers.location) {
             response.resume()
-            resolve({ redirect: new URL(response.headers.location, target) })
+            resolve({ redirect: response.headers.location })
             return
           }
-          const chunks = []
-          let size = 0
-          response.on("data", (chunk) => {
-            size += chunk.length
-            if (size > bodyLimit) {
-              response.destroy(new Error("the response is too large"))
-              return
-            }
-            chunks.push(chunk)
-          })
-          response.on("error", reject)
-          response.on("end", () => {
-            const text = Buffer.concat(chunks).toString("utf8")
-            resolve({ status, ok: status >= 200 && status < 300, json: async () => JSON.parse(text) })
+          readCapped(response, bodyLimit, (error, body) => {
+            if (error) return reject(error)
+            const ok = status >= 200 && status < 300
+            resolve({ status, ok, json: async () => JSON.parse(body.toString("utf8")) })
           })
         },
       )
@@ -324,8 +304,8 @@ function torFetch(tor, { bodyLimit = TOR_FETCH_BODY_LIMIT } = {}) {
       const answer = await once(target, headers, signal)
       if (!answer.redirect) return answer
       if (hops >= TOR_FETCH_REDIRECTS) throw new Error("too many redirects")
-      if (answer.redirect.protocol !== "https:") throw new Error("redirected off https")
-      target = answer.redirect
+      target = new URL(answer.redirect, target)
+      if (target.protocol !== "https:") throw new Error("redirected off https")
     }
   }
 }
@@ -433,8 +413,7 @@ function createServiceProxy({
       return true
     }
     if (socksPort !== null && !torUp()) {
-      sendText(response, 503, "Tor is not connected")
-      request.resume()
+      refuseTorDown(request, response)
       return true
     }
 

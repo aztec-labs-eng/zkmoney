@@ -28,9 +28,10 @@ async function waitFor(check) {
 
 /**
  * An https JSON-RPC upstream. It answers each message with `result: params[0]` (a non-JSON body
- * is echoed) and records every request with the port it came from. Path /redirect answers 307,
- * /hang never answers, /big answers 1 KB, /cut sends part of an answer and resets, and /hold
- * answers when `release()` is called. `refuse(request)` true answers 403.
+ * is echoed) and records every request with the port it came from. Path /redirect answers 307 to
+ * plain http, /hop/<n> redirects to /hop/<n-1> down to 0, /hang never answers, /big answers 1 KB,
+ * /cut sends part of an answer and resets, and /hold answers when `release()` is called.
+ * `refuse(request)` true answers 403.
  */
 async function startUpstream({ refuse = () => false } = {}) {
   const seen = { connections: 0, closed: 0, requests: [] }
@@ -70,8 +71,10 @@ async function startUpstream({ refuse = () => false } = {}) {
         response.end(zlib.gzipSync(body))
         return
       }
-      if (request.url === "/redirect") {
-        response.writeHead(307, { Location: "https://elsewhere.example.invalid/" })
+      const hop = /^\/hop\/(\d+)$/.exec(request.url)
+      if (request.url === "/redirect" || (hop && hop[1] !== "0")) {
+        const location = hop ? `/hop/${hop[1] - 1}` : "http://elsewhere.example.invalid/"
+        response.writeHead(307, { Location: location })
         response.end()
         return
       }
@@ -168,6 +171,7 @@ async function startLauncher({ proxies = {}, torRoute = null, services = {}, ...
   const webRoot = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-svc-"))
   const serviceProxy = createServiceProxy({
     agentOptions: { rejectUnauthorized: false },
+    services,
     ...options,
   })
   const server = createLocalHttpsServer({
@@ -225,4 +229,4 @@ function post(port, pathname, { upstream, body = "{}", headers = {} } = {}) {
   })
 }
 
-module.exports = { cert, key, listen, post, startLauncher, startSocks, startUpstream, waitFor }
+module.exports = { listen, post, startLauncher, startSocks, startUpstream, waitFor }
